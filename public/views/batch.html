@@ -24,7 +24,8 @@
       <i class="fa-solid fa-cloud-arrow-up text-2xl text-slate-400"></i>
       <span class="text-sm text-slate-200 font-medium">Dépose un fichier ici ou clique pour en choisir un</span>
       <span class="text-xs text-slate-500">.csv · .tsv · .json · .txt</span>
-      <input id="batch-file" type="file" accept=".csv,.tsv,.json,.txt,.text,text/plain,text/csv,application/json" class="sr-only">
+      <!-- pas de filtre « accept » : sur certains systèmes, le filtre « formats pris en charge » masquait les fichiers .json ; le format est reconnu au contenu -->
+      <input id="batch-file" type="file" class="sr-only">
     </label>
 
     <label for="batch-text" class="block text-xs font-semibold text-slate-400 mt-4 mb-1">… ou colle ta liste ici (une recherche ou un lien par ligne)</label>
@@ -846,7 +847,8 @@
   const STATUS = {
     pending: ['En attente', 'text-slate-400 border-slate-600/60', ''],
     working: ['En cours', 'text-teal-400 border-teal-500/40', '<i class="fa-solid fa-spinner fa-spin mr-1"></i>'],
-    started: ['Lancé', 'text-emerald-400 border-emerald-500/40', '<i class="fa-solid fa-check mr-1"></i>'],
+    started: ['Lancé', 'text-sky-400 border-sky-500/40', '<i class="fa-solid fa-download mr-1"></i>'],
+    done: ['Ajouté', 'text-green-400 border-green-500/40', '<i class="fa-solid fa-check mr-1"></i>'],
     failed: ['Sans source', 'text-amber-400 border-amber-500/40', '<i class="fa-solid fa-triangle-exclamation mr-1"></i>'],
     error: ['Erreur', 'text-red-400 border-red-500/40', '<i class="fa-solid fa-xmark mr-1"></i>'],
     cancelled: ['Annulée', 'text-slate-500 border-slate-700/60', '']
@@ -862,7 +864,7 @@
     const c = state.counts || {};
     $('batch-queue-empty').classList.toggle('hidden', items.length > 0);
     $('batch-queue-box').classList.toggle('hidden', items.length === 0);
-    const finished = (c.started || 0) + (c.failed || 0) + (c.error || 0) + (c.cancelled || 0);
+    const finished = (c.started || 0) + (c.done || 0) + (c.failed || 0) + (c.error || 0) + (c.cancelled || 0);
     $('batch-queue-actions').classList.toggle('hidden', items.length === 0);
     root.querySelector('[data-batch-action="cancel"]').classList.toggle('hidden', !c.pending);
     root.querySelector('[data-batch-action="retry-errors"]').classList.toggle('hidden', !c.error);
@@ -871,12 +873,13 @@
     if (c.pending) bits.push(`${c.pending} en attente`);
     if (c.working) bits.push(`${c.working} en cours`);
     if (c.started) bits.push(`${c.started} lancé${c.started > 1 ? 's' : ''}`);
+    if (c.done) bits.push(`${c.done} ajouté${c.done > 1 ? 's' : ''}`);
     if (c.failed) bits.push(`${c.failed} sans source`);
     if (c.error) bits.push(`${c.error} erreur${c.error > 1 ? 's' : ''}`);
     $('batch-queue-summary').textContent = bits.join(' · ');
     $('batch-queue-rows').innerHTML = items.map((i) => {
       const [label, cls, icon] = STATUS[i.status] || STATUS.pending;
-      const note = i.message && i.status !== 'started' ? `<div class="text-xs text-slate-500 mt-0.5">${escapeHtml(i.message)}</div>` : '';
+      const note = i.message && i.status !== 'started' && !(i.status === 'done' && !/Beets/.test(i.message)) ? `<div class="text-xs text-slate-500 mt-0.5">${escapeHtml(i.message)}</div>` : '';
       return `<tr class="border-b border-slate-800/80 last:border-0">
         <td class="px-3 py-2 break-words" style="overflow-wrap:anywhere">${escapeHtml(i.label)}<span class="text-[10px] text-slate-500 ml-1">${i.mode === 'album' ? 'album' : ''}</span>${note}</td>
         <td class="pl-1 pr-3 py-2 w-32 align-top text-right whitespace-nowrap"><span class="inline-block text-[11px] font-semibold border rounded px-1.5 py-0.5 ${cls}">${icon}${label}</span></td>

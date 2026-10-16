@@ -11,7 +11,7 @@
  * - La file est enregistrée (data/batch-import.json) : un redémarrage de l'application la reprend où elle en était.
  * - Soulseek déconnecté : la file attend la reconnexion (aucune ligne n'est perdue).
  *
- * États d'une ligne : pending (en attente) · working (en cours) · started (téléchargement lancé) ·
+ * États d'une ligne : pending (en attente) · working (recherche en cours) · started (lancé : téléchargement en cours) · done (ajouté à la bibliothèque) ·
  *                     failed (aucune source : dans « Échecs ») · error (erreur) · cancelled (annulée).
  */
 const fs = require('fs');
@@ -30,7 +30,7 @@ const QUALITIES = ['greater', 'exact', 'lower'];
 const MODES = ['track', 'album'];
 const PAUSE_BETWEEN_ITEMS_MS = 500;
 const OFFLINE_CHECK_MS = 30 * 1000;
-const FINISHED = new Set(['started', 'failed', 'error', 'cancelled']);
+const FINISHED = new Set(['started', 'done', 'failed', 'error', 'cancelled']);
 
 let items = load();
 let activeWorkers = 0; // lignes traitées en ce moment (une « tâche » par ligne en parallèle)
@@ -236,6 +236,7 @@ async function processItem(item) {
   if (result.success) {
     item.status = 'started';
     item.message = result.message || 'Téléchargement lancé.';
+    item.downloadKey = result.downloadKey || null; // pour passer à « Téléchargé » (ou « Sans source ») à la fin du téléchargement
   } else if (result.failureId) {
     item.status = 'failed';
     item.message = result.message || 'Aucune source trouvée : ajoutée à « Échecs ».';
@@ -266,6 +267,38 @@ function describeError(err) {
     who = host ? `le site ${host} a répondu une erreur` : 'erreur réseau';
   }
   return `${who} (HTTP ${status}${short ? ` : ${short}` : ''})`;
+}
+
+/**
+ * Fin des téléchargements lancés par la file : la ligne passe de « Lancé » à « Ajouté », ou revient en « Sans source »
+ * si le transfert a échoué (la demande est alors dans « Échecs »), ou « Annulée ».
+ */
+let downloadListenersReady = false;
+function listenToDownloads() {
+  if (downloadListenersReady) return;
+  downloadListenersReady = true;
+  const events = loadDownloader().downloadEvents;
+  if (!events) return;
+  const update = (key, apply) => {
+    let changed = false;
+    for (const i of items) {
+      if (i.status === 'started' && i.downloadKey && i.downloadKey === key) { apply(i); changed = true; }
+    }
+    if (changed) persist();
+  };
+  events.on('finished', ({ key, quality, imported }) => update(key, (i) => {
+    i.status = 'done';
+    i.message = `Ajouté à la bibliothèque${quality ? ` (${quality})` : ''}${imported ? '' : ' — pas rangé par Beets : voir les logs'}.`;
+    i.doneAt = Date.now();
+  }));
+  events.on('failed', ({ key, reason }) => update(key, (i) => {
+    i.status = 'failed';
+    i.message = `${reason || 'Transfert échoué'} : replacée dans « Échecs ».`;
+  }));
+  events.on('cancelled', ({ key }) => update(key, (i) => {
+    i.status = 'cancelled';
+    i.message = 'Téléchargement annulé.';
+  }));
 }
 
 /** Attend que Soulseek soit connecté (la file ne perd aucune ligne). Renvoie false si l'arrêt est demandé. */
@@ -317,13 +350,14 @@ async function worker(n) {
     activeWorkers -= 1;
     if (activeWorkers === 0) {
       const counts = summary();
-      if (counts.pending === 0) log(`✅ Import par lot terminé : ${counts.started} lancé(s), ${counts.failed} sans source (dans « Échecs »), ${counts.error} erreur(s).`);
+      if (counts.pending === 0) log(`✅ Import par lot : recherches terminées : ${counts.started + counts.done} téléchargement(s) lancé(s), ${counts.failed} sans source (dans « Échecs »), ${counts.error} erreur(s).`);
     }
   }
 }
 
 /** Démarre les tâches manquantes (jusqu'au réglage, sans dépasser le nombre de lignes en attente). */
 function runQueue() {
+  listenToDownloads();
   stopRequested = false;
   const pending = items.filter((i) => i.status === 'pending').length;
   const missing = Math.min(concurrency() - activeWorkers, pending); // les tâches en cours ont déjà leur ligne : chaque ligne en attente peut en occuper une de plus
@@ -377,7 +411,7 @@ function enqueue(rawItems, { mode = 'track', qualityMode = 'greater' } = {}) {
 }
 
 function summary() {
-  const counts = { pending: 0, working: 0, started: 0, failed: 0, error: 0, cancelled: 0 };
+  const counts = { pending: 0, working: 0, started: 0, done: 0, failed: 0, error: 0, cancelled: 0 };
   for (const i of items) counts[i.status] = (counts[i.status] || 0) + 1;
   return counts;
 }
@@ -433,6 +467,7 @@ function retryErrors() {
 
 /** Au démarrage : reprend la file si des lignes attendaient. */
 function resume() {
+  listenToDownloads(); // des lignes « En téléchargement » d'avant le redémarrage peuvent encore se terminer
   if (items.some((i) => i.status === 'pending')) {
     log(`📥 Import par lot : reprise de la file (${summary().pending} ligne(s) en attente).`);
     runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));

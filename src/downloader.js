@@ -58,6 +58,11 @@ const slskdApi = axios.create({
  * Clé = `${username}:${cheminDistantDuFichier}`.
  */
 const activeDownloadsTracker = new Map();
+// Fin d'un téléchargement lancé (terminé, transfert échoué, annulé) : écouté par l'import par lot pour mettre ses lignes à jour.
+// Clé = « failureKey » de la demande (renvoyée par autoDownloadWithFallback quand le téléchargement démarre).
+const downloadEvents = new (require('events').EventEmitter)();
+downloadEvents.setMaxListeners(50);
+const emitDownloadEvent = (type, key, extra = {}) => { if (key) { try { downloadEvents.emit(type, { key, ...extra }); } catch (e) { /* un écouteur fautif ne bloque rien */ } } };
 
 /** Peers bannis temporairement : Map<username en minuscules, timestamp d'expiration>. */
 const peerBlacklist = new Map();
@@ -1186,7 +1191,7 @@ async function autoDownloadWithFallback(searchId, rawPayload = {}) {
   if (last.success) {
     // La demande reste dans « Échecs » (état « téléchargement en cours ») : elle en sort à la fin du téléchargement (recordInHistory)
     failures.markDownloading({ id: payload.retryOf, key: base.failureKey });
-    return { ...last, usedQuery };
+    return { ...last, usedQuery, downloadKey: base.failureKey };
   }
 
   if (explained && RETRYABLE_CODES.has(last.code)) last = { ...last, code: 'NO_MATCH', message: explained };
@@ -1529,6 +1534,7 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
     code: 'TRANSFER_FAILED',
     retryOf: existing ? existing.id : null // déjà dans la liste (relance) : l'essai compte en plus
   });
+  emitDownloadEvent('failed', albumMetadata.failureKey, { reason: `Transfert échoué chez ${username} (${reason})` });
   log(`📋 « ${exactQuery} » replacée dans « Échecs » (essai ${entry.attempts}/${failures.list().find((f) => f.id === entry.id)?.maxAttempts ?? '?'}).`);
 }
 
@@ -1682,6 +1688,7 @@ function recordInHistory(entries, imported) {
     entries.forEach(([, t]) => { t.archived = true; }); // la page Téléchargements ne l'affiche plus dans « en cours »
     // Téléchargé en entier : la demande peut enfin sortir de la liste « Échecs » (si elle y était)
     failures.finishDownloading(first.albumMetadata?.failureKey, { done: true, quality: first.obtainedQuality || '' });
+    emitDownloadEvent('finished', first.albumMetadata?.failureKey, { quality: first.obtainedQuality || '', imported: Boolean(imported?.imported) });
     return true;
   } catch (err) {
     log(`⚠️ Historique des téléchargements : enregistrement impossible (${err.message})`);
@@ -1984,6 +1991,7 @@ async function cancelDownloadGroup(groupId) {
 
   const first = trackedList[0];
   failures.finishDownloading(first.albumMetadata?.failureKey, { done: false }); // annulé à la main : la demande redevient « en attente » dans Échecs
+  emitDownloadEvent('cancelled', first.albumMetadata?.failureKey);
   const meta = first.meta || {};
   const artist = meta.artist || first.artist || '';
   const title = meta.title || first.parentDir || first.filename || '';
@@ -2158,6 +2166,7 @@ module.exports = {
   retryFailure,
   retryAllFailures,
   retryFailures,
+  downloadEvents,
   isBulkRetryRunning,
   startFailureRetries,
   executeAutoDownloadSearch,

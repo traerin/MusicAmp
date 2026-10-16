@@ -100,7 +100,10 @@
   <section id="batch-queue" class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
       <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-bars-progress text-emerald-400 text-sm"></i>File d'import</h2>
-      <span id="batch-queue-summary" class="text-xs text-slate-400"></span>
+      <div class="flex flex-wrap items-center gap-2 ml-auto">
+        <span id="batch-queue-summary" class="text-xs text-slate-400"></span>
+        <select id="batch-filter" aria-label="Afficher" class="rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs font-semibold px-2 py-1"></select>
+      </div>
     </div>
     <div class="flex flex-wrap items-center gap-2 mb-3 text-xs text-slate-400">
       <label for="batch-concurrency">Recherches en parallèle</label>
@@ -854,7 +857,12 @@
     cancelled: ['Annulée', 'text-slate-500 border-slate-700/60', '']
   };
 
+  const FILTER_ORDER = ['pending', 'working', 'started', 'done', 'failed', 'error', 'cancelled'];
+  let queueFilter = 'all';
+  let lastQueueState = null;
+
   function renderQueue(state) {
+    lastQueueState = state;
     const items = state.items || [];
     const conc = $('batch-concurrency');
     if (conc && state.concurrency && document.activeElement !== conc) {
@@ -877,7 +885,19 @@
     if (c.failed) bits.push(`${c.failed} sans source`);
     if (c.error) bits.push(`${c.error} erreur${c.error > 1 ? 's' : ''}`);
     $('batch-queue-summary').textContent = bits.join(' · ');
-    $('batch-queue-rows').innerHTML = items.map((i) => {
+    // Filtre par état (menu en haut à droite) : la liste des choix suit les états présents, avec leur nombre
+    const filterEl = $('batch-filter');
+    // Tous les états sont toujours proposés (avec leur nombre, même 0) : le choix reste stable pendant que la file avance
+    if (document.activeElement !== filterEl) {
+      filterEl.innerHTML = [`<option value="all">Tout (${items.length})</option>`,
+        ...FILTER_ORDER.map((st) => `<option value="${st}">${STATUS[st][0]} (${c[st] || 0})</option>`)].join('');
+      filterEl.value = queueFilter;
+    }
+    filterEl.classList.toggle('hidden', items.length === 0);
+    const shown = queueFilter === 'all' ? items : items.filter((i) => i.status === queueFilter);
+    $('batch-queue-rows').innerHTML = (shown.length === 0 && items.length > 0)
+      ? `<tr><td class="px-3 py-3 text-sm text-slate-500">Aucune ligne « ${escapeHtml(STATUS[queueFilter]?.[0] || '')} » pour l'instant.</td></tr>`
+      : shown.map((i) => {
       const [label, cls, icon] = STATUS[i.status] || STATUS.pending;
       const note = i.message && i.status !== 'started' && !(i.status === 'done' && !/Beets/.test(i.message)) ? `<div class="text-xs text-slate-500 mt-0.5">${escapeHtml(i.message)}</div>` : '';
       return `<tr class="border-b border-slate-800/80 last:border-0">
@@ -906,6 +926,11 @@
   }
 
   let currentFileName = '';
+  $('batch-filter').addEventListener('change', (e) => {
+    queueFilter = e.target.value;
+    e.target.blur();
+    if (lastQueueState) renderQueue(lastQueueState);
+  });
   $('batch-concurrency').addEventListener('change', async (e) => {
     const n = Number(e.target.value);
     try {

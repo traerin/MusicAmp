@@ -858,7 +858,8 @@ function createTrackedDownload(fields) {
  */
 async function enqueueTransfers(username, files, entries) {
   await prepareSoulseekWork();
-  await slskdApi.post(`/api/v0/transfers/downloads/${username}`, files);
+  // Pseudo encodé : un pseudo Soulseek peut contenir « / », « ? », « # », des espaces… (sinon slskd répond 405 ou 500)
+  await slskdApi.post(`/api/v0/transfers/downloads/${encodeURIComponent(username)}`, files);
 
   entries.forEach((entry, i) => {
     // expectedBytes : taille annoncée par le peer, pour calculer l'avancement en octets avant même le début du transfert
@@ -1431,7 +1432,7 @@ async function cancelPeerTransfers(username, albumMetadata) {
       activeDownloadsTracker.delete(key);
       if (!tracked.transferId) continue;
       try {
-        await slskdApi.delete(`/api/v0/transfers/downloads/${username}/${tracked.transferId}`);
+        await slskdApi.delete(`/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(tracked.transferId)}`);
         log(`[Slskd] Ancien transfert ${tracked.transferId} de ${username} annulé et supprimé.`);
       } catch (e) {
         log(`[Slskd] Note : Impossible d'annuler le transfert ${tracked.transferId} sur Slskd : ${e.message}`);
@@ -1441,7 +1442,7 @@ async function cancelPeerTransfers(username, albumMetadata) {
     // Rien de précis à annuler : on annule tous les transferts de ce peer
     if (toCancel.length === 0) {
       try {
-        await slskdApi.delete(`/api/v0/transfers/downloads/${username}`);
+        await slskdApi.delete(`/api/v0/transfers/downloads/${encodeURIComponent(username)}`);
         log(`[Slskd] Annulation globale appliquée pour l'utilisateur ${username}.`);
       } catch (e) {
         // Déjà annulé ou inconnu de slskd : sans importance

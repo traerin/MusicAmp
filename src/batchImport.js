@@ -245,6 +245,29 @@ async function processItem(item) {
   }
 }
 
+/**
+ * Message d'erreur compréhensible : dit QUI a refusé (slskd pour la recherche ou le téléchargement, ou le site d'un lien)
+ * au lieu du seul « Request failed with status code 500 ».
+ */
+function describeError(err) {
+  const status = err.response?.status;
+  const body = err.response?.data;
+  const detail = typeof body === 'string' ? body : (body && (body.message || body.title || body.error)) || '';
+  const short = String(detail || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  if (!status) return err.message || 'Erreur inconnue';
+  const url = String(err.config?.url || '');
+  let who;
+  if (url.includes('/api/v0/transfers')) who = 'slskd a refusé le lancement du téléchargement';
+  else if (url.includes('/api/v0/searches')) who = 'slskd a refusé la recherche';
+  else if (url.includes('/api/v0/')) who = 'slskd a répondu une erreur';
+  else {
+    let host = '';
+    try { host = new URL(url, err.config?.baseURL).hostname; } catch (e) { /* adresse illisible */ }
+    who = host ? `le site ${host} a répondu une erreur` : 'erreur réseau';
+  }
+  return `${who} (HTTP ${status}${short ? ` : ${short}` : ''})`;
+}
+
 /** Attend que Soulseek soit connecté (la file ne perd aucune ligne). Renvoie false si l'arrêt est demandé. */
 async function waitForSoulseek() {
   const downloader = loadDownloader();
@@ -282,7 +305,7 @@ async function worker(n) {
         await processItem(item);
       } catch (err) {
         item.status = 'error';
-        item.message = err.response?.data?.message || err.message || 'Erreur inconnue';
+        item.message = describeError(err);
         log(`⚠️ Import par lot : « ${labelOf(item)} » : ${item.message}`);
       }
       if (item.status === 'working') item.status = 'error'; // garde-fou : jamais d'état bloqué
@@ -416,4 +439,4 @@ function resume() {
   }
 }
 
-module.exports = { enqueue, state, setConcurrency, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest } };
+module.exports = { enqueue, state, setConcurrency, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest, describeError } };

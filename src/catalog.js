@@ -1,0 +1,737 @@
+/**
+ * Catalogues musicaux externes : MusicBrainz, Deezer, SoundCloud.
+ *
+ * Ce module contient tout ce qui interroge ces API pour :
+ *  - la recherche unifiée (searchAllSources),
+ *  - le détail d'un album (fetchAlbumDetails),
+ *  - la fiche d'un artiste (getArtistProfile).
+ *
+ * Les résultats des différentes sources sont ramenés à un format commun :
+ *   { id, type: 'track'|'album', source, title, artist, artistId, album?, year, cover, preview }
+ */
+const axios = require('axios');
+const fuzzball = require('fuzzball');
+const config = require('./config');
+const { log } = require('./logger');
+const {
+  isUuid, yearOf, safeCleanTitle, getCachedCoverUrl, proxyPreviewUrl, pickCover
+} = require('./helpers');
+
+const { creditNames, searchResultFeaturing, releaseTrackFeaturing, deezerTrackFeaturing } = require('./credits');
+const { cleanSoundCloudNames, catalogVariants, norm } = require('./trackNames');
+const { searchYouTubeMusic } = require('./youtubeMusic');
+const { searchBandcamp } = require('./bandcamp');
+const { searchBeatport } = require('./beatport');
+const settings = require('./settingsStore');
+
+const COVER_ART_ARCHIVE = 'https://coverartarchive.org';
+const DEFAULT_SOURCES = ['musicbrainz', 'soundcloud', 'deezer', 'youtubemusic', 'bandcamp', 'beatport'];
+
+/** Exécute une recherche ; en cas d'erreur, la journalise et renvoie une liste vide. */
+const orEmpty = (label, promise) =>
+  promise.catch((err) => {
+    log(`⚠️ Erreur ${label} : ${err.message}`);
+    return [];
+  });
+
+// =============================================================================
+// SOUNDCLOUD : récupération automatique du client_id
+// =============================================================================
+
+const CLIENT_ID_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const CLIENT_ID_RETRY_AFTER_FAILURE_MS = 10 * 60 * 1000; // si la récupération échoue, on réessaie 10 min plus tard
+const MAX_SCRIPTS_TO_SCAN = 15;
+
+let soundCloudClientId = config.SOUNDCLOUD_CLIENT_ID;
+let lastClientIdFetch = 0;
+let clientIdRefresh = null; // récupération en cours (partagée entre les recherches simultanées)
+
+/**
+ * Adresses des scripts de la page d'accueil SoundCloud, dans l'ordre où on doit les lire.
+ * Le client_id se trouve dans l'un des scripts « a-v2.sndcdn.com/assets/... », en général
+ * le dernier chargé. Leurs noms changent (ils ne contiennent plus forcément « app- » ou
+ * « vendor- ») : on les lit donc tous, en commençant par la fin.
+ */
+function soundCloudScriptUrls(html) {
+  const urls = [...new Set(html.match(/https?:\/\/[^"'\s<>]+\.js/g) || [])];
+  const assets = urls.filter((url) => url.includes('sndcdn.com'));
+  return (assets.length > 0 ? assets : urls.filter((url) => url.includes('app-') || url.includes('vendor-')))
+    .reverse()
+    .slice(0, MAX_SCRIPTS_TO_SCAN);
+}
+
+async function fetchSoundCloudClientId() {
+  log('🔄 Récupération automatique du Client ID SoundCloud...');
+  const home = await axios.get('https://soundcloud.com', {
+    headers: { 'User-Agent': config.BROWSER_USER_AGENT },
+    timeout: 10000
+  });
+
+  for (const scriptUrl of soundCloudScriptUrls(home.data)) {
+    try {
+      const script = await axios.get(scriptUrl, { timeout: 5000 });
+      const match = script.data.match(/client_id[:=]\s*["']([a-zA-Z0-9]{32})["']/);
+      if (match && match[1]) return match[1];
+    } catch (e) {
+      // Ce script est illisible : on essaie le suivant
+    }
+  }
+  return null;
+}
+
+/**
+ * SoundCloud n'offre pas d'API publique : on lit le client_id dans les scripts
+ * de leur site. Il est mis en cache 24 h ; en cas d'échec on garde l'ancien.
+ * `force` ignore le cache (utilisé quand SoundCloud répond 401 : client_id périmé).
+ */
+async function getSoundCloudClientId(force = false) {
+  const now = Date.now();
+  if (!force && soundCloudClientId && now - lastClientIdFetch < CLIENT_ID_MAX_AGE_MS) {
+    return soundCloudClientId;
+  }
+
+  if (!clientIdRefresh) {
+    clientIdRefresh = fetchSoundCloudClientId()
+      .then((id) => {
+        if (id) {
+          soundCloudClientId = id;
+          lastClientIdFetch = Date.now();
+          log(`✅ Nouveau Client ID SoundCloud trouvé : ${id}`);
+        } else {
+          log('⚠️ Client ID SoundCloud introuvable dans les scripts du site.');
+          // On ne retentera pas à chaque recherche : seulement dans 10 minutes
+          lastClientIdFetch = Date.now() - CLIENT_ID_MAX_AGE_MS + CLIENT_ID_RETRY_AFTER_FAILURE_MS;
+        }
+      })
+      .catch((err) => {
+        log(`⚠️ Impossible de récupérer dynamiquement le client_id SoundCloud : ${err.message}`);
+        lastClientIdFetch = Date.now() - CLIENT_ID_MAX_AGE_MS + CLIENT_ID_RETRY_AFTER_FAILURE_MS;
+      })
+      .finally(() => { clientIdRefresh = null; });
+  }
+  await clientIdRefresh;
+
+  return soundCloudClientId || null; // aucun identifiant écrit en dur : sans client_id trouvé (ni SOUNDCLOUD_CLIENT_ID), SoundCloud est ignoré
+}
+
+/**
+ * Lance une requête SoundCloud ; si elle répond 401 (client_id refusé, ou autre code de `retryStatuses`), on récupère
+ * un client_id neuf et on réessaie une fois.
+ */
+async function withSoundCloudClientId(search, retryStatuses = [401]) {
+  const clientId = await getSoundCloudClientId();
+  if (!clientId) throw new Error('client_id SoundCloud indisponible (récupération automatique impossible ; SOUNDCLOUD_CLIENT_ID permet d\'en fournir un)');
+  try {
+    return await search(clientId);
+  } catch (err) {
+    if (!retryStatuses.includes(err.response?.status)) throw err;
+    const freshId = await getSoundCloudClientId(true);
+    if (!freshId || freshId === clientId) throw err;
+    return search(freshId);
+  }
+}
+
+// =============================================================================
+// MUSICBRAINZ
+// =============================================================================
+
+const creditName = (entity) => entity['artist-credit']?.[0]?.name || 'Artiste inconnu';
+const creditArtistId = (entity) => entity['artist-credit']?.[0]?.artist?.id || null;
+
+/** Recherche d'albums (releases) et/ou de morceaux (recordings) sur MusicBrainz. */
+async function searchMusicBrainz(query, type = 'all') {
+  const headers = config.MUSICBRAINZ_HEADERS;
+  const q = encodeURIComponent(query);
+  const tasks = [];
+
+  if (type === 'all' || type === 'album') {
+    tasks.push(orEmpty('MusicBrainz (Album)',
+      axios.get(`https://musicbrainz.org/ws/2/release/?query=${q}&fmt=json&limit=15`, { headers, timeout: 12000 })
+        .then((res) => (res.data.releases || []).map((rel) => ({
+          id: rel.id,
+          type: 'album',
+          source: 'musicbrainz',
+          title: rel.title || 'Album inconnu',
+          artist: creditName(rel),
+          featuring: searchResultFeaturing(rel, rel.title), // autres artistes crédités sur l'album
+          artistId: creditArtistId(rel),
+          year: yearOf(rel.date),
+          cover: getCachedCoverUrl(`${COVER_ART_ARCHIVE}/release/${rel.id}/front-500`),
+          preview: null
+        })))
+    ));
+  }
+
+  if (type === 'all' || type === 'track') {
+    tasks.push(orEmpty('MusicBrainz (Track)',
+      axios.get(`https://musicbrainz.org/ws/2/recording/?query=${q}&fmt=json&limit=15`, { headers, timeout: 5000 })
+        .then((res) => (res.data.recordings || []).map((rec) => {
+          const release = rec.releases?.[0];
+          return {
+            id: rec.id,
+            type: 'track',
+            source: 'musicbrainz',
+            title: rec.title || 'Titre inconnu',
+            artist: creditName(rec),
+            featuring: searchResultFeaturing(rec, rec.title),
+            artistId: creditArtistId(rec),
+            album: release ? release.title : 'Single / Inconnu',
+            year: yearOf(release?.date),
+            cover: release ? getCachedCoverUrl(`${COVER_ART_ARCHIVE}/release/${release.id}/front-500`) : null,
+            preview: null
+          };
+        }))
+    ));
+  }
+
+  return (await Promise.all(tasks)).flat();
+}
+
+// =============================================================================
+// SOUNDCLOUD : recherche
+// =============================================================================
+
+const soundCloudCover = (item) =>
+  item.artwork_url ? item.artwork_url.replace('-large', '-t500x500') : (item.user?.avatar_url || null);
+
+/**
+ * Artiste + titre d'une piste / playlist SoundCloud : le vrai nom d'artiste (« Artiste - Titre » dans le titre, ou renseigné par
+ * l'auteur), sans le nom de label / de sortie, plutôt que le nom du compte qui a posté (`artistIsAccount` = repli sur le compte).
+ */
+const soundCloudNames = (item) => {
+  const names = cleanSoundCloudNames(item);
+  return {
+    title: names.title || item.title || 'Titre inconnu',
+    artist: names.artist,
+    artistIsAccount: names.artistIsAccount,
+    searchText: names.searchText, // « Artiste Titre » nettoyé, pour la recherche Soulseek de repli
+    artistId: null // l'id SoundCloud n'existe pas chez Deezer/MusicBrainz : la vue artiste cherche par nom
+  };
+};
+
+/** Ajoute le jeton `track_authorization` (s'il existe) à l'adresse d'un flux. */
+const withTrackAuthorization = (url, token) =>
+  token ? `${url}${url.includes('?') ? '&' : '?'}track_authorization=${encodeURIComponent(token)}` : url;
+
+/** Morceaux SoundCloud (2 appels : recherche, puis détail pour obtenir les flux audio). */
+async function searchSoundCloudTracks(q, clientId, offset) {
+  const search = await axios.get('https://api-v2.soundcloud.com/search/tracks', {
+    params: { q, client_id: clientId, limit: 15, offset },
+    timeout: 5000
+  });
+
+  const trackIds = (search.data?.collection || []).map((item) => item.id).filter(Boolean);
+  if (trackIds.length === 0) return [];
+
+  const details = await axios.get('https://api-v2.soundcloud.com/tracks', {
+    params: { ids: trackIds.join(','), client_id: clientId },
+    timeout: 5000
+  });
+
+  return (details.data || []).map((item) => {
+    // On préfère le flux « progressive » (MP3 direct), puis « hls » simple. Les flux chiffrés
+    // (ctr-/cbc-encrypted-hls) sont inutilisables dans un navigateur : on les écarte.
+    const transcodings = item.media?.transcodings || [];
+    const byProtocol = (protocol) => transcodings.find((t) => t.format?.protocol === protocol);
+    const stream = byProtocol('progressive') || byProtocol('hls');
+
+    return {
+      id: `sc_${item.id}`,
+      type: 'track',
+      source: 'soundcloud',
+      ...soundCloudNames(item),
+      album: 'SoundCloud Single',
+      year: yearOf(item.created_at),
+      cover: getCachedCoverUrl(soundCloudCover(item)),
+      // track_authorization : jeton propre au titre, que SoundCloud exige pour résoudre le flux
+      preview: stream?.url ? `/api/soundcloud/preview?mediaUrl=${encodeURIComponent(withTrackAuthorization(stream.url, item.track_authorization))}` : null
+    };
+  });
+}
+
+/** Playlists SoundCloud (présentées comme des « albums »). */
+async function searchSoundCloudSets(q, clientId, offset) {
+  const res = await axios.get('https://api-v2.soundcloud.com/search/playlists', {
+    params: { q, client_id: clientId, limit: 15, offset },
+    timeout: 5000
+  });
+
+  return (res.data?.collection || []).map((item) => ({
+    id: `sc_set_${item.id}`,
+    type: 'album',
+    source: 'soundcloud',
+    ...soundCloudNames({ ...item, title: item.title || 'Playlist inconnue' }),
+    year: yearOf(item.created_at),
+    cover: getCachedCoverUrl(soundCloudCover(item)),
+    preview: null
+  }));
+}
+
+// =============================================================================
+// DEEZER : recherche
+// =============================================================================
+
+const deezerArtist = (item) => ({
+  artist: item.artist ? item.artist.name : 'Artiste inconnu',
+  artistId: item.artist ? String(item.artist.id) : null
+});
+
+async function searchDeezerTracks(q, offset) {
+  const res = await axios.get('https://api.deezer.com/search/track', {
+    params: { q, limit: 15, index: offset },
+    timeout: 4000
+  });
+
+  const tracks = (res.data?.data || []).map((item) => ({
+    id: String(item.id),
+    type: 'track',
+    source: 'deezer',
+    title: item.title || 'Titre inconnu',
+    ...deezerArtist(item),
+    album: item.album ? item.album.title : 'Single / Inconnu',
+    year: null,
+    cover: getCachedCoverUrl(pickCover(item.album)),
+    preview: proxyPreviewUrl(item.preview)
+  }));
+
+  // La recherche Deezer ne donne que l'artiste principal : les invités s'obtiennent titre par titre
+  await Promise.all(tracks.map(async (track) => { track.featuring = await deezerFeaturingOf(track.id, track.title); }));
+  return tracks;
+}
+
+// Invités des titres Deezer déjà consultés (id -> texte ou null) : évite de redemander les mêmes titres à chaque recherche
+const featuringCache = new Map();
+const FEATURING_CACHE_MAX = 3000;
+
+/** « feat. X » d'un titre Deezer, ou null (aussi en cas d'erreur : l'affichage reste possible sans). */
+async function deezerFeaturingOf(trackId, title) {
+  if (featuringCache.has(trackId)) return featuringCache.get(trackId);
+  try {
+    const { data } = await axios.get(`https://api.deezer.com/track/${trackId}`, { timeout: 2500 });
+    if (data?.error) return null;
+    const featuring = deezerTrackFeaturing(data, data.artist?.name, title);
+    if (featuringCache.size >= FEATURING_CACHE_MAX) featuringCache.delete(featuringCache.keys().next().value);
+    featuringCache.set(trackId, featuring);
+    return featuring;
+  } catch (err) {
+    return null; // on ne mémorise pas un échec : le titre sera redemandé la prochaine fois
+  }
+}
+
+async function searchDeezerAlbums(q, offset) {
+  const res = await axios.get('https://api.deezer.com/search/album', {
+    params: { q, limit: 10, index: offset },
+    timeout: 4000
+  });
+
+  return (res.data?.data || []).map((item) => ({
+    id: String(item.id),
+    type: 'album',
+    source: 'deezer',
+    title: item.title || 'Album inconnu',
+    ...deezerArtist(item),
+    year: null,
+    cover: getCachedCoverUrl(pickCover(item)),
+    preview: null
+  }));
+}
+
+// =============================================================================
+// RECHERCHE UNIFIÉE
+// =============================================================================
+
+/**
+ * Score de pertinence d'un résultat par rapport à la recherche de l'utilisateur
+ * (plus il est haut, mieux le résultat est classé).
+ */
+function calculateScore(item, query) {
+  const cleanQuery = safeCleanTitle(query);
+  if (!cleanQuery) return 0;
+
+  const cleanArtist = safeCleanTitle(item.artist || '');
+  const cleanTarget = safeCleanTitle(`${cleanArtist} ${safeCleanTitle(item.title || item.album || '')}`);
+  if (!cleanTarget) return 0;
+
+  let score = 0;
+
+  // 1. Correspondance avec l'artiste
+  if (cleanArtist === cleanQuery) score += 40000;
+  else if (cleanArtist.startsWith(cleanQuery)) score += 20000;
+  else if (cleanArtist && cleanQuery.includes(cleanArtist)) score += 10000;
+
+  // 2. Correspondance globale « artiste + titre »
+  if (cleanTarget === cleanQuery) score += 30000;
+
+  const queryWords = cleanQuery.split(/\s+/).filter((w) => w.length > 1);
+  if (queryWords.length > 0 && queryWords.every((word) => cleanTarget.includes(word))) {
+    score += 15000;
+  }
+
+  // 3. Similarité floue, puis pénalité si la longueur est très différente
+  score += fuzzball.token_set_ratio(cleanQuery, cleanTarget) * 100;
+  score -= Math.abs(cleanTarget.length - cleanQuery.length) * 5;
+
+  return score;
+}
+
+/**
+ * Regroupe les résultats identiques venant de plusieurs sources (même type,
+ * même artiste, même titre) en un seul, puis les trie par pertinence.
+ */
+function mergeAndRank(rawResults, query) {
+  const queries = Array.isArray(query) ? query : [query]; // le score retient la meilleure des requêtes (saisie ou version nettoyée)
+  const groups = new Map();
+
+  for (const item of rawResults) {
+    const artistKey = safeCleanTitle(item.artist);
+    let titleKey = safeCleanTitle(item.title);
+
+    // Certains titres SoundCloud commencent par l'artiste (« Eminem - Soldier »)
+    if (artistKey && titleKey.startsWith(artistKey)) {
+      titleKey = titleKey.slice(artistKey.length).replace(/^[-_\s]+/, '').trim();
+    }
+
+    const key = `${item.type}_${artistKey}_${titleKey}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+
+  const merged = Array.from(groups.values()).map((group) => {
+    const fromSource = (name) => group.find((i) => i.source === name);
+    const deezer = fromSource('deezer');
+    const musicbrainz = fromSource('musicbrainz');
+    const soundcloud = fromSource('soundcloud');
+
+    // Métadonnées officielles (Deezer > MusicBrainz) de préférence à SoundCloud
+    const youtubemusic = fromSource('youtubemusic');
+    const bandcamp = fromSource('bandcamp');
+    const beatport = fromSource('beatport');
+    const main = deezer || musicbrainz || beatport || bandcamp || youtubemusic || group[0];
+
+    // Lien vers la fiche artiste
+    let artistRef = null;
+    if (deezer?.artistId) artistRef = { id: deezer.artistId, source: 'deezer' };
+    else if (musicbrainz?.artistId) artistRef = { id: musicbrainz.artistId, source: 'musicbrainz' };
+
+    let score = Math.max(...queries.map((candidate) => calculateScore(main, candidate)));
+    if (main.source === 'soundcloud' || main.isVideo) score *= 0.8; // sources au titre « sale »
+
+    return {
+      ...main,
+      preview: soundcloud?.preview || deezer?.preview || group.find((i) => i.preview)?.preview || null, // Beatport fournit aussi un extrait
+      // Version Deezer en secours si l'extrait SoundCloud ne se lit pas
+      previewFallback: soundcloud?.preview && deezer?.preview ? deezer.preview : null,
+      // Invités : ceux de la source retenue, sinon ceux de MusicBrainz (Deezer les met déjà dans le titre)
+      featuring: main.featuring || musicbrainz?.featuring || null,
+      artistRef,
+      _score: score
+    };
+  });
+
+  return merged.sort((a, b) => b._score - a._score);
+}
+
+/**
+ * Interroge les sources demandées en parallèle et renvoie les résultats BRUTS (non regroupés).
+ * `queries` : texte de recherche, avec si besoin une syntaxe propre à Deezer / MusicBrainz ({ text, deezer?, musicbrainz? }).
+ */
+async function collectRaw(queries, { type = 'all', offset = 0, sources } = {}) {
+  const q = typeof queries === 'string' ? { text: queries } : queries;
+  const index = parseInt(offset, 10) || 0;
+  const allowed = sources
+    ? sources.split(',').map((s) => s.trim().toLowerCase())
+    : DEFAULT_SOURCES;
+  const wantTracks = type === 'all' || type === 'track';
+  const wantAlbums = type === 'all' || type === 'album';
+
+  log(`🔍 Recherche unifiée pour : "${q.text}" (sources: ${allowed.join(', ')}, type: ${type})`);
+
+  const tasks = [];
+
+  if (allowed.includes('musicbrainz')) {
+    tasks.push(orEmpty('MusicBrainz', searchMusicBrainz(q.musicbrainz || q.text, type)));
+  }
+
+  if (allowed.includes('soundcloud')) {
+    if (wantTracks) tasks.push(orEmpty('SoundCloud (Track)', withSoundCloudClientId((id) => searchSoundCloudTracks(q.text, id, index))));
+    if (wantAlbums) tasks.push(orEmpty('SoundCloud (Sets)', withSoundCloudClientId((id) => searchSoundCloudSets(q.text, id, index))));
+  }
+
+  // YouTube Music : morceaux (+ vidéos si activées dans les Réglages), première page seulement (voir youtubeMusic.js)
+  if (allowed.includes('youtubemusic') && wantTracks) {
+    tasks.push(orEmpty('YouTube Music', searchYouTubeMusic(q.text, index, settings.getYoutubeSettings())));
+  }
+
+  // Bandcamp et Beatport : pas d'API, pages du site lues (voir bandcamp.js / beatport.js) ; désactivables dans les Réglages
+  const searchSources = settings.getSearchSources();
+  if (allowed.includes('bandcamp') && searchSources.bandcamp && wantTracks) tasks.push(orEmpty('Bandcamp', searchBandcamp(q.text, index)));
+  if (allowed.includes('beatport') && searchSources.beatport && wantTracks) tasks.push(orEmpty('Beatport', searchBeatport(q.text, index)));
+
+  if (allowed.includes('deezer')) {
+    if (wantTracks) tasks.push(orEmpty('Deezer (Track)', searchDeezerTracks(q.deezer || q.text, index)));
+    if (wantAlbums) tasks.push(orEmpty('Deezer (Album)', searchDeezerAlbums(q.deezer || q.text, index)));
+  }
+
+  return (await Promise.all(tasks)).flat().filter(Boolean);
+}
+
+/** Recherche unifiée simple : toutes les sources demandées, résultats regroupés et triés. */
+async function searchAllSources(q, options = {}) {
+  return mergeAndRank(await collectRaw(q, options), q);
+}
+
+/**
+ * Indice artiste / titre tiré des fiches SoundCloud : la première dont l'artiste (réel, pas le nom du compte) et le titre
+ * sont chacun entièrement retrouvés dans le texte tapé. Sert quand rien n'est trouvé chez Deezer / MusicBrainz
+ * (ex. « Muster Men London & tina » -> « London & Tina » / « Muster Men »).
+ */
+function hintFromSoundCloud(q, raw) {
+  const words = new Set(norm(q).split(' ').filter(Boolean));
+  const inQuery = (text) => {
+    const parts = norm(text).split(' ').filter(Boolean);
+    return parts.length > 0 && parts.every((word) => words.has(word));
+  };
+  const item = raw.find((r) => r.source === 'soundcloud' && r.type === 'track' && !r.artistIsAccount
+    && r.artist && r.title && inQuery(r.artist) && inQuery(r.title));
+  return item ? { artist: item.artist, title: item.title } : {};
+}
+
+/**
+ * Recherche unifiée « intelligente » : si Deezer / MusicBrainz ne donnent RIEN pour le texte saisi (typiquement quand la saisie est
+ * sale : « Muster Men London & tina », « Artiste - Titre (Official Video) »…) alors que SoundCloud répond, on relance
+ * automatiquement ces deux sources sur des versions nettoyées du texte (voir catalogVariants), en s'arrêtant à la première qui
+ * donne des résultats. Leurs fiches (noms officiels) sont alors regroupées avec celles de SoundCloud.
+ *
+ * `hint` = { artist, title } quand on les connaît déjà (lien analysé par le site ou par le bot).
+ * @returns {Promise<{results: object[], info: null | {original: string, used: string, why: string}}>}
+ *   `info` est renseigné seulement quand une version nettoyée a été utilisée : l'interface le signale à l'utilisateur.
+ */
+async function smartSearch(q, { type = 'all', offset = 0, sources, hint = {} } = {}) {
+  const raw = await collectRaw(q, { type, offset, sources });
+
+  const allowed = sources ? sources.split(',').map((s) => s.trim().toLowerCase()) : DEFAULT_SOURCES;
+  const official = allowed.filter((name) => name !== 'soundcloud');
+  const firstPage = (parseInt(offset, 10) || 0) === 0;
+  let info = null;
+
+  // « Rien chez Deezer / MusicBrainz » (YouTube Music et SoundCloud ne comptent pas : leurs noms sont moins fiables)
+  const curated = allowed.filter((name) => name === 'deezer' || name === 'musicbrainz');
+  if (firstPage && curated.length > 0 && !raw.some((item) => item.source === 'deezer' || item.source === 'musicbrainz')) {
+    const effectiveHint = hint.artist && hint.title ? hint : hintFromSoundCloud(q, raw);
+    for (const variant of catalogVariants(q, effectiveHint)) {
+      const extra = await collectRaw(variant, { type, offset: 0, sources: official.join(',') });
+      if (extra.length > 0) {
+        raw.push(...extra);
+        // Même texte que la saisie (seule la syntaxe de recherche change) : rien à signaler à l'utilisateur
+        const same = String(variant.text).trim().toLowerCase() === String(q).trim().toLowerCase();
+        info = same ? null : { original: q, used: variant.text, why: variant.why };
+        log(`🔁 Aucun résultat Deezer / MusicBrainz pour "${q}" : relancé sur "${variant.text}" (${variant.why}) → ${extra.length} résultat(s).`);
+        break;
+      }
+    }
+  }
+
+  return { results: mergeAndRank(raw, info ? [q, info.used] : [q]), info };
+}
+
+// =============================================================================
+// DÉTAIL D'UN ALBUM
+// =============================================================================
+
+const getMusicBrainzRelease = (releaseId) => axios.get(
+  `https://musicbrainz.org/ws/2/release/${releaseId}?inc=recordings+artist-credits&fmt=json`,
+  { headers: config.MUSICBRAINZ_HEADERS }
+);
+
+/** Choisit l'édition à afficher pour un release-group : officielle de préférence, la plus ancienne. */
+async function pickReleaseOfGroup(groupId) {
+  const { data } = await axios.get(
+    `https://musicbrainz.org/ws/2/release-group/${groupId}?inc=releases&fmt=json`,
+    { headers: config.MUSICBRAINZ_HEADERS }
+  );
+  const releases = [...(data.releases || [])].sort((a, b) =>
+    (b.status === 'Official') - (a.status === 'Official') ||
+    (a.date || '9999').localeCompare(b.date || '9999'));
+  if (!releases.length) throw new Error('Aucune édition trouvée pour cet album MusicBrainz');
+  return releases[0].id;
+}
+
+/**
+ * Détails d'un album et de ses pistes.
+ * Un id numérique vient de Deezer, un UUID de MusicBrainz.
+ */
+async function fetchAlbumDetails(id) {
+  if (/^\d+$/.test(id)) {
+    const { data } = await axios.get(`https://api.deezer.com/album/${id}`);
+    if (data.error) throw new Error('Album introuvable sur Deezer');
+
+    return {
+      id: String(id),
+      title: data.title,
+      artist: data.artist?.name || 'Artiste inconnu',
+      artistId: data.artist?.id ? String(data.artist.id) : null,
+      year: data.release_date ? data.release_date.split('-')[0] : 'N/A',
+      cover: getCachedCoverUrl(pickCover(data)),
+      tracks: data.tracks?.data?.map((t, idx) => ({
+        index: idx + 1,
+        title: t.title,
+        featuring: deezerTrackFeaturing(t, data.artist?.name, t.title),
+        duration: t.duration,
+        preview: proxyPreviewUrl(t.preview)
+      })) || []
+    };
+  }
+
+  // L'id peut être celui d'une « release » (édition précise) ou d'un « release-group » (l'album en général,
+  // c'est ce que renvoie la discographie d'un artiste) : on essaie l'un puis l'autre.
+  let releaseId = id;
+  let coverPath = `release/${id}`;
+  let data;
+  try {
+    ({ data } = await getMusicBrainzRelease(id));
+  } catch (err) {
+    if (![400, 404].includes(err.response?.status)) throw err;
+    releaseId = await pickReleaseOfGroup(id);
+    coverPath = `release-group/${id}`;
+    ({ data } = await getMusicBrainzRelease(releaseId));
+  }
+
+  return {
+    id: data.id,
+    title: data.title,
+    artist: creditName(data),
+    artistId: creditArtistId(data),
+    year: data.date ? data.date.split('-')[0] : 'N/A',
+    cover: getCachedCoverUrl(`${COVER_ART_ARCHIVE}/${coverPath}/front-500`),
+    tracks: data.media?.[0]?.tracks?.map((t, idx) => ({
+      index: t.position || idx + 1,
+      title: t.title,
+      featuring: releaseTrackFeaturing(t, creditNames(data), t.title), // artistes de la piste qui ne sont pas ceux de l'album
+      duration: t.length ? Math.round(t.length / 1000) : null,
+      preview: null
+    })) || []
+  };
+}
+
+// =============================================================================
+// FICHE ARTISTE
+// =============================================================================
+
+/**
+ * Fiche d'un artiste (infos, titres populaires, albums).
+ * @returns {Promise<object|null>} null si l'artiste n'existe pas chez Deezer.
+ */
+async function getArtistProfile(id) {
+  // --- MusicBrainz : pas de photo ni de top titres, uniquement la discographie ---
+  if (isUuid(id)) {
+    const { data: artist } = await axios.get(
+      `https://musicbrainz.org/ws/2/artist/${id}?inc=release-groups&fmt=json`,
+      { headers: config.MUSICBRAINZ_HEADERS }
+    );
+
+    const albums = (artist['release-groups'] || [])
+      .filter((rg) => !rg['primary-type'] || ['Album', 'EP'].includes(rg['primary-type']))
+      .map((rg) => ({
+        id: rg.id,
+        mbid: rg.id,
+        title: rg.title,
+        cover: `${COVER_ART_ARCHIVE}/release-group/${rg.id}/front-250`,
+        release_date: rg['first-release-date'] || ''
+      }));
+
+    return {
+      provider: 'musicbrainz',
+      artist: {
+        id: artist.id,
+        mbid: artist.id,
+        name: artist.name,
+        picture: '/assets/placeholder.svg',
+        nb_album: albums.length
+      },
+      topTracks: [],
+      albums
+    };
+  }
+
+  // --- Deezer ---
+  const { data: artist } = await axios.get(`https://api.deezer.com/artist/${id}`);
+  if (artist.error) return null;
+
+  const [albumsRes, topRes] = await Promise.allSettled([
+    axios.get(`https://api.deezer.com/artist/${id}/albums`),
+    axios.get(`https://api.deezer.com/artist/${id}/top?limit=10`)
+  ]);
+  const albums = albumsRes.status === 'fulfilled' ? (albumsRes.value.data?.data || []) : [];
+  const topTracks = topRes.status === 'fulfilled' ? (topRes.value.data?.data || []) : [];
+
+  return {
+    provider: 'deezer',
+    artist: {
+      id: artist.id,
+      name: artist.name,
+      picture: getCachedCoverUrl(artist.picture_xl || artist.picture_big),
+      nb_album: artist.nb_album,
+      nb_fan: artist.nb_fan
+    },
+    topTracks: topTracks.map((track) => ({
+      id: track.id,
+      title: track.title,
+      featuring: deezerTrackFeaturing(track, artist.name, track.title),
+      duration: track.duration,
+      preview: proxyPreviewUrl(track.preview),
+      albumTitle: track.album ? track.album.title : '',
+      cover: track.album ? getCachedCoverUrl(pickCover(track.album, ['cover_medium', 'cover_small'])) : null
+    })),
+    albums: albums.map((album) => ({
+      id: album.id,
+      title: album.title,
+      cover: getCachedCoverUrl(pickCover(album)),
+      release_date: album.release_date
+    }))
+  };
+}
+
+/** Minuscules, sans accents ni ponctuation : pour comparer deux noms d'artiste. */
+const normalizeName = (name) => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * Retrouve l'artiste Deezer correspondant à un nom (cartes SoundCloud, qui n'ont pas d'id utilisable).
+ * 1. Si le titre du morceau est connu : l'artiste du résultat Deezer « artiste + titre » portant le même nom.
+ * 2. Sinon : parmi les artistes au nom identique, le plus suivi (évite les homonymes confidentiels).
+ * 3. À défaut : le premier résultat de la recherche.
+ */
+async function findDeezerArtistId(name, title) {
+  const wanted = normalizeName(name);
+
+  if (title) {
+    try {
+      const { data } = await axios.get('https://api.deezer.com/search', {
+        params: { q: `artist:"${name}" track:"${title}"`, limit: 5 }, timeout: 5000
+      });
+      const match = (data?.data || []).find((t) => normalizeName(t.artist?.name) === wanted);
+      if (match) return String(match.artist.id);
+    } catch (err) { /* on retombe sur la recherche par nom */ }
+  }
+
+  const { data } = await axios.get('https://api.deezer.com/search/artist', { params: { q: name, limit: 10 }, timeout: 5000 });
+  const artists = data?.data || [];
+  const exact = artists.filter((a) => normalizeName(a.name) === wanted).sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0));
+  const found = exact[0] || artists[0];
+  return found ? String(found.id) : null;
+}
+
+/** Fiche d'un artiste trouvé par son nom (et, si possible, un de ses titres pour lever les homonymes). */
+async function getArtistProfileByName(name, title) {
+  const id = await findDeezerArtistId(name, title);
+  return id ? getArtistProfile(id) : null;
+}
+
+module.exports = {
+  smartSearch,
+  getSoundCloudClientId,
+  withSoundCloudClientId,
+  getArtistProfileByName,
+  searchAllSources,
+  fetchAlbumDetails,
+  getArtistProfile
+};

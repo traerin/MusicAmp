@@ -1,0 +1,33 @@
+# Copie ce fichier en beets-config.yaml (même dossier). « directory » doit être identique à MUSIC_DIR.
+directory: /NAS/Musique
+library: /app/beets.db
+
+import:
+  move: yes
+  copy: no
+  write: yes
+  autotag: yes
+  timid: no
+  quiet: yes
+  resume: yes
+  incremental: no
+  quiet_fallback: asis
+  none_rec_action: asis
+  duplicate_action: skip
+  log: /app/beets.log
+
+plugins: fetchart embedart scrub
+
+fetchart:
+  auto: yes
+  minwidth: 500
+  sources: filesystem coverart albumart
+
+embedart:
+  auto: yes
+
+# Les formats qui commencent par % doivent être entre apostrophes
+paths:
+  default: '%if{$albumartist,$albumartist,$artist}/$album%if{$year, ($year)}/$track - $title'
+  singleton: 'Non-Album/$artist - $title'
+  comp: 'Compilations/$album%if{$year, ($year)}/$track - $title'

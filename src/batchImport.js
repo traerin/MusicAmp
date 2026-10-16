@@ -1,0 +1,388 @@
+/**
+ * Import par lot : une liste de recherches (texte ou lien), lancées l'une après l'autre.
+ *
+ * Chaque ligne suit le même chemin qu'une demande faite depuis la page d'accueil :
+ *   recherche Soulseek -> sélection (recherche + replis) -> téléchargement.
+ * Rien trouvé : la demande va dans « Échecs » (réessayée plus tard selon les réglages), comme pour toute recherche.
+ *
+ * - Une seule ligne à la fois (pour ne pas saturer slskd) ; la file continue même si la page est fermée.
+ * - La file est enregistrée (data/batch-import.json) : un redémarrage de l'application la reprend où elle en était.
+ * - Soulseek déconnecté : la file attend la reconnexion (aucune ligne n'est perdue).
+ *
+ * États d'une ligne : pending (en attente) · working (en cours) · started (téléchargement lancé) ·
+ *                     failed (aucune source : dans « Échecs ») · error (erreur) · cancelled (annulée).
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { log } = require('./logger');
+const { HttpError, sleep, plainSearchText } = require('./helpers');
+
+const BATCH_FILE = process.env.BATCH_FILE || path.join(__dirname, '..', 'data', 'batch-import.json');
+const MAX_ITEMS_PER_IMPORT = 1000;
+const MAX_ITEMS_TOTAL = 3000;
+const MAX_TEXT = 200;
+const MAX_URL = 500;
+const QUALITIES = ['greater', 'exact', 'lower'];
+const MODES = ['track', 'album'];
+const PAUSE_BETWEEN_ITEMS_MS = 500;
+const OFFLINE_CHECK_MS = 30 * 1000;
+const FINISHED = new Set(['started', 'failed', 'error', 'cancelled']);
+
+let items = load();
+let running = false;
+let stopRequested = false;
+
+// -----------------------------------------------------------------------------
+// Enregistrement
+// -----------------------------------------------------------------------------
+
+function load() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(BATCH_FILE, 'utf8'));
+    // une ligne « en cours » au moment d'un arrêt n'a pas abouti : elle repart en attente
+    return Array.isArray(parsed)
+      ? parsed.filter((i) => i && typeof i.id === 'string').map((i) => (i.status === 'working' ? { ...i, status: 'pending', message: '' } : i))
+      : [];
+  } catch (err) {
+    if (err.code !== 'ENOENT') log(`⚠️ Import par lot ignoré : ${BATCH_FILE} illisible (${err.message}).`);
+    return [];
+  }
+}
+
+function persist() {
+  try {
+    fs.mkdirSync(path.dirname(BATCH_FILE), { recursive: true });
+    const tmp = `${BATCH_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(items, null, 2));
+    fs.renameSync(tmp, BATCH_FILE); // écriture atomique
+  } catch (err) {
+    log(`⚠️ Import par lot : enregistrement impossible (${err.message})`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Validation des lignes reçues
+// -----------------------------------------------------------------------------
+
+const clean = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+function isHttpUrl(text) {
+  try {
+    const u = new URL(text);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Texte affiché pour une ligne. */
+function labelOf(item) {
+  if (item.kind === 'url') return item.url;
+  if (item.artist && (item.title || item.album)) return `${item.artist} – ${item.mode === 'album' ? (item.album || item.title) : (item.title || item.album)}`;
+  return item.text;
+}
+
+/** Identité d'une ligne (pour ne pas la mettre deux fois en attente). */
+const keyOf = (item) => [item.kind, item.mode, item.qualityMode, (item.kind === 'url' ? item.url : labelOf(item)).toLowerCase(), item.kind === 'pick' ? (item.pick.id || '') : ''].join('|');
+
+/** Résultat de recherche choisi (carte) : champs nettoyés, ou null s'il est inutilisable. */
+function normalizePick(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = MODES.includes(raw.type) ? raw.type : null;
+  const title = clean(raw.title, MAX_TEXT);
+  if (!type || !title) return null;
+  const rawId = typeof raw.id === 'string' || typeof raw.id === 'number' ? String(raw.id).slice(0, 120) : '';
+  const cover = clean(raw.cover, MAX_URL);
+  const year = Number.isFinite(Number(raw.year)) && Number(raw.year) > 0 ? Number(raw.year) : null;
+  return {
+    type, title,
+    artist: clean(raw.artist, MAX_TEXT),
+    album: clean(raw.album, MAX_TEXT),
+    id: rawId || null,
+    year,
+    cover: /^(https?:\/\/|\/)/.test(cover) ? cover : '',
+    scOnly: raw.scOnly === true,
+    fallbackQueries: (Array.isArray(raw.fallbackQueries) ? raw.fallbackQueries : []).map((t) => clean(t, MAX_TEXT)).filter(Boolean).slice(0, 3)
+  };
+}
+
+/**
+ * Normalise une ligne reçue du navigateur ; renvoie null si elle est inutilisable.
+ * Forme attendue : { url } ou { text } ou { artist, title|album } (+ mode, qualityMode facultatifs).
+ */
+function normalizeItem(raw, defaults) {
+  if (!raw || typeof raw !== 'object') return null;
+  const mode = MODES.includes(raw.mode) ? raw.mode : defaults.mode;
+  const qualityMode = QUALITIES.includes(raw.qualityMode) ? raw.qualityMode : defaults.qualityMode;
+  const url = clean(raw.url, MAX_URL);
+  const artist = clean(raw.artist, MAX_TEXT);
+  const title = clean(raw.title, MAX_TEXT);
+  const album = clean(raw.album, MAX_TEXT);
+  const text = clean(raw.text, MAX_TEXT);
+
+  let item;
+  const pick = normalizePick(raw.pick);
+  if (pick) {
+    // Résultat choisi par l'utilisateur dans les propositions : même demande qu'une carte de la page d'accueil
+    return {
+      id: crypto.randomBytes(6).toString('hex'), kind: 'pick', pick,
+      artist: pick.artist, title: pick.type === 'album' ? '' : pick.title, album: pick.type === 'album' ? (pick.album || pick.title) : pick.album,
+      mode: pick.type, qualityMode, status: 'pending', message: '', createdAt: Date.now()
+    };
+  }
+  if (url) {
+    if (!isHttpUrl(url)) return null;
+    item = { kind: 'url', url };
+  } else if (artist && (title || album)) {
+    item = { kind: 'text', artist, title, album };
+  } else if (text) {
+    item = isHttpUrl(text) ? { kind: 'url', url: text } : { kind: 'text', text };
+  } else {
+    return null;
+  }
+  return { id: crypto.randomBytes(6).toString('hex'), ...item, mode, qualityMode, status: 'pending', message: '', createdAt: Date.now() };
+}
+
+// -----------------------------------------------------------------------------
+// Une ligne : recherche + sélection + téléchargement
+// -----------------------------------------------------------------------------
+
+function loadDownloader() {
+  return require('./downloader'); // chargé à la demande : évite une dépendance circulaire au démarrage
+}
+
+/**
+ * Prépare la demande d'une ligne : texte de recherche + métadonnées, au même format que les cartes de la page d'accueil.
+ * Un lien est d'abord résolu (artiste, titre) ; en mode album, un lien ou un texte libre sont cherchés par mots (rawAlbum).
+ */
+async function buildRequest(item) {
+  let artist = item.artist || '';
+  let title = item.title || '';
+  let album = item.album || '';
+  let cover = '';
+  let id = null;
+  let year = null;
+  let fromUrl = false;
+
+  if (item.kind === 'pick') {
+    const p = item.pick;
+    const query = [p.artist, p.title].filter(Boolean).join(' ').trim();
+    if (!query) throw new HttpError(400, 'Ligne vide.');
+    return {
+      query,
+      mode: p.type,
+      meta: {
+        id: p.id, title: p.title, artist: p.artist, album: p.album || (p.type === 'album' ? p.title : ''), year: p.year,
+        cover: p.cover || '/assets/placeholder.svg', scOnly: p.scOnly, fallbackQueries: p.fallbackQueries
+      }
+    };
+  }
+
+  if (item.kind === 'url') {
+    const { resolveMetadata } = require('./metadata');
+    const meta = await resolveMetadata({ url: item.url });
+    artist = meta.artist || '';
+    title = meta.title || '';
+    album = meta.album || '';
+    cover = meta.cover || '';
+    id = meta.id || null;
+    year = meta.year || null;
+    fromUrl = true;
+    if (!title && !album) throw new HttpError(400, 'Aucun titre lisible sur ce lien.');
+  }
+
+  const isAlbum = item.mode === 'album';
+  const name = isAlbum ? (album || title) : title;
+
+  // Texte libre : cherché par mots, comme la carte « Chercher sur Soulseek »
+  if (item.kind === 'text' && !artist) {
+    return { query: item.text, mode: item.mode, meta: { id: null, title: '', artist: '', album: '', year: null, cover: '', scOnly: true, fallbackQueries: [], ...(isAlbum ? { rawAlbum: true } : {}) } };
+  }
+
+  const query = [artist, name].filter(Boolean).join(' ').trim();
+  if (!query) throw new HttpError(400, 'Ligne vide.');
+
+  // Album sans liste officielle de pistes (lien, ou artiste + album saisis) : recherche par mots du dossier
+  if (isAlbum) {
+    return { query, mode: 'album', meta: { id: null, title: '', artist: '', album: '', year: null, cover: '', scOnly: true, fallbackQueries: [], rawAlbum: true } };
+  }
+  return {
+    query,
+    mode: 'track',
+    meta: { id: fromUrl ? id : null, title, artist, album, year, cover: cover || '/assets/placeholder.svg', fallbackQueries: [] }
+  };
+}
+
+async function processItem(item) {
+  const downloader = loadDownloader();
+  const request = await buildRequest(item);
+  item.resolvedQuery = request.query;
+
+  const { data: search } = await downloader.slskdApi.post('/api/v0/searches', { searchText: plainSearchText(request.query) });
+  log(`📥 Import par lot : « ${request.query} » (${request.mode}, ${item.qualityMode})`);
+  const result = await downloader.autoDownloadWithFallback(String(search.id), {
+    mode: request.mode,
+    qualityMode: item.qualityMode,
+    meta: request.meta,
+    officialTracks: []
+  });
+
+  if (result.success) {
+    item.status = 'started';
+    item.message = result.message || 'Téléchargement lancé.';
+  } else if (result.failureId) {
+    item.status = 'failed';
+    item.message = result.message || 'Aucune source trouvée : ajoutée à « Échecs ».';
+  } else {
+    item.status = 'error';
+    item.message = result.message || 'Erreur pendant la recherche.';
+  }
+}
+
+/** Attend que Soulseek soit connecté (la file ne perd aucune ligne). Renvoie false si l'arrêt est demandé. */
+async function waitForSoulseek() {
+  const downloader = loadDownloader();
+  for (;;) {
+    if (stopRequested) return false;
+    try {
+      if (downloader.isSoulseekOnline(await downloader.getSoulseekState())) return true;
+    } catch (e) { /* état illisible : on réessaie */ }
+    log('⏸️ Import par lot en pause : Soulseek n\'est pas connecté.');
+    await sleep(OFFLINE_CHECK_MS);
+  }
+}
+
+async function runQueue() {
+  if (running) return;
+  running = true;
+  stopRequested = false;
+  try {
+    for (;;) {
+      const item = items.find((i) => i.status === 'pending');
+      if (!item || stopRequested) break;
+      if (!(await waitForSoulseek())) break;
+
+      item.status = 'working';
+      item.message = '';
+      persist();
+      try {
+        await processItem(item);
+      } catch (err) {
+        item.status = 'error';
+        item.message = err.response?.data?.message || err.message || 'Erreur inconnue';
+        log(`⚠️ Import par lot : « ${labelOf(item)} » : ${item.message}`);
+      }
+      if (item.status === 'working') item.status = 'error'; // garde-fou : jamais d'état bloqué
+      item.finishedAt = Date.now();
+      persist();
+      await sleep(PAUSE_BETWEEN_ITEMS_MS);
+    }
+  } finally {
+    running = false;
+    const counts = summary();
+    if (counts.pending === 0) log(`✅ Import par lot terminé : ${counts.started} lancé(s), ${counts.failed} sans source (dans « Échecs »), ${counts.error} erreur(s).`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// API du module
+// -----------------------------------------------------------------------------
+
+/**
+ * Ajoute des lignes à la file et démarre le traitement.
+ * @returns {{added: number, skipped: number, invalid: number}}
+ */
+function enqueue(rawItems, { mode = 'track', qualityMode = 'greater' } = {}) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) throw new HttpError(400, 'Aucune ligne à importer.');
+  if (rawItems.length > MAX_ITEMS_PER_IMPORT) throw new HttpError(400, `Trop de lignes (${MAX_ITEMS_PER_IMPORT} au maximum par import).`);
+  const defaults = {
+    mode: MODES.includes(mode) ? mode : 'track',
+    qualityMode: QUALITIES.includes(qualityMode) ? qualityMode : 'greater'
+  };
+  if (items.length >= MAX_ITEMS_TOTAL) throw new HttpError(409, 'File pleine : vide d\'abord les lignes terminées.');
+
+  const waiting = new Set(items.filter((i) => i.status === 'pending' || i.status === 'working').map(keyOf));
+  let added = 0;
+  let skipped = 0;
+  let invalid = 0;
+  for (const raw of rawItems) {
+    const item = normalizeItem(raw, defaults);
+    if (!item) { invalid++; continue; }
+    const key = keyOf(item);
+    if (waiting.has(key)) { skipped++; continue; } // déjà en attente
+    waiting.add(key);
+    items.push(item);
+    added++;
+  }
+  if (added > 0) {
+    persist();
+    log(`📥 Import par lot : ${added} ligne(s) ajoutée(s) à la file${skipped ? `, ${skipped} déjà en attente` : ''}${invalid ? `, ${invalid} invalide(s)` : ''}.`);
+    runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+  }
+  return { added, skipped, invalid };
+}
+
+function summary() {
+  const counts = { pending: 0, working: 0, started: 0, failed: 0, error: 0, cancelled: 0 };
+  for (const i of items) counts[i.status] = (counts[i.status] || 0) + 1;
+  return counts;
+}
+
+function state() {
+  return {
+    running,
+    counts: summary(),
+    items: items.map((i) => ({
+      id: i.id,
+      label: labelOf(i),
+      kind: i.kind,
+      mode: i.mode,
+      qualityMode: i.qualityMode,
+      status: i.status,
+      message: i.message || '',
+      query: i.resolvedQuery || ''
+    }))
+  };
+}
+
+/** Annule les lignes pas encore traitées (celle en cours se termine). */
+function cancelPending() {
+  let n = 0;
+  for (const i of items) {
+    if (i.status === 'pending') { i.status = 'cancelled'; i.message = 'Annulée.'; n++; }
+  }
+  if (n) persist();
+  return n;
+}
+
+/** Retire de la liste les lignes terminées (lancées, sans source, en erreur, annulées). */
+function clearFinished() {
+  const before = items.length;
+  items = items.filter((i) => !FINISHED.has(i.status));
+  if (items.length !== before) persist();
+  return before - items.length;
+}
+
+/** Remet en attente les lignes en erreur (ou sans source) et relance le traitement. */
+function retryErrors() {
+  let n = 0;
+  for (const i of items) {
+    if (i.status === 'error') { i.status = 'pending'; i.message = ''; n++; }
+  }
+  if (n) {
+    persist();
+    runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+  }
+  return n;
+}
+
+/** Au démarrage : reprend la file si des lignes attendaient. */
+function resume() {
+  if (items.some((i) => i.status === 'pending')) {
+    log(`📥 Import par lot : reprise de la file (${summary().pending} ligne(s) en attente).`);
+    runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+  }
+}
+
+module.exports = { enqueue, state, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest } };

@@ -1,0 +1,185 @@
+/*
+ * Notifications de téléchargement (toasts) : voir js/download-toast.js.
+ * Structure : bouton flottant (#mobile-toast-toggle) + conteneur (#download-toasts-container)
+ * qui empile les .download-toast.
+ */
+
+/* --- Animations --- */
+@keyframes toastSmoothSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.toast-smooth-spinner {
+  animation: toastSmoothSpin 0.9s linear infinite !important;
+  transform-origin: center center;
+}
+
+/* --- Bouton flottant de bascule (Visible Desktop & Mobile) --- */
+#mobile-toast-toggle {
+  display: flex !important;
+  position: fixed;
+  bottom: 1rem;
+  left: 1rem;
+  width: 48px;
+  height: 48px;
+  background-color: rgb(var(--n-900));
+  border: 1px solid rgb(var(--n-700));
+  border-radius: 8px;
+  color: rgb(var(--fg));
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow);
+  z-index: 10000;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+#mobile-toast-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  background-color: rgb(var(--acc-600));
+  color: rgb(var(--onacc));
+  font-size: 11px;
+  font-weight: bold;
+  border-radius: 9999px;
+  width: 20px;
+  height: 20px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+}
+
+/* --- Conteneur principal (Aligné en bas à gauche au-dessus du bouton sur Desktop) --- */
+#download-toasts-container {
+  position: fixed;
+  bottom: 4.5rem; /* Placée juste au-dessus du bouton */
+  left: 1rem;
+  right: auto;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column-reverse; /* Empile du bas vers le haut */
+  gap: 12px;
+  max-width: 380px;
+  width: 100%;
+  pointer-events: none;
+}
+
+/* Masqué quand le panneau est replié (Desktop & Mobile) */
+#download-toasts-container.mobile-hidden {
+  display: none !important;
+}
+
+/* --- Responsive mobile pour le conteneur --- */
+@media (max-width: 768px) {
+  #download-toasts-container {
+    width: calc(100vw - 2rem) !important;
+    max-width: 360px !important;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+}
+
+/* --- Éléments Toasts --- */
+#download-toasts-container .download-toast {
+  position: relative !important;
+  top: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  pointer-events: auto;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  transition: all 0.3s ease;
+}
+
+.download-toast {
+  background: rgb(var(--n-900));
+  color: rgb(var(--fg));
+  border-radius: 8px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-shadow: var(--shadow);
+  border: 1px solid rgb(var(--n-700));
+}
+
+/* Bordures indicatives pour showToast */
+.download-toast.toast-success { border-left: 4px solid rgb(var(--green-500)); }
+.download-toast.toast-error { border-left: 4px solid rgb(var(--red-500)); }
+.download-toast.toast-warning { border-left: 4px solid rgb(var(--amber-500)); }
+.download-toast.toast-info { border-left: 4px solid rgb(var(--acc-600)); }
+
+.toast-progress-ring {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.toast-progress-ring svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Applique la rotation uniquement sur les cercles de progression */
+.toast-progress-ring svg:has(circle) {
+  transform: rotate(-90deg);
+}
+.toast-progress-ring circle {
+  fill: none;
+  stroke-width: 4;
+}
+
+.toast-progress-ring .bg {
+  stroke: rgb(var(--n-700));
+}
+
+.toast-progress-ring .progress {
+  stroke: rgb(var(--acc-600));
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.3s ease;
+}
+
+.toast-progress-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 10px;
+  font-weight: bold;
+}
+
+.toast-info {
+  flex-grow: 1;
+  overflow: hidden;
+}
+
+.toast-title {
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toast-sub {
+  font-size: 12px;
+  color: rgb(var(--n-400));
+  margin-top: 2px;
+}
+
+.toast-close {
+  background: none;
+  border: none;
+  color: rgb(var(--n-400));
+  font-size: 18px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.toast-close:hover {
+  color: rgb(var(--fg));
+}

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Music App : une loupe dont la lentille est un vinyle">
+  <!--
+    Logo : une loupe dont la lentille est un vinyle (le bord du disque fait la monture).
+    Utilisé comme icône d'onglet. Thème sombre par défaut ; le thème clair de l'appareil change l'encre.
+  -->
+  <style>
+    .ink    { stroke: #f7f7f8; }
+    .disc   { fill: #26282b; }
+    .groove { stroke: #5b6066; }
+    .hole   { fill: #26282b; }
+    @media (prefers-color-scheme: light) {
+      .ink    { stroke: #17181a; }
+      .disc   { fill: #2a2c2f; }
+      .groove { stroke: #565b61; }
+      .hole   { fill: #2a2c2f; }
+    }
+  </style>
+  <!-- Poignée de la loupe -->
+  <line class="ink" x1="41.5" y1="41.5" x2="57" y2="57" stroke-width="7" stroke-linecap="round"/>
+  <!-- Vinyle : son bord extérieur est la monture de la loupe -->
+  <circle class="ink" cx="26" cy="26" r="20.5" fill="none" stroke-width="5.5"/>
+  <circle class="disc" cx="26" cy="26" r="16.7"/>
+  <!-- Sillons -->
+  <circle class="groove" cx="26" cy="26" r="15.2" fill="none" stroke-width="1.2"/>
+  <circle class="groove" cx="26" cy="26" r="12.2" fill="none" stroke-width="1.2"/>
+  <!-- Étiquette orange et trou central -->
+  <circle cx="26" cy="26" r="8.2" fill="#ff6a1f"/>
+  <circle class="hole" cx="26" cy="26" r="2"/>
+</svg>

@@ -1,0 +1,1250 @@
+<!-- Page « Import par lot » : une liste de recherches (texte ou lien) lues dans un fichier CSV / JSON / texte, traitées une par une.
+     Données : /api/batch (voir src/batchImport.js). L'analyse du fichier se fait dans le navigateur ; la file, elle, tourne sur le serveur. -->
+<div id="batch-view" class="max-w-4xl mx-auto pb-16">
+  <div class="flex items-center gap-3 mb-2">
+    <i class="fa-solid fa-file-import text-xl text-emerald-400"></i>
+    <h1 class="text-xl sm:text-2xl font-bold text-white">Import par lot</h1>
+  </div>
+  <!-- Onglets -->
+  <div class="flex gap-1 border-b border-slate-700/60 mb-5" role="tablist">
+    <button type="button" role="tab" id="tabbtn-list" data-tab="list" aria-selected="true" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-list mr-1.5"></i>Liste de recherches</button>
+    <button type="button" role="tab" id="tabbtn-upload" data-tab="upload" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-upload mr-1.5"></i>Envoyer des fichiers</button>
+  </div>
+
+  <div id="tab-list" role="tabpanel">
+  <p class="text-sm text-slate-400 mb-5">
+    Une ligne = une recherche (texte ou lien). Chaque ligne est cherchée sur Soulseek puis téléchargée, une à la fois ; ce qui n'est pas trouvé va dans l'onglet « Échecs » de la page Téléchargements.
+  </p>
+
+  <!-- ===================== 1. LISTE ===================== -->
+  <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
+    <h2 class="text-base font-semibold text-white mb-3 flex items-center gap-2"><i class="fa-solid fa-list text-emerald-400 text-sm"></i>1. Ta liste</h2>
+
+    <label id="batch-drop" for="batch-file" class="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-700/60 px-4 py-6 text-center cursor-pointer transition hover:border-teal-500/60">
+      <i class="fa-solid fa-cloud-arrow-up text-2xl text-slate-400"></i>
+      <span class="text-sm text-slate-200 font-medium">Dépose un fichier ici ou clique pour en choisir un</span>
+      <span class="text-xs text-slate-500">.csv · .tsv · .json · .txt</span>
+      <input id="batch-file" type="file" accept=".csv,.tsv,.json,.txt,.text,text/plain,text/csv,application/json" class="sr-only">
+    </label>
+
+    <label for="batch-text" class="block text-xs font-semibold text-slate-400 mt-4 mb-1">… ou colle ta liste ici (une recherche ou un lien par ligne)</label>
+    <textarea id="batch-text" rows="5" spellcheck="false" autocomplete="off" placeholder="Daft Punk - One More Time&#10;Versalife Machine Life Roman Flügel Remix&#10;https://www.deezer.com/track/…"
+              class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2 font-mono"></textarea>
+
+    <div class="grid gap-3 sm:grid-cols-3 mt-4">
+      <div>
+        <label for="batch-mode" class="block text-xs font-semibold text-slate-400 mb-1">Type par défaut</label>
+        <select id="batch-mode" class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
+          <option value="track">Morceau</option>
+          <option value="album">Album</option>
+        </select>
+      </div>
+      <div>
+        <label for="batch-quality" class="block text-xs font-semibold text-slate-400 mb-1">Qualité</label>
+        <select id="batch-quality" class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
+          <option value="greater">FLAC (sans perte)</option>
+          <option value="exact">MP3 320 kbps</option>
+          <option value="lower">MP3 &lt; 320 kbps</option>
+        </select>
+      </div>
+      <label class="flex items-start gap-2 sm:pt-5 cursor-pointer select-none">
+        <input type="checkbox" id="batch-split" checked class="w-4 h-4 mt-0.5 accent-teal-500">
+        <span class="text-xs text-slate-300">Lignes de texte « Artiste - Titre » : séparer l'artiste et le titre (l'artiste devient obligatoire dans les fichiers retenus)</span>
+      </label>
+    </div>
+
+    <details class="mt-4 text-xs text-slate-400">
+      <summary class="cursor-pointer text-slate-300 font-semibold">Formats acceptés</summary>
+      <div class="mt-2 space-y-2">
+        <p><strong class="text-slate-200">Texte (.txt)</strong> : une ligne par recherche ; les lignes vides et celles qui commencent par # sont ignorées. Un lien (http…) est reconnu automatiquement.</p>
+        <p><strong class="text-slate-200">CSV / TSV</strong> : avec une ligne d'en-tête dont les colonnes se nomment <code>artist</code> (ou artiste), <code>title</code> (titre, track), <code>album</code>, <code>url</code> (lien), <code>query</code> (recherche, texte), et en option <code>mode</code> (track/album) et <code>quality</code> (flac / 320 / lower). Séparateur « , » « ; » ou tabulation. Sans en-tête : colonne 1 = recherche ou lien ; avec 2 colonnes ou plus : artiste, titre, album.</p>
+        <p><strong class="text-slate-200">JSON</strong> : une liste de textes <code>["Artiste - Titre", "https://…"]</code> ou d'objets <code>[{"artist":"…","title":"…"}, {"url":"…"}, {"query":"…"}]</code> (mêmes noms de champs que le CSV).</p>
+        <p>Tu peux corriger ou retirer des lignes dans l'aperçu avant de lancer. Un lien est lu pour en tirer l'artiste et le titre ; en mode Album, liens et textes sont cherchés par mots du dossier.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ===================== 2. APERÇU ===================== -->
+  <section id="batch-preview" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+      <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-eye text-emerald-400 text-sm"></i>2. Aperçu</h2>
+      <span id="batch-preview-summary" class="text-xs text-slate-400"></span>
+    </div>
+    <p id="batch-preview-warn" class="hidden text-xs text-amber-400 mb-2"></p>
+    <div class="flex flex-wrap items-center gap-2 mb-3">
+      <label class="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300"><input type="checkbox" id="batch-auto" checked class="w-4 h-4 accent-teal-500">Choisir le contenu de chaque ligne (sinon : import automatique, Soulseek choisit seul)</label>
+      <button type="button" id="batch-suggest" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-emerald-400"></i><span id="batch-suggest-label">Chercher les propositions</span></button>
+      <button type="button" id="batch-sug-refresh" title="Relance les recherches de toutes les lignes (les choix faits sont perdus)" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-rotate mr-1"></i><span id="batch-sug-refresh-label">Actualiser les résultats</span></button>
+      <button type="button" id="batch-sug-first" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Cocher le 1er résultat partout</button>
+    </div>
+    <p id="batch-sug-help" class="hidden text-xs text-slate-400 mb-2">Chaque ligne affiche les 5 premiers résultats de son type (Morceau ou Album, selon la liste à droite de la ligne). Clique sur les résultats voulus (un second clic retire le choix). Une ligne sans choix n'est pas importée.</p>
+    <div id="batch-preview-box" class="max-h-96 overflow-auto rounded-lg border border-slate-700/60">
+      <table class="w-full text-sm">
+        <tbody id="batch-preview-rows"></tbody>
+      </table>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 mt-3">
+      <button type="button" id="batch-launch"
+              class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+        <i class="fa-solid fa-play mr-1"></i> <span id="batch-launch-label">Lancer l'import</span>
+      </button>
+      <button type="button" id="batch-reset"
+              class="px-3 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">
+        Effacer la liste
+      </button>
+    </div>
+  </section>
+
+  <!-- ===================== 3. FILE ===================== -->
+  <section id="batch-queue" class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+      <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-bars-progress text-emerald-400 text-sm"></i>File d'import</h2>
+      <span id="batch-queue-summary" class="text-xs text-slate-400"></span>
+    </div>
+    <div id="batch-queue-empty" class="text-sm text-slate-500">Aucune ligne dans la file.</div>
+    <div id="batch-queue-actions" class="hidden flex flex-wrap gap-2 mb-3">
+      <button type="button" data-batch-action="cancel" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">Annuler les lignes en attente</button>
+      <button type="button" data-batch-action="retry-errors" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Réessayer les erreurs</button>
+      <button type="button" data-batch-action="clear" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Vider les lignes terminées</button>
+    </div>
+    <div class="max-h-96 overflow-auto rounded-lg border border-slate-700/60 hidden" id="batch-queue-box">
+      <table class="w-full text-sm"><tbody id="batch-queue-rows"></tbody></table>
+    </div>
+    <p class="text-xs text-slate-500 mt-3 mb-0">La file continue même si tu fermes cette page, et reprend après un redémarrage de l'application. Si Soulseek est déconnecté, elle attend sa reconnexion.</p>
+  </section>
+  </div><!-- /tab-list -->
+
+  <!-- ===================== ONGLET : ENVOYER DES FICHIERS ===================== -->
+  <div id="tab-upload" role="tabpanel" class="hidden">
+    <p class="text-sm text-slate-400 mb-5">
+      Choisis des morceaux (ou des dossiers d'album) présents sur ton ordinateur : ils sont envoyés au serveur, passent par Beets et sont rangés automatiquement dans ta bibliothèque, puis Plex est mis à jour.
+    </p>
+    <p id="up-dest" class="hidden text-xs text-slate-400 -mt-3 mb-5"></p>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
+      <h2 class="text-base font-semibold text-white mb-3 flex items-center gap-2"><i class="fa-solid fa-music text-emerald-400 text-sm"></i>1. Tes fichiers</h2>
+      <div id="up-drop" class="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-700/60 px-4 py-6 text-center transition">
+        <i class="fa-solid fa-cloud-arrow-up text-2xl text-slate-400"></i>
+        <span class="text-sm text-slate-200 font-medium">Dépose des fichiers ou des dossiers ici</span>
+        <span class="text-xs text-slate-500">mp3 · flac · wav · aiff · m4a · aac · ogg · opus · wma</span>
+        <div class="flex flex-wrap justify-center gap-2 mt-1">
+          <label for="up-files" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-file-audio mr-1"></i>Choisir des fichiers</label>
+          <label for="up-folder" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-folder-open mr-1"></i>Choisir un dossier</label>
+        </div>
+        <input id="up-files" type="file" multiple accept=".mp3,.flac,.wav,.aif,.aiff,.m4a,.aac,.ogg,.opus,.wma,audio/*" class="sr-only">
+        <input id="up-folder" type="file" webkitdirectory multiple class="sr-only">
+      </div>
+      <p class="text-xs text-slate-500 mt-3 mb-0">Un dossier envoyé est importé comme un album (les sous-dossiers CD1/CD2 sont gardés). Les fichiers seuls sont importés ensemble ; Beets les classe d'après leurs tags (artiste, album, titre).</p>
+    </section>
+
+    <section id="up-preview" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-eye text-emerald-400 text-sm"></i>2. À envoyer</h2>
+        <span id="up-summary" class="text-xs text-slate-400"></span>
+      </div>
+      <p id="up-warn" class="hidden text-xs text-amber-400 mb-2"></p>
+      <div class="max-h-80 overflow-auto rounded-lg border border-slate-700/60">
+        <table class="w-full text-sm"><tbody id="up-rows"></tbody></table>
+      </div>
+      <div id="up-progress-box" class="hidden mt-3">
+        <div class="h-2 rounded bg-slate-800 overflow-hidden"><div id="up-bar" class="h-2 bg-teal-500 transition-all" style="width:0%"></div></div>
+        <div id="up-progress-text" class="text-xs text-slate-400 mt-1"></div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 mt-3">
+        <button type="button" id="up-send" class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"><i class="fa-solid fa-upload mr-1"></i> Envoyer et classer</button>
+        <button type="button" id="up-cancel" class="hidden px-3 py-2 rounded-lg text-sm font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">Arrêter l'envoi</button>
+        <button type="button" id="up-reset" class="px-3 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Vider la liste</button>
+      </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <h2 class="text-base font-semibold text-white mb-2 flex items-center gap-2"><i class="fa-solid fa-bars-progress text-emerald-400 text-sm"></i>Imports récents</h2>
+      <div id="up-recent-empty" class="text-sm text-slate-500">Aucun envoi pour l'instant.</div>
+      <div id="up-recent" class="space-y-3"></div>
+      <p class="text-xs text-slate-500 mt-3 mb-0">Garde cette page ouverte pendant l'envoi des fichiers ; une fois envoyés, l'import se poursuit sur le serveur même si tu la fermes.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  const { escapeHtml, getProxyCoverUrl, PLACEHOLDER, COVER_FALLBACK_ATTR } = MusicUI;
+  const root = document.getElementById('batch-view');
+  if (!root) return;
+
+  const $ = (id) => document.getElementById(id);
+  const MAX_ROWS = 1000;
+  const CHUNK = 200; // lignes par envoi (la requête reste petite)
+
+  let rows = [];      // lignes de l'aperçu : { kind, text, url, artist, title, album, mode, quality }
+  let ignored = 0;    // lignes ignorées à l'analyse (doublons, vides)
+  let suggest = false; // mode « choix du contenu » : propositions par ligne, sélection, puis lancement
+  const sugCache = new Map(); // « ligne + type » -> { sug, sel } : une ligne déjà cherchée n'est JAMAIS recherchée à nouveau (sauf « Actualiser »)
+  const inflight = new Map(); // « ligne + type » -> recherche en cours (une seule requête par ligne, même si la liste est relue entre-temps)
+  let active = 0;             // recherches en cours (limitées à SUG_CONCURRENCY)
+  let pumpTimer = null;
+  let refreshArmed = false;   // « Actualiser » attend sa confirmation (les choix faits seraient perdus)
+
+  // ===========================================================================
+  // ANALYSE DU FICHIER
+  // ===========================================================================
+
+  const strip = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const isUrl = (s) => /^https?:\/\/\S+$/i.test(String(s || '').trim());
+
+  /** Nom de colonne / de champ -> champ interne. */
+  function fieldOf(name) {
+    const n = strip(name);
+    if (!n) return null;
+    if (/\b(uri|isrc|id)\b/.test(n) && !/\b(url|link)\b/.test(n)) return null;
+    if (/\b(url|link|lien)\b/.test(n)) return 'url';
+    if (/\b(artist|artists|artiste|artistes|interprete)\b/.test(n)) return 'artist';
+    if (/\b(album|release)\b/.test(n)) return 'album';
+    if (/\b(title|titre|track|song|morceau|name|nom)\b/.test(n)) return 'title';
+    if (/\b(query|recherche|search|text|texte|q|ligne|line)\b/.test(n)) return 'text';
+    if (/\b(mode|type)\b/.test(n)) return 'mode';
+    if (/\bqualit/.test(n)) return 'quality';
+    return null;
+  }
+
+  function parseMode(v) {
+    const n = strip(v);
+    if (/^(album|lp|ep|disque)/.test(n)) return 'album';
+    if (/^(track|morceau|titre|single|song)/.test(n)) return 'track';
+    return '';
+  }
+
+  function parseQuality(v) {
+    const n = strip(v);
+    if (!n) return '';
+    if (/(flac|greater|lossless|sans perte|wav|alac)/.test(n)) return 'greater';
+    if (/(320|exact)/.test(n)) return 'exact';
+    if (/(lower|mp3|128|192|256|lossy|inferieur)/.test(n)) return 'lower';
+    return '';
+  }
+
+  /** Une ligne de texte libre : lien, « Artiste - Titre » (si l'option est cochée) ou recherche par mots. */
+  function lineToItem(line, split, defaultMode) {
+    const text = String(line || '').replace(/\s+/g, ' ').trim();
+    if (!text) return null;
+    if (isUrl(text)) return { kind: 'url', url: text };
+    if (split) {
+      const m = text.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+      if (m) return defaultMode === 'album' ? { kind: 'text', artist: m[1].trim(), album: m[2].trim() } : { kind: 'text', artist: m[1].trim(), title: m[2].trim() };
+    }
+    return { kind: 'text', text };
+  }
+
+  /** Un enregistrement (champs déjà nommés) -> ligne d'aperçu. */
+  function recordToItem(rec, split, defaultMode) {
+    const get = (k) => String(rec[k] == null ? '' : rec[k]).replace(/\s+/g, ' ').trim();
+    const mode = parseMode(get('mode'));
+    const quality = parseQuality(get('quality'));
+    let item = null;
+    if (get('url')) {
+      item = isUrl(get('url')) ? { kind: 'url', url: get('url') } : null;
+    } else if (get('artist') && (get('title') || get('album'))) {
+      item = { kind: 'text', artist: get('artist'), title: get('title'), album: get('album') };
+    } else if (get('text')) {
+      item = lineToItem(get('text'), split, mode || defaultMode);
+    } else if (get('title') || get('album')) {
+      item = lineToItem(get('title') || get('album'), false, defaultMode);
+    }
+    if (!item) return null;
+    if (mode) item.mode = mode;
+    else if (item.kind === 'text' && item.album && !item.title) item.mode = 'album';
+    if (quality) item.quality = quality;
+    return item;
+  }
+
+  /** CSV : séparateur détecté sur la 1re ligne, guillemets et sauts de ligne entre guillemets gérés. */
+  function parseCsv(text) {
+    const head = text.split(/\r?\n/, 1)[0] || '';
+    const count = (ch) => { let n = 0; let q = false; for (const c of head) { if (c === '"') q = !q; else if (c === ch && !q) n++; } return n; };
+    const delim = [',', ';', '\t'].map((d) => [d, count(d)]).sort((a, b) => b[1] - a[1])[0];
+    const sep = delim[1] > 0 ? delim[0] : null;
+    const out = [];
+    let row = [];
+    let cell = '';
+    let quoted = false;
+    const endCell = () => { row.push(cell); cell = ''; };
+    const endRow = () => { endCell(); if (row.some((c) => c.trim() !== '')) out.push(row); row = []; };
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += c;
+      } else if (c === '"' && cell === '') quoted = true;
+      else if (sep && c === sep) endCell();
+      else if (c === '\n') endRow();
+      else if (c === '\r') { /* ignoré (\r\n) */ } else cell += c;
+    }
+    if (cell !== '' || row.length) endRow();
+    return out;
+  }
+
+  function csvToItems(text, split, defaultMode) {
+    const table = parseCsv(text);
+    if (!table.length) return [];
+    const fields = table[0].map(fieldOf);
+    const hasHeader = fields.some(Boolean);
+    const items = [];
+    if (hasHeader) {
+      for (const cells of table.slice(1)) {
+        const rec = {};
+        fields.forEach((f, i) => { if (f && rec[f] === undefined) rec[f] = cells[i]; }); // 1re colonne de chaque champ
+        items.push(recordToItem(rec, split, defaultMode));
+      }
+    } else {
+      for (const cells of table) {
+        if (cells.length === 1) items.push(recordToItem({ text: cells[0] }, split, defaultMode));
+        else items.push(recordToItem({ artist: cells[0], title: cells[1], album: cells[2] }, false, defaultMode));
+      }
+    }
+    return items;
+  }
+
+  function jsonToItems(text, split, defaultMode) {
+    let data = JSON.parse(text);
+    if (!Array.isArray(data)) {
+      const list = data && typeof data === 'object' ? Object.values(data).find(Array.isArray) : null;
+      if (!list) throw new Error('Le JSON doit être une liste (ou contenir une liste).');
+      data = list;
+    }
+    return data.map((entry) => {
+      if (typeof entry === 'string') return recordToItem({ text: entry }, split, defaultMode);
+      if (entry && typeof entry === 'object') {
+        const rec = {};
+        for (const [key, value] of Object.entries(entry)) {
+          const f = fieldOf(key);
+          if (f && rec[f] === undefined && (typeof value === 'string' || typeof value === 'number')) rec[f] = value;
+        }
+        return recordToItem(rec, split, defaultMode);
+      }
+      return null;
+    });
+  }
+
+  function textToItems(text, split, defaultMode) {
+    return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#') && !l.startsWith('//')).map((l) => lineToItem(l, split, defaultMode));
+  }
+
+  /** Détecte le format (extension, sinon contenu) et renvoie la liste de lignes. */
+  function parseInput(rawText, filename) {
+    const text = String(rawText || '').replace(/^﻿/, '');
+    const split = $('batch-split').checked;
+    const defaultMode = $('batch-mode').value;
+    const name = String(filename || '').toLowerCase();
+    const trimmed = text.trim();
+    if (!trimmed) return [];
+
+    let items;
+    if (name.endsWith('.json') || (!name && /^[\[{]/.test(trimmed))) items = jsonToItems(trimmed, split, defaultMode);
+    else if (name.endsWith('.csv') || name.endsWith('.tsv')) items = csvToItems(text, split, defaultMode);
+    else {
+      // texte collé : un CSV n'est reconnu que si sa 1re ligne est un en-tête (« artist;title »…)
+      const first = trimmed.split(/\r?\n/, 1)[0];
+      const cols = first.split(/[;\t,]/);
+      const looksCsv = cols.length > 1 && cols.map(fieldOf).filter(Boolean).length >= 2;
+      items = looksCsv ? csvToItems(text, split, defaultMode) : textToItems(text, split, defaultMode);
+    }
+
+    const out = [];
+    const seen = new Set();
+    ignored = 0;
+    for (const item of items) {
+      if (!item) { ignored++; continue; }
+      const key = `${item.kind}|${item.mode || defaultMode}|${(item.url || labelOf(item)).toLowerCase()}`;
+      if (seen.has(key)) { ignored++; continue; }
+      seen.add(key);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function labelOf(item) {
+    if (item.kind === 'url') return item.url;
+    if (item.artist) return `${item.artist} – ${item.title || item.album || ''}`;
+    return item.text || '';
+  }
+
+  // ===========================================================================
+  // APERÇU
+  // ===========================================================================
+
+  const MODE_OPTIONS = [['track', 'Morceau'], ['album', 'Album']];
+  const QUALITY_OPTIONS = [['greater', 'FLAC'], ['exact', 'MP3 320'], ['lower', 'MP3 <320']];
+
+  function rowHtml(item, index) {
+    const icon = item.kind === 'url' ? 'fa-link' : (item.artist ? 'fa-music' : 'fa-magnifying-glass');
+    const mode = item.mode || $('batch-mode').value;
+    const quality = item.quality || $('batch-quality').value;
+    return `<tr class="${suggest ? '' : 'border-b border-slate-800/80 last:border-0'}">
+      <td class="pl-3 pr-1 py-2 w-6 align-top" data-sug-state="${index}">${stateIconHtml(item, icon)}</td>
+      <td class="px-2 py-2 break-words" style="overflow-wrap:anywhere">${escapeHtml(labelOf(item))}</td>
+      <td class="px-1 py-2 align-top w-[6.5rem] sm:w-[14.5rem]">
+        <div class="flex flex-col sm:flex-row-reverse gap-1">
+          <select data-row-mode="${index}" aria-label="Type" class="w-full rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-1 py-1">
+            ${MODE_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === mode ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <select data-row-quality="${index}" aria-label="Qualité" class="w-full rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-1 py-1">
+            ${QUALITY_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === quality ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </div>
+      </td>
+      <td class="pl-1 pr-3 py-2 w-8 align-top text-right">
+        <button type="button" data-row-remove="${index}" title="Retirer cette ligne" aria-label="Retirer cette ligne" class="w-6 h-6 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-red-400 [@media(hover:hover)]:hover:bg-red-500/10"><i class="fa-solid fa-xmark text-xs"></i></button>
+      </td>
+    </tr>${suggest ? `<tr class="border-b border-slate-800/80 last:border-0"><td colspan="4" class="px-3 pb-2" data-sug-cell="${index}">${cardsHtml(item, index)}</td></tr>` : ''}`;
+  }
+
+  function renderPreview() {
+    const box = $('batch-preview');
+    box.classList.toggle('hidden', rows.length === 0);
+    if (!rows.length) return;
+    $('batch-preview-rows').innerHTML = rows.map(rowHtml).join('');
+    updateSummary();
+    syncSugBar();
+    const warn = $('batch-preview-warn');
+    if (rows.length > MAX_ROWS) {
+      warn.textContent = `Seules les ${MAX_ROWS} premières lignes seront importées : coupe ta liste en plusieurs fichiers.`;
+      warn.classList.remove('hidden');
+    } else warn.classList.add('hidden');
+  }
+
+  function updateSummary() {
+    const urls = rows.filter((r) => r.kind === 'url').length;
+    const parts = [`${rows.length} ligne${rows.length > 1 ? 's' : ''}`];
+    if (urls) parts.push(`${urls} lien${urls > 1 ? 's' : ''}`);
+    if (ignored) parts.push(`${ignored} ignorée${ignored > 1 ? 's' : ''} (doublon ou vide)`);
+    if (suggest) { const n = selectedCount(); parts.push(`${n} sélectionné${n > 1 ? 's' : ''}`); }
+    $('batch-preview-summary').textContent = parts.join(' · ');
+    syncLaunch();
+  }
+
+  // ===========================================================================
+  // CHOIX DU CONTENU : propositions par ligne (recherche du catalogue, comme la page d'accueil)
+  // ===========================================================================
+
+  const AUTO_MAX = 50; // jusqu'à ce nombre de lignes, les propositions se chargent toutes seules ; au-delà, un bouton
+  const SUG_CONCURRENCY = 3; // recherches en parallèle (les sources externes n'aiment pas être arrosées)
+
+  const selectedCount = () => rows.reduce((n, r) => n + (r.sel ? r.sel.size : 0), 0);
+  const isLoading = (r) => suggest && (!r.sug || r.sug.status === 'loading'); // pas encore de résultat
+
+  /** Sources cochées sur la page d'accueil (même préférence), pour des résultats identiques. */
+  function sourcesParam() {
+    try {
+      const all = ['deezer', 'soundcloud', 'musicbrainz', 'youtubemusic', 'bandcamp', 'beatport'];
+      const saved = (localStorage.getItem('activeSources') || '').split(',').filter((x) => all.includes(x));
+      return saved.length && saved.length < all.length ? `&sources=${saved.join(',')}` : '';
+    } catch (e) { return ''; }
+  }
+
+  /** Type affiché pour cette ligne : celui de sa liste (Morceau / Album), sinon le « Type par défaut ». */
+  const wantedOf = (row) => row.mode || $('batch-mode').value;
+
+  /** Résultat du catalogue -> carte (mêmes champs que la demande d'une carte de la page d'accueil). */
+  function cardFromItem(item, query) {
+    const isAlbum = item.type === 'album';
+    const artist = typeof item.artist === 'object' ? (item.artist?.name || '') : (item.artistName || item.artist || '');
+    const title = String(item.title || '').trim();
+    const dirty = item.source === 'soundcloud' || Boolean(item.isVideo);
+    const albumName = typeof item.album === 'string' ? item.album : (item.album?.title || '');
+    const downloadArtist = item.artistIsAccount ? '' : String(artist || '');
+    return {
+      kind: 'pick',
+      type: isAlbum ? 'album' : 'track',
+      title,
+      shownArtist: String(artist || ''),
+      cover: getProxyCoverUrl(item.cover || item.cover_medium || item.album?.cover || PLACEHOLDER),
+      pick: {
+        type: isAlbum ? 'album' : 'track',
+        id: item.id || null,
+        title,
+        artist: downloadArtist,
+        album: albumName || (isAlbum ? title : ''),
+        year: item.year || null,
+        cover: getProxyCoverUrl(item.cover || item.cover_medium || item.album?.cover || PLACEHOLDER),
+        scOnly: dirty,
+        fallbackQueries: [dirty ? item.searchText : '', query]
+          .map((t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean)
+      }
+    };
+  }
+
+  const PAGE_SIZE = 5; // cartes affichées par « page » (les flèches de chaque ligne passent à 5 de plus)
+
+  /** Cartes des résultats du type voulu, sans doublon (`seen` = celles déjà présentes : sert d'une page à l'autre). */
+  function chooseCards(results, wanted, query, seen = new Set()) {
+    const out = [];
+    for (const it of results) {
+      const c = cardFromItem(it, query);
+      if (!c.title || c.type !== wanted) continue;
+      const key = `${c.shownArtist.toLowerCase()}|${c.title.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(c);
+    }
+    return out;
+  }
+
+  const lineKey = (r) => `${r.kind}|${String(r.url || labelOf(r)).toLowerCase()}`;
+  const rowKey = (r) => `${lineKey(r)}|${wantedOf(r)}`;
+
+  /** Reprend les résultats déjà trouvés pour cette ligne (même texte, même type), sinon elle reste à chercher. */
+  function attachCached(row) {
+    const entry = sugCache.get(rowKey(row));
+    if (entry) { row.sug = entry.sug; row.sel = entry.sel; } else { delete row.sug; delete row.sel; }
+  }
+
+  /** La recherche elle-même (réseau). `snap` = ce qu'il faut savoir de la ligne au moment de la demande. */
+  async function loadEntry(snap, key) {
+    const keep = (sug, sel) => { const entry = { sug, sel: new Set(sel) }; sugCache.set(key, entry); return entry; };
+    try {
+      if (snap.kind === 'url') {
+        // Un lien désigne déjà son contenu : on le lit pour l'afficher, et il est présélectionné
+        let card = { kind: 'url', type: 'track', title: snap.url, shownArtist: '', cover: PLACEHOLDER };
+        try {
+          const res = await fetch(`/api/metadata?url=${encodeURIComponent(snap.url)}`);
+          const meta = await res.json().catch(() => ({}));
+          if (res.ok && (meta.title || meta.album)) {
+            card = { kind: 'url', type: snap.wanted === 'album' ? 'album' : 'track', title: meta.title || meta.album, shownArtist: meta.artist || '', cover: getProxyCoverUrl(meta.cover || PLACEHOLDER) };
+          }
+        } catch (e) { /* lien illisible : la carte montre l'adresse, l'erreur éventuelle viendra à l'import */ }
+        return keep({ status: 'done', cards: [card] }, [0]);
+      }
+      const name = snap.wanted === 'album' ? (snap.album || snap.title) : (snap.title || snap.album);
+      const query = snap.artist ? `${snap.artist} ${name || ''}`.trim() : (snap.text || '');
+      const hint = snap.artist && snap.title ? `&artist=${encodeURIComponent(snap.artist)}&title=${encodeURIComponent(snap.title)}` : '';
+      const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&type=${snap.wanted}${sourcesParam()}${hint}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Recherche impossible');
+      const results = Array.isArray(data.results) ? data.results : [];
+      const seen = new Set();
+      const cards = chooseCards(results, snap.wanted, query, seen);
+      // `offset` / `hasMore` : même principe que la page d'accueil, pour demander la suite quand on clique sur la flèche
+      return keep({ status: 'done', cards, seen, page: 0, offset: results.length, hasMore: results.length >= 10, more: { query, wanted: snap.wanted } }, []);
+    } catch (err) {
+      return { sug: { status: 'error', cards: [], message: err.message || 'Recherche impossible' }, sel: new Set() }; // une erreur n'est pas mémorisée
+    }
+  }
+
+  async function fetchSuggestions(row) {
+    const key = rowKey(row);
+    const mine = (row.tok = (row.tok || 0) + 1); // une réponse plus ancienne que la dernière demande de cette ligne est ignorée
+    row.sug = { status: 'loading', cards: [] };
+    row.sel = new Set();
+    renderSug(row);
+    let pending = inflight.get(key);
+    if (!pending) {
+      const snap = { kind: row.kind, url: row.url, artist: row.artist, title: row.title, album: row.album, text: row.text, wanted: wantedOf(row) };
+      pending = loadEntry(snap, key).finally(() => inflight.delete(key));
+      inflight.set(key, pending);
+    }
+    const entry = await pending;
+    if (rows.indexOf(row) < 0 || row.tok !== mine || rowKey(row) !== key) return;
+    row.sug = entry.sug;
+    row.sel = entry.sel;
+    renderSug(row);
+  }
+
+  /** Lance les recherches des seules lignes sans résultat (3 à la fois). Les lignes déjà cherchées ne sont pas touchées. */
+  function pump() {
+    if (!suggest) return;
+    while (active < SUG_CONCURRENCY) {
+      const row = rows.slice(0, MAX_ROWS).find((r) => !r.sug);
+      if (!row) break;
+      active++;
+      fetchSuggestions(row).finally(() => { active--; pump(); });
+    }
+  }
+
+  function schedulePump(delay) {
+    clearTimeout(pumpTimer);
+    pumpTimer = setTimeout(pump, delay);
+  }
+
+  function stateIconHtml(row, icon) {
+    if (suggest && row.sel && row.sel.size) return '<i class="fa-solid fa-circle-check text-sm text-teal-400" title="Choix fait"></i>';
+    return `<i class="fa-solid ${icon} text-xs text-slate-500"></i>`;
+  }
+
+  /** Une carte : pochette + titre + artiste sur une ligne compacte ; sélectionnée = cadre vert et coche. */
+  function cardHtml(card, selected, index, j, fixed) {
+    const type = card.kind === 'url' ? 'Lien' : (card.type === 'album' ? 'Album' : 'Titre');
+    const full = `${card.title}${card.shownArtist ? ` — ${card.shownArtist}` : ''}`;
+    const frame = selected
+      ? 'border-teal-500 bg-teal-600/20 ring-1 ring-teal-500'
+      : 'border-slate-700/60 bg-slate-800/60 [@media(hover:hover)]:hover:border-slate-500';
+    return `<button type="button" data-pick="${index}:${j}" aria-pressed="${selected}" title="${escapeHtml(full)}"
+        class="relative flex items-center gap-2 text-left rounded-lg border p-1.5 pr-3 transition active:scale-[0.98] ${frame}" style="${fixed ? 'flex:0 0 9.75rem' : 'flex:1 1 0;min-width:8rem;max-width:12rem'}">
+      <img src="${escapeHtml(card.cover || PLACEHOLDER)}" ${COVER_FALLBACK_ATTR} alt="" loading="lazy" class="w-9 h-9 rounded object-cover flex-shrink-0 bg-slate-700">
+      <span class="min-w-0 flex-1">
+        <span class="block text-[11px] font-semibold ${selected ? 'text-white' : 'text-slate-200'} truncate">${escapeHtml(card.title)}</span>
+        <span class="block text-[10px] text-slate-400 truncate">${type}${card.shownArtist ? ` · ${escapeHtml(card.shownArtist)}` : ''}</span>
+      </span>
+      ${selected ? '<span class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-teal-500 text-white flex items-center justify-center"><i class="fa-solid fa-check" style="font-size:9px"></i></span>' : ''}
+    </button>`;
+  }
+
+  function cardsHtml(row, index) {
+    const sug = row.sug;
+    if (!sug) return '<div class="text-xs text-slate-500 py-1">En attente…</div>';
+    if (sug.status === 'loading') return '<div class="text-xs text-slate-500 py-1"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Recherche…</div>';
+    if (sug.status === 'error') return `<div class="text-xs text-amber-400 py-1">${escapeHtml(sug.message || 'Recherche impossible')} <button type="button" data-sug-retry="${index}" class="underline ml-1">Réessayer</button></div>`;
+    if (!sug.cards.length) return `<div class="text-xs text-slate-500 py-1">Aucun résultat dans le catalogue. <button type="button" data-sug-retry="${index}" class="underline ml-1">Réessayer</button></div>`;
+    // Écran tactile : pas de flèches, les cartes défilent au doigt et s'ajoutent d'elles-mêmes (voir extendTouch)
+    if (isTouch()) {
+      const count = sug.shownCount || PAGE_SIZE;
+      const loader = sug.loadingMore ? '<div class="flex-shrink-0 w-9 flex items-center justify-center text-slate-400"><i class="fa-solid fa-spinner fa-spin text-sm"></i></div>' : '';
+      return `<div class="flex gap-2 overflow-x-auto pt-2 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-sug-scroll="${index}">${sug.cards.slice(0, count).map((c, k) => cardHtml(c, row.sel.has(k), index, k, true)).join('')}${loader}</div>`;
+    }
+    // Souris : deux flèches, PAGE_SIZE cartes à la fois ; les numéros de carte (j) restent ceux de la liste complète, donc les choix sont conservés
+    const start = (sug.page || 0) * PAGE_SIZE;
+    const shown = sug.cards.slice(start, start + PAGE_SIZE);
+    const canNext = Boolean(sug.more) && (sug.cards.length > start + PAGE_SIZE || sug.hasMore);
+    // Les deux flèches ont le même dessin (une seule fonction), l'une à gauche, l'autre à droite des cartes : fondu sombre, visibles au survol
+    // (toujours visibles sans souris) ; elles se superposent aux cartes au lieu de prendre de la place, donc rien ne déborde.
+    const arrow = (dir, label, loading) => {
+      const left = dir < 0;
+      const edge = left ? 'left-0 pl-2 rounded-l-lg bg-gradient-to-r' : 'right-0 pr-2 justify-end rounded-r-lg bg-gradient-to-l';
+      const show = loading ? 'opacity-100' : 'opacity-0 [@media(hover:hover)]:group-hover/pg:opacity-100 [@media(hover:none)]:opacity-100';
+      return `<button type="button" data-sug-page="${index}:${dir}" ${loading ? 'disabled' : ''} aria-label="${label}" title="${label}"
+          class="absolute ${edge} top-2 bottom-1 z-10 w-11 flex items-center from-slate-950/95 via-slate-950/60 to-transparent text-slate-100 transition-opacity duration-200 focus-visible:opacity-100 ${show}"><i class="fa-solid ${loading ? 'fa-spinner fa-spin' : (left ? 'fa-chevron-left' : 'fa-chevron-right')} text-sm"></i></button>`;
+    };
+    const prev = start > 0 ? arrow(-1, '5 résultats précédents', false) : '';
+    const next = canNext ? arrow(1, '5 résultats suivants', Boolean(sug.loadingMore)) : '';
+    return `<div class="group/pg relative">${prev}<div class="flex gap-2 overflow-x-auto pt-2 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-sug-scroll="${index}">${shown.map((c, k) => cardHtml(c, row.sel.has(start + k), index, start + k)).join('')}</div>${next}</div>`;
+  }
+
+  /** Va chercher la suite des résultats d'une ligne (même recherche, décalage suivant) jusqu'à remplir la page d'après. */
+  async function loadMoreCards(sug, have) {
+    const want = have + PAGE_SIZE; // `have` = nombre de cartes déjà montrées (ou page d'après sur ordinateur)
+    for (let tries = 0; sug.hasMore && sug.cards.length < want && tries < 3; tries++) {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(sug.more.query)}&type=${sug.more.wanted}&offset=${sug.offset}${sourcesParam()}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Recherche impossible');
+      const results = Array.isArray(data.results) ? data.results : [];
+      sug.offset += results.length;
+      sug.hasMore = results.length >= 10;
+      sug.cards.push(...chooseCards(results, sug.more.wanted, sug.more.query, sug.seen));
+    }
+    if (sug.cards.length <= have) sug.hasMore = false; // rien de plus à montrer : la flèche disparaît / le chargement s'arrête
+  }
+
+  /** Flèches d'une ligne : dir = +1 (5 suivants) ou -1 (5 précédents). */
+  async function changePage(row, dir) {
+    const sug = row.sug;
+    if (!sug || sug.status !== 'done' || sug.loadingMore) return;
+    const page = sug.page || 0;
+    if (dir < 0) { sug.page = Math.max(0, page - 1); sug.resetScroll = true; renderSug(row); return; }
+    if (sug.cards.length > (page + 1) * PAGE_SIZE) { sug.page = page + 1; sug.resetScroll = true; renderSug(row); return; }
+    if (!sug.more || !sug.hasMore) return;
+    sug.loadingMore = true;
+    renderSug(row);
+    try {
+      await loadMoreCards(sug, (page + 1) * PAGE_SIZE);
+      if (sug.cards.length > (page + 1) * PAGE_SIZE) { sug.page = page + 1; sug.resetScroll = true; }
+    } catch (err) {
+      window.showToast?.(err.message || 'Recherche impossible', 'warning');
+    } finally {
+      sug.loadingMore = false;
+    }
+    if (rows.includes(row) && row.sug === sug) renderSug(row); // la ligne a pu être supprimée ou relancée pendant l'attente
+  }
+
+  /** Écran sans souris (téléphone, tablette) : « faux » chargement tant qu'il reste des résultats déjà reçus, « vrai » (requête) ensuite. */
+  const isTouch = () => window.matchMedia('(hover: none)').matches;
+
+  async function extendTouch(row) {
+    const sug = row.sug;
+    if (!sug || sug.status !== 'done' || sug.loadingMore) return;
+    const shown = sug.shownCount || PAGE_SIZE;
+    if (sug.cards.length > shown) { sug.shownCount = Math.min(sug.cards.length, shown + PAGE_SIZE); renderSug(row); return; } // déjà en mémoire : rien à demander
+    if (!sug.more || !sug.hasMore) return;
+    sug.loadingMore = true;
+    renderSug(row);
+    try {
+      await loadMoreCards(sug, shown);
+      sug.shownCount = Math.min(sug.cards.length, shown + PAGE_SIZE);
+      sug.fillBlocked = false;
+    } catch (err) {
+      sug.fillBlocked = true; // pas de nouvel essai automatique en boucle ; le défilement suivant réessaie
+      window.showToast?.(err.message || 'Recherche impossible', 'warning');
+    } finally {
+      sug.loadingMore = false;
+    }
+    if (rows.includes(row) && row.sug === sug) renderSug(row);
+  }
+
+  /** Sur un grand écran tactile les 5 premières cartes tiennent sans défiler : on en ajoute jusqu'à ce que la rangée déborde. */
+  function fillTouch(row) {
+    const sug = row.sug;
+    if (!isTouch() || !sug || sug.status !== 'done' || sug.loadingMore || sug.fillBlocked) return;
+    const more = sug.cards.length > (sug.shownCount || PAGE_SIZE) || (sug.more && sug.hasMore);
+    const el = root.querySelector(`[data-sug-scroll="${rows.indexOf(row)}"]`);
+    if (more && el && el.scrollWidth <= el.clientWidth + 8) setTimeout(() => extendTouch(row), 0);
+  }
+
+  /** Redessine seulement la zone de cartes d'une ligne (le reste de l'aperçu et son défilement ne bougent pas). */
+  function renderSug(row) {
+    const index = rows.indexOf(row);
+    if (index < 0) return;
+    const cell = root.querySelector(`[data-sug-cell="${index}"]`);
+    if (cell) {
+      // Cocher une carte redessine la rangée : on garde sa position de défilement (sauf changement de page, qui repart du début)
+      const old = cell.querySelector('[data-sug-scroll]');
+      const keep = old && !(row.sug && row.sug.resetScroll) ? old.scrollLeft : 0;
+      if (row.sug) row.sug.resetScroll = false;
+      cell.innerHTML = cardsHtml(row, index);
+      const fresh = cell.querySelector('[data-sug-scroll]');
+      if (fresh && keep) fresh.scrollLeft = keep;
+      fillTouch(row);
+    }
+    const state = root.querySelector(`[data-sug-state="${index}"]`);
+    if (state) state.innerHTML = stateIconHtml(row, row.kind === 'url' ? 'fa-link' : (row.artist ? 'fa-music' : 'fa-magnifying-glass'));
+    updateSummary();
+  }
+
+  /** Libellé et état du bouton de lancement. */
+  function syncLaunch() {
+    const button = $('batch-launch');
+    if (suggest) {
+      const n = Math.min(selectedCount(), MAX_ROWS);
+      $('batch-launch-label').textContent = `Lancer l'import (${n} sélectionné${n > 1 ? 's' : ''})`;
+      button.disabled = n === 0;
+    } else {
+      $('batch-launch-label').textContent = `Lancer l'import (${rows.length})`;
+      button.disabled = false;
+    }
+  }
+
+  function syncSugBar() {
+    // Bouton de recherche : seulement pour une longue liste (pas de recherche automatique au-delà de AUTO_MAX lignes)
+    $('batch-suggest').classList.toggle('hidden', suggest || !$('batch-auto').checked || !rows.length);
+    $('batch-suggest-label').textContent = `Chercher les propositions (${Math.min(rows.length, MAX_ROWS)} lignes)`;
+    $('batch-sug-first').classList.toggle('hidden', !suggest);
+    $('batch-sug-refresh').classList.toggle('hidden', !suggest);
+    $('batch-sug-help').classList.toggle('hidden', !suggest);
+    const box = $('batch-preview-box');
+    box.classList.toggle('max-h-96', !suggest);
+    box.style.maxHeight = suggest ? '75vh' : '';
+    $('batch-preview-rows').parentElement.style.tableLayout = suggest ? 'fixed' : ''; // les cartes défilent dans leur cellule sans élargir le tableau
+  }
+
+  /** Quitte le mode « choix du contenu » (nouvelle liste, import lancé, retour au lancement direct). */
+  function resetSuggest() {
+    suggest = false;
+    clearTimeout(pumpTimer);
+    rows.forEach((r) => { r.tok = (r.tok || 0) + 1; delete r.sug; delete r.sel; }); // (les résultats déjà trouvés restent en mémoire)
+  }
+
+  /** Lignes -> éléments à envoyer au serveur en mode « choix du contenu » (une par carte cochée). */
+  function pickedList(quality) {
+    const list = [];
+    for (const r of rows) {
+      if (!r.sel || !r.sel.size || !r.sug) continue;
+      for (const j of [...r.sel].sort((a, b) => a - b)) {
+        const card = r.sug.cards[j];
+        if (!card) continue;
+        const qualityMode = r.quality || quality;
+        list.push(card.kind === 'url'
+          ? { url: r.url, mode: r.mode || $('batch-mode').value, qualityMode }
+          : { pick: card.pick, mode: card.type, qualityMode });
+      }
+    }
+    return list;
+  }
+
+  function analyse(text, filename) {
+    const before = new Map(rows.map((r) => [lineKey(r), r]));
+    try {
+      rows = parseInput(text, filename);
+      if (!rows.length) window.showToast?.('Aucune ligne exploitable dans cette liste.', 'warning');
+    } catch (err) {
+      rows = [];
+      window.showToast?.(`Lecture impossible : ${err.message}`, 'error');
+    }
+    // Les lignes déjà présentes gardent tout ce qu'elles avaient (type choisi, qualité, résultats, choix) : rien n'est recherché à nouveau.
+    // Les nouvelles lignes reçoivent la qualité choisie en haut de page À CET INSTANT ; elle ne change plus ensuite.
+    const defaultQuality = $('batch-quality').value;
+    for (const r of rows) {
+      const old = before.get(lineKey(r));
+      if (old && old.modeSet) { r.mode = old.mode; r.modeSet = true; }
+      r.quality = r.quality || (old && old.quality) || defaultQuality;
+      attachCached(r);
+    }
+    suggest = $('batch-auto').checked && rows.length > 0 && (suggest || rows.length <= AUTO_MAX);
+    renderPreview();
+    if (suggest) schedulePump(filename ? 0 : 1000); // saisie au clavier : on laisse finir la frappe avant de chercher les lignes nouvelles
+  }
+
+  /** Affiche les cartes et lance les recherches du catalogue pour les lignes qui n'ont pas encore de résultat. */
+  function startSuggest() {
+    if (!rows.length) return;
+    suggest = true;
+    rows.forEach((r) => { if (!r.sug) attachCached(r); });
+    renderPreview();
+    pump();
+  }
+
+  // ===========================================================================
+  // ENVOI ET FILE
+  // ===========================================================================
+
+  async function api(url, body) {
+    const res = await fetch(url, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) throw new Error(data.message || data.error || 'Action impossible');
+    return data;
+  }
+
+  async function launch() {
+    const button = $('batch-launch');
+    if (button.disabled || !rows.length) return;
+    if (suggest && rows.some(isLoading)) { window.showToast?.('Les recherches ne sont pas terminées : patiente un instant.', 'warning'); return; }
+    button.disabled = true;
+    try {
+      const defaultMode = $('batch-mode').value;
+      const quality = $('batch-quality').value;
+      const list = suggest
+        ? pickedList(quality).slice(0, MAX_ROWS)
+        : rows.slice(0, MAX_ROWS).map((r) => ({
+          url: r.url, text: r.text, artist: r.artist, title: r.title, album: r.album,
+          mode: r.mode || defaultMode, qualityMode: r.quality || quality
+        }));
+      if (!list.length) { window.showToast?.('Aucun contenu sélectionné.', 'warning'); return; }
+      let added = 0; let skipped = 0; let invalid = 0;
+      for (let i = 0; i < list.length; i += CHUNK) {
+        const r = await api('/api/batch/import', { items: list.slice(i, i + CHUNK), mode: defaultMode, qualityMode: quality });
+        added += r.added; skipped += r.skipped; invalid += r.invalid;
+      }
+      const extra = [skipped ? `${skipped} déjà en attente` : '', invalid ? `${invalid} invalide${invalid > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+      window.showToast?.(`${added} ligne${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''} à la file${extra ? ` (${extra})` : ''}`, 'success');
+      resetSuggest();
+      rows = [];
+      $('batch-text').value = '';
+      $('batch-file').value = '';
+      renderPreview();
+    } catch (err) {
+      window.showToast?.(err.message, 'error');
+    } finally {
+      button.disabled = false;
+      syncLaunch();
+      refreshQueue();
+    }
+  }
+
+  const STATUS = {
+    pending: ['En attente', 'text-slate-400 border-slate-600/60', ''],
+    working: ['En cours', 'text-teal-400 border-teal-500/40', '<i class="fa-solid fa-spinner fa-spin mr-1"></i>'],
+    started: ['Lancé', 'text-emerald-400 border-emerald-500/40', '<i class="fa-solid fa-check mr-1"></i>'],
+    failed: ['Sans source', 'text-amber-400 border-amber-500/40', '<i class="fa-solid fa-triangle-exclamation mr-1"></i>'],
+    error: ['Erreur', 'text-red-400 border-red-500/40', '<i class="fa-solid fa-xmark mr-1"></i>'],
+    cancelled: ['Annulée', 'text-slate-500 border-slate-700/60', '']
+  };
+
+  function renderQueue(state) {
+    const items = state.items || [];
+    const c = state.counts || {};
+    $('batch-queue-empty').classList.toggle('hidden', items.length > 0);
+    $('batch-queue-box').classList.toggle('hidden', items.length === 0);
+    const finished = (c.started || 0) + (c.failed || 0) + (c.error || 0) + (c.cancelled || 0);
+    $('batch-queue-actions').classList.toggle('hidden', items.length === 0);
+    root.querySelector('[data-batch-action="cancel"]').classList.toggle('hidden', !c.pending);
+    root.querySelector('[data-batch-action="retry-errors"]').classList.toggle('hidden', !c.error);
+    root.querySelector('[data-batch-action="clear"]').classList.toggle('hidden', !finished);
+    const bits = [];
+    if (c.pending) bits.push(`${c.pending} en attente`);
+    if (c.working) bits.push('1 en cours');
+    if (c.started) bits.push(`${c.started} lancé${c.started > 1 ? 's' : ''}`);
+    if (c.failed) bits.push(`${c.failed} sans source`);
+    if (c.error) bits.push(`${c.error} erreur${c.error > 1 ? 's' : ''}`);
+    $('batch-queue-summary').textContent = bits.join(' · ');
+    $('batch-queue-rows').innerHTML = items.map((i) => {
+      const [label, cls, icon] = STATUS[i.status] || STATUS.pending;
+      const note = i.message && i.status !== 'started' ? `<div class="text-xs text-slate-500 mt-0.5">${escapeHtml(i.message)}</div>` : '';
+      return `<tr class="border-b border-slate-800/80 last:border-0">
+        <td class="px-3 py-2 break-words" style="overflow-wrap:anywhere">${escapeHtml(i.label)}<span class="text-[10px] text-slate-500 ml-1">${i.mode === 'album' ? 'album' : ''}</span>${note}</td>
+        <td class="pl-1 pr-3 py-2 w-32 align-top text-right whitespace-nowrap"><span class="inline-block text-[11px] font-semibold border rounded px-1.5 py-0.5 ${cls}">${icon}${label}</span></td>
+      </tr>`;
+    }).join('');
+  }
+
+  async function refreshQueue() {
+    if (!document.getElementById('batch-view')) return;
+    try { renderQueue(await api('/api/batch')); } catch (err) { /* serveur indisponible : on réessaie au prochain tour */ }
+  }
+
+  // ===========================================================================
+  // ÉVÉNEMENTS
+  // ===========================================================================
+
+  function readFile(file) {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { window.showToast?.('Fichier trop gros (5 Mo maximum).', 'error'); return; }
+    const reader = new FileReader();
+    reader.onload = () => { $('batch-text').value = String(reader.result || ''); analyse(String(reader.result || ''), file.name); };
+    reader.onerror = () => window.showToast?.('Lecture du fichier impossible.', 'error');
+    reader.readAsText(file, 'utf-8');
+  }
+
+  let currentFileName = '';
+  $('batch-file').addEventListener('change', (e) => { currentFileName = e.target.files[0]?.name || ''; readFile(e.target.files[0]); });
+  const drop = $('batch-drop');
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('border-teal-500/60'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('border-teal-500/60'); }));
+  drop.addEventListener('drop', (e) => { currentFileName = e.dataTransfer.files[0]?.name || ''; readFile(e.dataTransfer.files[0]); });
+
+  let typingTimer = null;
+  $('batch-text').addEventListener('input', () => {
+    currentFileName = ''; // texte saisi / collé : le format est deviné d'après le contenu
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => analyse($('batch-text').value, ''), 400);
+  });
+  // Les options changent la façon de lire la liste : on la relit
+  ['batch-split', 'batch-mode'].forEach((id) => $(id).addEventListener('change', () => { if ($('batch-text').value.trim()) analyse($('batch-text').value, currentFileName); }));
+
+  $('batch-preview-rows').addEventListener('change', (e) => {
+    const q = e.target.closest('[data-row-quality]');
+    if (q) { rows[Number(q.dataset.rowQuality)].quality = q.value; return; } // la qualité ne change pas la recherche du catalogue
+    const sel = e.target.closest('[data-row-mode]');
+    if (!sel) return;
+    const row = rows[Number(sel.dataset.rowMode)];
+    row.mode = sel.value;
+    row.modeSet = true;
+    if (suggest) { attachCached(row); renderSug(row); pump(); } // le type change : propositions de ce type (déjà en mémoire, sinon recherchées)
+  });
+  // Écran tactile : arrivé près du bout de la rangée, on ajoute les cartes suivantes (le scroll ne « remonte » pas : capture)
+  $('batch-preview-rows').addEventListener('scroll', (e) => {
+    const el = e.target;
+    if (!el || !el.dataset || el.dataset.sugScroll === undefined || !isTouch()) return;
+    if (el.scrollWidth - el.scrollLeft - el.clientWidth < 220) { const row = rows[Number(el.dataset.sugScroll)]; if (row) extendTouch(row); }
+  }, { capture: true, passive: true });
+  $('batch-preview-rows').addEventListener('click', (e) => {
+    const pageBtn = e.target.closest('[data-sug-page]');
+    if (pageBtn) {
+      const [i, dir] = pageBtn.dataset.sugPage.split(':').map(Number);
+      if (rows[i]) changePage(rows[i], dir);
+      return;
+    }
+    const pickBtn = e.target.closest('[data-pick]');
+    if (pickBtn) {
+      const [i, j] = pickBtn.dataset.pick.split(':').map(Number);
+      const row = rows[i];
+      if (!row || !row.sel) return;
+      if (row.sel.has(j)) row.sel.delete(j); else row.sel.add(j);
+      renderSug(row);
+      return;
+    }
+    const retry = e.target.closest('[data-sug-retry]');
+    if (retry) { const row = rows[Number(retry.dataset.sugRetry)]; if (row) fetchSuggestions(row); return; }
+    const btn = e.target.closest('[data-row-remove]');
+    if (!btn) return;
+    rows.splice(Number(btn.dataset.rowRemove), 1);
+    renderPreview();
+  });
+  $('batch-suggest').addEventListener('click', startSuggest);
+  // « Actualiser » : seul moyen de relancer les recherches déjà faites (2 clics : les choix faits seraient perdus)
+  $('batch-sug-refresh').addEventListener('click', () => {
+    const label = $('batch-sug-refresh-label');
+    if (!refreshArmed) {
+      refreshArmed = true;
+      label.textContent = 'Confirmer ? (les choix seront perdus)';
+      setTimeout(() => { refreshArmed = false; label.textContent = 'Actualiser les résultats'; }, 4000);
+      return;
+    }
+    refreshArmed = false;
+    label.textContent = 'Actualiser les résultats';
+    rows.forEach((r) => { sugCache.delete(rowKey(r)); r.tok = (r.tok || 0) + 1; delete r.sug; delete r.sel; });
+    renderPreview();
+    pump();
+  });
+  // Case décochée : plus de cartes, « Lancer l'import » envoie toutes les lignes telles quelles (choix automatique)
+  $('batch-auto').addEventListener('change', () => {
+    if ($('batch-auto').checked) { if (rows.length && rows.length <= AUTO_MAX) startSuggest(); else renderPreview(); }
+    else { resetSuggest(); renderPreview(); }
+  });
+  $('batch-sug-first').addEventListener('click', () => {
+    rows.forEach((r) => { if (r.sug && r.sug.cards.length && r.sel && !r.sel.size) r.sel.add(0); });
+    renderPreview();
+  });
+
+  $('batch-launch').addEventListener('click', launch);
+  /** Popup de confirmation « Effacer / Annuler » (même présentation que celles de la page Téléchargements) : renvoie true si « Effacer ». */
+  function confirmDialog(title, detail) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60';
+      overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-labelledby="batch-confirm-title"
+             class="w-full max-w-sm rounded-2xl border border-slate-700/60 bg-slate-900 p-5 shadow-2xl">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 shrink-0 rounded-lg bg-red-500/15 text-red-400 border border-red-500/30 flex items-center justify-center">
+              <i class="fa-solid fa-trash-can text-sm"></i>
+            </div>
+            <div>
+              <h2 id="batch-confirm-title" class="text-base font-semibold text-white mb-1">${escapeHtml(title)}</h2>
+              <p class="text-sm text-slate-400 mb-0">${escapeHtml(detail)}</p>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 mt-5">
+            <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
+            <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 text-snow [@media(hover:hover)]:hover:bg-red-500 transition active:scale-95">Effacer</button>
+          </div>
+        </div>`;
+      const close = (answer) => {
+        document.removeEventListener('keydown', onKey, true);
+        overlay.remove();
+        resolve(answer);
+      };
+      const onKey = (event) => {
+        if (event.key === 'Escape') { event.preventDefault(); close(false); }
+      };
+      overlay.addEventListener('click', (event) => {
+        if (event.target === overlay) return close(false); // clic à côté de la boîte = annuler
+        const answer = event.target.closest('[data-answer]')?.dataset.answer;
+        if (answer) close(answer === 'yes');
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+      overlay.querySelector('[data-answer="no"]').focus(); // le choix par défaut est « Annuler »
+    });
+  }
+
+  $('batch-reset').addEventListener('click', async () => {
+    const hasText = $('batch-text').value.trim() !== '';
+    if (hasText || rows.length) {
+      const ok = await confirmDialog(
+        'Effacer la liste ?',
+        hasText
+          ? 'Le contenu du champ de saisie, plus haut, sera effacé en même temps que les résultats ci-dessous.'
+          : 'Les lignes et les résultats affichés seront effacés.'
+      );
+      if (!ok) return;
+    }
+    resetSuggest(); rows = []; $('batch-text').value = ''; $('batch-file').value = ''; renderPreview();
+  });
+
+  root.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-batch-action]');
+    if (!btn) return;
+    try {
+      const a = btn.dataset.batchAction;
+      const r = await api(`/api/batch/${a}`, {});
+      if (a === 'cancel') window.showToast?.(`${r.cancelled} ligne(s) annulée(s)`, 'success');
+      if (a === 'clear') window.showToast?.(`${r.removed} ligne(s) retirée(s)`, 'success');
+      if (a === 'retry-errors') window.showToast?.(`${r.retried} ligne(s) remise(s) en file`, 'success');
+    } catch (err) {
+      window.showToast?.(err.message, 'error');
+    }
+    refreshQueue();
+  });
+
+
+  // ===========================================================================
+  // ONGLETS
+  // ===========================================================================
+  function showTab(name) {
+    ['list', 'upload'].forEach((n) => {
+      $('tab-' + n).classList.toggle('hidden', n !== name);
+      const b = $('tabbtn-' + n);
+      b.setAttribute('aria-selected', String(n === name));
+      b.className = 'px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition ' + (n === name ? 'border-teal-500 text-white' : 'border-transparent text-slate-400 [@media(hover:hover)]:hover:text-slate-200');
+    });
+  }
+  root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  showTab('list');
+
+  // ===========================================================================
+  // ENVOI DE FICHIERS DEPUIS L'ORDINATEUR
+  // ===========================================================================
+  const AUDIO_RE = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg|opus|wma)$/i;
+  const COVER_RE = /\.(jpe?g|png)$/i;
+  const MAX_UP_FILES = 2000;
+  let ups = [];            // { file, rel, state: 'wait'|'sending'|'ok'|'error', msg }
+  let upBusy = false, upAbort = false, upXhr = null;
+
+  const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
+
+  function addFiles(list) {
+    let skipped = 0, dup = 0;
+    for (const { file, rel } of list) {
+      if (!AUDIO_RE.test(file.name) && !(rel.includes('/') && COVER_RE.test(file.name))) { skipped++; continue; }
+      if (ups.some((u) => u.rel === rel && u.file.size === file.size)) { dup++; continue; }
+      if (ups.length >= MAX_UP_FILES) { skipped++; continue; }
+      ups.push({ file, rel, state: 'wait', msg: '' });
+    }
+    const w = [];
+    if (skipped) w.push(`${skipped} fichier(s) ignoré(s) (format non audio ou limite de ${MAX_UP_FILES} atteinte)`);
+    if (dup) w.push(`${dup} doublon(s) ignoré(s)`);
+    $('up-warn').textContent = w.join(' · ');
+    $('up-warn').classList.toggle('hidden', !w.length);
+    renderUps();
+  }
+
+  function renderUps() {
+    $('up-preview').classList.toggle('hidden', !ups.length);
+    const total = ups.reduce((n, u) => n + u.file.size, 0);
+    $('up-summary').textContent = `${ups.length} fichier(s) · ${fmtSize(total)}`;
+    const ICON = { wait: '', sending: '<i class="fa-solid fa-spinner fa-spin text-teal-400"></i>', ok: '<i class="fa-solid fa-check text-emerald-400"></i>', error: '<i class="fa-solid fa-triangle-exclamation text-red-400"></i>' };
+    $('up-rows').innerHTML = ups.map((u, i) => `<tr class="border-b border-slate-800/80 last:border-0">
+      <td class="px-3 py-1.5 break-words" style="overflow-wrap:anywhere">${escapeHtml(u.rel)}${u.msg ? `<div class="text-xs text-red-400">${escapeHtml(u.msg)}</div>` : ''}</td>
+      <td class="px-2 py-1.5 text-xs text-slate-500 whitespace-nowrap text-right">${fmtSize(u.file.size)}</td>
+      <td class="pl-1 pr-3 py-1.5 w-8 text-center">${upBusy || u.state !== 'wait' ? ICON[u.state] : `<button type="button" data-up-remove="${i}" class="text-slate-500 [@media(hover:hover)]:hover:text-red-400" title="Retirer"><i class="fa-solid fa-xmark"></i></button>`}</td>
+    </tr>`).join('');
+    $('up-send').disabled = upBusy || !ups.some((u) => u.state === 'wait');
+    $('up-reset').disabled = upBusy;
+    $('up-cancel').classList.toggle('hidden', !upBusy);
+  }
+
+  // Lecture récursive d'un dossier déposé (glisser-déposer)
+  function readEntry(entry, prefix, out) {
+    return new Promise((resolve) => {
+      if (entry.isFile) {
+        entry.file((f) => { out.push({ file: f, rel: prefix + f.name }); resolve(); }, () => resolve());
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const all = [];
+        const next = () => reader.readEntries(async (batch) => {
+          if (!batch.length) { for (const e of all) await readEntry(e, prefix + entry.name + '/', out); return resolve(); }
+          all.push(...batch); next();
+        }, () => resolve());
+        next();
+      } else resolve();
+    });
+  }
+
+  $('up-files').addEventListener('change', (e) => { addFiles([...e.target.files].map((f) => ({ file: f, rel: f.name }))); e.target.value = ''; });
+  $('up-folder').addEventListener('change', (e) => { addFiles([...e.target.files].map((f) => ({ file: f, rel: f.webkitRelativePath || f.name }))); e.target.value = ''; });
+  const upDrop = $('up-drop');
+  ['dragenter', 'dragover'].forEach((ev) => upDrop.addEventListener(ev, (e) => { e.preventDefault(); upDrop.classList.add('border-teal-500/60'); }));
+  ['dragleave', 'drop'].forEach((ev) => upDrop.addEventListener(ev, (e) => { e.preventDefault(); upDrop.classList.remove('border-teal-500/60'); }));
+  upDrop.addEventListener('drop', async (e) => {
+    const items = [...(e.dataTransfer?.items || [])];
+    const entries = items.map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean);
+    if (entries.length) {
+      const out = [];
+      for (const en of entries) await readEntry(en, '', out);
+      addFiles(out);
+    } else {
+      addFiles([...(e.dataTransfer?.files || [])].map((f) => ({ file: f, rel: f.name })));
+    }
+  });
+
+  root.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-up-remove]');
+    if (rm && !upBusy) { ups.splice(Number(rm.dataset.upRemove), 1); renderUps(); }
+  });
+  $('up-reset').addEventListener('click', () => { if (!upBusy) { ups = []; $('up-warn').classList.add('hidden'); $('up-progress-box').classList.add('hidden'); renderUps(); } });
+  $('up-cancel').addEventListener('click', () => { upAbort = true; if (upXhr) upXhr.abort(); });
+
+  /** Envoie UN fichier (corps brut) ; renvoie null si OK, sinon le message d'erreur. */
+  function sendOne(id, u, onProgress, attempt = 0) {
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      upXhr = xhr;
+      xhr.open('POST', '/api/upload/file?id=' + encodeURIComponent(id));
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(u.rel));
+      xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded); };
+      xhr.onload = () => {
+        if (xhr.status === 429 && attempt < 3) return setTimeout(() => sendOne(id, u, onProgress, attempt + 1).then(resolve), 5000); // trop de requêtes : on patiente
+        if (xhr.status >= 200 && xhr.status < 300) return resolve(null);
+        let msg = 'Échec de l\'envoi';
+        try { msg = JSON.parse(xhr.responseText).error || msg; } catch (err) { /* réponse non JSON */ }
+        resolve(msg);
+      };
+      xhr.onerror = () => resolve('Connexion interrompue');
+      xhr.onabort = () => resolve('Envoi arrêté');
+      xhr.send(u.file);
+    });
+  }
+
+  async function sendAll() {
+    if (upBusy) return;
+    const todo = ups.filter((u) => u.state === 'wait');
+    if (!todo.length) return;
+    upBusy = true; upAbort = false;
+    renderUps();
+    $('up-progress-box').classList.remove('hidden');
+    const totalBytes = todo.reduce((n, u) => n + u.file.size, 0);
+    let doneBytes = 0, okCount = 0, id = null;
+    try {
+      id = (await api('/api/upload/start', {})).id;
+      for (let i = 0; i < todo.length; i++) {
+        const u = todo[i];
+        if (upAbort) break;
+        u.state = 'sending'; renderUps();
+        const err = await sendOne(id, u, (loaded) => {
+          const pct = Math.min(100, Math.round(((doneBytes + loaded) / totalBytes) * 100));
+          $('up-bar').style.width = pct + '%';
+          $('up-progress-text').textContent = `Envoi ${i + 1}/${todo.length} · ${pct} %`;
+        });
+        doneBytes += u.file.size;
+        if (err) { u.state = 'error'; u.msg = err; } else { u.state = 'ok'; okCount++; }
+        renderUps();
+      }
+      if (okCount) {
+        await api('/api/upload/finish', { id });
+        window.showToast?.(upAbort ? `Envoi arrêté : ${okCount} fichier(s) envoyé(s), import en cours` : `${okCount} fichier(s) envoyé(s) : import en cours`, 'success');
+      } else {
+        window.showToast?.('Aucun fichier n\'a pu être envoyé.', 'error');
+      }
+    } catch (err) {
+      window.showToast?.(err.message, 'error');
+    }
+    upBusy = false;
+    $('up-bar').style.width = '100%';
+    $('up-progress-text').textContent = 'Envoi terminé.';
+    // Les fichiers envoyés quittent la liste ; ceux en erreur restent pour pouvoir réessayer
+    ups = ups.filter((u) => u.state !== 'ok').map((u) => (u.state === 'error' ? { ...u, state: 'wait' } : u));
+    renderUps();
+    refreshUploads();
+  }
+  $('up-send').addEventListener('click', sendAll);
+
+  const GROUP_STATUS = {
+    waiting: ['En attente', 'text-slate-400 border-slate-600/50'],
+    importing: ['Import Beets…', 'text-teal-300 border-teal-500/40'],
+    done: ['Classé', 'text-emerald-400 border-emerald-500/40'],
+    error: ['Erreur', 'text-red-400 border-red-500/40']
+  };
+  function renderUploads(data) {
+    const sessions = (data.sessions || []).filter((s) => s.status !== 'receiving' || s.groups.length);
+    $('up-recent-empty').classList.toggle('hidden', sessions.length > 0);
+    $('up-recent').innerHTML = sessions.map((s) => `<div class="rounded-lg border border-slate-700/60 overflow-hidden">
+      <div class="px-3 py-1.5 text-xs text-slate-400 bg-slate-800/60 flex justify-between"><span>${new Date(s.createdAt).toLocaleString('fr-FR')}</span><span>${s.files} fichier(s)</span></div>
+      ${s.groups.map((g) => {
+        const [label, cls] = GROUP_STATUS[g.status] || GROUP_STATUS.waiting;
+        const note = g.status === 'done' && g.destination ? `<div class="text-xs text-slate-500 mt-0.5">→ ${escapeHtml(g.destination)}</div>` : (g.message ? `<div class="text-xs text-slate-500 mt-0.5">${escapeHtml(g.message)}</div>` : '');
+        return `<div class="flex items-start justify-between gap-2 px-3 py-2 border-t border-slate-800/80"><div class="min-w-0 break-words" style="overflow-wrap:anywhere">${escapeHtml(g.name)} <span class="text-[10px] text-slate-500">${g.files} fichier(s)</span>${note}</div><span class="shrink-0 text-[11px] font-semibold border rounded px-1.5 py-0.5 ${cls}">${label}</span></div>`;
+      }).join('')}
+    </div>`).join('');
+  }
+  // Profil de bibliothèque actif : destination des fichiers envoyés (réglable dans Réglages > Bibliothèque)
+  (async function showDestination() {
+    try {
+      const r = await api('/api/library-profiles');
+      const a = (r.profiles || []).find((p) => p.active);
+      if (!a) return;
+      $('up-dest').innerHTML = `Destination : profil <strong class="text-slate-200">${escapeHtml(a.name)}</strong> · <span class="font-mono">${escapeHtml(a.musicDir)}</span> · <a href="/settings?tab=library" data-link class="underline text-teal-400">changer</a>`;
+      $('up-dest').classList.remove('hidden');
+    } catch (err) { /* information facultative */ }
+  })();
+
+  async function refreshUploads() {
+    if (!document.getElementById('batch-view')) return;
+    try { renderUploads(await api('/api/upload')); } catch (err) { /* réessai au prochain tour */ }
+  }
+
+  // Suivi de la file : toutes les 2 s tant que la page est affichée
+  if (window.batchPoll) clearInterval(window.batchPoll);
+  window.batchPoll = setInterval(() => {
+    if (!document.getElementById('batch-view')) return clearInterval(window.batchPoll);
+    if (!document.hidden) { refreshQueue(); refreshUploads(); }
+  }, 2000);
+  refreshQueue();
+  refreshUploads();
+})();
+</script>

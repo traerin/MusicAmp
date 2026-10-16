@@ -1,0 +1,316 @@
+# Installation
+
+Ce guide part de zéro : un serveur Linux avec Docker. Compte 20 à 30 minutes.
+
+## Sommaire
+
+1. [Prérequis](#1-prérequis)
+2. [Organisation des dossiers](#2-organisation-des-dossiers)
+3. [Récupérer le projet](#3-récupérer-le-projet)
+4. [Configurer slskd](#4-configurer-slskd-soulseek)
+5. [Remplir le fichier `.env`](#5-remplir-le-fichier-env)
+6. [Le `docker-compose.yml`](#6-le-docker-composeyml)
+7. [Beets](#7-beets-rangement-de-la-bibliothèque)
+8. [Démarrer](#8-démarrer)
+9. [Premiers réglages dans l'interface](#9-premiers-réglages-dans-linterface)
+10. [Référence : toutes les variables](#10-référence--toutes-les-variables)
+11. [Mettre à jour](#11-mettre-à-jour)
+12. [Dépannage](#12-dépannage)
+
+---
+
+## 1. Prérequis
+
+| Élément | Obligatoire | Pourquoi |
+|---|---|---|
+| Serveur Linux avec **Docker** et **Docker Compose** | ✅ | Tout tourne en conteneurs |
+| Compte **Soulseek** (gratuit, créé automatiquement par slskd à la 1re connexion) | ✅ | Source des fichiers |
+| Un dossier de stockage (NAS, disque) | ✅ | Téléchargements + bibliothèque |
+| **Plex** | ➖ facultatif | Rescan automatique, playlists |
+| Bot **Telegram** | ➖ facultatif | Demander des morceaux depuis Telegram |
+| Compte **Beatport**, clé **Brave Search**, serveur **SMTP** | ➖ facultatif | Recherche Beatport par API, résultats Bandcamp, résumé par mail |
+
+> 💡 Un générateur est fourni : ouvre `installation/installation.html` dans ton navigateur, remplis les champs, il produit le `.env`, le `docker-compose.yml` et le `beets-config.yaml`. Rien n'est envoyé sur Internet. (Il ne connaît pas encore les variables Beatport, Brave Search et SMTP : ajoute-les à la main, ou règle-les dans l'interface.)
+
+---
+
+## 2. Organisation des dossiers
+
+Exemple (adapte les chemins) :
+
+```
+/opt/docker/                       ← DOCKER_CONFIG_PATH
+├── docker-compose.yml
+├── .env
+├── music-automation/              ← ce dépôt (monté en /app dans le conteneur)
+│   ├── beets-config.yaml
+│   └── data/                      ← créé automatiquement : réglages, historique… (ne jamais publier)
+└── slskd/                         ← configuration de slskd (slskd.yml)
+
+/mnt/nas/                          ← NAS_PATH (vu comme /NAS dans les conteneurs)
+├── downloads/                     ← DOWNLOADS_DIR = /NAS/downloads
+└── Musique/                       ← MUSIC_DIR     = /NAS/Musique (bibliothèque Plex)
+```
+
+Les deux conteneurs voient le stockage au **même chemin** (`/NAS`) : c'est indispensable pour que Music App retrouve les fichiers que slskd a téléchargés.
+
+---
+
+## 3. Récupérer le projet
+
+```bash
+cd /opt/docker
+git clone https://github.com/TON_PSEUDO/music-automation.git
+cd music-automation
+cp .env.example ../.env
+cp docker-compose.example.yml ../docker-compose.yml
+cp beets-config.example.yaml beets-config.yaml
+```
+
+---
+
+## 4. Configurer slskd (Soulseek)
+
+slskd est le client Soulseek. Music App le pilote par son API.
+
+1. Crée le dossier `/opt/docker/slskd/` et un fichier `slskd.yml` minimal :
+
+   ```yaml
+   web:
+     authentication:
+       api_keys:
+         music_automation:
+           key: COLLE_ICI_UNE_CLE_LONGUE_ET_ALEATOIRE   # même valeur que SLSKD_API_KEY dans le .env
+   directories:
+     downloads: /NAS/downloads
+   ```
+
+   Pour générer une clé : `openssl rand -hex 32`
+
+2. L'identifiant et le mot de passe (`SLSKD_USER` / `SLSKD_PASS` du `.env`) servent à la fois pour l'interface web de slskd et pour ton compte Soulseek.
+
+3. slskd tourne en `network_mode: host` : Music App le joint par l'**IP du serveur** (ex. `http://192.168.1.10:5030`), ou `http://172.17.0.1:5030` (passerelle Docker par défaut).
+
+> Partage : Soulseek fonctionne sur l'échange. Pense à partager un dossier dans slskd (`shares`) ; certains utilisateurs refusent les comptes qui ne partagent rien.
+
+---
+
+## 5. Remplir le fichier `.env`
+
+Le `.env` se trouve **à côté** du `docker-compose.yml`. Ouvre-le et remplis au minimum :
+
+```dotenv
+DOCKER_CONFIG_PATH=/opt/docker
+NAS_PATH=/mnt/nas
+MUSIC_AUTOMATION_PORT=3000
+
+SLSKD_URL=http://192.168.1.10:5030
+SLSKD_API_KEY=la_meme_cle_que_dans_slskd.yml
+SLSKD_USER=ton_pseudo_soulseek
+SLSKD_PASS=un_mot_de_passe
+
+DOWNLOADS_DIR=/NAS/downloads
+MUSIC_DIR=/NAS/Musique
+```
+
+Tout le reste est facultatif : voir la [référence des variables](#10-référence--toutes-les-variables).
+
+> ⚠️ Le `.env` contient tes mots de passe : il est listé dans `.gitignore` et ne doit **jamais** être publié.
+
+---
+
+## 6. Le `docker-compose.yml`
+
+Le fichier `docker-compose.example.yml` du dépôt est prêt à l'emploi : il transmet toutes les variables du `.env` au conteneur (une variable vide = fonction désactivée). Points importants :
+
+- `music-automation` est **construit** à partir de ce dépôt (`build:`) et le dépôt est monté en `/app` : une mise à jour des fichiers + `docker restart music-automation` suffit.
+- Le stockage est monté en `/NAS` dans les **deux** conteneurs.
+- `TZ` règle le fuseau horaire (heures des logs, du résumé par mail).
+
+---
+
+## 7. Beets (rangement de la bibliothèque)
+
+Le fichier `beets-config.yaml` (copié depuis `beets-config.example.yaml` à l'étape 3) est à la racine du dépôt, vu comme `/app/beets-config.yaml`. Vérifie que `directory` est identique à `MUSIC_DIR` :
+
+```yaml
+directory: /NAS/Musique          # identique à MUSIC_DIR
+library: /app/beets.db
+
+import:
+  move: yes
+  copy: no
+  write: yes
+  autotag: yes
+  timid: no
+  quiet: yes
+  resume: yes
+  incremental: no
+  quiet_fallback: asis
+  none_rec_action: asis
+  duplicate_action: skip
+  log: /app/beets.log
+
+plugins: fetchart embedart scrub
+
+fetchart:
+  auto: yes
+  minwidth: 500
+  sources: filesystem coverart albumart
+
+embedart:
+  auto: yes
+
+paths:
+  default: '%if{$albumartist,$albumartist,$artist}/$album%if{$year, ($year)}/$track - $title'
+  singleton: 'Non-Album/$artist - $title'
+  comp: 'Compilations/$album%if{$year, ($year)}/$track - $title'
+```
+
+> Les formats qui commencent par `%` doivent être **entre apostrophes**, sinon Beets refuse le fichier.
+> Avec plusieurs profils de bibliothèque, chaque profil a sa propre configuration générée dans `data/beets/` : le nommage se règle alors dans **Réglages › Bibliothèque**.
+
+---
+
+## 8. Démarrer
+
+```bash
+cd /opt/docker
+docker compose up -d --build
+docker logs -f music-automation
+```
+
+Dans les logs, tu dois voir :
+
+```
+🚀 Serveur Music Automation à l'écoute sur le port 3000
+✅ Connexion à Slskd réussie !
+```
+
+Ouvre `http://IP-DU-SERVEUR:3000`. La pastille **« Slskd connecté »** en haut de l'accueil doit être verte.
+
+---
+
+## 9. Premiers réglages dans l'interface
+
+Roue crantée en haut à droite :
+
+| Onglet | À faire |
+|---|---|
+| **Sécurité** | Identifiant + mot de passe si le site est accessible hors de chez toi ; conversations Telegram autorisées |
+| **Téléchargements** | Choix des sources, relance des échecs, résumé par mail (serveur SMTP), veille automatique de slskd, clé Brave Search pour Bandcamp |
+| **Bibliothèque** | Profils (plusieurs dossiers / bibliothèques Plex) et nommage Beets |
+| **Apparence** | Couleur, nom de l'application |
+
+Les réglages faits dans l'interface sont enregistrés dans `data/settings.json` et **priment** sur le `.env`.
+
+---
+
+## 10. Référence : toutes les variables
+
+Légende : 🟢 obligatoire · ⚪ facultatif · 🔧 avancé (rarement utile).
+
+### Docker Compose (utilisées dans `docker-compose.yml`, pas par l'application)
+
+| Variable | | Exemple | Rôle |
+|---|---|---|---|
+| `DOCKER_CONFIG_PATH` | 🟢 | `/opt/docker` | Dossier qui contient `music-automation/` (ce dépôt) et `slskd/` |
+| `NAS_PATH` | 🟢 | `/mnt/nas` | Stockage de la machine hôte, monté en `/NAS` |
+| `MUSIC_AUTOMATION_PORT` | 🟢 | `3000` | Port du site |
+| `SLSKD_USER` | 🟢 | `mon_pseudo` | Identifiant de l'interface slskd **et** du compte Soulseek |
+| `SLSKD_PASS` | 🟢 | — | Mot de passe correspondant |
+
+### Application — essentiel
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `PORT` | ⚪ | `3000` | Port d'écoute (le compose le règle sur `MUSIC_AUTOMATION_PORT`) |
+| `SLSKD_URL` | 🟢 | `http://172.17.0.1:5030` | Adresse de slskd vue depuis le conteneur |
+| `SLSKD_API_KEY` | 🟢 | — | Clé d'API déclarée dans `slskd.yml` |
+| `DOWNLOADS_DIR` | 🟢 | `/NAS/downloads` | Dossier où slskd dépose les fichiers (chemin du conteneur) |
+| `MUSIC_DIR` | 🟢 | `/NAS/Musique` | Bibliothèque finale (doit correspondre à `directory` de Beets) |
+| `BEETS_CONFIG` | 🔧 | `/app/beets-config.yaml` | Fichier de configuration Beets |
+| `TZ` | ⚪ | — | Fuseau horaire, ex. `Europe/Paris` |
+
+### Plex
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `PLEX_URL` | ⚪ | — | Ex. `http://192.168.1.10:32400` (vide = pas de Plex) |
+| `PLEX_TOKEN` | ⚪ | — | [Trouver son token Plex](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/) |
+| `PLEX_SECTION_ID` | ⚪ | `4` | Numéro de la bibliothèque musique (visible dans l'URL de Plex : `source=…`) |
+| `PLEX_RESCAN_DELAYS` | 🔧 | `5000,10000,15000` | Délais (ms) entre les tentatives de retrouver un morceau dans Plex pour les playlists |
+
+### Telegram
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `TELEGRAM_TOKEN` | ⚪ | — | Token du bot, obtenu auprès de [@BotFather](https://t.me/BotFather) (`TELEGRAM_BOT_TOKEN` accepté aussi) |
+| `TELEGRAM_ALLOWED_CHAT_IDS` | ⚪ | — | Identifiants autorisés, séparés par des virgules. **Fortement conseillé** ; aussi réglable dans Réglages › Sécurité |
+
+### Sécurité (voir [SECURITE.md](../SECURITE.md))
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `AUTH_USER` | ⚪ | — | Identifiant de connexion au site (vide = site ouvert) |
+| `AUTH_PASSWORD` | ⚪ | — | Mot de passe (16 caractères ou plus conseillés) |
+| `AUTH_SECRET` | ⚪ | auto | Secret des sessions ; sinon créé et gardé dans `data/settings.json` |
+| `TRUST_PROXY` | ⚪ | — | `1` si le site est derrière un reverse proxy |
+| `CSP_ENFORCE` | ⚪ | `false` | `true` pour rendre la politique CSP bloquante |
+| `PROXY_ALLOWED_HOSTS` | 🔧 | — | Domaines supplémentaires autorisés pour les pochettes / extraits |
+
+### Sources de recherche
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `BEATPORT_USERNAME` / `BEATPORT_PASSWORD` | ⚪ | — | Compte Beatport : recherche Beatport par l'API officielle (plus fiable), genres Beatport en mode électro |
+| `BRAVE_SEARCH_API_KEY` | ⚪ | — | Clé [Brave Search API](https://api-dashboard.search.brave.com) : résultats Bandcamp (la recherche du site Bandcamp bloque les robots). Aussi réglable dans l'interface |
+| `SOUNDCLOUD_CLIENT_ID` | 🔧 | auto | Forcer un client_id SoundCloud (sinon récupéré automatiquement) |
+| `BEATPORT_REFRESH_TOKEN` | 🔧 | — | Démarrer avec un refresh token existant au lieu du mot de passe |
+| `BEATPORT_CLIENT_ID`, `BEATPORT_API_BASE`, `BEATPORT_ACCOUNT_BASE`, `BEATPORT_TOKEN_FILE` | 🔧 | intégrés | Réglages internes de l'API Beatport |
+
+### Résumé des échecs par mail (aussi réglable dans l'interface)
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `SMTP_HOST` | ⚪ | — | Serveur d'envoi, ex. `smtp.gmail.com` |
+| `SMTP_PORT` | ⚪ | `587` | `587` (STARTTLS) ou `465` (TLS direct) |
+| `SMTP_SECURE` | ⚪ | auto | `true` pour TLS direct (automatique avec le port 465) |
+| `SMTP_USER` / `SMTP_PASS` | ⚪ | — | Identifiants (Gmail : « mot de passe d'application ») |
+| `SMTP_FROM` | ⚪ | `SMTP_USER` | Expéditeur, ex. `Music App <moi@gmail.com>` |
+| `SMTP_TLS_REJECT_UNAUTHORIZED` | 🔧 | `true` | `false` pour accepter un certificat auto-signé (déconseillé) |
+
+### Divers
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `SLSKD_AUTOSLEEP_GRACE_MS` | 🔧 | `180000` | Délai (ms) sans visiteur avant la veille automatique de slskd |
+| `UPLOAD_MAX_MB` | 🔧 | `2048` | Taille maximale d'un fichier envoyé depuis l'ordinateur |
+| `SETTINGS_FILE`, `DOWNLOAD_HISTORY_FILE`, `FAILURES_FILE`, `FAILURES_RESOLVED_FILE`, `LIBRARY_PROFILES_FILE`, `BATCH_FILE` | 🔧 | `data/…` | Emplacements des fichiers de données |
+
+---
+
+## 11. Mettre à jour
+
+```bash
+cd /opt/docker/music-automation
+git pull
+docker restart music-automation          # suffit si seuls des fichiers .js / .html ont changé
+# docker compose up -d --build           # si le Dockerfile ou les dépendances ont changé
+```
+
+Puis **Ctrl + F5** dans le navigateur. Le dossier `data/` (réglages, historique, échecs) n'est jamais touché par une mise à jour.
+
+---
+
+## 12. Dépannage
+
+| Symptôme | Piste |
+|---|---|
+| Pastille « Slskd hors ligne » | `SLSKD_URL` doit être l'IP du serveur (pas `localhost`) ; `SLSKD_API_KEY` identique à `slskd.yml` ; slskd redémarré après modification |
+| Téléchargé mais pas dans la bibliothèque | `docker logs music-automation` ; vérifier `MUSIC_DIR` = `directory` de Beets, et les droits d'écriture sur le NAS |
+| Rien n'apparaît dans Plex | `PLEX_URL`, `PLEX_TOKEN`, `PLEX_SECTION_ID` ; le dossier de la bibliothèque Plex doit être `MUSIC_DIR` |
+| Le bot Telegram ne répond pas | `TELEGRAM_TOKEN` ; ton identifiant dans la liste autorisée (Réglages › Sécurité › Telegram) |
+| Pas de résultats Beatport | `docker exec music-automation node scripts/diag-beatport-api.js "daft punk"` |
+| Pas de résultats Bandcamp | `docker exec music-automation node scripts/diag-bandcamp.js "daft punk"` (une clé Brave Search est nécessaire) |
+| Mot de passe du site oublié | Supprimer `data/settings.json` puis `docker restart music-automation` (tous les réglages de l'interface sont alors perdus) |

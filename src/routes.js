@@ -1,0 +1,865 @@
+/**
+ * Routes HTTP de l'API (tout ce qui commence par /api, sauf les logs : voir logger.js).
+ *
+ *   Pochettes & proxys    /api/cover  /api/proxy/preview  /api/proxy/hls-key  /api/soundcloud/preview
+ *   Catalogue             /api/search  /api/metadata  /api/artist/search  /api/artist/:id  /api/album/:id
+ *   Soulseek (slskd)      /api/slskd/status  /api/slskd/connection (veille)  /api/slskd/search  /api/slskd/download
+ *                         /api/slskd/search/:id/auto-download
+ *   Échecs (rien trouvé)  /api/failures  /api/failures/update  /api/failures/retry  /api/failures/remove  /api/failures/retry-selected  /api/failures/remove-many
+ *   Import par lot        /api/batch  /api/batch/import  /api/batch/cancel  /api/batch/clear  /api/batch/retry-errors
+ */
+const path = require('path');
+const fs = require('fs-extra');
+const crypto = require('crypto');
+const config = require('./config');
+const { log } = require('./logger');
+const { HttpError, sleep, plainSearchText } = require('./helpers');
+const catalog = require('./catalog');
+const { safeGet } = require('./security');
+const { resolveMetadata } = require('./metadata');
+const downloader = require('./downloader');
+const failures = require('./failedStore');
+const batchImport = require('./batchImport');
+const localUpload = require('./localUpload');
+const libraryProfiles = require('./libraryProfiles');
+const libraryMove = require('./libraryMove');
+const history = require('./downloadHistory');
+const plexPlaylists = require('./plexPlaylists');
+const { searchAdvanced, getGenres } = require('./advancedSearch');
+const { searchElectro } = require('./electro');
+const { beatportGenreNames } = require('./beatport');
+const { markCoverUsed } = require('./coverCleanup');
+
+const PLACEHOLDER_PATH = path.join(config.PUBLIC_DIR, 'assets', 'placeholder.svg');
+const COVER_CACHE_SECONDS = 604800; // 7 jours
+const COVER_MAX_BYTES = 10 * 1024 * 1024; // une pochette plus lourde n'en est pas une
+
+fs.ensureDirSync(config.COVER_CACHE_DIR);
+
+// =============================================================================
+// IMPORT PAR LOT : liste de recherches (texte ou lien) traitées une par une
+// =============================================================================
+
+function batchStateRoute(req, res) {
+  res.json({ success: true, ...batchImport.state() });
+}
+
+function batchImportRoute(req, res) {
+  try {
+    const result = batchImport.enqueue(req.body?.items, { mode: req.body?.mode, qualityMode: req.body?.qualityMode });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ success: false, message: err.message });
+    log(`❌ Import par lot : ${err.message}`);
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+const batchCancelRoute = (req, res) => res.json({ success: true, cancelled: batchImport.cancelPending() });
+const batchClearRoute = (req, res) => res.json({ success: true, removed: batchImport.clearFinished() });
+// --- Envoi de fichiers depuis l'ordinateur (voir src/localUpload.js) ---
+const uploadStateRoute = (req, res) => res.json(localUpload.state());
+const uploadStartRoute = (req, res) => res.json({ success: true, id: localUpload.start() });
+const uploadFileRoute = async (req, res) => {
+  try {
+    const out = await localUpload.receiveFile(String(req.query.id || ''), req.headers['x-file-name'], req);
+    if (!out.ok) {
+      req.resume(); // on vide le reste du corps pour pouvoir répondre proprement
+      return res.status(out.status).json({ error: out.error });
+    }
+    res.json({ success: true, name: out.name });
+  } catch (err) {
+    if (!res.headersSent) res.status(500).json({ error: err.message });
+  }
+};
+const uploadFinishRoute = (req, res) => {
+  const out = localUpload.finish(String(req.body?.id || ''));
+  if (!out.ok) return res.status(out.status).json({ error: out.error });
+  res.json({ success: true, session: out.session });
+};
+const batchRetryErrorsRoute = (req, res) => res.json({ success: true, retried: batchImport.retryErrors() });
+
+/** « Tout relancer » : un essai après l'autre en tâche de fond ; la page est prévenue par socket. */
+async function failuresRetryAllRoute(req, res) {
+  let result;
+  try {
+    result = await downloader.retryAllFailures();
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+  if (!result.started) return res.status(409).json({ success: false, message: result.message });
+  res.json({ success: true, count: result.count, message: `Relance de ${result.count} échec${result.count > 1 ? 's' : ''} lancée.` });
+}
+
+// =============================================================================
+// POCHETTES (proxy + cache disque)
+// =============================================================================
+
+/** Image de remplacement quand une pochette est introuvable. */
+function serveFallback(res) {
+  res.setHeader('Content-Type', 'image/svg+xml');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  if (fs.existsSync(PLACEHOLDER_PATH)) return res.sendFile(PLACEHOLDER_PATH);
+
+  return res.send(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.5">' +
+    '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="12" cy="12" r="5"/><path d="M12 12v.01"/></svg>'
+  );
+}
+
+function sendCachedCover(res, cacheFile, contentType) {
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Cache-Control', `public, max-age=${COVER_CACHE_SECONDS}`);
+  return res.sendFile(cacheFile);
+}
+
+/** GET /api/cover?url=... : télécharge une pochette une fois, puis la sert depuis le disque. */
+async function coverRoute(req, res) {
+  const imageUrl = req.query.url;
+  if (!imageUrl || typeof imageUrl !== 'string') return serveFallback(res);
+
+  const cacheFile = path.join(config.COVER_CACHE_DIR, crypto.createHash('md5').update(imageUrl).digest('hex'));
+  const metaFile = `${cacheFile}.json`; // mémorise le Content-Type
+
+  if (fs.existsSync(cacheFile) && fs.existsSync(metaFile)) {
+    let contentType = 'image/jpeg';
+    try {
+      contentType = (await fs.readJson(metaFile)).contentType || contentType;
+    } catch (e) {
+      // métadonnées illisibles : on garde JPEG
+    }
+    markCoverUsed(cacheFile); // « utilisée aujourd'hui » : elle ne sera pas supprimée par le nettoyage du cache
+    return sendCachedCover(res, cacheFile, contentType);
+  }
+
+  try {
+    const response = await safeGet(imageUrl, {
+      responseType: 'arraybuffer',
+      timeout: 5000,
+      maxContentLength: COVER_MAX_BYTES,
+      headers: { 'User-Agent': config.BROWSER_USER_AGENT }
+    });
+
+    if (response.status === 200 && response.data) {
+      const contentType = response.headers['content-type'] || 'image/jpeg';
+      // On écrit d'abord sur le disque, puis on sert le fichier
+      await fs.writeFile(cacheFile, response.data);
+      await fs.writeJson(metaFile, { contentType });
+      return sendCachedCover(res, cacheFile, contentType);
+    }
+    return serveFallback(res);
+  } catch (error) {
+    log(`Erreur de cache d'image (${imageUrl}): ${error.message}`);
+    return serveFallback(res);
+  }
+}
+
+// =============================================================================
+// PROXYS AUDIO
+// =============================================================================
+
+// --- Extraits audio : téléchargés une fois, gardés en mémoire, puis servis depuis la mémoire ---
+//
+// Pourquoi ne pas simplement relayer le flux ? Le navigateur envoie plusieurs requêtes par extrait
+// (et en abandonne quand on change vite de titre). Relayées une à une, elles saturaient le CDN
+// de Deezer (erreurs 502). Ici : un seul téléchargement par extrait, quoi qu'il arrive côté navigateur.
+
+const PREVIEW_CACHE_MAX = 40;            // nombre d'extraits gardés (≈ 0,5 Mo chacun)
+const PREVIEW_MAX_BYTES = 15 * 1024 * 1024; // on refuse ce qui n'est manifestement pas un extrait
+const PREVIEW_TIMEOUT_MS = 15000;
+const PREVIEW_ATTEMPTS = 2;              // 1 essai + 1 nouvel essai si le CDN a échoué
+
+const previewCache = new Map();    // url → { buffer, contentType } (le plus ancien en premier)
+const previewInflight = new Map(); // url → Promise : évite de télécharger 2 fois le même extrait en parallèle
+
+/** Faut-il retenter ? Oui pour une erreur réseau, un 5xx ou un 429 ; non pour un 403/404. */
+function isRetryable(err) {
+  const status = err.response?.status;
+  return !status || status >= 500 || status === 429;
+}
+
+async function downloadPreview(url) {
+  let lastError;
+  for (let attempt = 1; attempt <= PREVIEW_ATTEMPTS; attempt++) {
+    try {
+      const response = await safeGet(url, {
+        responseType: 'arraybuffer',
+        headers: { 'User-Agent': config.BROWSER_USER_AGENT },
+        timeout: PREVIEW_TIMEOUT_MS,
+        maxContentLength: PREVIEW_MAX_BYTES
+      });
+      return { buffer: Buffer.from(response.data), contentType: response.headers['content-type'] || 'audio/mpeg' };
+    } catch (err) {
+      lastError = err;
+      if (!isRetryable(err) || attempt === PREVIEW_ATTEMPTS) break;
+      await sleep(400);
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Renvoie l'extrait (depuis la mémoire si possible).
+ * `key` identifie l'extrait dans le cache ; `load` (par défaut : télécharger `key`) le récupère.
+ */
+function getPreview(key, load = () => downloadPreview(key)) {
+  const cached = previewCache.get(key);
+  if (cached) {
+    previewCache.delete(key); // on le remet en dernier : les plus récemment écoutés restent
+    previewCache.set(key, cached);
+    return Promise.resolve(cached);
+  }
+
+  if (!previewInflight.has(key)) {
+    const request = load()
+      .then((entry) => {
+        previewCache.set(key, entry);
+        while (previewCache.size > PREVIEW_CACHE_MAX) previewCache.delete(previewCache.keys().next().value);
+        return entry;
+      })
+      .finally(() => previewInflight.delete(key));
+    previewInflight.set(key, request);
+  }
+  return previewInflight.get(key);
+}
+
+/** Envoie un extrait en mémoire, avec « Range » (nécessaire pour avancer dans le morceau). */
+function sendPreview(req, res, { buffer, contentType }) {
+  const total = buffer.length;
+
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Accept-Ranges', 'bytes');
+
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (!range) {
+    res.setHeader('Content-Length', total);
+    return res.status(200).end(buffer);
+  }
+
+  // « bytes=100-199 », « bytes=100- » (jusqu'à la fin) ou « bytes=-500 » (les 500 derniers octets)
+  const start = range[1] === '' ? Math.max(total - Number(range[2]), 0) : Number(range[1]);
+  const end = range[1] === '' || range[2] === '' ? total - 1 : Math.min(Number(range[2]), total - 1);
+  if (start > end || start >= total) {
+    res.setHeader('Content-Range', `bytes */${total}`);
+    return res.status(416).end();
+  }
+
+  res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+  res.setHeader('Content-Length', end - start + 1);
+  return res.status(206).end(buffer.subarray(start, end + 1));
+}
+
+/** GET /api/proxy/preview?url=... : sert un extrait audio, avec « Range » (nécessaire pour avancer dans le morceau). */
+async function previewProxyRoute(req, res) {
+  const { url } = req.query;
+  if (!url || typeof url !== 'string') {
+    return res.status(400).json({ error: 'URL de prévisualisation manquante ou invalide' });
+  }
+
+  try {
+    return sendPreview(req, res, await getPreview(url));
+  } catch (err) {
+    const upstream = err.response?.status ? ` (HTTP ${err.response.status})` : '';
+    log(`⚠️ Erreur de Proxy Preview${upstream} : ${err.message} — ${url.slice(0, 120)}`);
+    if (!res.headersSent) {
+      res.status(502).json({ error: "Impossible d'accéder à la prévisualisation audio" });
+    }
+  }
+}
+
+/** GET /api/proxy/hls-key?url=... : relaie la clé de chiffrement AES-128 d'un flux HLS. */
+async function hlsKeyProxyRoute(req, res) {
+  try {
+    const keyUrl = req.query.url;
+    if (!keyUrl) return res.status(400).send('URL de clé manquante');
+
+    const response = await safeGet(keyUrl, {
+      responseType: 'arraybuffer', // clé binaire de 16 octets
+      maxContentLength: 1024,
+      timeout: 10000,
+      headers: { 'User-Agent': `${config.BROWSER_USER_AGENT} AppleWebKit/537.36` }
+    });
+
+    res.setHeader('Content-Type', 'application/octet-stream');
+    return res.send(Buffer.from(response.data));
+  } catch (err) {
+    console.error('Erreur proxy clé HLS :', err.message);
+    return res.status(500).send('Impossible de récupérer la clé HLS');
+  }
+}
+
+/**
+ * GET /api/soundcloud/preview?mediaUrl=... : résout le flux SoundCloud (adresse signée temporaire).
+ *  - flux « progressive » : MP3 direct → servi comme un extrait normal (cache + Range) ;
+ *  - flux « hls »         : on renvoie le manifeste .m3u8 (lu par hls.js).
+ */
+const SOUNDCLOUD_HEADERS = { 'User-Agent': config.BROWSER_USER_AGENT, Origin: 'https://soundcloud.com', Referer: 'https://soundcloud.com/' };
+
+async function soundCloudPreviewRoute(req, res) {
+  const { mediaUrl } = req.query;
+  if (!mediaUrl || typeof mediaUrl !== 'string') return res.status(400).json({ error: 'URL média SoundCloud requise' });
+
+  /** Demande l'adresse réelle du flux (réessaie avec un client_id neuf si SoundCloud répond 401). */
+  const resolveStreamUrl = () => catalog.withSoundCloudClientId(async (clientId) => {
+    const target = mediaUrl.includes('client_id=')
+      ? mediaUrl
+      : `${mediaUrl}${mediaUrl.includes('?') ? '&' : '?'}client_id=${clientId}`;
+    const url = (await safeGet(target, { timeout: 10000, headers: SOUNDCLOUD_HEADERS })).data?.url;
+    if (!url) throw new HttpError(404, 'Flux audio SoundCloud non résolu');
+    return url;
+  }, [401, 403, 404]);
+
+  try {
+    // …/stream/progressive (titre complet) ou …/preview/progressive (extrait de 30 s)
+    if (/\/progressive(\?|$)/.test(mediaUrl)) {
+      const entry = await getPreview(`sc:${mediaUrl}`, async () => downloadPreview(await resolveStreamUrl()));
+      return sendPreview(req, res, entry);
+    }
+
+    const streamUrl = await resolveStreamUrl();
+    const manifest = await safeGet(streamUrl, { responseType: 'text', timeout: 10000, maxContentLength: 2 * 1024 * 1024, headers: SOUNDCLOUD_HEADERS });
+    // Diagnostic : on note si le flux est chiffré (ligne #EXT-X-KEY), cause possible d'un « keyLoadError » côté lecteur
+    const keyLine = String(manifest.data).split('\n').find((line) => line.startsWith('#EXT-X-KEY'));
+    log(`🔎 Flux HLS SoundCloud : ${keyLine ? keyLine.slice(0, 200) : 'non chiffré'}`);
+
+    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); // requis par hls.js
+    return res.send(manifest.data);
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    const data = err.response?.data;
+    const body = data ? ` — ${(typeof data === 'string' ? data : JSON.stringify(data)).slice(0, 200)}` : '';
+    log(`❌ Erreur Proxy SoundCloud : ${err.message} (${err.config?.url?.slice(0, 90) || '?'})${body}`);
+    return res.status(502).json({ error: 'Erreur lors de la lecture du flux SoundCloud' });
+  }
+}
+
+// =============================================================================
+// CATALOGUE
+// =============================================================================
+
+async function searchRoute(req, res) {
+  const { q, type = 'all', offset = 0, sources } = req.query;
+  if (!q) return res.status(400).json({ error: 'Recherche vide' });
+
+  // artist / title : facultatifs, envoyés quand on les connaît déjà (lien analysé) pour mieux relancer une recherche sans résultat
+  const text = (value) => String(value || '').trim().slice(0, 200);
+  const hint = { artist: text(req.query.artist), title: text(req.query.title) };
+
+  try {
+    const { results, info } = await catalog.smartSearch(q, { type, offset, sources, hint });
+    log(`✅ ${results.length} résultats renvoyés.`);
+    // searchInfo : présent seulement si le texte tapé a été remplacé par une version nettoyée (affiché au-dessus des résultats)
+    return res.json(info ? { results, searchInfo: info } : { results });
+  } catch (err) {
+    log(`💥 Erreur globale lors de la recherche : ${err.message}`);
+    return res.status(500).json({ error: 'Erreur lors de la recherche unifiée' });
+  }
+}
+
+/** GET /api/search/advanced?artist=&album=&title=&yearFrom=&yearTo=&kind=&live=&country=&label=&tag=&official=&type= : recherche par champs (MusicBrainz). */
+async function advancedSearchRoute(req, res) {
+  try {
+    const results = await searchAdvanced(req.query, ['album', 'track'].includes(req.query.type) ? req.query.type : 'all');
+    log(`✅ ${results.length} résultats (recherche avancée).`);
+    return res.json({ results, hasMore: false });
+  } catch (err) {
+    log(`💥 Erreur recherche avancée : ${err.message}`);
+    return res.status(502).json({ error: 'MusicBrainz est injoignable, réessaie dans un instant' });
+  }
+}
+
+/** GET /api/search/electro?q=&label=&genre=&bpmMin=&bpmMax=&key=&keyCompatible=&strict=&type= : recherche « électro » (Deezer + Beatport + MusicBrainz fusionnés). */
+async function electroSearchRoute(req, res) {
+  try {
+    const { results, info } = await searchElectro(req.query, ['album', 'track'].includes(req.query.type) ? req.query.type : 'all');
+    log(`✅ ${results.length} résultats (recherche électro).`);
+    return res.json({ results, hasMore: false, electroInfo: info });
+  } catch (err) {
+    log(`💥 Erreur recherche électro : ${err.message}`);
+    return res.status(502).json({ error: 'Aucune source n\'a répondu, réessaie dans un instant' });
+  }
+}
+
+/** GET /api/search/electro/genres : genres du mode électro = ceux de Beatport (API configurée), sinon ceux de MusicBrainz. */
+async function electroGenresRoute(req, res) {
+  try {
+    const beatport = await beatportGenreNames();
+    if (beatport && beatport.length) return res.json({ genres: beatport, source: 'beatport' });
+    return res.json({ genres: await getGenres(), source: 'musicbrainz' });
+  } catch (err) {
+    log(`⚠️ Erreur liste des genres (électro) : ${err.message}`);
+    return res.status(500).json({ error: 'Liste des genres indisponible' });
+  }
+}
+
+/** GET /api/search/genres : liste des genres MusicBrainz (pour la liste déroulante de la recherche avancée). */
+async function genresRoute(req, res) {
+  try {
+    return res.json({ genres: await getGenres() });
+  } catch (err) {
+    log(`⚠️ Erreur liste des genres : ${err.message}`);
+    return res.status(500).json({ error: 'Liste des genres indisponible' });
+  }
+}
+
+async function metadataRoute(req, res) {
+  try {
+    return res.json(await resolveMetadata(req.query));
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    log(`⚠️ Erreur /api/metadata : ${err.message}`);
+    return res.status(500).json({ error: 'Erreur lors de la récupération des métadonnées' });
+  }
+}
+
+/** GET /api/artist/search?q=nom&title=titre : retrouve un artiste par son nom (via Deezer) et renvoie sa fiche. */
+async function artistSearchRoute(req, res) {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.status(400).json({ error: 'Nom d\'artiste requis' });
+
+  try {
+    const profile = await catalog.getArtistProfileByName(q, String(req.query.title || '').trim());
+    if (!profile) return res.status(404).json({ error: 'Artiste introuvable' });
+    return res.json(profile);
+  } catch (err) {
+    console.error('Erreur recherche artiste :', err.message);
+    return res.status(500).json({ error: 'Erreur lors de la recherche de l\'artiste' });
+  }
+}
+
+async function artistRoute(req, res) {
+  try {
+    const profile = await catalog.getArtistProfile(req.params.id);
+    if (!profile) return res.status(404).json({ error: 'Artiste introuvable chez Deezer' });
+    return res.json(profile);
+  } catch (err) {
+    console.error('Erreur API Artist :', err.message);
+    return res.status(500).json({ error: 'Erreur lors de la récupération de l\'artiste' });
+  }
+}
+
+/** GET /api/album/:id (ou /api/album/mbid/:mbid) : détails d'un album et de ses pistes. */
+async function albumRoute(req, res) {
+  try {
+    return res.json(await catalog.fetchAlbumDetails(req.params.id || req.params.mbid));
+  } catch (error) {
+    log(`Erreur récupération détails album: ${error.message}`);
+    return res.status(500).json({ error: 'Impossible de charger les détails de l\'album' });
+  }
+}
+
+// =============================================================================
+// SOULSEEK (slskd)
+// =============================================================================
+
+/** GET /api/slskd/status : slskd est-il joignable ? (la réponse garde plusieurs alias pour compatibilité) */
+async function slskdStatusRoute(req, res) {
+  try {
+    const { data } = await downloader.fetchSlskdOptions(4000);
+    const username = data.soulseek?.username || data.instanceName || 'slskd';
+
+    // Connexion de slskd au réseau Soulseek (pour l'indicateur « en veille ») ; null si slskd ne sait pas répondre
+    let soulseek = null;
+    try {
+      const state = await downloader.getSoulseekState();
+      soulseek = { ...state, online: downloader.isSoulseekOnline(state) };
+    } catch (e) { /* ancienne version de slskd : on garde l'indicateur simple */ }
+
+    return res.json({
+      online: true,
+      connected: true,
+      success: true,
+      status: 'ok',
+      username,
+      instance: username,
+      soulseek,
+      data: { username, instance: username }
+    });
+  } catch (err) {
+    log(`❌ API Slskd requêtée : Échec (${err.message})`);
+    return res.json({ online: false, connected: false, success: false, status: 'error', error: err.message });
+  }
+}
+
+/** POST /api/slskd/connection { action: 'sleep' | 'wake', force? } : met slskd en veille ou le réactive. */
+async function slskdConnectionRoute(req, res) {
+  try {
+    const { action, force } = req.body || {};
+    const state = await downloader.setSoulseekConnection(action, { force: force === true });
+    return res.json({ ok: true, soulseek: { ...state, online: downloader.isSoulseekOnline(state) } });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, activeDownloads: err.activeDownloads || 0 });
+    const detail = err.response ? `slskd a répondu ${err.response.status}` : err.message;
+    log(`❌ Veille / réactivation de Slskd impossible : ${detail}`);
+    return res.status(502).json({ error: `Slskd n'a pas pu changer d'état (${detail}).` });
+  }
+}
+
+/** POST /api/slskd/search { query } : crée une recherche Soulseek. */
+async function slskdSearchRoute(req, res) {
+  const { query } = req.body;
+  if (!query || typeof query !== 'string' || !query.trim()) {
+    return res.status(400).json({ success: false, error: 'Requête manquante ou invalide' });
+  }
+
+  const searchText = plainSearchText(query);
+  log(`🔍 Lancement de la recherche Soulseek pour : "${searchText}"`);
+
+  try {
+    await downloader.prepareSoulseekWork(); // réveille slskd s'il dort à cause de la veille automatique
+    const response = await downloader.slskdApi.post('/api/v0/searches', { searchText });
+    log(`✅ Recherche Soulseek initiée (ID: ${response.data?.id || 'Inconnu'})`);
+    return res.json({ success: true, search: response.data });
+  } catch (err) {
+    const errorMsg = err.response?.data?.message || err.message;
+    log(`❌ Erreur recherche Soulseek : ${errorMsg}`);
+    return res.status(err.response?.status || 500).json({ success: false, error: errorMsg });
+  }
+}
+
+/** POST /api/slskd/download { username, files, ... } : télécharge des fichiers précis. */
+async function slskdDownloadRoute(req, res) {
+  const { username, files } = req.body || {};
+  if (!username || !files || !files.length) {
+    return res.status(400).json({ success: false, error: 'Username et fichiers requis' });
+  }
+
+  log(`📥 Demande de téléchargement (${files.length} fichier(s)) depuis ${username}...`);
+
+  try {
+    await downloader.startManualDownload(req.body);
+    log('✅ Fichiers ajoutés à la file Slskd et enregistrés dans le tracker.');
+    return res.json({ success: true });
+  } catch (err) {
+    log(`❌ Erreur téléchargement Slskd : ${err.message}`);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+}
+
+/** POST /api/downloads/delete { id } : supprime de la bibliothèque les fichiers d'un téléchargement terminé. */
+async function deleteDownloadRoute(req, res) {
+  const id = req.body?.id;
+  if (!id || typeof id !== 'string') return res.status(400).json({ error: 'Identifiant requis' });
+  try {
+    const result = await downloader.deleteDownloadedGroup(id);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    log(`❌ Erreur suppression téléchargement : ${err.message}`);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/** GET /api/plex/playlists : playlists musicales de Plex (pour le choix « Ajouter à une playlist »). */
+async function plexPlaylistsRoute(req, res) {
+  if (!plexPlaylists.isConfigured()) return res.json({ configured: false, playlists: [] });
+  try {
+    return res.json({ configured: true, ...(await plexPlaylists.listPlaylists()) });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ configured: true, error: err.message });
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/** GET /api/plex/sections : bibliothèques de type musique du serveur Plex (choix de la bibliothèque d'un profil). */
+async function plexSectionsRoute(req, res) {
+  if (!plexPlaylists.isConfigured()) return res.json({ configured: false, sections: [] });
+  try {
+    return res.json({ configured: true, sections: await plexPlaylists.listMusicSections() });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ configured: true, sections: [], error: err.message });
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+// --- Profils de bibliothèque (bibliothèque Plex + dossier ; voir src/libraryProfiles.js) ---
+const profilesGuard = (fn) => (req, res) => {
+  try {
+    res.json({ success: true, ...fn(req.body || {}) });
+  } catch (err) {
+    if (err instanceof libraryProfiles.ProfileError) return res.status(400).json({ error: err.message });
+    return res.status(500).json({ error: err.message });
+  }
+};
+const profilesListRoute = (req, res) => res.json(libraryProfiles.view());
+/** POST /api/library-profiles/scan { id } : demande à Plex de scanner la bibliothèque de ce profil (sans attendre la fin du scan). */
+async function profilesScanRoute(req, res) {
+  if (!config.PLEX_URL || !config.PLEX_TOKEN) return res.status(400).json({ error: 'Plex n\'est pas configuré (PLEX_URL / PLEX_TOKEN).' });
+  const profile = libraryProfiles.byId(String((req.body || {}).id || ''));
+  if (!profile) return res.status(404).json({ error: 'Profil introuvable' });
+  const ok = await require('./postProcess').triggerPlexScan(profile);
+  if (!ok) return res.status(502).json({ error: 'Plex n\'a pas accepté la demande de scan (voir les logs).' });
+  return res.json({ success: true, profile: profile.name, sectionId: profile.sectionId });
+}
+const profilesCreateRoute = profilesGuard((b) => libraryProfiles.create(b));
+const profilesUpdateRoute = profilesGuard((b) => libraryProfiles.update(String(b.id || ''), b));
+const profilesDeleteRoute = profilesGuard((b) => libraryProfiles.remove(String(b.id || '')));
+const profilesActivateRoute = profilesGuard((b) => libraryProfiles.setActive(String(b.id || '')));
+
+/**
+ * POST /api/plex/playlist/add { groupId | historyIds[] | historyItems[{id, files?}], playlistId | title }
+ * Ajoute les fichiers d'un téléchargement (liste en cours ou historique) à une playlist Plex, sans doublon.
+ */
+async function plexPlaylistAddRoute(req, res) {
+  const { groupId, historyIds, historyItems, playlistId, title } = req.body || {};
+  const hasIds = Array.isArray(historyIds) && historyIds.length > 0 && historyIds.length <= 5000 && historyIds.every((i) => typeof i === 'string');
+  const hasItems = validSelection(historyItems);
+  if (typeof groupId !== 'string' && !hasIds && !hasItems) return res.status(400).json({ error: 'Téléchargement requis' });
+  if ((playlistId != null && typeof playlistId !== 'string') || (title != null && typeof title !== 'string')) {
+    return res.status(400).json({ error: 'Playlist invalide' });
+  }
+  try {
+    const files = typeof groupId === 'string'
+      ? downloader.getLibraryFilesOfGroup(groupId)
+      : (hasItems ? history.libraryFilesOfSelection(historyItems) : history.libraryFilesOf(historyIds));
+    if (files.length === 0) throw new HttpError(409, 'Emplacement des fichiers inconnu');
+    const result = await plexPlaylists.addFilesToPlaylist(files, { playlistId, title });
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    log(`❌ Erreur ajout à une playlist Plex : ${err.message}`);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/** Valide `items` : [{ id, files?: string[] }] (sélection par morceau). */
+function validSelection(items) {
+  return Array.isArray(items) && items.length > 0 && items.length <= 5000 &&
+    items.every((i) => i && typeof i.id === 'string' && (i.files === undefined || (Array.isArray(i.files) && i.files.length <= 5000 && i.files.every((f) => typeof f === 'string'))));
+}
+
+/** GET /api/downloads/history : historique des téléchargements terminés. */
+function historyListRoute(req, res) {
+  return res.json({ items: history.list() });
+}
+
+/** POST /api/downloads/history/remove { ids } : enlève des lignes de l'historique, sans toucher aux fichiers. */
+function historyRemoveRoute(req, res) {
+  if (validSelection(req.body?.items)) return res.json({ success: true, removed: history.removeSelection(req.body.items) });
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 5000 || !ids.every((i) => typeof i === 'string')) {
+    return res.status(400).json({ error: 'Liste d\'identifiants requise' });
+  }
+  return res.json({ success: true, removed: history.removeMany(ids) });
+}
+
+/** POST /api/downloads/history/delete { ids } : supprime de la bibliothèque les fichiers de ces lignes, puis les retire de l'historique. */
+async function historyDeleteRoute(req, res) {
+  const ids = req.body?.ids;
+  const bySelection = validSelection(req.body?.items);
+  if (!bySelection && (!Array.isArray(ids) || ids.length === 0 || ids.length > 5000 || !ids.every((i) => typeof i === 'string'))) {
+    return res.status(400).json({ error: 'Liste d\'identifiants requise' });
+  }
+  try {
+    const result = bySelection ? await history.deleteSelection(req.body.items) : await history.deleteFiles(ids);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    log(`❌ Erreur suppression depuis l'historique : ${err.message}`);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/**
+ * POST /api/downloads/history/move { items[{id, files?}] | ids[], profileId } : change de profil de bibliothèque
+ * (déplace les fichiers vers le dossier du profil cible, met à jour Beets et rescanne Plex).
+ */
+async function historyMoveRoute(req, res) {
+  const { profileId } = req.body || {};
+  if (typeof profileId !== 'string' || !libraryProfiles.byId(profileId)) return res.status(400).json({ error: 'Profil de bibliothèque inconnu' });
+  const ids = req.body?.ids;
+  const bySelection = validSelection(req.body?.items);
+  if (!bySelection && (!Array.isArray(ids) || ids.length === 0 || ids.length > 5000 || !ids.every((i) => typeof i === 'string'))) {
+    return res.status(400).json({ error: 'Liste d\'identifiants requise' });
+  }
+  if (libraryMove.isBusy()) return res.status(409).json({ error: 'Un déplacement est déjà en cours, patiente.' });
+  try {
+    const result = await history.moveSelection(bySelection ? req.body.items : ids.map((id) => ({ id })), profileId);
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    if (err instanceof libraryProfiles.ProfileError) return res.status(400).json({ error: err.message });
+    log(`❌ Erreur changement de profil : ${err.message}`);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/** POST /api/downloads/cancel { id } : arrête un téléchargement en cours. */
+async function cancelDownloadRoute(req, res) {
+  const id = req.body?.id;
+  if (!id || typeof id !== 'string') return res.status(400).json({ error: 'Identifiant requis' });
+  try {
+    return res.json(await downloader.cancelDownloadGroup(id));
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    log(`❌ Erreur annulation téléchargement : ${err.message}`);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/** POST /api/slskd/search/:id/auto-download : choisit et lance automatiquement le meilleur résultat. */
+async function slskdAutoDownloadRoute(req, res) {
+  try {
+    return res.json(await downloader.autoDownloadWithFallback(req.params.id, req.body));
+  } catch (err) {
+    const errorMsg = err.response?.data?.message || err.message;
+    log(`❌ Erreur auto-download Slskd : ${errorMsg}`);
+    return res.status(500).json({ success: false, message: errorMsg });
+  }
+}
+
+// =============================================================================
+// ÉCHECS : recherches sans résultat, réessayées plus tard
+// =============================================================================
+
+function failuresListRoute(req, res) {
+  res.json({ success: true, failures: failures.list(), bulkRunning: downloader.isBulkRetryRunning() });
+}
+
+function failureIdOf(req, res) {
+  const id = typeof req.body?.id === 'string' ? req.body.id : '';
+  if (!id || !failures.get(id)) {
+    res.status(404).json({ success: false, message: 'Entrée introuvable (déjà retirée ?).' });
+    return null;
+  }
+  return id;
+}
+
+function failuresUpdateRoute(req, res) {
+  const id = failureIdOf(req, res);
+  if (!id) return;
+  const hasQuality = typeof req.body.qualityMode === 'string';
+  const hasQuery = typeof req.body.query === 'string';
+  const hasProfile = typeof req.body.profileId === 'string';
+  if (hasProfile && req.body.profileId && !libraryProfiles.byId(req.body.profileId)) return res.status(400).json({ success: false, message: 'Profil de bibliothèque inconnu.' });
+  if (!hasQuality && !hasQuery && !hasProfile) return res.status(400).json({ success: false, message: 'Rien à modifier.' });
+  if (hasQuery) {
+    const query = req.body.query.replace(/\s+/g, ' ').trim();
+    if (!query) return res.status(400).json({ success: false, message: 'Le texte de recherche ne peut pas être vide.' });
+    if (query.length > 200) return res.status(400).json({ success: false, message: 'Texte trop long (200 caractères maximum).' });
+  }
+  if (hasQuality) {
+    // La qualité est vérifiée avant toute modification : une erreur ne laisse pas la moitié des changements appliquée
+    const result = failures.updateQuality(id, req.body.qualityMode);
+    if (result === false) return res.status(400).json({ success: false, message: 'Qualité inconnue.' });
+    if (result === 'conflict') return res.status(409).json({ success: false, message: 'La même demande existe déjà dans cette qualité dans la liste des échecs.' });
+  }
+  if (hasQuery) failures.updateQuery(id, req.body.query);
+  if (hasProfile) failures.updateProfile(id, req.body.profileId);
+  res.json({ success: true });
+}
+
+function failuresRemoveRoute(req, res) {
+  const id = failureIdOf(req, res);
+  if (!id) return;
+  failures.remove(id);
+  res.json({ success: true });
+}
+
+/** « Relancer maintenant » : l'essai peut durer plus d'une minute, la page est prévenue par socket quand il se termine. */
+function failuresRetryRoute(req, res) {
+  const id = failureIdOf(req, res);
+  if (!id) return;
+  if (failures.get(id).status === 'retrying') {
+    return res.status(409).json({ success: false, message: 'Un essai est déjà en cours.' });
+  }
+  if (failures.get(id).status === 'downloading') {
+    return res.status(409).json({ success: false, message: 'Le téléchargement est déjà en cours.' });
+  }
+  // « Relancer pour X essais » : la demande a droit à X essais à partir de maintenant (celui-ci compte)
+  const attempts = parseAttempts(req.body?.attempts);
+  if (attempts === false) return res.status(400).json({ success: false, message: 'Nombre d\'essais invalide (1 à 50).' });
+  if (attempts) failures.allowMoreAttempts(id, attempts);
+  downloader.retryFailure(id).catch((err) => log(`❌ Relance d'un échec : ${err.message}`));
+  res.json({ success: true, message: attempts ? `Essai lancé, ${attempts} essai${attempts > 1 ? 's' : ''} au total.` : 'Essai lancé.' });
+}
+
+/** Nombre d'essais demandé : 0 (non précisé), un entier de 1 à 50, ou false si invalide. */
+function parseAttempts(value) {
+  if (value === undefined || value === null || value === '') return 0;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 50 ? n : false;
+}
+
+const idListOf = (body) => (Array.isArray(body?.ids) ? [...new Set(body.ids.filter((i) => typeof i === 'string'))].slice(0, 500) : []);
+
+/** Relance des échecs cochés (un par un, en tâche de fond), éventuellement « pour X essais ». */
+async function failuresRetrySelectedRoute(req, res) {
+  const ids = idListOf(req.body);
+  if (!ids.length) return res.status(400).json({ success: false, message: 'Aucune demande cochée.' });
+  const attempts = parseAttempts(req.body?.attempts);
+  if (attempts === false) return res.status(400).json({ success: false, message: 'Nombre d\'essais invalide (1 à 50).' });
+  let result;
+  try {
+    result = await downloader.retryFailures(ids, { attempts });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+  if (!result.started) return res.status(409).json({ success: false, message: result.message });
+  res.json({ success: true, count: result.count, message: `Relance de ${result.count} demande${result.count > 1 ? 's' : ''} lancée${attempts ? ` (${attempts} essai${attempts > 1 ? 's' : ''} chacune)` : ''}.` });
+}
+
+/** Retire plusieurs échecs d'un coup (celles dont un essai ou un téléchargement est en cours sont ignorées). */
+function failuresRemoveManyRoute(req, res) {
+  const ids = idListOf(req.body);
+  if (!ids.length) return res.status(400).json({ success: false, message: 'Aucune demande cochée.' });
+  const { removed, skipped } = failures.removeMany(ids);
+  res.json({ success: true, removed, skipped });
+}
+
+// =============================================================================
+
+function registerRoutes(app) {
+  app.get('/api/cover', coverRoute);
+  app.get('/api/proxy/preview', previewProxyRoute);
+  app.get('/api/proxy/hls-key', hlsKeyProxyRoute);
+  app.get('/api/soundcloud/preview', soundCloudPreviewRoute);
+
+  app.get('/api/search', searchRoute);
+  app.get('/api/search/advanced', advancedSearchRoute);
+  app.get('/api/search/electro', electroSearchRoute);
+  app.get('/api/search/electro/genres', electroGenresRoute);
+  app.get('/api/search/genres', genresRoute);
+  app.get('/api/metadata', metadataRoute);
+  app.get('/api/artist/search', artistSearchRoute); // avant /:id, sinon « search » serait pris pour un id
+  app.get('/api/artist/:id', artistRoute);
+  app.get('/api/album/:id', albumRoute);
+  app.get('/api/album/mbid/:mbid', albumRoute);
+
+  app.get('/api/slskd/status', slskdStatusRoute);
+  app.post('/api/slskd/connection', slskdConnectionRoute);
+  app.post('/api/slskd/search', slskdSearchRoute);
+  app.post('/api/slskd/download', slskdDownloadRoute);
+  app.post('/api/downloads/delete', deleteDownloadRoute);
+  app.post('/api/downloads/cancel', cancelDownloadRoute);
+  app.get('/api/downloads/history', historyListRoute);
+  app.get('/api/plex/playlists', plexPlaylistsRoute);
+  app.post('/api/plex/playlist/add', plexPlaylistAddRoute);
+  app.get('/api/plex/sections', plexSectionsRoute);
+  app.get('/api/library-profiles', profilesListRoute);
+  app.post('/api/library-profiles/create', profilesCreateRoute);
+  app.post('/api/library-profiles/update', profilesUpdateRoute);
+  app.post('/api/library-profiles/delete', profilesDeleteRoute);
+  app.post('/api/library-profiles/activate', profilesActivateRoute);
+  app.post('/api/library-profiles/scan', profilesScanRoute);
+  app.post('/api/downloads/history/remove', historyRemoveRoute);
+  app.post('/api/downloads/history/delete', historyDeleteRoute);
+  app.post('/api/downloads/history/move', historyMoveRoute);
+  app.post('/api/slskd/search/:id/auto-download', slskdAutoDownloadRoute);
+  app.get('/api/failures', failuresListRoute);
+  app.post('/api/failures/update', failuresUpdateRoute);
+  app.post('/api/failures/retry', failuresRetryRoute);
+  app.post('/api/failures/retry-all', failuresRetryAllRoute);
+  app.post('/api/failures/remove', failuresRemoveRoute);
+  app.post('/api/failures/retry-selected', failuresRetrySelectedRoute);
+  app.post('/api/failures/remove-many', failuresRemoveManyRoute);
+  app.get('/api/batch', batchStateRoute);
+  app.post('/api/batch/import', batchImportRoute);
+  app.post('/api/batch/cancel', batchCancelRoute);
+  app.post('/api/batch/clear', batchClearRoute);
+  app.post('/api/batch/retry-errors', batchRetryErrorsRoute);
+  app.get('/api/upload', uploadStateRoute);
+  app.post('/api/upload/start', uploadStartRoute);
+  app.post('/api/upload/file', uploadFileRoute);
+  app.post('/api/upload/finish', uploadFinishRoute);
+}
+
+module.exports = { registerRoutes };

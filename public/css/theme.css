@@ -1,0 +1,136 @@
+/*
+ * THÈME : toutes les couleurs de l'application.
+ *
+ * Deux jeux de valeurs (sombre / clair) pour les MÊMES noms de variables. Les triplets « R G B » permettent
+ * d'écrire rgb(var(--n-800) / 0.5) en CSS, et Tailwind (voir index.html) s'appuie sur eux : les classes
+ * existantes (bg-slate-800, text-teal-400…) changent donc de couleur selon le thème, sans toucher au HTML.
+ *
+ * Choix du thème : <html data-theme="dark|light"> (posé par le script en tête de index.html, bouton dans l'en-tête).
+ *
+ * Familles :
+ *   --n-50…950   neutres (slate ET zinc de Tailwind) : 950 = fond de page, 900 = panneaux, 800 = boutons, 700 = bordures
+ *   --fg         texte principal (Tailwind « white »)
+ *   --acc-*      couleur vive (orange) : teal ET emerald de Tailwind
+ *   --ink-*      boutons « encre » (blancs en sombre, noirs en clair) : indigo de Tailwind
+ *   --onacc / --onink   texte posé sur un bouton d'accent / d'encre
+ *   --red-*, --amber-*, --blue-*, --green-*   états (erreur, avertissement, information, succès)
+ */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --n-50: 247 247 248;
+  --n-100: 231 232 234;
+  --n-200: 208 210 213;
+  --n-300: 178 182 187;
+  --n-400: 148 153 159;
+  --n-500: 112 117 123;
+  --n-600: 78 82 87;
+  --n-700: 52 55 59;
+  --n-800: 38 40 43;
+  --n-900: 30 32 34;
+  --n-950: 22 23 25;
+
+  --fg: 247 247 248;
+
+  --acc-300: 255 178 122;
+  --acc-400: 255 138 71;
+  --acc-500: 255 132 64;
+  --acc-600: 255 106 31;
+  --acc-700: 224 87 16;
+
+  --ink-500: 255 255 255;
+  --ink-600: 231 232 234;
+  --ink-700: 208 210 213;
+
+  --onacc: 22 23 25;
+  --onink: 22 23 25;
+
+  --red-300: 252 165 165; --red-400: 248 113 113; --red-500: 239 68 68; --red-600: 220 38 38; --red-900: 127 29 29;
+  --amber-300: 252 211 77; --amber-400: 251 191 36; --amber-500: 245 158 11;
+  --green-300: 134 239 172; --green-400: 74 222 128; --green-500: 34 197 94;
+  --blue-300: 147 197 253; --blue-400: 96 165 250; --blue-500: 59 130 246; --blue-600: 37 99 235; --blue-900: 30 58 138;
+
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --n-50: 20 20 20;
+  --n-100: 35 34 33;
+  --n-200: 58 56 54;
+  --n-300: 80 78 75;
+  --n-400: 105 103 99;
+  --n-500: 140 138 133;
+  --n-600: 190 188 183;
+  --n-700: 220 218 213;
+  --n-800: 236 235 231;
+  --n-900: 255 255 255;
+  --n-950: 244 243 240;
+
+  --fg: 23 24 26;
+
+  --acc-300: 150 50 8;
+  --acc-400: 190 64 8;
+  --acc-500: 255 132 64;
+  --acc-600: 255 106 31;
+  --acc-700: 224 87 16;
+
+  --ink-500: 60 62 66;
+  --ink-600: 23 24 26;
+  --ink-700: 8 8 9;
+
+  --onacc: 22 23 25;
+  --onink: 250 250 250;
+
+  --red-300: 153 27 27; --red-400: 185 28 28; --red-500: 220 38 38; --red-600: 220 38 38; --red-900: 254 202 202;
+  --amber-300: 146 64 14; --amber-400: 180 83 9; --amber-500: 217 119 6;
+  --green-300: 22 101 52; --green-400: 21 128 61; --green-500: 22 163 74;
+  --blue-300: 30 64 175; --blue-400: 29 78 216; --blue-500: 37 99 235; --blue-600: 37 99 235; --blue-900: 191 219 254;
+
+  --shadow: 0 8px 24px rgb(40 30 20 / 0.12);
+}
+
+/* Si aucun choix n'a été fait et que l'appareil est en mode clair, le script de index.html pose data-theme="light" ;
+   ces règles ne servent que de filet de sécurité quand le JavaScript est désactivé. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --n-50: 20 20 20; --n-100: 35 34 33; --n-200: 58 56 54; --n-300: 80 78 75; --n-400: 105 103 99;
+    --n-500: 140 138 133; --n-600: 190 188 183; --n-700: 220 218 213; --n-800: 236 235 231; --n-900: 255 255 255; --n-950: 244 243 240;
+    --fg: 23 24 26;
+  }
+}
+
+/* --- Base ------------------------------------------------------------------------------------------------ */
+
+body {
+  font-family: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background-color: rgb(var(--n-950));
+  color: rgb(var(--fg));
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Un peu de relief typographique : chiffres et petites étiquettes en police à chasse fixe */
+.font-mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+::selection { background: rgb(var(--acc-600)); color: rgb(var(--onacc)); }
+
+/* Barres de défilement discrètes */
+* { scrollbar-width: thin; scrollbar-color: rgb(var(--n-600)) transparent; }
+
+/* Bouton de bascule clair / sombre (en-tête) : l'icône affichée est celle du thème VERS lequel on bascule
+   (thème sombre : soleil, pour passer au clair ; thème clair : lune, pour passer au sombre) */
+#theme-toggle .icon-moon { display: none; }
+:root[data-theme="light"] #theme-toggle .icon-moon { display: inline; }
+:root[data-theme="light"] #theme-toggle .icon-sun { display: none; }
+
+/* Logo de l'en-tête (loupe + vinyle) : la monture suit le thème, le disque reste sombre dans les deux */
+.logo .ink { stroke: rgb(var(--fg)); }
+.logo .disc { fill: #26282b; }
+.logo .hole { fill: #26282b; }
+.logo .groove { stroke: #5b6066; }
+:root[data-theme="light"] .logo .disc, :root[data-theme="light"] .logo .hole { fill: #2a2c2f; }
+:root[data-theme="light"] .logo .groove { stroke: #565b61; }

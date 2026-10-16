@@ -1,0 +1,1905 @@
+<div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
+    
+    <!-- État de la connexion à Slskd (mis à jour toutes les 10 s) -->
+    <header class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+      <div class="flex items-center gap-3">
+        <div id="status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <span>Connexion Slskd...</span>
+        </div>
+        <!-- Veille de Slskd : le bouton déconnecte slskd du réseau Soulseek (plus d'upload) ou le reconnecte -->
+        <button type="button" id="slskd-sleep-btn" style="display:none" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition active:scale-95 disabled:opacity-60 disabled:cursor-wait"></button>
+        <span id="slskd-sleep-msg" class="text-xs text-red-400"></span>
+      </div>
+      <!-- Changement rapide de profil de bibliothèque (visible seulement s'il y a plusieurs profils) : à droite de la ligne d'état sur PC, centré sous les pastilles sur mobile -->
+      <label id="profile-switch" style="display:none" class="relative items-center gap-2 pl-3 pr-8 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition cursor-pointer max-w-full" title="Profil de bibliothèque actif">
+        <i class="fa-solid fa-folder-tree text-[11px] text-teal-400"></i>
+        <span class="hidden sm:inline text-slate-400 font-medium">Profil</span>
+        <select id="profile-select" aria-label="Profil de bibliothèque actif" class="bg-transparent text-xs font-semibold text-inherit focus:outline-none cursor-pointer min-w-0 max-w-[11rem] sm:max-w-[16rem] truncate" style="appearance:none;-webkit-appearance:none;"></select>
+        <i class="fa-solid fa-chevron-down text-[9px] text-slate-400 absolute right-3 pointer-events-none"></i>
+      </label>
+    </header>
+
+    <!-- Barre de Recherche, Filtres & Vue -->
+    <section class="glass p-4 sm:p-6 rounded-2xl shadow-2xl mb-8 flex flex-col gap-4">
+      
+      <!-- Toggle Mode de Recherche -->
+      <div class="flex justify-center mb-2">
+        <div class="bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 inline-flex relative w-full max-w-sm">
+          <div id="toggle-slider" class="absolute top-1 bottom-1 left-1 bg-teal-600 rounded-lg transition-transform duration-300 w-[calc(50%-4px)]"></div>
+          <button type="button" id="mode-text-btn" class="relative z-10 flex-1 py-2 rounded-lg text-sm font-semibold text-onacc transition-colors">
+            <i class="fa-solid fa-keyboard mr-1"></i> Texte
+          </button>
+          <button type="button" id="mode-url-btn" class="relative z-10 flex-1 py-2 rounded-lg text-sm font-semibold text-slate-400 hover:text-white transition-colors">
+            <i class="fa-solid fa-link mr-1"></i> URL
+          </button>
+        </div>
+      </div>
+
+      <!-- RECHERCHE PAR TEXTE -->
+      <div id="text-input-container" class="relative w-full transition-opacity">
+        <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+        <input 
+          type="text" 
+          id="search-input" 
+          placeholder="Tape un nom d'artiste, album, morceau..." 
+          class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl pl-11 pr-10 py-3.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+          autocomplete="off"
+        >
+        <span id="clearSearchBtn" class="clear-icon" aria-label="Vider la recherche">&times;</span>
+      </div>
+
+      <!-- RECHERCHE AVANCÉE (mode texte uniquement) : champs séparés, tri et filtre strict -->
+      <div id="advanced-container" class="flex flex-col gap-3">
+        <div id="advanced-panel" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-900/50 border border-slate-700/60">
+          <p class="sm:col-span-2 text-[11px] text-slate-500">Recherche par champs sur <span class="text-slate-300 font-semibold">MusicBrainz</span> (Deezer et SoundCloud ne sont pas interrogés). Remplis ce que tu connais.</p>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Artiste
+            <input type="text" id="sf-artist" placeholder="Ex : Daft Punk" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          </label>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Titre du morceau
+            <input type="text" id="sf-track" placeholder="Ex : One More Time" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          </label>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Album
+            <input type="text" id="sf-album" placeholder="Ex : Discovery" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          </label>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Label <span class="font-normal text-slate-500">(albums uniquement)</span>
+            <input type="text" id="sf-label" placeholder="Ex : Virgin" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          </label>
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Années
+            <div class="flex items-center gap-2">
+              <input type="number" id="sf-year-from" placeholder="De" min="1000" max="2999" inputmode="numeric" aria-label="Année de début" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <span class="text-slate-500">–</span>
+              <input type="number" id="sf-year-to" placeholder="À" min="1000" max="2999" inputmode="numeric" aria-label="Année de fin" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+            </div>
+          </div>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Type d'album
+            <select id="sf-kind" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <option value="">Tous</option>
+              <option value="album">Album</option>
+              <option value="ep">EP</option>
+              <option value="single">Single</option>
+              <option value="compilation">Compilation</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Live
+            <select id="sf-live" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <option value="">Indifférent</option>
+              <option value="only">Uniquement des enregistrements live</option>
+              <option value="exclude">Sans les live</option>
+            </select>
+          </label>
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400 relative" data-combo>
+            <span>Pays de sortie</span>
+            <select id="sf-country" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <option value="">Tous les pays</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400 relative" data-combo>
+            <span>Genre</span>
+            <select id="sf-tag" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <option value="">Tous les genres</option>
+            </select>
+          </div>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Trier par
+            <select id="sf-sort" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <option value="relevance">Pertinence</option>
+              <option value="year-desc">Année (récent d'abord)</option>
+              <option value="year-asc">Année (ancien d'abord)</option>
+              <option value="title">Titre (A → Z)</option>
+              <option value="artist">Artiste (A → Z)</option>
+            </select>
+          </label>
+          <label class="sm:col-span-2 flex items-start gap-2.5 text-xs text-slate-400 cursor-pointer">
+            <input type="checkbox" id="sf-official" class="mt-0.5 w-4 h-4 accent-teal-600">
+            <span><span class="font-semibold text-slate-300">Éditions officielles uniquement</span> (écarte les bootlegs et promos)</span>
+          </label>
+          <p class="sm:col-span-2 text-[11px] text-slate-500 -mt-1">Le tri s'applique aux résultats chargés. « Titre du morceau » ne cherche que des morceaux ; « Label » que des albums.</p>
+        </div>
+        <!-- MODE ÉLECTRO : label, BPM, genre, tonalité (Deezer + Beatport + MusicBrainz fusionnés) -->
+        <div id="electro-panel" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-900/50 border border-slate-700/60">
+          <p class="sm:col-span-2 text-[11px] text-slate-500">Recherche pour la musique électronique : <span class="text-slate-300 font-semibold">Deezer</span>, <span class="text-slate-300 font-semibold">Beatport</span> et <span class="text-slate-300 font-semibold">MusicBrainz</span> sont interrogés ensemble, et chaque morceau est complété avec ce que les sources savent (BPM, tonalité, label, genres). Remplis ce que tu connais.</p>
+          <label class="sm:col-span-2 flex flex-col gap-1.5 text-xs font-semibold text-slate-400"><span>Artiste ou titre <span class="font-normal text-slate-500">(facultatif)</span></span>
+            <input type="text" id="el-q" placeholder="Ex : DJ Masda" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          </label>
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">
+            <span>Label <span class="font-normal text-slate-500">· Entrée pour en ajouter plusieurs (OU)</span></span>
+            <div id="el-label"></div>
+          </div>
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">
+            <span>Genre / style <span id="el-genre-source" class="font-normal text-slate-500">· plusieurs possibles (OU)</span></span>
+            <div id="el-genre"></div>
+          </div>
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">BPM
+            <div class="flex items-center gap-2">
+              <input type="number" id="el-bpm-min" placeholder="De" min="40" max="250" inputmode="numeric" aria-label="BPM minimum" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <span class="text-slate-500">–</span>
+              <input type="number" id="el-bpm-max" placeholder="À" min="40" max="250" inputmode="numeric" aria-label="BPM maximum" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+            </div>
+          </div>
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">
+            <span>Tonalité <span class="font-normal text-slate-500">· plusieurs possibles (OU)</span></span>
+            <div id="el-key"></div>
+          </div>
+          <label class="sm:col-span-2 flex items-start gap-2.5 text-xs text-slate-400 cursor-pointer">
+            <input type="checkbox" id="el-key-compat" class="mt-0.5 w-4 h-4 accent-teal-600">
+            <span><span class="font-semibold text-slate-300">Inclure les tonalités compatibles</span> (mixage harmonique : même numéro, A↔B, ±1)</span>
+          </label>
+          <label class="sm:col-span-2 flex items-start gap-2.5 text-xs text-slate-400 cursor-pointer">
+            <input type="checkbox" id="el-strict" class="mt-0.5 w-4 h-4 accent-teal-600" checked>
+            <span><span class="font-semibold text-slate-300">Masquer les morceaux dont l'info est inconnue</span> (si tu filtres sur le BPM, un morceau sans BPM connu est écarté)</span>
+          </label>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Trier par
+            <select id="el-sort" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <option value="relevance">Pertinence</option>
+              <option value="bpm-asc">BPM (lent d'abord)</option>
+              <option value="bpm-desc">BPM (rapide d'abord)</option>
+              <option value="key">Tonalité (roue Camelot)</option>
+              <option value="year-desc">Année (récent d'abord)</option>
+              <option value="title">Titre (A → Z)</option>
+            </select>
+          </label>
+          <p class="sm:col-span-2 text-[11px] text-slate-500 -mt-1">Le BPM et la tonalité viennent surtout de Beatport (Deezer donne le BPM de certains morceaux). Si Beatport ne répond pas, ces infos manquent pour beaucoup de morceaux.</p>
+        </div>
+        <div class="flex flex-wrap gap-x-5 gap-y-2">
+          <button type="button" id="sf-toggle" class="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white transition">
+            <i class="fa-solid fa-sliders"></i><span id="sf-toggle-label">Recherche avancée</span>
+          </button>
+          <button type="button" id="el-toggle" class="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white transition">
+            <i class="fa-solid fa-wave-square"></i><span id="el-toggle-label">Mode électro</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- RECHERCHE PAR URL -->
+      <div id="url-input-container" class="hidden gap-2 sm:gap-3 w-full transition-opacity">
+        <div class="relative flex-1">
+          <i class="fa-solid fa-link absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+          <input 
+            type="url" 
+            id="url-input" 
+            placeholder="Saisissez votre URL (Spotify, Deezer, YouTube, Bandcamp, Shazam...)" 
+            class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl pl-11 pr-10 py-3.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+            autocomplete="off"
+          >
+          <span id="clearUrlBtn" class="clear-icon" aria-label="Vider l'URL">&times;</span>
+        </div>
+        <button type="button" id="url-search-btn" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 sm:px-6 py-3.5 rounded-xl font-semibold transition active:scale-95 flex items-center gap-2">
+          <i class="fa-solid fa-magnifying-glass"></i> <span class="hidden sm:inline">Rechercher</span>
+        </button>
+      </div>
+
+      <!-- Plateformes, filtres et vues (communs aux deux modes) -->
+      <div class="flex flex-col gap-3 mt-2">
+        <!-- Plateformes : grille sur 2 colonnes sur mobile (les boutons ne tiennent pas sur une ligne), une rangée sur PC. Chaque bouton active / désactive la source. -->
+        <div id="sources-row" class="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+          <span class="hidden sm:inline text-xs font-semibold text-slate-400 mr-2">Sources :</span>
+          <button type="button" id="source-all" class="source-btn"><span>Toutes</span></button>
+          <button type="button" data-source="deezer" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>Deezer</span></button>
+          <button type="button" data-source="soundcloud" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>SoundCloud</span></button>
+          <button type="button" data-source="musicbrainz" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>MusicBrainz</span></button>
+          <button type="button" data-source="youtubemusic" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>YouTube Music</span></button>
+          <button type="button" data-source="bandcamp" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>Bandcamp</span></button>
+          <button type="button" data-source="beatport" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>Beatport</span></button>
+        </div>
+
+        <!-- Type de résultat (gauche) et mode d'affichage (droite) : une seule ligne, même sur mobile -->
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div class="flex items-center gap-1 sm:gap-2">
+            <span class="hidden sm:inline text-xs font-semibold text-slate-400 mr-2">Filtrer :</span>
+            <button type="button" data-type="all" class="filter-btn bg-teal-600 text-onacc px-2 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition hover:bg-teal-500 active:scale-95">
+              Tous
+            </button>
+            <button type="button" data-type="album" class="filter-btn bg-slate-800 text-slate-400 border border-slate-700/60 px-2 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition hover:bg-slate-700 hover:text-white active:scale-95">
+              Albums
+            </button>
+            <button type="button" data-type="track" class="filter-btn bg-slate-800 text-slate-400 border border-slate-700/60 px-2 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition hover:bg-slate-700 hover:text-white active:scale-95">
+              Titres
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 flex-shrink-0">
+            <button type="button" id="btn-view-grid" title="Affichage en Grille" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-onacc transition">
+              <i class="fa-solid fa-border-all sm:mr-1"></i><span class="hidden sm:inline"> Grille</span>
+            </button>
+            <button type="button" id="btn-view-list" title="Affichage en Liste" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">
+              <i class="fa-solid fa-list sm:mr-1"></i><span class="hidden sm:inline"> Liste</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zone d'état & chargement -->
+    <div id="loader" class="hidden flex flex-col items-center justify-center my-16 gap-3 w-full text-center">
+      <i class="fa-solid fa-circle-notch fa-spin text-4xl text-teal-400"></i>
+      <p id="loader-text" class="text-slate-400 text-sm">Agrégation des métadonnées en cours...</p>
+    </div>
+
+    <!-- Résultats (cartes en grille ou lignes en liste, selon le mode d'affichage) -->
+    <!-- Bandeau « recherche relancée sur une version nettoyée » (rempli par search()) -->
+    <div id="search-notice" class="hidden mb-3 rounded-xl border border-slate-700/60 bg-slate-900/60 px-4 py-3 text-sm text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <i class="fa-solid fa-wand-magic-sparkles text-teal-400"></i>
+      <span id="search-notice-text" class="min-w-0 flex-1 basis-[12rem]"></span>
+      <button type="button" id="search-notice-edit" class="text-teal-400 hover:text-teal-300 font-semibold text-xs whitespace-nowrap">Modifier la recherche</button>
+    </div>
+
+    <!-- Bandeau du mode électro : ce qui a été masqué faute d'info, et les sources qui n'ont pas répondu (rempli par search()) -->
+    <div id="electro-notice" class="hidden mb-3 rounded-xl border border-slate-700/60 bg-slate-900/60 px-4 py-3 text-sm text-slate-300 flex items-start gap-3">
+      <i class="fa-solid fa-circle-info text-teal-400 mt-0.5"></i>
+      <span id="electro-notice-text" class="min-w-0 flex-1"></span>
+    </div>
+
+    <main id="results-container" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+      <div class="col-span-full text-center py-12 text-slate-500 glass rounded-2xl">
+        <i class="fa-solid fa-compact-disc text-5xl mb-3 text-slate-600"></i>
+        <p>Commence à taper ou colle une URL pour chercher de la musique.</p>
+      </div>
+    </main>
+    
+    <!-- Sentinelle : quand elle devient visible, on charge la page de résultats suivante -->
+    <div id="scroll-sentinel" class="w-full h-20 my-8 flex items-center justify-center">
+      <div id="loading-spinner" class="hidden text-slate-400 flex items-center gap-2">
+        <i class="fa-solid fa-spinner animate-spin"></i> Chargement des résultats suivants...
+      </div>
+    </div> 
+    
+</div>
+
+<script>
+  /**
+   * Vue « Accueil » : recherche (texte ou URL), résultats paginés (scroll infini),
+   * filtres Tous / Albums / Titres, affichage grille ou liste, état de Slskd.
+   *
+   * Organisation du script :
+   *   1. constantes et état        4. rendu des résultats (cartes / lignes)
+   *   2. mode texte / URL          5. recherche (API) et pagination
+   *   3. filtres et affichage      6. écouteurs et restauration de la session
+   */
+  (function initHome() {
+    const { escapeHtml, getProxyCoverUrl, downloadButtons, COVER_FALLBACK_ATTR, PLACEHOLDER } = MusicUI;
+    const $ = (id) => document.getElementById(id);
+
+    // Ce script est ré-exécuté à chaque visite : on arrête ce que la visite précédente avait lancé
+    clearInterval(window.homeSlskdInterval);
+    if (window.homeObserver) window.homeObserver.disconnect();
+
+    // =========================================================================
+    // 1. CONSTANTES ET ÉTAT
+    // =========================================================================
+
+    const GRID_CLASS = 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4';
+    const LIST_CLASS = 'flex flex-col gap-2';
+    const EMPTY_CLASS = 'w-full text-center py-12';
+
+    const FILTER_ON = 'filter-btn bg-teal-600 text-onacc px-2 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition hover:bg-teal-500 active:scale-95';
+    const FILTER_OFF = 'filter-btn bg-slate-800 text-slate-400 border border-slate-700/60 px-2 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition hover:bg-slate-700 hover:text-white active:scale-95';
+    const VIEW_ON = 'px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-onacc transition';
+    const VIEW_OFF = 'px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+
+    // Plateformes interrogeables (mêmes noms que côté serveur) et styles des boutons
+    const ALL_SOURCES = ['deezer', 'soundcloud', 'musicbrainz', 'youtubemusic', 'bandcamp', 'beatport'];
+    const SOURCE_BASE = 'source-btn flex sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition active:scale-95 border ';
+    const SOURCE_ON = SOURCE_BASE + 'bg-teal-600/20 text-teal-300 border-teal-500/60 [@media(hover:hover)]:hover:bg-teal-600/30';
+    const SOURCE_OFF = SOURCE_BASE + 'bg-slate-800 text-slate-500 border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 [@media(hover:hover)]:hover:text-white';
+
+    const SESSION_KEYS = ['lastQuery', 'lastFilter', 'lastSearchState', 'lastSearchResults', 'lastAdvanced', 'lastElectro'];
+    const UNKNOWN_ARTIST = 'Artiste inconnu';
+
+    const searchInput = $('search-input');
+    const clearSearchBtn = $('clearSearchBtn');
+    const resultsContainer = $('results-container');
+    const loader = $('loader');
+    const loaderText = $('loader-text');
+    const sentinel = $('scroll-sentinel');
+    const filterBtns = document.querySelectorAll('.filter-btn');
+    const urlInput = $('url-input');
+    const clearUrlBtn = $('clearUrlBtn');
+    // Champs de la recherche avancée : texte / liste -> valeur ; la case « officielles » est traitée à part
+    const ADV_IDS = { artist: 'sf-artist', title: 'sf-track', album: 'sf-album', label: 'sf-label',
+      yearFrom: 'sf-year-from', yearTo: 'sf-year-to', kind: 'sf-kind', live: 'sf-live',
+      country: 'sf-country', tag: 'sf-tag' };
+    const advInputs = Object.fromEntries(Object.entries(ADV_IDS).map(([name, id]) => [name, $(id)]));
+    const advSort = $('sf-sort');
+    const advOfficial = $('sf-official');
+    // Champs du mode électro
+    const EL_IDS = { q: 'el-q', bpmMin: 'el-bpm-min', bpmMax: 'el-bpm-max' };
+    const elInputs = Object.fromEntries(Object.entries(EL_IDS).map(([name, id]) => [name, $(id)]));
+    const elKeyCompat = $('el-key-compat');
+    const elStrict = $('el-strict');
+    const elSort = $('el-sort');
+    // Label, genre et tonalité : plusieurs valeurs possibles (briques), réunies par « OU »
+    const CAMELOT_LABELS = ['La♭ min', 'Mi♭ min', 'Si♭ min', 'Fa min', 'Do min', 'Sol min', 'Ré min', 'La min', 'Mi min', 'Si min', 'Fa♯ min', 'Do♯ min'];
+    const CAMELOT_MAJOR_LABELS = ['Si maj', 'Fa♯ maj', 'Ré♭ maj', 'La♭ maj', 'Mi♭ maj', 'Si♭ maj', 'Fa maj', 'Do maj', 'Sol maj', 'Ré maj', 'La maj', 'Mi maj'];
+    const KEY_OPTIONS = [];
+    for (let n = 1; n <= 12; n++) {
+      KEY_OPTIONS.push({ value: `${n}A`, text: `${n}A · ${CAMELOT_LABELS[n - 1]}` }, { value: `${n}B`, text: `${n}B · ${CAMELOT_MAJOR_LABELS[n - 1]}` });
+    }
+    const DEFAULT_GENRES = ['techno', 'house', 'deep house', 'tech house', 'progressive house', 'minimal', 'trance', 'drum and bass', 'dubstep', 'breaks', 'electro', 'ambient', 'acid', 'hard techno', 'melodic house', 'afro house', 'disco'];
+    const elChips = {
+      label: makeChips($('el-label'), { label: 'Label', free: true, placeholder: 'Ex : Techno' }),
+      genre: makeChips($('el-genre'), { label: 'Genre', allowCustom: true, placeholder: 'Ex : techno, deep house…', options: DEFAULT_GENRES.map((g) => ({ value: g, text: g })) }),
+      key: makeChips($('el-key'), { label: 'Tonalité', placeholder: 'Toutes', options: KEY_OPTIONS })
+    };
+
+    /** Lecture d'une préférence (le stockage local peut être indisponible). */
+    function getPref(key, fallback) {
+      try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
+    }
+    function setPref(key, value) {
+      try { localStorage.setItem(key, value); } catch (e) { /* ignoré */ }
+    }
+
+    /** Résultats déjà chargés, par filtre, avec le décalage (offset) de la page suivante. */
+    const newSearchState = (query = '') => ({
+      query,
+      items: { all: [], album: [], track: [] },
+      offsets: { all: 0, album: 0, track: 0 },
+      hasMore: { all: true, album: true, track: true }
+    });
+
+    let searchState = newSearchState();
+    let currentQuery = '';
+    let searchHint = null; // { artist, title } quand la recherche vient d'un lien analysé : aide à relancer une recherche sans résultat
+    let currentType = 'all';
+    let currentView = getPref('preferred_view_mode', 'grid');
+    let activeMode = getPref('activeSearchMode', 'text');
+    let isLoading = false;
+    let searchToken = 0; // numéro de la dernière recherche lancée : les réponses plus anciennes sont ignorées
+    let activeSources = loadActiveSources();
+    let debounceTimer = null;
+    let advancedOn = getPref('advancedSearch', '0') === '1';
+    let electroOn = getPref('electroSearch', '0') === '1' && !advancedOn; // mode électro (exclusif avec la recherche avancée)
+    const specialSearch = () => advancedOn || electroOn; // une recherche « par champs » : les plateformes et le texte libre ne s'appliquent pas
+
+    /** Plateformes activées (mémorisées entre deux visites ; toutes par défaut). */
+    function loadActiveSources() {
+      const saved = getPref('activeSources', '').split(',').filter((src) => ALL_SOURCES.includes(src));
+      // Préférence enregistrée avant l'arrivée de YouTube Music, puis de Bandcamp et Beatport : « toutes les plateformes » reste « toutes ».
+      // Seulement tant que le choix n'a pas été enregistré par cette version (sinon on réactiverait une source décochée à dessein).
+      if (getPref('activeSourcesVersion', '') !== '3') {
+        if (['deezer', 'soundcloud', 'musicbrainz'].every((src) => saved.includes(src)) && !saved.includes('youtubemusic')) saved.push('youtubemusic');
+        if (['deezer', 'soundcloud', 'musicbrainz', 'youtubemusic'].every((src) => saved.includes(src))) {
+          ['bandcamp', 'beatport'].forEach((src) => { if (!saved.includes(src)) saved.push(src); });
+        }
+      }
+      return saved.length ? saved : [...ALL_SOURCES];
+    }
+
+    // --- Recherche avancée : tri des résultats déjà chargés ---
+    const itemArtistName = (item) => (typeof item.artist === 'object'
+      ? (item.artist?.name || '')
+      : (item.artistName || item.artist || ''));
+
+    /** Valeurs saisies dans le panneau avancé (champs vides inclus). */
+    const advancedFields = () => ({
+      ...Object.fromEntries(Object.entries(advInputs).map(([name, el]) => [name, el.value.trim()])),
+      official: advOfficial.checked
+    });
+
+    function setAdvancedFields(values = {}) {
+      Object.entries(advInputs).forEach(([name, el]) => {
+        const value = values[name] || '';
+        // Liste pas encore remplie (genres chargés après coup) : on ajoute la valeur pour ne pas la perdre
+        if (el.tagName === 'SELECT' && value && !Array.from(el.options).some((o) => o.value === value)) el.add(new Option(value, value));
+        el.value = value;
+      });
+      advOfficial.checked = values.official !== false;
+      [advInputs.country, advInputs.tag].forEach((el) => el.dispatchEvent(new Event('sf-refresh'))); // met à jour le libellé affiché des listes avec recherche
+    }
+
+    /** Valeurs saisies dans le panneau électro. */
+    const electroFields = () => ({
+      ...Object.fromEntries(Object.entries(elInputs).map(([name, el]) => [name, el.value.trim()])),
+      label: elChips.label.get(),
+      genre: elChips.genre.get(),
+      key: elChips.key.get(),
+      keyCompatible: elKeyCompat.checked,
+      strict: elStrict.checked
+    });
+
+    function setElectroFields(values = {}) {
+      Object.entries(elInputs).forEach(([name, el]) => { el.value = values[name] || ''; });
+      Object.entries(elChips).forEach(([name, field]) => field.set([].concat(values[name] || []))); // (ancienne session : texte seul)
+      elKeyCompat.checked = Boolean(values.keyCompatible);
+      elStrict.checked = values.strict !== false;
+    }
+
+    /** Numéro Camelot (1A = 1, 1B = 1.5…) : tri « roue Camelot » ; inconnu -> en bas. */
+    const camelotRank = (item) => {
+      const m = /^(\d{1,2})([AB])$/.exec(item.key || '');
+      return m ? Number(m[1]) + (m[2] === 'B' ? 0.5 : 0) : 99;
+    };
+
+    function applyElectroSort(items) {
+      const sort = elSort.value;
+      if (sort === 'relevance') return items;
+      const byText = (a, b) => String(a).localeCompare(String(b), 'fr', { sensitivity: 'base' });
+      const unknownLast = (a, b, cmp) => (a == null || b == null ? (a == null ? 1 : 0) - (b == null ? 1 : 0) : cmp(a, b));
+      return [...items].sort((a, b) => {
+        if (sort === 'bpm-asc') return unknownLast(a.bpm ?? null, b.bpm ?? null, (x, y) => x - y);
+        if (sort === 'bpm-desc') return unknownLast(a.bpm ?? null, b.bpm ?? null, (x, y) => y - x);
+        if (sort === 'key') return camelotRank(a) - camelotRank(b);
+        if (sort === 'year-desc') return unknownLast(parseInt(a.year, 10) || null, parseInt(b.year, 10) || null, (x, y) => y - x);
+        return byText(a.title || '', b.title || '');
+      });
+    }
+
+    function applyAdvancedOptions(items) {
+      if (electroOn) return applyElectroSort(items);
+      if (!advancedOn) return items;
+      const sort = advSort.value;
+      if (sort === 'relevance') return items;
+
+      const yearOf = (item) => parseInt(item.year, 10) || 0;
+      const byText = (a, b) => String(a).localeCompare(String(b), 'fr', { sensitivity: 'base' });
+      return [...items].sort((a, b) => {
+        if (sort === 'title') return byText(a.title || '', b.title || '');
+        if (sort === 'artist') return byText(itemArtistName(a), itemArtistName(b)) || byText(a.title || '', b.title || '');
+        // Années : celles qu'on ne connaît pas vont toujours en bas
+        const ya = yearOf(a), yb = yearOf(b);
+        if (!ya || !yb) return (ya ? 0 : 1) - (yb ? 0 : 1);
+        return sort === 'year-asc' ? ya - yb : yb - ya;
+      });
+    }
+
+    const getActiveItems = () => applyAdvancedOptions(searchState.items[currentType] || searchState.items.all);
+
+    // =========================================================================
+    // 2. MODE DE RECHERCHE : TEXTE / URL
+    // =========================================================================
+
+    function toggleClearButton() {
+      clearSearchBtn.style.display = searchInput.value.trim() ? 'block' : 'none';
+    }
+
+    /** En mode URL : croix visible seulement si le champ est rempli. */
+    function toggleUrlButtons() {
+      clearUrlBtn.style.display = urlInput.value.trim() ? 'block' : 'none';
+    }
+
+    function renderWelcome() {
+      resultsContainer.className = GRID_CLASS;
+      resultsContainer.innerHTML = `
+        <div class="col-span-full text-center py-12 text-slate-500 glass rounded-2xl">
+          <i class="fa-solid fa-compact-disc text-5xl mb-3 text-slate-600"></i>
+          <p>Commence à taper ou colle une URL pour chercher de la musique.</p>
+        </div>`;
+    }
+
+    /** Efface la recherche en cours (état, session mémorisée, résultats affichés). */
+    function resetSearchResults() {
+      searchToken++; // ignore la réponse d'une recherche encore en cours
+      isLoading = false;
+      loader.classList.add('hidden');
+      currentQuery = '';
+      searchHint = null;      // plus d'indice issu d'un lien
+      showSearchNotice(null); // ni de bandeau « recherche relancée »
+      showElectroNotice(null);
+      searchState = newSearchState();
+      try { SESSION_KEYS.forEach((key) => sessionStorage.removeItem(key)); } catch (e) { /* ignoré */ }
+      renderWelcome();
+    }
+
+    function switchSearchMode(mode, reset = true) {
+      activeMode = mode;
+      setPref('activeSearchMode', mode);
+
+      if (reset) {
+        searchInput.value = '';
+        urlInput.value = '';
+        setAdvancedFields();
+        setElectroFields();
+        toggleClearButton();
+        toggleUrlButtons();
+        resetSearchResults();
+      }
+
+      const isText = mode === 'text';
+      $('toggle-slider').style.transform = isText ? 'translateX(0)' : 'translateX(100%)';
+
+      [['mode-text-btn', isText], ['mode-url-btn', !isText]].forEach(([id, active]) => {
+        $(id).classList.toggle('text-onacc', active);
+        $(id).classList.toggle('text-slate-400', !active);
+      });
+
+      $('text-input-container').classList.toggle('hidden', !isText || specialSearch());
+      $('text-input-container').classList.toggle('relative', isText);
+      $('advanced-container').classList.toggle('hidden', !isText);
+      $('url-input-container').classList.toggle('hidden', isText);
+      $('url-input-container').classList.toggle('flex', !isText);
+      if (!isText) toggleUrlButtons();
+    }
+
+    /**
+     * Liste déroulante avec champ de recherche : le <select> d'origine reste la source des valeurs
+     * (il est simplement masqué) ; on affiche à la place un bouton et un panneau « recherche + liste ».
+     */
+    function makeSearchableSelect(select) {
+      const wrapper = select.parentElement;
+      const normalize = (str) => String(str).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      const MAX_SHOWN = 150; // (la liste des genres compte environ 2 000 entrées)
+
+      wrapper.querySelectorAll(':scope > button, :scope > div').forEach((old) => old.remove()); // script ré-exécuté : on repart d'un seul exemplaire
+      select.classList.add('hidden');
+      select.tabIndex = -1;
+      select.setAttribute('aria-hidden', 'true');
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-haspopup', 'listbox');
+      button.className = 'flex-1 min-w-0 flex items-center justify-between gap-2 text-left bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal';
+      button.innerHTML = '<span class="truncate"></span><i class="fa-solid fa-chevron-down text-[10px] text-slate-400 flex-shrink-0"></i>';
+
+      const panel = document.createElement('div');
+      panel.dataset.comboPanel = '';
+      panel.className = 'hidden absolute left-0 right-0 top-full mt-1 z-50 rounded-xl bg-slate-900 border border-slate-700/60 shadow-2xl p-2';
+      panel.innerHTML = `
+        <input type="text" autocomplete="off" placeholder="Rechercher..." aria-label="Rechercher dans la liste"
+               class="w-full bg-slate-900/80 border border-slate-700/60 rounded-lg px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm font-normal mb-2">
+        <ul role="listbox" class="max-h-60 overflow-y-auto text-sm font-normal"></ul>`;
+      const search = panel.querySelector('input');
+      const list = panel.querySelector('ul');
+
+      // Croix à droite du champ : remet « Tous… » (visible seulement quand un choix est fait)
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.setAttribute('aria-label', 'Réinitialiser ce filtre');
+      clear.title = 'Réinitialiser';
+      clear.style.display = 'none'; // affichée par refresh() quand un choix est fait
+      clear.className = 'flex-shrink-0 w-11 self-stretch items-center justify-center rounded-xl border border-slate-700/60 bg-slate-900/80 text-slate-400 [@media(hover:hover)]:hover:text-white [@media(hover:hover)]:hover:bg-slate-700/60 transition active:scale-95';
+      clear.innerHTML = '<i class="fa-solid fa-xmark text-sm"></i>';
+
+      const field = document.createElement('div');
+      field.className = 'flex items-stretch gap-2'; // la croix se place APRÈS le champ, pas dedans
+      field.append(button, clear);
+      select.after(field, panel);
+
+      let shown = [];   // options affichées (dans l'ordre)
+      let active = -1;  // index de l'option surlignée au clavier
+
+      const refresh = () => {
+        button.firstElementChild.textContent = select.selectedOptions[0]?.text || select.options[0]?.text || '';
+        clear.style.display = select.value ? 'flex' : 'none';
+      };
+
+      function renderList() {
+        const wanted = normalize(search.value.trim());
+        const matches = Array.from(select.options).filter((o) => !wanted || normalize(o.text).includes(wanted));
+        shown = matches.slice(0, MAX_SHOWN);
+        active = Math.max(0, shown.findIndex((o) => o.value === select.value));
+        if (wanted && shown.length) active = 0;
+
+        list.innerHTML = '';
+        shown.forEach((option, index) => {
+          const item = document.createElement('li');
+          item.setAttribute('role', 'option');
+          item.dataset.index = index;
+          item.textContent = option.text;
+          item.className = 'px-3 py-2 rounded-lg cursor-pointer truncate ' + (option.value === select.value ? 'text-teal-300 font-semibold ' : 'text-slate-200 ');
+          list.appendChild(item);
+        });
+        if (shown.length === 0) list.innerHTML = '<li class="px-3 py-2 text-slate-500">Aucun résultat</li>';
+        else if (matches.length > shown.length) list.insertAdjacentHTML('beforeend', `<li class="px-3 py-2 text-[11px] text-slate-500">${matches.length - shown.length} autres : affine ta recherche</li>`);
+        highlight();
+      }
+
+      function highlight() {
+        list.querySelectorAll('[role=option]').forEach((item, index) => {
+          const on = index === active;
+          item.classList.toggle('bg-teal-600/20', on);
+          if (on) item.scrollIntoView({ block: 'nearest' });
+        });
+      }
+
+      function choose(index) {
+        const option = shown[index];
+        if (!option) return;
+        close();
+        if (select.value !== option.value) {
+          select.value = option.value;
+          select.dispatchEvent(new Event('change', { bubbles: true })); // déclenche la recherche comme une liste normale
+        }
+        refresh();
+        button.focus();
+      }
+
+      function open() {
+        document.querySelectorAll('[data-combo-panel]:not(.hidden)').forEach((other) => other.classList.add('hidden')); // un seul panneau ouvert
+        refresh();
+        search.value = '';
+        renderList();
+        panel.classList.remove('hidden');
+        button.setAttribute('aria-expanded', 'true');
+        search.focus();
+      }
+
+      function close() {
+        panel.classList.add('hidden');
+        button.setAttribute('aria-expanded', 'false');
+      }
+
+      button.addEventListener('click', () => (panel.classList.contains('hidden') ? open() : close()));
+      search.addEventListener('input', renderList);
+      search.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, shown.length - 1); highlight(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); highlight(); }
+        else if (e.key === 'Enter') { e.preventDefault(); choose(active); }
+        else if (e.key === 'Escape') { e.preventDefault(); close(); button.focus(); }
+      });
+      list.addEventListener('mousedown', (e) => e.preventDefault()); // garde le focus dans le champ de recherche
+      list.addEventListener('click', (e) => {
+        const item = e.target.closest('[role=option]');
+        if (item) choose(Number(item.dataset.index));
+      });
+      // Un seul écouteur global, retiré quand la liste n'est plus dans la page (sinon il s'accumule à chaque visite de l'accueil)
+      const closeOnOutsideClick = (e) => {
+        if (!wrapper.isConnected) { document.removeEventListener('click', closeOnOutsideClick); return; }
+        if (!wrapper.contains(e.target)) close();
+      };
+      document.addEventListener('click', closeOnOutsideClick);
+
+      clear.addEventListener('click', () => {
+        close();
+        select.value = '';
+        select.dispatchEvent(new Event('change', { bubbles: true })); // relance la recherche sans ce filtre
+        refresh();
+      });
+
+      select.addEventListener('change', refresh);
+      select.addEventListener('sf-refresh', refresh); // changement de valeur par le code (sans relancer de recherche)
+      refresh();
+      return refresh;
+    }
+
+
+    /**
+     * Champ « briques » : on saisit, Entrée (ou virgule) ajoute une brique ; plusieurs briques = « OU ».
+     *  - free : texte libre (ex. label) ;
+     *  - options : liste avec recherche (comme la liste des genres de la recherche avancée) ; allowCustom : accepte aussi un texte hors liste.
+     * @returns {{get: () => string[], set: (values: string[]) => void, setOptions: (options: {value,text}[]) => void, onChange: (fn: () => void) => void}}
+     */
+    function makeChips(root, cfg) {
+      const { free = false, allowCustom = false, placeholder = '', label = '' } = cfg;
+      const normalize = (str) => String(str).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      const MAX_SHOWN = 150;
+      const MAX_CHIPS = 8;
+      let options = (cfg.options || []).slice();
+      const values = []; // { value, text }
+      const listeners = [];
+      const emit = () => listeners.forEach((fn) => fn());
+      const hasList = !free;
+
+      root.innerHTML = '';
+      root.className = 'relative flex flex-wrap items-center gap-1.5 min-h-[3rem] cursor-text bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2 focus-within:ring-2 focus-within:ring-teal-500 transition';
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.autocomplete = 'off';
+      input.placeholder = placeholder;
+      input.setAttribute('aria-label', label);
+      input.className = 'flex-1 min-w-[7rem] bg-transparent text-white placeholder-slate-500 focus:outline-none text-sm font-normal py-1';
+      root.appendChild(input);
+
+      let panel = null;
+      let shown = [];
+      let active = -1;
+      if (hasList) {
+        panel = document.createElement('ul');
+        panel.setAttribute('role', 'listbox');
+        panel.dataset.comboPanel = ''; // ouvrir une liste en ferme une autre
+        panel.className = 'hidden absolute left-0 right-0 top-full mt-1 z-50 max-h-60 overflow-y-auto rounded-xl bg-slate-900 border border-slate-700/60 shadow-2xl p-2 text-sm font-normal';
+        root.appendChild(panel);
+      }
+
+      const isSelected = (value) => values.some((v) => v.value.toLowerCase() === value.toLowerCase());
+      const textOf = (value) => (options.find((o) => o.value === value) || { text: value }).text;
+
+      function renderChips() {
+        root.querySelectorAll('[data-chip]').forEach((el) => el.remove());
+        values.forEach((v) => {
+          const chip = document.createElement('span');
+          chip.dataset.chip = '';
+          chip.className = 'inline-flex items-center gap-1 max-w-full bg-teal-600/20 border border-teal-500/40 text-teal-200 rounded-lg pl-2.5 pr-1 py-0.5 text-xs font-semibold';
+          const text = document.createElement('span');
+          text.className = 'truncate';
+          text.textContent = v.text;
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.setAttribute('aria-label', `Retirer ${v.text}`);
+          remove.className = 'flex-shrink-0 w-5 h-5 inline-flex items-center justify-center rounded-md text-teal-300 [@media(hover:hover)]:hover:bg-teal-500/30 [@media(hover:hover)]:hover:text-white transition';
+          remove.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
+          remove.addEventListener('click', (e) => { e.stopPropagation(); removeValue(v.value); input.focus(); });
+          chip.append(text, remove);
+          root.insertBefore(chip, input);
+        });
+        input.placeholder = values.length ? '' : placeholder;
+      }
+
+      function addValue(value, text) {
+        const clean = String(value).trim();
+        if (!clean || isSelected(clean) || values.length >= MAX_CHIPS) return false;
+        values.push({ value: clean, text: text || textOf(clean) });
+        renderChips();
+        return true;
+      }
+      function removeValue(value) {
+        const index = values.findIndex((v) => v.value === value);
+        if (index < 0) return;
+        values.splice(index, 1);
+        renderChips();
+        if (hasList) renderList();
+        emit();
+      }
+
+      function renderList() {
+        if (!panel) return;
+        const typed = input.value.trim();
+        const wanted = normalize(typed);
+        const matches = options.filter((o) => !wanted || normalize(o.text).includes(wanted));
+        shown = matches.slice(0, MAX_SHOWN).map((o) => ({ kind: 'option', value: o.value, text: o.text }));
+        if (allowCustom && wanted && !options.some((o) => normalize(o.text) === wanted)) shown.push({ kind: 'custom', value: typed, text: `Ajouter « ${typed} »` });
+        active = shown.length ? Math.min(Math.max(active, 0), shown.length - 1) : -1;
+        if (wanted && shown.length) active = 0;
+
+        panel.innerHTML = '';
+        shown.forEach((entry, index) => {
+          const li = document.createElement('li');
+          li.setAttribute('role', 'option');
+          li.dataset.index = index;
+          const on = entry.kind === 'option' && isSelected(entry.value);
+          li.className = 'flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer ' + (on ? 'text-teal-300 font-semibold' : entry.kind === 'custom' ? 'text-teal-200 italic' : 'text-slate-200');
+          li.innerHTML = `<span class="w-3 flex-shrink-0 text-[10px]">${on ? '<i class="fa-solid fa-check"></i>' : entry.kind === 'custom' ? '<i class="fa-solid fa-plus"></i>' : ''}</span>`;
+          const span = document.createElement('span');
+          span.className = 'truncate';
+          span.textContent = entry.text;
+          li.appendChild(span);
+          panel.appendChild(li);
+        });
+        if (!shown.length) panel.innerHTML = '<li class="px-3 py-2 text-slate-500">Aucun résultat</li>';
+        else if (matches.length > MAX_SHOWN) panel.insertAdjacentHTML('beforeend', `<li class="px-3 py-2 text-[11px] text-slate-500">${matches.length - MAX_SHOWN} autres : affine ta recherche</li>`);
+        highlight();
+      }
+      function highlight() {
+        if (!panel) return;
+        panel.querySelectorAll('[role=option]').forEach((li, index) => {
+          const on = index === active;
+          li.classList.toggle('bg-teal-600/20', on);
+          if (on) li.scrollIntoView({ block: 'nearest' });
+        });
+      }
+      function openList() {
+        if (!panel) return;
+        document.querySelectorAll('[data-combo-panel]:not(.hidden)').forEach((other) => { if (other !== panel) other.classList.add('hidden'); });
+        renderList();
+        panel.classList.remove('hidden');
+      }
+      function closeList() { if (panel) panel.classList.add('hidden'); }
+
+      /** Entrée / clic sur une ligne de la liste : ajoute (Entrée) ou ajoute / retire (clic). */
+      function pick(index, toggle) {
+        const entry = shown[index];
+        if (!entry) return;
+        if (toggle && entry.kind === 'option' && isSelected(entry.value)) {
+          removeValue(values.find((v) => v.value.toLowerCase() === entry.value.toLowerCase()).value);
+          return;
+        }
+        const added = addValue(entry.value, entry.kind === 'custom' ? entry.value : entry.text);
+        input.value = '';
+        active = -1;
+        renderList();
+        if (added) emit();
+      }
+
+      /** Mode texte libre : la saisie en cours devient une brique. */
+      function commitText() {
+        const text = input.value.trim().replace(/,+$/, '').trim();
+        input.value = '';
+        return text ? addValue(text, text) : false;
+      }
+
+      input.addEventListener('input', () => { if (hasList) openList(); });
+      input.addEventListener('focus', () => { if (hasList) openList(); });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (hasList && !panel.classList.contains('hidden') && input.value.trim() && active >= 0) pick(active, false);
+          else if (!hasList && commitText()) emit();
+          else emit(); // champ vide : Entrée relance la recherche, comme les autres champs
+        } else if (e.key === ',' && free) {
+          e.preventDefault();
+          if (commitText()) emit();
+        } else if (e.key === 'Backspace' && !input.value && values.length) {
+          removeValue(values[values.length - 1].value);
+        } else if (hasList && e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (panel.classList.contains('hidden')) openList(); else { active = Math.min(active + 1, shown.length - 1); highlight(); }
+        } else if (hasList && e.key === 'ArrowUp') {
+          e.preventDefault(); active = Math.max(active - 1, 0); highlight();
+        } else if (e.key === 'Escape') { closeList(); }
+      });
+      input.addEventListener('blur', () => { if (free && commitText()) emit(); }); // une saisie laissée en plan devient une brique
+      root.addEventListener('click', () => input.focus());
+      if (panel) {
+        panel.addEventListener('mousedown', (e) => e.preventDefault()); // garde le focus dans le champ
+        panel.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const li = e.target.closest('[role=option]');
+          if (li) pick(Number(li.dataset.index), true);
+        });
+      }
+      // Un seul écouteur global, retiré quand le champ n'est plus dans la page
+      const closeOnOutsideClick = (e) => {
+        if (!root.isConnected) { document.removeEventListener('click', closeOnOutsideClick); return; }
+        if (!root.contains(e.target)) closeList();
+      };
+      document.addEventListener('click', closeOnOutsideClick);
+
+      renderChips();
+      return {
+        get: () => {
+          const out = values.map((v) => v.value);
+          const pending = free ? input.value.trim().replace(/,+$/, '').trim() : '';
+          if (pending && !isSelected(pending)) out.push(pending);
+          return out;
+        },
+        set: (list) => {
+          values.length = 0;
+          input.value = '';
+          [].concat(list || []).forEach((v) => addValue(String(v), textOf(String(v))));
+          renderChips();
+          closeList();
+        },
+        setOptions: (list) => { options = list.slice(); values.forEach((v) => { v.text = textOf(v.value); }); renderChips(); },
+        onChange: (fn) => listeners.push(fn)
+      };
+    }
+
+    // Codes pays de MusicBrainz : ISO 3166-1 alpha-2, plus « XW » (monde entier), « XE » (Europe) et d'anciens pays
+    const ISO_COUNTRIES = ('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ ' +
+      'CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY ' +
+      'HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY ' +
+      'MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW ' +
+      'SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW').split(' ');
+    const SPECIAL_COUNTRIES = { XW: '[Monde entier]', XE: '[Europe]', XC: 'Tchécoslovaquie', XG: 'Allemagne de l\'Est', XU: 'URSS', YU: 'Yougoslavie', CS: 'Serbie-et-Monténégro', AN: 'Antilles néerlandaises' };
+
+    function populateCountries() {
+      let names = null;
+      try { names = new Intl.DisplayNames(['fr'], { type: 'region' }); } catch (e) { /* noms indisponibles : on affiche les codes */ }
+      const label = (code) => SPECIAL_COUNTRIES[code] || (names && names.of(code)) || code;
+      const select = advInputs.country;
+      const current = select.value;
+
+      const entries = ISO_COUNTRIES.map((code) => [code, label(code)]).sort((a, b) => a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }));
+      const specials = Object.keys(SPECIAL_COUNTRIES).map((code) => [code, SPECIAL_COUNTRIES[code]]);
+      select.length = 1; // garde « Tous les pays »
+      [...specials.slice(0, 2), ...entries, ...specials.slice(2)].forEach(([code, name]) => select.add(new Option(`${name} (${code})`, code)));
+      select.value = current;
+    }
+
+    /** Remplit la liste des genres avec ceux de MusicBrainz (via le serveur). */
+    async function populateGenres() {
+      const select = advInputs.tag;
+      try {
+        const { genres } = await (await fetch('/api/search/genres')).json();
+        if (!Array.isArray(genres) || genres.length === 0) return;
+        const current = select.value;
+        select.length = 1; // garde « Tous les genres »
+        genres.forEach((name) => select.add(new Option(name, name)));
+        select.value = current;
+      } catch (e) { /* liste indisponible : le filtre « genre » reste sur « Tous » */ }
+    }
+
+    /** Genres du mode électro : ceux de Beatport quand l'API est configurée (sinon ceux de MusicBrainz). */
+    async function populateElectroGenres() {
+      try {
+        const { genres, source } = await (await fetch('/api/search/electro/genres')).json();
+        if (!Array.isArray(genres) || genres.length === 0) return;
+        elChips.genre.setOptions(genres.map((name) => ({ value: name, text: name })));
+        const hint = $('el-genre-source');
+        if (hint) hint.textContent = source === 'beatport' ? '· genres Beatport, plusieurs possibles (OU)' : '· plusieurs possibles (OU)';
+      } catch (e) { /* liste indisponible : la courte liste par défaut reste proposée */ }
+    }
+
+    /** Affiche / masque le panneau avancé (qui remplace alors la barre de recherche simple). */
+    function applyAdvancedMode(on, save = false) {
+      advancedOn = on;
+      if (save) setPref('advancedSearch', on ? '1' : '0');
+
+      if (on) { electroOn = false; setPref('electroSearch', '0'); }
+      $('advanced-panel').classList.toggle('hidden', !on);
+      $('electro-panel').classList.toggle('hidden', !electroOn);
+      // Les plateformes ne s'appliquent pas aux recherches par champs (avancée : MusicBrainz seul ; électro : sources fixes).
+      // « display » en ligne : la classe « hidden » ne suffit pas, « sm:flex » de la rangée l'emporte sur grand écran.
+      $('sources-row').style.display = specialSearch() ? 'none' : '';
+      $('text-input-container').classList.toggle('hidden', specialSearch() || activeMode !== 'text');
+      $('sf-toggle-label').textContent = on ? 'Recherche simple' : 'Recherche avancée';
+      $('sf-toggle').setAttribute('aria-expanded', on);
+      $('el-toggle-label').textContent = electroOn ? 'Recherche simple' : 'Mode électro';
+      $('el-toggle').setAttribute('aria-expanded', electroOn);
+      $('sf-toggle').classList.toggle('hidden', electroOn); // en mode électro, un seul bouton pour revenir à la recherche simple
+      $('el-toggle').classList.toggle('hidden', on);
+
+      // Les résultats déjà chargés sont réaffichés avec (ou sans) le filtre et le tri
+      if (currentQuery) renderResults(getActiveItems());
+    }
+
+    /** Affiche / masque le panneau électro (exclusif avec la recherche avancée). */
+    function applyElectroMode(on, save = false) {
+      electroOn = on;
+      if (save) setPref('electroSearch', on ? '1' : '0');
+      if (on) { advancedOn = false; setPref('advancedSearch', '0'); }
+      applyAdvancedMode(advancedOn, false);
+    }
+
+    /** Résumé lisible des champs électro : sert de « requête ». */
+    function electroSummary(f) {
+      const bpm = f.bpmMin || f.bpmMax ? `${f.bpmMin || '…'}–${f.bpmMax || '…'} BPM` : '';
+      return [f.q, f.label.length && `label ${f.label.join(' / ')}`, f.genre.join(' / '), bpm, f.key.length && `clé ${f.key.join(' / ')}`].filter(Boolean).join(' · ');
+    }
+
+    function runElectroSearch() {
+      const summary = electroSummary(electroFields());
+      if (summary) search(summary, currentType, true);
+      else resetSearchResults();
+    }
+
+    /** Résumé lisible des champs saisis : sert de « requête » (titre des messages, mémorisation de la session). */
+    function advancedSummary(fields) {
+      const years = fields.yearFrom || fields.yearTo ? `${fields.yearFrom || '…'}–${fields.yearTo || '…'}` : '';
+      return [fields.artist, fields.title, fields.album, fields.label, fields.tag, fields.country.toUpperCase(), years]
+        .filter(Boolean).join(' ').trim();
+    }
+
+    /** Lance la recherche avec le contenu des champs avancés. */
+    function runAdvancedSearch() {
+      const summary = advancedSummary(advancedFields());
+      if (summary) search(summary, currentType, true);
+      else resetSearchResults();
+    }
+
+    // =========================================================================
+    // 3. FILTRES ET MODE D'AFFICHAGE
+    // =========================================================================
+
+    function setActiveFilter(type) {
+      filterBtns.forEach((btn) => { btn.className = btn.dataset.type === type ? FILTER_ON : FILTER_OFF; });
+    }
+
+    /** Colore les boutons de plateforme ; « Toutes » est allumé quand les 3 sont actives. */
+    function renderSourceButtons() {
+      document.querySelectorAll('[data-source]').forEach((btn) => {
+        btn.className = activeSources.includes(btn.dataset.source) ? SOURCE_ON : SOURCE_OFF;
+        btn.setAttribute('aria-pressed', activeSources.includes(btn.dataset.source));
+      });
+      const allBtn = $('source-all');
+      const allOn = activeSources.length === ALL_SOURCES.length;
+      allBtn.className = allOn ? SOURCE_ON : SOURCE_OFF;
+      allBtn.setAttribute('aria-pressed', allOn);
+    }
+
+    /** Active / désactive une plateforme (au moins une reste toujours active), puis relance la recherche. */
+    function toggleSource(source) {
+      const next = source === 'all'
+        ? [...ALL_SOURCES]
+        : activeSources.includes(source) ? activeSources.filter((s) => s !== source) : [...activeSources, source];
+
+      if (next.length === 0 || (next.length === activeSources.length && next.every((s) => activeSources.includes(s)))) return;
+
+      activeSources = ALL_SOURCES.filter((s) => next.includes(s));
+      setPref('activeSources', activeSources.join(','));
+      setPref('activeSourcesVersion', '3');
+      renderSourceButtons();
+      if (currentQuery) search(currentQuery, currentType, true);
+    }
+
+    function applyViewMode(view, save = false) {
+      currentView = view;
+      if (save) setPref('preferred_view_mode', view);
+
+      $('btn-view-grid').className = view === 'grid' ? VIEW_ON : VIEW_OFF;
+      $('btn-view-list').className = view === 'list' ? VIEW_ON : VIEW_OFF;
+
+      // On ne redessine que s'il y a quelque chose à montrer : cela préserve le message d'accueil
+      const items = getActiveItems();
+      if (items.length > 0 || currentQuery) renderResults(items);
+    }
+
+    // =========================================================================
+    // 4. RENDU DES RÉSULTATS
+    // =========================================================================
+
+    /** Regroupe tout ce dont les cartes (grille) et les lignes (liste) ont besoin pour un résultat. */
+    function buildItemModel(item) {
+      const isAlbum = item.type === 'album';
+      const rawCover = item.cover || item.cover_medium || item.album?.cover || PLACEHOLDER;
+      const cover = getProxyCoverUrl(rawCover);
+      const artist = typeof item.artist === 'object'
+        ? (item.artist?.name || UNKNOWN_ARTIST)
+        : (item.artistName || item.artist || UNKNOWN_ARTIST);
+
+      // Extrait audio (inutile pour un album), passé par le proxy du serveur
+      let preview = item.preview || item.preview_url || item.deezer_preview || '';
+      if (preview && !preview.startsWith('/api/')) { // les adresses du serveur (/api/...) sont déjà servies par lui
+        preview = `/api/proxy/preview?url=${encodeURIComponent(preview)}`;
+      }
+
+      // Artiste SoundCloud non identifié (nom du compte qui a posté) : on ne l'envoie pas à la recherche de téléchargement,
+      // il ne ferait que la fausser (le titre seul est plus fiable)
+      const downloadArtist = item.artistIsAccount ? '' : artist;
+
+      return {
+        item,
+        isAlbum,
+        cover,
+        artist,
+        preview,
+        title: item.title || '',
+        albumUrl: isAlbum && item.id ? `/album?mbid=${item.id}` : null,
+        artistLink: item.artistId ? `/artist?id=${item.artistId}` : `/artist?q=${encodeURIComponent(artist)}${item.title ? `&title=${encodeURIComponent(item.title)}` : ''}`,
+        download: {
+          query: `${downloadArtist} ${item.title || ''}`.trim(),
+          type: item.type || 'track',
+          meta: {
+            id: item.id || null,
+            title: item.title || '',
+            artist: downloadArtist,
+            album: item.album || (isAlbum ? item.title : ''),
+            year: item.year || null,
+            cover,
+            // Recherches de repli si rien n'est trouvé : texte nettoyé de la fiche (SoundCloud seul), puis ce qui a été saisi / extrait du lien
+            // « Source sale » : fiche SoundCloud ou vidéo YouTube Music (titre non officiel, nettoyé par le serveur)
+            scOnly: item.source === 'soundcloud' || Boolean(item.isVideo),
+            fallbackQueries: [(item.source === 'soundcloud' || item.isVideo) ? item.searchText : '', currentQuery]
+              .map((text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean)
+          }
+        }
+      };
+    }
+
+    /** Pochette + bouton lecture au survol (pistes seulement) ; `isList` = version réduite. */
+    function coverHtml(m, isList) {
+      const playData = {
+        id: m.item.id || '',
+        title: m.item.title || m.item.name || '',
+        artist: m.artist,
+        cover: m.cover,
+        url: m.preview,
+        fallbackUrl: m.item.previewFallback || '',
+        preview: m.preview,
+        album: m.item.album || ''
+      };
+      const bubbleSize = isList ? 'w-7 h-7 sm:w-8 sm:h-8' : 'w-10 h-10 sm:w-12 sm:h-12';
+      const iconSize = isList ? 'text-xs' : 'text-base sm:text-lg';
+
+      return `
+        <div class="relative w-full h-full group">
+          <img src="${escapeHtml(m.cover)}" ${COVER_FALLBACK_ATTR} alt="Pochette"
+               class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+          ${!m.isAlbum && m.preview ? `
+            <button type="button" title="Écouter un extrait" data-play-track="${escapeHtml(JSON.stringify(playData))}"
+                    class="btn-play-preview absolute inset-0 bg-transparent hover:bg-black/40 transition-colors duration-200 flex items-center justify-center text-snow z-10">
+              <!-- Flèche toujours visible sur une pastille sombre translucide (utile sur mobile) ; pastille verte au survol -->
+              <div class="${bubbleSize} rounded-full bg-black/45 text-snow/90 group-hover:bg-teal-600 group-hover:text-onacc hover:scale-110 flex items-center justify-center pl-0.5 transition-all duration-200">
+                <i class="fa-solid fa-play ${iconSize}"></i>
+              </div>
+            </button>` : ''}
+        </div>`;
+    }
+
+    /** Pochette cliquable vers la page de l'album, si c'est un album. */
+    const linkedCoverHtml = (m, isList) => m.albumUrl
+      ? `<a href="${m.albumUrl}" data-link class="block w-full h-full">${coverHtml(m, isList)}</a>`
+      : coverHtml(m, isList);
+
+    // Artiste SoundCloud non identifié (on n'a que le nom du compte qui a posté) : pas de lien, il ne mènerait nulle part
+    const artistLinkHtml = (m) => m.item?.artistIsAccount
+      ? `<span class="font-semibold text-slate-300" title="Artiste non identifié (le nom du compte ou de la chaîne est ignoré)">${escapeHtml(m.artist)}</span>`
+      : m.artist !== UNKNOWN_ARTIST
+      ? `<a href="${m.artistLink}" data-link class="font-semibold text-teal-400 hover:underline hover:text-teal-300 transition">${escapeHtml(m.artist)}</a>`
+      : m.artist;
+
+    const typeLabel = (m) => (m.isAlbum ? 'Album' : 'Titre');
+
+    /** Infos « électro » d'un résultat (BPM, tonalité, label, genre) en petites pastilles ; vide si aucune n'est connue. */
+    function electroChipsHtml(item) {
+      const chip = (text, title) => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700/60 text-[10px] font-semibold whitespace-nowrap" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`;
+      const chips = [];
+      if (item.bpm) chips.push(chip(`${item.bpm} BPM`, 'Tempo'));
+      if (item.key) chips.push(chip(item.key, `Tonalité : ${item.keyName || item.key}`));
+      if (item.genres && item.genres.length) chips.push(chip(item.genres[0], `Genre : ${item.genres.join(', ')}`));
+      if (item.label) chips.push(chip(item.label, `Label : ${item.label}`));
+      return chips.length ? `<div class="flex flex-wrap gap-1">${chips.join('')}</div>` : '';
+    }
+
+    /** Carte du mode « grille ». */
+    function gridCardHtml(m) {
+      const title = escapeHtml(m.title || 'Sans titre');
+      const { item } = m;
+
+      return `
+        <div class="glass glass-hover rounded-2xl p-4 flex flex-col justify-between transition duration-300">
+          <div>
+            <div class="relative w-full aspect-square rounded-xl overflow-hidden mb-3 bg-slate-900 shadow-md">
+              ${linkedCoverHtml(m, false)}
+              <span class="absolute top-2 left-2 z-20 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${m.isAlbum ? 'bg-teal-600 text-onacc' : 'bg-black/70 text-snow'} backdrop-blur-md pointer-events-none">
+                ${typeLabel(m)}
+              </span>
+            </div>
+
+            <h3 class="font-normal text-sm text-white truncate" title="${escapeHtml(m.title)}">
+              ${m.albumUrl ? `<a href="${m.albumUrl}" data-link class="hover:text-teal-400 transition">${title}</a>` : title}
+            </h3>
+
+            <p class="text-slate-400 text-sm truncate mb-1">${artistLinkHtml(m)}</p>
+            ${item.featuring ? `<p class="text-slate-500 text-[11px] truncate mb-1" title="${escapeHtml(item.featuring)}">${escapeHtml(item.featuring)}</p>` : ''}
+
+            ${item.album && !m.isAlbum ? `<p class="text-slate-500 text-[11px] truncate mb-1"><i class="fa-solid fa-compact-disc mr-1"></i>${escapeHtml(item.album)}</p>` : ''}
+            ${item.year ? `<p class="text-slate-500 text-[11px] mb-3"><i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(item.year)}</p>` : ''}
+            ${electroChipsHtml(item) ? `<div class="mb-3 -mt-1">${electroChipsHtml(item)}</div>` : ''}
+          </div>
+
+          <div class="mt-2 pt-3 border-t border-slate-800 flex flex-col gap-1.5">
+            ${downloadButtons('stack', m.download)}
+          </div>
+        </div>`;
+    }
+
+    /** Ligne du mode « liste ». */
+    function listRowHtml(m) {
+      const title = escapeHtml(m.title || 'Sans titre');
+      const { item } = m;
+      const badgeClasses = m.isAlbum
+        ? 'bg-teal-600/15 text-teal-400 border border-teal-600/40'
+        : 'bg-slate-800 text-slate-300 border border-slate-700';
+
+      return `
+        <div class="glass glass-hover rounded-xl p-3 flex items-center justify-between gap-4 transition duration-200">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="flex-shrink-0 w-12 h-12 relative rounded-lg overflow-hidden bg-slate-900">${linkedCoverHtml(m, true)}</div>
+
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${badgeClasses}">${typeLabel(m)}</span>
+                ${m.albumUrl
+                  ? `<a href="${m.albumUrl}" data-link class="font-normal text-sm text-white truncate hover:text-teal-400 transition" title="${escapeHtml(m.title)}">${title}</a>`
+                  : `<h3 class="font-normal text-sm text-white truncate" title="${escapeHtml(m.title)}">${title}</h3>`}
+                ${item.featuring ? `<span class="text-slate-500 text-[11px] truncate flex-shrink-0 max-w-[40%]" title="${escapeHtml(item.featuring)}">${escapeHtml(item.featuring)}</span>` : ''}
+              </div>
+              <p class="text-slate-400 text-sm truncate">
+                ${artistLinkHtml(m)}
+                ${item.album && !m.isAlbum ? `<span class="text-slate-600">&bull;</span> <span class="text-slate-400 text-xs">${escapeHtml(item.album)}</span>` : ''}
+                ${item.year ? `<span class="text-slate-600">&bull;</span> <span class="text-slate-400 text-xs">${escapeHtml(item.year)}</span>` : ''}
+              </p>
+              ${electroChipsHtml(item) ? `<div class="mt-1">${electroChipsHtml(item)}</div>` : ''}
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-shrink-0">${downloadButtons('inline', m.download)}</div>
+        </div>`;
+    }
+
+    /**
+     * Carte « fixe » en tête des résultats : lance une recherche Soulseek directement sur le texte saisi,
+     * sans passer par le catalogue (utile quand le morceau voulu n'apparaît pas dans les résultats).
+     * Même mécanisme que les autres boutons : texte exact envoyé à Soulseek, correspondance par mots (nom des fichiers).
+     */
+    let rawSearchMode = 'track'; // 'track' (morceau seul) ou 'album' (dossier d'album)
+
+    function rawSearchData() {
+      return {
+        query: currentQuery,
+        type: rawSearchMode,
+        // rawAlbum : album cherché par texte libre (pas de liste officielle des pistes : le serveur choisit le dossier d'après le nom)
+        meta: { id: null, title: '', artist: '', album: '', year: null, cover: '', scOnly: true, fallbackQueries: [], ...(rawSearchMode === 'album' ? { rawAlbum: true } : {}) }
+      };
+    }
+
+    const rawSearchVisible = () => Boolean(currentQuery) && !specialSearch();
+
+    /** Sélecteur « Titre / Album » de la carte. */
+    function rawModeSelectorHtml() {
+      const btn = (mode, label) => `<button type="button" class="raw-mode-btn ${(rawSearchMode === mode ? FILTER_ON : FILTER_OFF).replace("filter-btn ", "")}" data-mode="${mode}" aria-pressed="${rawSearchMode === mode}">${label}</button>`;
+      return `<div class="flex items-center gap-1.5" role="group" aria-label="Type de recherche Soulseek">${btn('track', 'Titre')}${btn('album', 'Album')}</div>`;
+    }
+
+    const rawSearchHint = () => (rawSearchMode === 'album'
+      ? 'Cherche un dossier d\'album dont le nom contient ces mots. Non vérifié : il peut être incomplet.'
+      : 'Recherche directe sur Soulseek, sans passer par le catalogue.');
+
+    /** Remplace la carte Soulseek déjà affichée (changement de Titre / Album). */
+    function refreshRawCard() {
+      const card = resultsContainer.querySelector('.raw-search-card');
+      if (!card || !rawSearchVisible()) return;
+      const holder = document.createElement('div');
+      holder.innerHTML = rawSearchCardHtml(currentView === 'grid').trim();
+      card.replaceWith(holder.firstElementChild);
+    }
+
+    function rawSearchCardHtml(isGrid) {
+      const q = escapeHtml(currentQuery);
+      const data = rawSearchData();
+      const tile = (size, icon) => `
+        <div class="${size} rounded-xl flex items-center justify-center bg-gradient-to-br from-teal-600/25 via-slate-900 to-indigo-600/25 border border-teal-600/30">
+          <i class="fa-solid fa-magnifying-glass ${icon} text-teal-400"></i>
+        </div>`;
+
+      if (isGrid) {
+        return `
+          <div class="raw-search-card glass glass-hover rounded-2xl p-4 flex flex-col justify-between transition duration-300 border border-dashed border-teal-600/40">
+            <div>
+              <div class="relative w-full aspect-square mb-3 shadow-md">
+                ${tile('w-full h-full', 'text-5xl sm:text-6xl')}
+                <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-600 text-onacc pointer-events-none">Soulseek</span>
+              </div>
+              <h3 class="font-normal text-sm text-white break-words" title="${q}">Chercher « ${q} »</h3>
+              <p class="text-slate-500 text-[11px] mb-2">${rawSearchHint()}</p>
+              ${rawModeSelectorHtml()}
+            </div>
+            <div class="mt-2 pt-3 border-t border-slate-800 flex flex-col gap-1.5">
+              ${downloadButtons('stack', data)}
+            </div>
+          </div>`;
+      }
+
+      return `
+        <div class="raw-search-card glass glass-hover rounded-xl p-3 flex items-center justify-between gap-4 transition duration-200 border border-dashed border-teal-600/40">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="flex-shrink-0 w-12 h-12">${tile('w-full h-full', 'text-xl')}</div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-teal-600/15 text-teal-400 border border-teal-600/40">Soulseek</span>
+                <h3 class="font-normal text-sm text-white truncate" title="${q}">Chercher « ${q} »</h3>
+              </div>
+              <p class="text-slate-500 text-xs truncate" title="${escapeHtml(rawSearchHint())}">${rawSearchHint()}</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-3 flex-shrink-0">${rawModeSelectorHtml()}<div class="flex items-center gap-1.5">${downloadButtons('inline', data)}</div></div>
+        </div>`;
+    }
+
+    function renderResults(rawItems) {
+      const items = Array.isArray(rawItems) ? rawItems : (rawItems?.results || rawItems?.items || rawItems?.tracks || []);
+
+      const isGrid = currentView === 'grid';
+      const rawCard = rawSearchVisible() ? rawSearchCardHtml(isGrid) : '';
+
+      if (items.length === 0) {
+        if (rawCard) { renderNoResults('Aucun résultat trouvé'); return; }
+        resultsContainer.className = EMPTY_CLASS;
+        resultsContainer.innerHTML = `
+          <div class="glass rounded-2xl p-8 max-w-md mx-auto text-slate-400">
+            <i class="fa-solid fa-magnifying-glass text-3xl mb-3 text-slate-500"></i>
+            <p class="font-medium text-white">Aucun résultat trouvé</p>
+          </div>`;
+        return;
+      }
+
+      resultsContainer.className = isGrid ? GRID_CLASS : LIST_CLASS;
+      resultsContainer.innerHTML = rawCard + items.map((item) => (isGrid ? gridCardHtml : listRowHtml)(buildItemModel(item))).join('');
+    }
+
+    /** Bandeau du mode électro : morceaux masqués faute d'info, et sources qui n'ont pas répondu. */
+    function showElectroNotice(info, shown) {
+      const box = $('electro-notice');
+      if (!box) return;
+      const lines = [];
+      const names = { bpm: 'BPM', key: 'tonalité', genre: 'genre', label: 'label' };
+      const hidden = info?.hidden || {};
+      const unknown = Object.entries(hidden).filter(([, v]) => v.unknown > 0).map(([k, v]) => `${v.unknown} sans ${names[k]} connu`);
+      if (unknown.length) lines.push(`Masqués faute d'information : ${unknown.join(', ')}. Décoche « Masquer les morceaux dont l'info est inconnue » pour les voir.`);
+      const sourceNames = { deezer: 'Deezer', beatport: 'Beatport', musicbrainz: 'MusicBrainz' };
+      const failed = Object.entries(info?.sources || {}).filter(([, v]) => !v.ok).map(([k]) => sourceNames[k] || k);
+      if (failed.length) lines.push(`Sans réponse : ${failed.join(', ')}.${failed.includes('Beatport') ? ' Sans Beatport, le BPM et la tonalité manquent pour beaucoup de morceaux.' : ''}`);
+      if (!info) { box.classList.add('hidden'); return; }
+      $('electro-notice-text').innerHTML = lines.map((l) => escapeHtml(l)).join('<br>');
+      box.classList.toggle('hidden', lines.length === 0);
+    }
+
+    /**
+     * Bandeau au-dessus des résultats quand le serveur a relancé la recherche sur une version nettoyée du texte
+     * (Deezer / MusicBrainz n'avaient rien pour le texte tapé). `info` = { original, used, why } ou null pour le masquer.
+     */
+    function showSearchNotice(info) {
+      const box = $('search-notice');
+      if (!box) return;
+      if (!info) { box.classList.add('hidden'); return; }
+      $('search-notice-text').textContent = `Aucun résultat Deezer / MusicBrainz pour « ${info.original} » : recherche relancée sur « ${info.used} » (${info.why}).`;
+      box.classList.remove('hidden');
+      $('search-notice-edit').onclick = () => { searchInput.value = info.used; searchInput.focus(); toggleClearButton(); };
+    }
+
+    /** « Aucun résultat » : le message, avec la carte de recherche Soulseek directe juste en dessous. */
+    function renderNoResults(message) {
+      const isGrid = currentView === 'grid';
+      resultsContainer.className = isGrid ? `${GRID_CLASS} items-start` : LIST_CLASS;
+      resultsContainer.innerHTML = `
+        <div class="${isGrid ? 'col-span-full ' : ''}text-center py-8 text-slate-400 glass rounded-2xl">
+          <i class="fa-solid fa-face-frown text-4xl mb-3 text-slate-500"></i>
+          <p>${escapeHtml(message)}</p>
+        </div>${rawSearchCardHtml(isGrid)}`;
+    }
+
+    /** Message centré dans la zone de résultats (aucun résultat, erreur…). */
+    function showResultsMessage(iconClass, messageHtml, textClass = 'text-slate-400') {
+      resultsContainer.innerHTML = `
+        <div class="col-span-full text-center py-12 ${textClass} glass rounded-2xl">
+          <i class="fa-solid ${iconClass}"></i>
+          ${messageHtml}
+        </div>`;
+    }
+
+    // =========================================================================
+    // 5. RECHERCHE ET PAGINATION
+    // =========================================================================
+
+    /** Ajoute un résultat s'il n'y est pas déjà (même id et même type). */
+    function pushUnique(list, item) {
+      if (!item.id || !list.some((x) => x.id === item.id && x.type === item.type)) list.push(item);
+    }
+
+    /** Intègre une page de résultats dans l'état (et dans les listes Albums / Titres si besoin). */
+    function mergeResults(type, results, hasMore) {
+      results.forEach((item) => {
+        pushUnique(searchState.items[type], item);
+        if (type !== 'all') {
+          pushUnique(searchState.items.all, item);
+        } else if (item.type === 'album' || item.type === 'track') {
+          pushUnique(searchState.items[item.type], item);
+        }
+      });
+
+      searchState.offsets[type] += results.length;
+      if (type === 'all') {
+        searchState.offsets.album = searchState.items.album.length;
+        searchState.offsets.track = searchState.items.track.length;
+      }
+
+      if (hasMore !== undefined) searchState.hasMore[type] = hasMore;
+      else if (results.length < 10) searchState.hasMore[type] = false;
+    }
+
+    /** Mémorise la recherche pour la retrouver en revenant sur l'accueil (ex. depuis une page album). */
+    function saveSession() {
+      try {
+        sessionStorage.setItem('lastQuery', currentQuery);
+        if (advancedOn) sessionStorage.setItem('lastAdvanced', JSON.stringify(advancedFields()));
+        else sessionStorage.removeItem('lastAdvanced');
+        if (electroOn) sessionStorage.setItem('lastElectro', JSON.stringify(electroFields()));
+        else sessionStorage.removeItem('lastElectro');
+        sessionStorage.setItem('lastFilter', currentType);
+        sessionStorage.setItem('lastSearchState', JSON.stringify(searchState));
+        sessionStorage.setItem('lastSearchResults', JSON.stringify(getActiveItems()));
+      } catch (e) { /* quota ou stockage indisponible */ }
+    }
+
+    /**
+     * Lance une recherche (isNewSearch) ou charge la page suivante des résultats.
+     * @param {string} type 'all' | 'album' | 'track'
+     */
+    async function search(query, type = 'all', isNewSearch = true) {
+      const cleanQuery = (query || '').trim();
+      if (!cleanQuery) return;
+      if (!isNewSearch && (isLoading || !searchState.hasMore[type])) return;
+
+      const token = isNewSearch ? ++searchToken : searchToken;
+      isLoading = true;
+      const spinner = $('loading-spinner');
+      if (isNewSearch) loader.classList.remove('hidden');
+      else spinner.classList.remove('hidden');
+
+      if (isNewSearch) {
+        currentQuery = cleanQuery;
+        currentType = type;
+        searchState = newSearchState(cleanQuery);
+        resultsContainer.innerHTML = '';
+        showSearchNotice(null);
+      }
+
+      try {
+        // « sources » n'est envoyé que si une plateforme est désactivée
+        let url;
+        if (electroOn) {
+          // Mode électro : une seule page de résultats (albums et morceaux), pas de pagination
+          const params = new URLSearchParams({ type });
+          const f = electroFields();
+          ['q', 'bpmMin', 'bpmMax'].forEach((name) => { if (f[name] !== '') params.set(name, f[name]); });
+          ['label', 'genre', 'key'].forEach((name) => f[name].forEach((value) => params.append(name, value))); // paramètre répété = plusieurs valeurs (OU)
+          if (f.keyCompatible) params.set('keyCompatible', '1');
+          if (!f.strict) params.set('strict', '0');
+          url = `/api/search/electro?${params}`;
+        } else if (advancedOn) {
+          // Recherche par champs (MusicBrainz) : une seule page de résultats, sans pagination
+          const params = new URLSearchParams({ type });
+          const fields = advancedFields();
+          Object.entries(fields).forEach(([name, value]) => { if (name !== 'official' && value !== '') params.set(name, value); });
+          params.set('official', fields.official ? '1' : '0');
+          url = `/api/search/advanced?${params}`;
+        } else {
+          const sourcesParam = activeSources.length < ALL_SOURCES.length ? `&sources=${activeSources.join(',')}` : '';
+          const hintParam = searchHint && isNewSearch ? `&artist=${encodeURIComponent(searchHint.artist)}&title=${encodeURIComponent(searchHint.title)}` : '';
+          url = `/api/search?q=${encodeURIComponent(currentQuery)}&type=${type}&offset=${searchState.offsets[type]}${sourcesParam}${hintParam}`;
+        }
+        const response = await fetch(url);
+        const data = await response.json();
+        if (token !== searchToken) return; // une recherche plus récente a pris le relais
+        if (specialSearch() && !response.ok) {
+          searchState.hasMore[type] = false;
+          showResultsMessage('fa-triangle-exclamation text-4xl mb-3 text-amber-400', `<p>${escapeHtml(data.error || 'La recherche a échoué.')}</p>`);
+          return;
+        }
+        if (electroOn && isNewSearch) showElectroNotice(data.electroInfo || null, data.results ? data.results.length : 0);
+
+        if (data.results && data.results.length > 0) {
+          if (isNewSearch) showSearchNotice(data.searchInfo || null);
+          mergeResults(type, data.results, data.hasMore);
+          // Recherche avancée : une seule page contient déjà tout (albums et morceaux), inutile de la redemander par filtre
+          if (specialSearch() && type === 'all') { searchState.hasMore.album = false; searchState.hasMore.track = false; }
+          saveSession();
+          renderResults(getActiveItems());
+        } else {
+          searchState.hasMore[type] = false;
+          if (isNewSearch) {
+            if (rawSearchVisible()) renderNoResults(`Aucun résultat trouvé pour "${cleanQuery}".`);
+            else showResultsMessage('fa-face-frown text-4xl mb-3 text-slate-500', `<p>Aucun résultat trouvé pour "${escapeHtml(cleanQuery)}".</p>`);
+          }
+        }
+      } catch (err) {
+        console.error('Erreur réseau lors de la recherche :', err);
+      } finally {
+        if (token === searchToken) {
+          isLoading = false;
+          loader.classList.add('hidden');
+          spinner.classList.add('hidden');
+          loadNextPageIfSentinelVisible();
+        }
+      }
+    }
+
+    /** Charge la suite si la sentinelle (bas de liste) est visible. */
+    function loadNextPageIfSentinelVisible() {
+      if (isLoading || !searchState.hasMore[currentType] || !currentQuery) return;
+      if (sentinel.getBoundingClientRect().top <= window.innerHeight + 300) {
+        search(currentQuery, currentType, false);
+      }
+    }
+
+    /** Recherche par lien (Spotify, Deezer, YouTube…) : le serveur en extrait « artiste titre », puis on cherche. */
+    async function analyzeAndSearchUrl() {
+      const url = urlInput.value.trim();
+      if (!url || isLoading) return;
+
+      isLoading = true;
+      loader.classList.remove('hidden');
+      loaderText.textContent = "Analyse de l'URL et extraction des métadonnées...";
+      resultsContainer.innerHTML = '';
+      const token = searchToken; // si la croix est cliquée pendant l'analyse, searchToken change : on abandonne
+
+      try {
+        const res = await fetch(`/api/metadata?url=${encodeURIComponent(url)}`);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Impossible de récupérer les métadonnées de cette URL.');
+        }
+        const meta = await res.json();
+        if (token !== searchToken) return; // recherche vidée entre-temps
+
+        let query;
+        if (meta.artist && meta.title) {
+          // Si le titre contient déjà l'artiste, inutile de le répéter
+          query = meta.title.toLowerCase().includes(meta.artist.toLowerCase()) ? meta.title : `${meta.artist} ${meta.title}`;
+        } else {
+          query = meta.title || meta.query;
+        }
+        if (!query) throw new Error('Format de métadonnées non reconnu.');
+
+        loaderText.textContent = 'Agrégation des métadonnées en cours...';
+        isLoading = false;
+        searchHint = meta.artist && meta.title ? { artist: meta.artist, title: meta.title } : null;
+        await search(query, 'all', true);
+      } catch (err) {
+        console.error('Erreur URL:', err);
+        isLoading = false;
+        loader.classList.add('hidden');
+        showResultsMessage('fa-link-slash text-4xl mb-3 text-red-400', `
+          <p class="text-white font-medium mb-1">Erreur de traitement</p>
+          <p class="text-xs">${escapeHtml(err.message)}</p>`);
+      }
+    }
+
+    /**
+     * Pastille « Slskd connecté / en veille / hors ligne » + bouton veille.
+     * Vert = connecté au réseau Soulseek ; orange = en veille (déconnecté de Soulseek, plus d'upload) ; rouge = slskd injoignable.
+     */
+    let slskdSleepState = null; // { asleep, transitioning, busy, confirmUntil, activeDownloads } pour le bouton
+    let slskdInstance = 'OK';
+
+    function paintSlskd(dotColor, textColor, text) {
+      const badge = $('status-badge');
+      if (badge) badge.innerHTML = `<span class="w-2.5 h-2.5 rounded-full ${dotColor}"></span><span class="${textColor}">${escapeHtml(text)}</span>`;
+    }
+
+    function paintSleepButton() {
+      const btn = $('slskd-sleep-btn');
+      if (!btn) return;
+      const st = slskdSleepState;
+      if (!st) { btn.style.display = 'none'; return; }
+      btn.style.display = 'flex';
+      btn.disabled = st.busy || st.transitioning;
+      const confirming = !st.asleep && st.confirmUntil > Date.now();
+      if (st.asleep) {
+        btn.innerHTML = '<i class="fa-solid fa-power-off text-[11px]"></i><span>Réactiver</span>';
+        btn.title = 'Reconnecter Slskd au réseau Soulseek';
+      } else if (confirming) {
+        btn.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-[11px] text-amber-400"></i><span>Interrompre ${Number(st.activeDownloads) || 0} téléchargement(s) ? Confirmer</span>`;
+        btn.title = 'Des téléchargements sont en cours : la veille les interrompt';
+      } else {
+        btn.innerHTML = '<i class="fa-solid fa-moon text-[11px]"></i><span>Veille</span>';
+        btn.title = 'Mettre Slskd en veille : déconnecté du réseau Soulseek, il n\'upload plus';
+      }
+    }
+
+    function renderSlskd(data) {
+      const sk = data && data.soulseek;
+      slskdInstance = data.instance || data.name || slskdInstance;
+      if (!(data.success === true || data.status === 'ok' || data.connected === true)) throw new Error('Injoignable');
+
+      if (!sk) { // ancienne version de slskd : pas de veille possible
+        paintSlskd('bg-green-500', 'text-green-400', `Slskd Connecté (${slskdInstance})`);
+        slskdSleepState = null;
+      } else if (sk.online) {
+        paintSlskd('bg-green-500', 'text-green-400', `Slskd Connecté (${slskdInstance})`);
+        slskdSleepState = { ...slskdSleepState, asleep: false, transitioning: false };
+      } else if (sk.transitioning) {
+        paintSlskd('bg-amber-500 animate-pulse', 'text-amber-400', 'Connexion à Soulseek…');
+        slskdSleepState = { ...slskdSleepState, asleep: false, transitioning: true };
+        setTimeout(checkSlskdStatus, 2000);
+      } else {
+        paintSlskd('bg-amber-500', 'text-amber-400', sk.asleep ? 'Slskd en veille (zzz)' : 'Slskd déconnecté de Soulseek');
+        slskdSleepState = { ...slskdSleepState, asleep: true, transitioning: false };
+      }
+      paintSleepButton();
+    }
+
+    async function checkSlskdStatus() {
+      if (!$('status-badge')) return;
+      try {
+        const res = await fetch('/api/slskd/status');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        renderSlskd(await res.json());
+      } catch (err) {
+        paintSlskd('bg-red-500', 'text-red-400', 'Slskd Hors Ligne');
+        slskdSleepState = null;
+        paintSleepButton();
+      }
+    }
+
+    async function toggleSlskdSleep() {
+      const st = slskdSleepState;
+      const btn = $('slskd-sleep-btn');
+      if (!st || !btn || st.busy) return;
+      const msg = $('slskd-sleep-msg');
+      msg.textContent = '';
+      const action = st.asleep ? 'wake' : 'sleep';
+      const force = action === 'sleep' && st.confirmUntil > Date.now(); // 2e clic : l'utilisateur a confirmé
+
+      slskdSleepState = { ...st, busy: true };
+      paintSleepButton();
+      try {
+        const res = await fetch('/api/slskd/connection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, force })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 409 && data.activeDownloads) {
+          // Des téléchargements tournent : on demande une confirmation (2e clic dans les 6 secondes)
+          slskdSleepState = { ...slskdSleepState, busy: false, activeDownloads: data.activeDownloads, confirmUntil: Date.now() + 6000 };
+          paintSleepButton();
+          setTimeout(paintSleepButton, 6100);
+          return;
+        }
+        if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+        slskdSleepState = { ...slskdSleepState, busy: false, confirmUntil: 0 };
+        renderSlskd({ success: true, instance: slskdInstance, soulseek: data.soulseek });
+      } catch (err) {
+        slskdSleepState = { ...slskdSleepState, busy: false, confirmUntil: 0 };
+        msg.textContent = err.message;
+        setTimeout(() => { if (msg.textContent === err.message) msg.textContent = ''; }, 8000);
+        paintSleepButton();
+      }
+    }
+
+    // =========================================================================
+    // 6. ÉCOUTEURS ET DÉMARRAGE
+    // =========================================================================
+
+    $('slskd-sleep-btn').addEventListener('click', toggleSlskdSleep);
+
+    // --- Mode texte / URL ---
+    $('mode-text-btn').addEventListener('click', () => { if (activeMode !== 'text') switchSearchMode('text'); });
+    $('mode-url-btn').addEventListener('click', () => { if (activeMode !== 'url') switchSearchMode('url'); });
+
+    // --- Recherche par texte (déclenchée 400 ms après la dernière frappe) ---
+    searchInput.addEventListener('input', () => {
+      toggleClearButton();
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        const q = searchInput.value.trim();
+        searchHint = null; // saisie à la main : plus d'indice issu d'un lien
+        if (q) search(q, currentType, true);
+        else clearSearchBtn.click();
+      }, 400);
+    });
+
+    clearSearchBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      toggleClearButton();
+      currentType = 'all';
+      setActiveFilter('all');
+      resetSearchResults();
+      searchInput.focus();
+    });
+
+    // --- Recherche avancée ---
+    $('sf-toggle').addEventListener('click', () => {
+      // Les deux recherches n'ont pas les mêmes champs : on repart d'une page vierge plutôt que de garder des résultats sans critères affichés
+      clearTimeout(debounceTimer);
+      searchInput.value = '';
+      toggleClearButton();
+      setAdvancedFields();
+      resetSearchResults();
+      applyAdvancedMode(!advancedOn, true);
+    });
+    // --- Mode électro ---
+    $('el-toggle').addEventListener('click', () => {
+      clearTimeout(debounceTimer);
+      searchInput.value = '';
+      toggleClearButton();
+      setAdvancedFields();
+      setElectroFields();
+      resetSearchResults();
+      applyElectroMode(!electroOn, true);
+    });
+    Object.values(elChips).forEach((field) => field.onChange(() => { clearTimeout(debounceTimer); runElectroSearch(); }));
+    Object.values(elInputs).forEach((el) => {
+      el.addEventListener('input', () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(runElectroSearch, 500);
+      });
+      el.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') { clearTimeout(debounceTimer); runElectroSearch(); }
+      });
+    });
+    [elKeyCompat, elStrict].forEach((el) => el.addEventListener('change', runElectroSearch));
+    elSort.value = getPref('electroSort', 'relevance');
+    elSort.addEventListener('change', () => {
+      setPref('electroSort', elSort.value);
+      if (!currentQuery) return;
+      renderResults(getActiveItems());
+    });
+
+    Object.values(advInputs).forEach((el) => {
+      // Champs texte : recherche 0,4 s après la frappe (ou Entrée) ; listes : tout de suite
+      el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(runAdvancedSearch, el.tagName === 'SELECT' ? 0 : 400);
+      });
+      el.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') { clearTimeout(debounceTimer); runAdvancedSearch(); }
+      });
+    });
+    advOfficial.addEventListener('change', runAdvancedSearch);
+
+    advSort.value = getPref('advancedSort', 'relevance');
+    advOfficial.checked = true;
+    advSort.addEventListener('change', () => {
+      setPref('advancedSort', advSort.value);
+      if (!currentQuery) return;
+      renderResults(getActiveItems());
+      loadNextPageIfSentinelVisible();
+    });
+
+    // --- Recherche par URL ---
+    $('url-search-btn').addEventListener('click', analyzeAndSearchUrl);
+    urlInput.addEventListener('input', toggleUrlButtons);
+    urlInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') analyzeAndSearchUrl(); });
+
+    clearUrlBtn.addEventListener('click', () => {
+      urlInput.value = '';
+      resetSearchResults(); // la croix efface aussi les résultats affichés, comme celle de la recherche texte
+      urlInput.focus();
+      urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // --- Plateformes ---
+    $('source-all').addEventListener('click', () => toggleSource('all'));
+    document.querySelectorAll('[data-source]').forEach((btn) => {
+      btn.addEventListener('click', () => toggleSource(btn.dataset.source));
+    });
+
+    // --- Filtres et mode d'affichage ---
+    resultsContainer.addEventListener('click', (event) => {
+      const modeBtn = event.target.closest('.raw-mode-btn');
+      if (!modeBtn) return;
+      rawSearchMode = modeBtn.dataset.mode === 'album' ? 'album' : 'track';
+      refreshRawCard();
+    });
+
+    filterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentType = btn.dataset.type;
+        setActiveFilter(currentType);
+        try { sessionStorage.setItem('lastFilter', currentType); } catch (e) { /* ignoré */ }
+
+        if (!currentQuery) return;
+        if (currentType === 'album' || currentType === 'track') { rawSearchMode = currentType; refreshRawCard(); } // le filtre choisit le mode de la carte Soulseek
+        const items = getActiveItems();
+        if (items.length > 0) {
+          renderResults(items);
+          loadNextPageIfSentinelVisible();
+        } else if (searchState.hasMore[currentType]) {
+          search(currentQuery, currentType, false);
+        } else {
+          renderResults([]);
+        }
+      });
+    });
+
+    $('btn-view-grid').addEventListener('click', () => { if (currentView !== 'grid') applyViewMode('grid', true); });
+    $('btn-view-list').addEventListener('click', () => { if (currentView !== 'list') applyViewMode('list', true); });
+
+    // --- Défilement infini ---
+    window.homeObserver = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadNextPageIfSentinelVisible();
+    }, { root: null, rootMargin: '300px', threshold: 0.0 });
+    window.homeObserver.observe(sentinel);
+
+    // --- Démarrage : affichage selon les préférences, puis restauration de la dernière recherche ---
+    switchSearchMode(activeMode, false);
+    populateCountries();
+    const refreshSearchableSelects = [advInputs.country, advInputs.tag].map(makeSearchableSelect);
+    applyAdvancedMode(advancedOn, false); // affiche aussi le panneau électro si ce mode est actif
+    populateGenres().then(() => refreshSearchableSelects.forEach((refresh) => refresh()));
+    populateElectroGenres();
+    applyViewMode(currentView, false);
+    renderSourceButtons();
+
+    function restoreLastSession() {
+      let savedQuery, savedFilter, savedState, savedResults;
+      try {
+        savedQuery = sessionStorage.getItem('lastQuery');
+        savedFilter = sessionStorage.getItem('lastFilter');
+        savedState = sessionStorage.getItem('lastSearchState');
+        savedResults = sessionStorage.getItem('lastSearchResults');
+      } catch (e) { return; }
+
+      if (savedFilter) {
+        currentType = savedFilter;
+        setActiveFilter(savedFilter);
+      }
+      if (!savedQuery) return;
+
+      // La dernière recherche a été faite dans l'autre mode (simple / avancé) : on ne l'affiche pas sans ses critères
+      let savedAdvanced = null;
+      try { savedAdvanced = JSON.parse(sessionStorage.getItem('lastAdvanced') || 'null'); } catch (e) { /* ignoré */ }
+      let savedElectro = null;
+      try { savedElectro = JSON.parse(sessionStorage.getItem('lastElectro') || 'null'); } catch (e) { /* ignoré */ }
+      if (advancedOn !== Boolean(savedAdvanced) || electroOn !== Boolean(savedElectro)) {
+        try { SESSION_KEYS.forEach((key) => sessionStorage.removeItem(key)); } catch (e) { /* ignoré */ }
+        return;
+      }
+
+      currentQuery = savedQuery;
+      searchInput.value = savedQuery;
+      try {
+        const adv = JSON.parse(sessionStorage.getItem('lastAdvanced') || 'null');
+        if (adv) setAdvancedFields(adv);
+        const el = JSON.parse(sessionStorage.getItem('lastElectro') || 'null');
+        if (el) setElectroFields(el);
+      } catch (e) { /* ignoré */ }
+      toggleClearButton();
+
+      try {
+        if (savedState) {
+          searchState = JSON.parse(savedState);
+        } else if (savedResults) {
+          searchState.query = savedQuery;
+          searchState.items.all = JSON.parse(savedResults);
+        } else {
+          return;
+        }
+        renderResults(getActiveItems());
+      } catch (e) {
+        console.error('Erreur restauration de la recherche :', e);
+      }
+    }
+
+    // =========================================================================
+    // Changement rapide de profil de bibliothèque (menu en haut de l'accueil, visible s'il y a plusieurs profils)
+    // =========================================================================
+    let profileSwitchActive = null; // identifiant du profil affiché dans le menu
+
+    /** Relit les profils ; un changement fait ailleurs (autre appareil, Réglages) met aussi à jour la couleur et le nom. */
+    async function loadProfileSwitch() {
+      const select = $('profile-select');
+      if (!select || select.disabled) return;
+      try {
+        const res = await fetch('/api/library-profiles', { headers: { Accept: 'application/json' } });
+        if (!res.ok) return;
+        const data = await res.json();
+        const label = $('profile-switch');
+        if (!Array.isArray(data.profiles) || data.profiles.length < 2) { label.style.display = 'none'; profileSwitchActive = data.active; return; }
+        select.innerHTML = data.profiles.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+        select.value = data.active;
+        label.style.display = 'inline-flex';
+        const changedElsewhere = profileSwitchActive !== null && profileSwitchActive !== data.active;
+        profileSwitchActive = data.active;
+        if (changedElsewhere) refreshLook();
+      } catch (e) { /* menu inchangé */ }
+    }
+
+    /** Reprend la couleur d'accentuation et le nom de l'application du profil actif. */
+    function refreshLook() {
+      if (window.Accent) Accent.syncFromServer(true);
+      if (window.AppName) AppName.syncFromServer(true);
+    }
+
+    $('profile-select').addEventListener('change', async () => {
+      const select = $('profile-select');
+      const wanted = select.value;
+      select.disabled = true;
+      try {
+        const res = await fetch('/api/library-profiles/activate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: wanted })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+        profileSwitchActive = data.active || wanted;
+        refreshLook(); // couleur et nom du profil, appliqués tout de suite
+        const name = select.selectedOptions[0] ? select.selectedOptions[0].textContent : '';
+        window.showToast?.(`Profil actif : ${name}`, 'success');
+      } catch (err) {
+        select.value = profileSwitchActive || select.value;
+        window.showToast?.(err.message, 'error');
+      } finally {
+        select.disabled = false;
+      }
+    });
+    loadProfileSwitch();
+    restoreLastSession();
+
+    checkSlskdStatus();
+    window.homeSlskdInterval = setInterval(() => { checkSlskdStatus(); loadProfileSwitch(); }, 10000);
+
+    // Quand on quitte l'accueil (navigation sans rechargement), on arrête l'observateur et le minuteur
+    function stopOnLeave() {
+      if ($('results-container') === resultsContainer) return; // toujours affichée
+      clearInterval(window.homeSlskdInterval);
+      window.homeObserver.disconnect();
+      window.removeEventListener('page-loaded', stopOnLeave);
+    }
+    window.addEventListener('page-loaded', stopOnLeave);
+  })();
+</script>

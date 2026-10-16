@@ -1,0 +1,71 @@
+/*
+ * Styles communs à toute l'application.
+ * Le reste de la mise en forme vient de Tailwind (classes dans le HTML).
+ */
+
+:root {
+  /* Couleur des boutons de téléchargement (accent du thème) */
+  --btn-download-bg: rgb(var(--acc-600));
+  --btn-download-hover: rgb(var(--acc-700));
+  --btn-download-text: rgb(var(--onacc));
+
+  --btn-radius: 6px;
+  --btn-transition: all 0.2s ease-in-out;
+}
+
+/* Tous les boutons de téléchargement (.btn-download) : le clic est géré par js/download-toast.js */
+.btn-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem; /* espace entre l'icône et le texte */
+  padding: 0.5rem 1rem;
+  background-color: var(--btn-download-bg);
+  color: var(--btn-download-text);
+  font-weight: 600;
+  font-size: 0.875rem;
+  border-radius: var(--btn-radius);
+  border: none;
+  cursor: pointer;
+  transition: var(--btn-transition);
+  text-decoration: none;
+}
+
+.btn-download:hover {
+  background-color: var(--btn-download-hover);
+  transform: translateY(-1px);
+}
+
+.btn-download:active {
+  transform: translateY(0);
+}
+
+/* Cartes et panneaux : aplat avec fine bordure (plus d'effet « verre dépoli ») */
+.glass {
+  background: rgb(var(--n-900));
+  border: 1px solid rgb(var(--n-700));
+}
+
+.glass-hover:hover {
+  background: rgb(var(--n-800));
+  border-color: rgb(var(--n-600));
+}
+
+/* Croix pour vider un champ de recherche (affichée par le JS quand le champ n'est pas vide) */
+.clear-icon {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 28px;
+  line-height: 1;
+  color: rgb(var(--n-400));
+  cursor: pointer;
+  display: none;
+  user-select: none;
+  transition: color 0.2s;
+}
+
+.clear-icon:hover {
+  color: rgb(var(--fg));
+}

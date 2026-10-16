@@ -1,0 +1,268 @@
+/**
+ * Routes de la page Réglages (roue crantée) :
+ *
+ *   GET  /api/settings                lit tous les réglages (jamais de mot de passe)
+ *   POST /api/settings/security       connexion, Telegram, politique CSP, sites autorisés
+ *   POST /api/settings/cache          nettoyage du cache des pochettes
+ *   POST /api/settings/cache/clean    lance le nettoyage tout de suite
+ *   POST /api/settings/cache/clear    vide tout le cache des pochettes
+ *   GET  /api/appearance              couleur d'accentuation et nom de l'application effectifs (profil actif sinon réglages ; léger : appelé à chaque chargement de page)
+ *   POST /api/settings/appearance     change ou réinitialise la couleur d'accentuation et / ou le nom de l'application (du profil de bibliothèque actif)
+ *   POST /api/settings/youtube        YouTube Music : inclure ou non les vidéos dans la recherche
+ *   POST /api/settings/brave-key      clé de l'API Brave Search (trouver les morceaux Bandcamp)
+ *   POST /api/settings/search-sources Bandcamp / Beatport : interroger ou non ces sources de recherche
+ *   POST /api/settings/retry          relance automatique des recherches sans résultat (délai, nombre d'essais)
+ *   POST /api/settings/digest         résumé des échecs par mail (fréquence, adresse) ; /digest/test envoie un mail d'essai
+ *   POST /api/settings/soulseek       veille automatique de Slskd quand plus personne n'est sur le site
+ *   POST /api/settings/peers          choix des peers Soulseek (pénalités de file d'attente, plafond de vitesse)
+ *
+ * Ces routes passent comme toutes les autres par la connexion (authMiddleware) et la protection anti-CSRF (csrfGuard).
+ * Changer ou retirer les identifiants de connexion exige en plus le mot de passe actuel.
+ */
+const security = require('./security');
+const settings = require('./settingsStore');
+const telegram = require('./telegramBot');
+const coverCleanup = require('./coverCleanup');
+const libraryProfiles = require('./libraryProfiles');
+const { log } = require('./logger');
+
+const hasEnv = (name) => Boolean(process.env[name]);
+
+/**
+ * Réglages > Apparence concernent le profil de bibliothèque ACTIF : si c'est un profil créé (pas « Par défaut »), on affiche et on
+ * modifie sa couleur et son nom (valeurs générales si le profil n'en a pas encore).
+ */
+function appearanceOfActiveProfile(general) {
+  const p = libraryProfiles.current();
+  const base = { ...general, profile: { name: p.name, builtin: Boolean(p.builtin), count: libraryProfiles.list().length } };
+  if (p.builtin) return base;
+  return {
+    ...base,
+    accent: p.accent || general.accent,
+    source: p.accent ? 'interface' : general.source,
+    appName: p.appName || general.appName,
+    appNameSource: p.appName ? 'interface' : general.appNameSource
+  };
+}
+
+async function describeAll() {
+  const state = settings.describe();
+  return {
+    security: {
+      ...state,
+      telegram: {
+        ...state.telegram,
+        botActive: telegram.isBotActive(),
+        tokenDefined: hasEnv('TELEGRAM_TOKEN') || hasEnv('TELEGRAM_BOT_TOKEN'),
+        recentChats: telegram.getRecentChats()
+      },
+      proxyHosts: {
+        ...state.proxyHosts,
+        builtin: security.BUILTIN_HOSTS
+      }
+    },
+    cache: {
+      ...state.cache,
+      stats: await coverCleanup.getCoverCacheStats(),
+      defaults: { coverMaxAgeDays: 30, cleanupIntervalHours: 24 }
+    },
+    peers: state.peers,
+    retry: state.retry,
+    youtube: state.youtube,
+    soulseek: state.soulseek,
+    digest: { ...state.digest, smtp: { ...require('./mailer').publicInfo(), source: state.smtp.source, hasPass: state.smtp.hasPass, stored: { host: state.smtp.host, port: state.smtp.port, secure: state.smtp.secure, user: state.smtp.user, from: state.smtp.from } } },
+    searchSources: state.searchSources,
+    braveSearch: state.braveSearch,
+    appearance: appearanceOfActiveProfile(state.appearance),
+    sessionSecret: settings.sessionSecretSource() // 'environnement' | 'automatique' | 'temporaire' | 'aucun'
+  };
+}
+
+function registerSettingsRoutes(app) {
+  // Plafond bas : ces routes sont rarement utilisées, et l'une d'elles teste des mots de passe
+  const limiter = security.rateLimit({ windowMs: 60 * 1000, max: 30 });
+
+  /** Enveloppe les routes : renvoie les erreurs de saisie en 400 avec leur message, les autres en 500. */
+  const guarded = (handler) => async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (err) {
+      if (err instanceof settings.SettingsError) return res.status(400).json({ error: err.message });
+      log(`❌ Erreur page Réglages : ${err.message}`);
+      return res.status(500).json({ error: 'Erreur interne, réessaie.' });
+    }
+  };
+
+  app.get('/api/settings', guarded(async (req, res) => {
+    res.json(await describeAll());
+  }));
+
+  app.post('/api/settings/security', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    const patch = {};
+    for (const key of ['auth', 'telegramChatIds', 'telegramChatInfo', 'cspEnforce', 'proxyHosts']) {
+      if (body[key] !== undefined) patch[key] = body[key];
+    }
+    if (Object.keys(patch).length === 0) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    // Changer ou retirer les identifiants exige le mot de passe actuel (quelqu'un qui trouve une session ouverte ne peut pas s'approprier le compte)
+    const authBefore = settings.getAuth();
+    if (patch.auth !== undefined && authBefore.enabled) {
+      const attempt = security.checkPasswordAttempt(req, body.currentPassword);
+      if (attempt.blocked) return res.status(429).json({ error: 'Trop de tentatives. Réessaie plus tard.' });
+      if (!attempt.ok) return res.status(403).json({ error: 'Mot de passe actuel incorrect.' });
+    }
+
+    const changed = settings.update(patch);
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    // Les sessions ouvertes avec l'ancien mot de passe ne sont plus valides : on rouvre la session de celui qui vient de le changer
+    if (patch.auth !== undefined && settings.getAuth().enabled) security.issueSession(req, res);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/cache', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.cache === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ cache: body.cache });
+    coverCleanup.rescheduleCoverCleanup();
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  // Léger (pas de statistiques de cache) : lu par chaque page pour appliquer la même couleur sur tous les appareils
+  app.get('/api/appearance', guarded(async (req, res) => {
+    // Valeurs EFFECTIVES : celles du profil de bibliothèque actif s'il en a, sinon celles de Réglages > Apparence
+    const profile = libraryProfiles.appearanceOverride();
+    res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), profile: profile.builtin ? null : profile.name });
+  }));
+
+  app.post('/api/settings/appearance', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.accent === undefined && body.appName === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const patch = {};
+    if (body.accent !== undefined) patch.accent = body.accent;
+    if (body.appName !== undefined) patch.appName = body.appName;
+
+    const active = libraryProfiles.current();
+    if (active.builtin) {
+      const changed = settings.update(patch);
+      log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    } else {
+      // Profil créé actif : la couleur et le nom sont ceux de ce profil
+      try { libraryProfiles.setLook(active.id, patch); } catch (err) {
+        if (err instanceof libraryProfiles.ProfileError) throw new settings.SettingsError(err.message);
+        throw err;
+      }
+    }
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/peers', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.peers === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ peers: body.peers });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/retry', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.retry === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ retry: body.retry });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/youtube', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.youtube === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ youtube: body.youtube });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/smtp', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.smtp === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ smtp: body.smtp });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/digest', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.digest === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ digest: body.digest });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  /** Envoie tout de suite un mail d'essai à l'adresse ENREGISTRÉE (même s'il n'y a aucun échec). */
+  app.post('/api/settings/digest/test', limiter, async (req, res) => {
+    try {
+      const result = await require('./failureDigest').sendDigest({ test: true });
+      res.json({ ok: true, message: `Mail d'essai envoyé à ${result.to.join(', ')}.` });
+    } catch (err) {
+      log(`⚠️ Mail d'essai non envoyé : ${err.message}`);
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/settings/soulseek', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.soulseek === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ soulseek: body.soulseek });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    require('./downloader').autoSleepSettingChanged(); // prend en compte tout de suite (armer la veille, ou réveiller slskd si on décoche)
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  /** Clé Brave Search (Bandcamp) : { key } pour l'enregistrer, { key: null } pour l'effacer. Jamais renvoyée. */
+  app.post('/api/settings/brave-key', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.key === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+    const changed = settings.update({ braveSearchKey: body.key === null ? null : body.key });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/search-sources', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.searchSources === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ searchSources: body.searchSources });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/cache/clear', limiter, guarded(async (req, res) => {
+    const result = await coverCleanup.clearCoverCacheNow();
+    res.json({ ok: true, result, settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/cache/clean', limiter, guarded(async (req, res) => {
+    const result = await coverCleanup.cleanCoverCacheNow();
+    res.json({ ok: true, result, settings: await describeAll() });
+  }));
+}
+
+module.exports = { registerSettingsRoutes };

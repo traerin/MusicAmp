@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Music App</title>
+
+  <!-- Icône d'onglet : le logo en SVG (suit le thème de l'appareil), PNG pour Safari et l'écran d'accueil iOS -->
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <meta name="theme-color" content="#161719">
+
+  <!-- Thème clair / sombre : posé AVANT l'affichage pour éviter un flash. Choix mémorisé, sinon réglage de l'appareil. -->
+  <script>
+    (function () {
+      var theme = null;
+      try { theme = localStorage.getItem('theme'); } catch (e) { /* stockage indisponible */ }
+      if (theme !== 'light' && theme !== 'dark') {
+        theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+
+  <!-- Couleur d'accentuation (Réglages > Apparence) : appliquée AVANT l'affichage, comme le thème -->
+  <script src="/js/accent.js"></script>
+
+  <!-- Polices : IBM Plex (texte + chiffres). Sans accès à Internet, le navigateur retombe sur la police du système. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+
+  <!-- Styles : Tailwind (CDN) + thème + feuilles du projet + icônes Font Awesome -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    /*
+     * Les couleurs de Tailwind sont redirigées vers les variables de css/theme.css : « bg-slate-800 » ou « text-teal-400 »
+     * suivent donc le thème clair / sombre. (slate et zinc = neutres ; teal et emerald = accent orange ;
+     * indigo = boutons « encre » ; purple = accent ; blue / red / amber = états.)
+     */
+    const scale = (name, steps) => Object.fromEntries(steps.map((s) => [s, `rgb(var(--${name}-${s}) / <alpha-value>)`]));
+    const NEUTRAL = scale('n', [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]);
+    const ACCENT = scale('acc', [300, 400, 500, 600, 700]);
+    // Les teintes sans variable propre (ex. teal-100) retombent sur la plus proche
+    const withAliases = (base, name) => ({ ...base, 50: base[300], 100: base[300], 200: base[300], 800: base[700], 900: base[700], 950: base[700] });
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['IBM Plex Sans', 'system-ui', 'sans-serif'],
+            mono: ['IBM Plex Mono', 'ui-monospace', 'monospace']
+          },
+          colors: {
+            white: 'rgb(var(--fg) / <alpha-value>)',   // texte principal (clair en sombre, sombre en clair)
+            snow: '#ffffff',                           // blanc fixe (par-dessus des pochettes)
+            onacc: 'rgb(var(--onacc) / <alpha-value>)',
+            onink: 'rgb(var(--onink) / <alpha-value>)',
+            slate: NEUTRAL,
+            zinc: NEUTRAL,
+            gray: NEUTRAL,
+            teal: withAliases(ACCENT),
+            emerald: withAliases(ACCENT),
+            purple: withAliases(ACCENT),
+            orange: withAliases(ACCENT),
+            indigo: { 500: 'rgb(var(--ink-500) / <alpha-value>)', 600: 'rgb(var(--ink-600) / <alpha-value>)', 700: 'rgb(var(--ink-700) / <alpha-value>)' },
+            red: scale('red', [300, 400, 500, 600, 900]),
+            amber: scale('amber', [300, 400, 500]),
+            green: scale('green', [300, 400, 500]),
+            blue: scale('blue', [300, 400, 500, 600, 900])
+          },
+          // Angles plus francs et ombres légères (au lieu des gros arrondis et des grosses ombres)
+          borderRadius: { md: '4px', lg: '6px', xl: '8px', '2xl': '10px', '3xl': '12px' },
+          boxShadow: {
+            lg: '0 1px 2px rgb(0 0 0 / 0.18)',
+            xl: 'var(--shadow)',
+            '2xl': 'var(--shadow)'
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/download-toast.css">
+  <link rel="stylesheet" href="/css/preview-player.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+  <!-- Mobile uniquement (< 640 px) : l'en-tête passe en barre fixe EN BAS, sous le lecteur et le bouton des téléchargements,
+       et les liens se rangent dans un menu « sandwich ». Au-delà, rien ne change. -->
+  <style>
+    .mnav-only { display: none; }
+    @media (max-width: 639px) {
+      :root { --mbar-h: calc(3.5rem + env(safe-area-inset-bottom, 0px)); }
+      #app-header {
+        position: fixed !important; top: auto !important; bottom: 0; left: 0; right: 0;
+        height: var(--mbar-h) !important; padding-bottom: env(safe-area-inset-bottom, 0px);
+        border-bottom: 0 !important; border-top: 1px solid rgb(var(--n-800)); z-index: 10001 !important;
+        background: rgb(var(--n-950)) !important;
+      }
+      .nav-desktop { display: none !important; }
+      .mnav-only { display: flex; }
+      body #app-content { padding-bottom: calc(var(--mbar-h) + 1.5rem) !important; }
+      /* Le lecteur, le bouton des téléchargements et les toasts remontent au-dessus de la barre */
+      #global-preview-player { bottom: calc(var(--mbar-h) + 0.75rem) !important; }
+      #mobile-toast-toggle { bottom: calc(var(--mbar-h) + 0.75rem) !important; }
+      #download-toasts-container { bottom: calc(var(--mbar-h) + 0.75rem + var(--dock-h, 48px) + 0.75rem) !important; }
+    }
+    #mnav-btn { width: 2.5rem; height: 2.5rem; align-items: center; justify-content: center; border-radius: 8px; color: rgb(var(--n-300)); background: transparent; border: 0; font-size: 1.15rem; cursor: pointer; }
+    #mnav-btn:active { background: rgb(var(--n-800) / 0.6); }
+    #mnav-backdrop { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: var(--mbar-h, 3.5rem); z-index: 10002; background: transparent; }
+    #mnav-menu {
+      display: none; position: fixed; right: 0.75rem; bottom: calc(var(--mbar-h, 3.5rem) + 0.5rem); z-index: 10003;
+      min-width: 13rem; padding: 0.4rem; border-radius: 10px; background: rgb(var(--n-900)); border: 1px solid rgb(var(--n-700)); box-shadow: var(--shadow);
+    }
+    #mnav-menu.open, #mnav-backdrop.open { display: block; }
+    #mnav-menu a, #mnav-menu button {
+      display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0.7rem 0.8rem; border-radius: 8px; border: 0; background: transparent;
+      color: rgb(var(--fg)); font: inherit; font-size: 0.95rem; font-weight: 500; text-align: left; cursor: pointer; text-decoration: none;
+    }
+    #mnav-menu a:active, #mnav-menu button:active { background: rgb(var(--n-800)); }
+    #mnav-menu i { width: 1.1rem; text-align: center; color: rgb(var(--acc-400)); }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 h-screen flex flex-col overflow-hidden">
+<!-- EN-TÊTE GLOBAL : logo et menu (les liens data-link naviguent sans recharger la page) -->
+<header id="app-header" class="h-16 border-b border-zinc-800 flex items-center shrink-0 bg-zinc-950/80 backdrop-blur-md sticky top-0 z-40">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 w-full flex items-center justify-between">
+      <div class="flex items-end gap-1.5 sm:gap-2" style="min-width:0">
+      <a href="/" data-link style="min-width:0" class="flex items-center gap-2 sm:gap-2.5 whitespace-nowrap text-lg sm:text-3xl font-bold tracking-tight text-white hover:text-teal-400 transition-colors">
+        <!-- Logo : une loupe dont la lentille est un vinyle (même dessin que assets/logo.svg ; couleurs du thème, voir theme.css) -->
+        <svg class="logo w-8 h-8 sm:w-10 sm:h-10 shrink-0" viewBox="0 0 64 64" aria-hidden="true">
+          <line class="ink" x1="41.5" y1="41.5" x2="57" y2="57" stroke-width="7" stroke-linecap="round"/>
+          <circle class="ink" cx="26" cy="26" r="20.5" fill="none" stroke-width="5.5"/>
+          <circle class="disc" cx="26" cy="26" r="16.7"/>
+          <circle class="groove" cx="26" cy="26" r="15.2" fill="none" stroke-width="1.2"/>
+          <circle class="groove" cx="26" cy="26" r="12.2" fill="none" stroke-width="1.2"/>
+          <circle cx="26" cy="26" r="8.2" style="fill: rgb(var(--acc-600))"/>
+          <circle class="hole" cx="26" cy="26" r="2"/>
+        </svg>
+        <span id="app-name" style="min-width:0; overflow:hidden; text-overflow:ellipsis;">Music App</span>
+      </a>
+        <!-- Version (texte simple, non cliquable) -->
+        <span class="mb-[7px] sm:mb-[5px] text-[10px] sm:text-xs font-medium leading-none text-zinc-400 select-none">v1.9</span>
+      </div>
+      
+      <nav class="nav-desktop flex items-center gap-2 sm:gap-4" style="flex-shrink:0">
+        <a href="/download" data-link title="Téléchargements" aria-label="Téléchargements" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+          <i class="fa-solid fa-download text-sm sm:text-xs text-emerald-400"></i>
+          <span class="hidden sm:inline">Téléchargements</span>
+        </a>
+        <a href="/import" data-link title="Import par lot" aria-label="Import par lot" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+          <i class="fa-solid fa-file-import text-sm sm:text-xs text-emerald-400"></i>
+          <span class="hidden sm:inline">Import</span>
+        </a>
+        <a href="/log" data-link title="Logs" aria-label="Logs" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+          <i class="fa-solid fa-terminal text-sm sm:text-xs text-emerald-400"></i>
+          <span class="hidden sm:inline">Logs</span>
+        </a>
+        <!-- Réglages (sécurité, cache) : roue crantée -->
+        <a href="/settings" data-link id="settings-link" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center" title="Réglages" aria-label="Réglages">
+          <i class="fa-solid fa-gear"></i>
+        </a>
+        <!-- Bascule clair / sombre (choix mémorisé) -->
+        <button type="button" id="theme-toggle" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center" title="Changer de thème" aria-label="Changer de thème">
+          <i class="fa-solid fa-moon icon-moon"></i>
+          <i class="fa-solid fa-sun icon-sun"></i>
+        </button>
+      </nav>
+
+      <!-- Mobile : un seul bouton « sandwich » (les liens sont dans le menu ci-dessous) -->
+      <button type="button" id="mnav-btn" class="mnav-only" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="mnav-menu">
+        <i class="fa-solid fa-bars"></i>
+      </button>
+    </div>
+  </header>
+  <div id="mnav-backdrop"></div>
+  <div id="mnav-menu" role="menu" aria-label="Menu principal">
+    <a href="/download" data-link role="menuitem"><i class="fa-solid fa-download"></i>Téléchargements</a>
+    <a href="/import" data-link role="menuitem"><i class="fa-solid fa-file-import"></i>Import</a>
+    <a href="/log" data-link role="menuitem"><i class="fa-solid fa-terminal"></i>Logs</a>
+    <a href="/settings" data-link role="menuitem"><i class="fa-solid fa-gear"></i>Réglages</a>
+    <button type="button" id="mnav-theme" role="menuitem"><i class="fa-solid fa-circle-half-stroke"></i>Changer de thème</button>
+  </div>
+  <script>
+    /* Menu sandwich (mobile) : s'ouvre au-dessus de la barre ; se ferme au clic sur un lien, sur le bouton sandwich ou à côté du menu */
+    (function () {
+      var btn = document.getElementById('mnav-btn'), menu = document.getElementById('mnav-menu'), back = document.getElementById('mnav-backdrop');
+      if (!btn || !menu) return;
+      function setOpen(open) {
+        menu.classList.toggle('open', open);
+        back.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.firstElementChild.className = open ? 'fa-solid fa-xmark' : 'fa-solid fa-bars';
+      }
+      btn.addEventListener('click', function () { setOpen(!menu.classList.contains('open')); });
+      back.addEventListener('click', function () { setOpen(false); });
+      menu.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
+      window.addEventListener('resize', function () { if (window.innerWidth > 639) setOpen(false); });
+      document.getElementById('mnav-theme').addEventListener('click', function () {
+        var t = document.getElementById('theme-toggle'); if (t) t.click(); // même bascule que sur ordinateur (js/theme.js)
+        setOpen(false);
+      });
+    })();
+  </script>
+<script src="/js/appname.js"></script> <!-- nom de l'application (Réglages > Apparence) : juste après l'en-tête, pour s'appliquer avant l'affichage -->
+
+  <!-- CONTENU : le routeur (js/router.js) y injecte la vue du dossier /views/ correspondant à l'URL -->
+  <main id="app-content" class="flex-1 overflow-y-auto p-6 relative">
+  </main>
+
+  <!-- LECTEUR D'EXTRAITS FIXE EN BAS (construit par js/preview-player.js, caché tant que rien n'est lu) -->
+  <footer id="global-preview-player" class="h-20 bg-zinc-900 px-6 flex items-center justify-between shrink-0 preview-player-bar hidden">
+  </footer>
+  <!-- NOTIFICATIONS DE TÉLÉCHARGEMENT (voir js/download-toast.js) -->
+  <div id="download-toasts-container" class="fixed bottom-5 right-5 flex flex-col-reverse gap-3 z-50 pointer-events-none"></div>
+
+  <!-- SCRIPTS (chargés une seule fois ; l'ordre compte) -->
+  <script src="/socket.io/socket.io.js"></script>   <!-- client Socket.IO (fourni par le serveur) -->
+  <script src="/js/common.js"></script>             <!-- fonctions et gabarits partagés (MusicUI) -->
+  <script src="/js/download-toast.js"></script>     <!-- boutons de téléchargement + toasts -->
+  <script src="/js/hls.min.js"></script>            <!-- hls.js : extraits SoundCloud -->
+  <script src="/js/preview-player.js"></script>     <!-- lecteur d'extraits (utilise MusicUI et hls.js) -->
+  <script src="/js/theme.js"></script>              <!-- bouton clair / sombre -->
+  <script src="/js/router.js"></script>             <!-- routeur : affiche la vue (doit rester en dernier) -->
+
+</body>
+</html>

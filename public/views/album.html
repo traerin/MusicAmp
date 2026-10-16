@@ -1,0 +1,194 @@
+<div class="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
+    
+    <!-- En-tête de navigation -->
+    <header class="flex justify-between items-center mb-8">
+      <a href="/" data-link id="btn-back" class="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold glass text-slate-300 hover:text-white transition group cursor-pointer">
+        <i class="fa-solid fa-arrow-left group-hover:-translate-x-1 transition-transform"></i>
+        <span>Retour à la recherche</span>
+      </a>
+
+      <a href="/log" data-link class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition">
+        <i class="fa-solid fa-terminal"></i>
+        <span>Logs</span>
+      </a>
+    </header>
+
+    <!-- Chargement (remplacé par un message en cas d'erreur) -->
+    <div id="loader" class="flex flex-col items-center justify-center my-24 gap-3">
+      <i class="fa-solid fa-circle-notch fa-spin text-5xl text-teal-400"></i>
+      <p class="text-slate-400 text-sm">Chargement des détails de l'album...</p>
+    </div>
+
+    <!-- Contenu de l'album (affiché une fois les données reçues) -->
+    <main id="album-content" class="hidden flex-col gap-8">
+      
+      <!-- Section Hero -->
+      <section class="glass rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row gap-8 items-center md:items-end shadow-2xl">
+        <div class="relative w-48 h-48 sm:w-64 sm:h-64 flex-shrink-0 rounded-2xl overflow-hidden bg-slate-900 shadow-2xl border border-slate-700/50">
+          <img id="album-cover" src="/assets/placeholder.svg" alt="Pochette d'album" class="w-full h-full object-cover">
+        </div>
+
+        <div class="flex-1 text-center md:text-left flex flex-col justify-end">
+          <span class="inline-block self-center md:self-start px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-teal-600 text-onacc mb-3">
+            Album
+          </span>
+          <h1 id="album-title" class="text-3xl sm:text-5xl font-black text-white tracking-tight mb-2">--</h1>
+          <p id="album-artist" class="text-lg sm:text-xl font-medium text-teal-400 mb-4">--</p>
+          
+          <div class="flex flex-wrap items-center justify-center md:justify-start gap-4 text-xs text-slate-400 mb-6">
+            <span id="album-year"><i class="fa-regular fa-calendar mr-1.5"></i>--</span>
+            <span>&bull;</span>
+            <span id="album-tracks-count"><i class="fa-solid fa-list-ol mr-1.5"></i>-- titres</span>
+          </div>
+
+          <!-- Téléchargement de l'album entier (data-query / data-meta / data-official-tracks ajoutés par le script) -->
+          <div class="flex flex-col sm:flex-row items-center gap-3">
+            <span class="text-xs font-semibold text-slate-300">Télécharger l'album entier :</span>
+            <div class="flex items-center gap-2">
+              <button type="button" data-type="album" data-quality-mode="lower" class="btn-download bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium py-1.5 px-3 rounded-lg text-xs transition border border-slate-700/60 inline-flex items-center gap-1.5 active:scale-95">
+                <i class="fa-solid fa-bolt"></i> &lt; 320k
+              </button>
+              <button type="button" data-type="album" data-quality-mode="exact" class="btn-download bg-emerald-600 hover:bg-emerald-500 text-onacc font-medium py-1.5 px-3 rounded-lg text-xs transition inline-flex items-center gap-1.5 active:scale-95 shadow-lg">
+                <i class="fa-solid fa-download"></i> 320k
+              </button>
+              <button type="button" data-type="album" data-quality-mode="greater" class="btn-download bg-indigo-600 hover:bg-indigo-500 text-onink font-medium py-1.5 px-3 rounded-lg text-xs transition inline-flex items-center gap-1.5 active:scale-95 shadow-lg">
+                <i class="fa-solid fa-gem"></i> &gt; 320k (FLAC)
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Liste des pistes -->
+      <section class="glass rounded-3xl p-4 sm:p-6 shadow-xl">
+        <h2 class="text-lg font-bold text-white mb-4 px-2 flex items-center gap-2">
+          <i class="fa-solid fa-music text-teal-400"></i>
+          <span>Pistes de l'album</span>
+        </h2>
+
+        <div id="tracklist-body" class="space-y-2">
+          <!-- Lignes de pistes injectées par le script -->
+        </div>
+      </section>
+
+    </main>
+
+  </div>
+<script>
+  /**
+   * Vue « Album » : /album?mbid=<id>. Charge /api/album/<id> et affiche la pochette,
+   * les infos, les boutons « télécharger l'album » et la liste des pistes.
+   */
+  (function initAlbumView() {
+    const { escapeHtml, getProxyCoverUrl, withCoverFallback } = MusicUI;
+    const $ = (id) => document.getElementById(id);
+    const loader = $('loader');
+
+    function showLoaderMessage(iconClass, messageHtml) {
+      loader.innerHTML = `
+        <i class="fa-solid ${iconClass} mb-2"></i>
+        <p class="text-slate-400">${messageHtml}</p>`;
+    }
+
+    /** Nom de l'artiste : l'API renvoie tantôt une chaîne, tantôt un objet. */
+    function getArtistName(album) {
+      if (typeof album.artist === 'object') return album.artist?.name || album.artist?.title || 'Artiste inconnu';
+      return album.artist || 'Artiste inconnu';
+    }
+
+    function getArtistId(album) {
+      return album.artistId || album.artist_id || album.artistMbid || album.artist_mbid
+        || (typeof album.artist === 'object' ? (album.artist?.id || album.artist?.mbid) : null);
+    }
+
+    function renderHeader(album, artistName, coverUrl, tracks) {
+      const cover = $('album-cover');
+      cover.src = coverUrl;
+      withCoverFallback(cover);
+
+      $('album-title').textContent = album.title || 'Titre inconnu';
+
+      const artistId = getArtistId(album);
+      if (artistName !== 'Artiste inconnu') {
+        const link = artistId ? `/artist?id=${encodeURIComponent(artistId)}` : `/artist?q=${encodeURIComponent(artistName)}`;
+        $('album-artist').innerHTML = `<a href="${link}" data-link class="hover:underline transition">${escapeHtml(artistName)}</a>`;
+      } else {
+        $('album-artist').textContent = artistName;
+      }
+
+      $('album-year').innerHTML = `<i class="fa-regular fa-calendar mr-1.5"></i>${escapeHtml(album.year || 'N/A')}`;
+      $('album-tracks-count').innerHTML = `<i class="fa-solid fa-list-ol mr-1.5"></i>${tracks.length} titre${tracks.length > 1 ? 's' : ''}`;
+    }
+
+    function renderTracklist(tracks, artistName, coverUrl, albumMeta) {
+      if (tracks.length === 0) {
+        $('tracklist-body').innerHTML = '<div class="py-8 text-center text-slate-500">Aucune piste répertoriée pour cet album.</div>';
+        return;
+      }
+
+      $('tracklist-body').innerHTML = tracks.map((track, index) => MusicUI.trackRowHtml({
+        index: index + 1,
+        coverHtml: PreviewPlayer.renderTrackCoverHtml(track, coverUrl, artistName),
+        title: track.title || 'Piste inconnue',
+        featuring: track.featuring,
+        duration: track.duration,
+        download: {
+          query: `${artistName} ${track.title}`,
+          type: 'track',
+          meta: { ...albumMeta, title: track.title || '' }
+        }
+      })).join('');
+    }
+
+    function renderAlbum(album) {
+      const artistName = getArtistName(album);
+      const coverUrl = getProxyCoverUrl(album.cover);
+      const tracks = album.tracks || [];
+
+      // Infos transmises avec chaque téléchargement (album entier ou piste seule)
+      const albumMeta = {
+        id: album.id || null,
+        title: album.title || '',
+        artist: artistName,
+        album: album.title || '',
+        cover: coverUrl,
+        year: album.year || null
+      };
+
+      renderHeader(album, artistName, coverUrl, tracks);
+
+      // Les 3 boutons « album entier » (data-type et data-quality-mode sont déjà dans le HTML)
+      document.querySelectorAll('#album-content section .btn-download[data-type="album"]').forEach((btn) => {
+        btn.dataset.query = `${artistName} ${album.title}`;
+        btn.dataset.meta = JSON.stringify(albumMeta);
+        btn.dataset.officialTracks = JSON.stringify(tracks);
+      });
+
+      renderTracklist(tracks, artistName, coverUrl, albumMeta);
+
+      loader.classList.add('hidden');
+      $('album-content').classList.remove('hidden');
+      $('album-content').classList.add('flex');
+    }
+
+    async function loadAlbum(mbid) {
+      try {
+        const res = await fetch(`/api/album/${mbid}`);
+        const album = await res.json();
+        if (!album || !album.title) throw new Error("Détails de l'album indisponibles");
+        renderAlbum(album);
+      } catch (err) {
+        console.error('Erreur chargement album:', err);
+        showLoaderMessage('fa-circle-exclamation text-4xl text-red-500', "Erreur lors de la récupération des informations de l'album.");
+      }
+    }
+
+    const mbid = new URLSearchParams(window.location.search).get('mbid');
+    if (!mbid) {
+      if (typeof showToast === 'function') showToast("Aucun identifiant d'album fourni.", 'error');
+      showLoaderMessage('fa-triangle-exclamation text-4xl text-amber-500', 'Album introuvable. <a href="/" data-link class="text-teal-400 underline">Retourner à la recherche</a>');
+      return;
+    }
+    loadAlbum(mbid);
+  })();
+</script>

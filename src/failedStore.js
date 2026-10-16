@@ -1,0 +1,316 @@
+/**
+ * Recherches sans résultat (« Échecs » de la page Téléchargements).
+ *
+ * Quand aucune source n'est trouvée sur Soulseek pour un morceau / un album demandé, on le garde ici pour le réessayer plus tard
+ * (réglages : délai entre deux essais, nombre d'essais, relance activée ou non — voir settingsStore.getRetrySettings).
+ * L'utilisateur peut retirer une entrée, modifier le texte de recherche des prochains essais, ou relancer tout de suite.
+ *
+ * Fichier : data/failed-searches.json (dossier du projet, conservé entre deux redémarrages).
+ * Le prochain essai n'est pas enregistré : il est CALCULÉ (dernier essai + délai des réglages), donc un changement de réglage
+ * s'applique tout de suite à toutes les entrées.
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { log } = require('./logger');
+const settings = require('./settingsStore');
+const { norm } = require('./trackNames');
+
+const FAILURES_FILE = process.env.FAILURES_FILE || path.join(__dirname, '..', 'data', 'failed-searches.json');
+// Demandes qui étaient en échec et ont fini par être téléchargées (alimente le résumé par mail ; 90 jours, 300 au plus)
+const RESOLVED_FILE = process.env.FAILURES_RESOLVED_FILE || path.join(__dirname, '..', 'data', 'failed-resolved.json');
+const RESOLVED_KEEP_MS = 90 * 24 * 3600 * 1000;
+const RESOLVED_MAX = 300;
+const MAX_ENTRIES = 500;
+const MAX_QUERY_LENGTH = 200;
+
+let entries = load();
+const listeners = [];
+
+function load() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(FAILURES_FILE, 'utf8'));
+    // un essai « en cours » au moment d'un arrêt de l'appli ne peut plus l'être : on le remet en attente
+    return Array.isArray(parsed)
+      ? parsed.filter((e) => e && typeof e.id === 'string').map((e) => (e.status === 'retrying' || e.status === 'downloading' ? { ...e, status: 'waiting' } : e))
+      : [];
+  } catch (err) {
+    if (err.code !== 'ENOENT') log(`⚠️ Liste des échecs ignorée : ${FAILURES_FILE} illisible (${err.message}).`);
+    return [];
+  }
+}
+
+function persist() {
+  try {
+    fs.mkdirSync(path.dirname(FAILURES_FILE), { recursive: true });
+    const tmp = `${FAILURES_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(entries, null, 2));
+    fs.renameSync(tmp, FAILURES_FILE); // écriture atomique
+  } catch (err) {
+    log(`⚠️ Liste des échecs : enregistrement impossible (${err.message})`);
+  }
+  listeners.forEach((fn) => { try { fn(); } catch (e) { /* un écouteur fautif ne doit pas bloquer */ } });
+}
+
+let resolvedLog = loadResolved();
+
+function loadResolved() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(RESOLVED_FILE, 'utf8'));
+    return Array.isArray(parsed) ? parsed.filter((e) => e && Number.isFinite(e.resolvedAt)) : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function persistResolved() {
+  try {
+    const limit = Date.now() - RESOLVED_KEEP_MS;
+    resolvedLog = resolvedLog.filter((e) => e.resolvedAt >= limit).slice(-RESOLVED_MAX);
+    fs.mkdirSync(path.dirname(RESOLVED_FILE), { recursive: true });
+    const tmp = `${RESOLVED_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(resolvedLog, null, 2));
+    fs.renameSync(tmp, RESOLVED_FILE);
+  } catch (err) {
+    log(`⚠️ Historique des échecs résolus : enregistrement impossible (${err.message})`);
+  }
+}
+
+/** Demandes d'abord en échec puis téléchargées depuis `since` (ms), la plus récente d'abord. */
+const resolvedSince = (since = 0) => resolvedLog.filter((e) => e.resolvedAt > since).sort((a, b) => b.resolvedAt - a.resolvedAt);
+
+/** Appelle `fn` après chaque modification (sert à prévenir les navigateurs ouverts). */
+const onChange = (fn) => { listeners.push(fn); };
+
+/** Identité d'une demande : même type, qualité, artiste et titre (ou album) = même entrée. */
+const keyOf = ({ mode, qualityMode, artist, title, album, query }) => {
+  const name = norm(mode === 'album' ? (album || title) : title);
+  // Recherche par texte libre (ni artiste ni titre connus) : c'est le texte qui distingue deux demandes
+  return [mode, qualityMode, norm(artist), name || norm(query)].join('|');
+};
+
+/** Informations utiles pour relancer (sans les listes de pistes, volumineuses : elles sont redemandées à Deezer au besoin). */
+function slimMeta(meta = {}) {
+  const { id, title, artist, album, year, cover } = meta;
+  return { id: id || null, title: title || '', artist: artist || '', album: album || '', year: year || null, cover: cover || null };
+}
+
+/**
+ * Enregistre un échec « rien trouvé ».
+ * - `retryOf` = id de l'entrée réessayée : on compte l'essai en plus ;
+ * - sinon, nouvelle demande : si la même existe déjà, elle repart de 1 essai avec le nouveau texte.
+ */
+function record(request, { message = '', code = '', retryOf = null } = {}) {
+  const now = Date.now();
+  const key = keyOf(request);
+  const query = String(request.query || '').trim().slice(0, MAX_QUERY_LENGTH);
+
+  let entry = retryOf ? entries.find((e) => e.id === retryOf) : null;
+  if (entry) {
+    entry.attempts += 1;
+  } else {
+    entry = entries.find((e) => e.key === key);
+    if (entry) {
+      entry.attempts = 1;
+      delete entry.attemptLimit; // nouvelle demande : on repart du réglage général
+      if (query) entry.query = query;
+      if (request.telegramChatId) entry.telegramChatId = request.telegramChatId;
+      if (request.profileId) entry.profileId = request.profileId;
+    } else {
+      entry = {
+        id: crypto.randomBytes(6).toString('hex'),
+        key,
+        mode: request.mode || 'track',
+        qualityMode: request.qualityMode || 'greater',
+        profileId: request.profileId || null, // profil de bibliothèque où ranger le fichier (null : profil actif)
+        artist: request.artist || '',
+        title: request.title || '',
+        album: request.album || '',
+        query,
+        meta: slimMeta(request.meta),
+        origin: request.origin || 'web',
+        byWords: Boolean(request.byWords),
+        rawAlbum: Boolean(request.rawAlbum),
+        telegramChatId: request.telegramChatId || null,
+        createdAt: now,
+        attempts: 1
+      };
+      entries.push(entry);
+      if (entries.length > MAX_ENTRIES) entries = entries.slice(-MAX_ENTRIES);
+    }
+  }
+  entry.lastAttemptAt = now;
+  entry.lastMessage = String(message || '').slice(0, 300);
+  entry.code = code;
+  entry.status = 'waiting';
+  persist();
+  return entry;
+}
+
+/** Entrée correspondant à une demande (même clé). */
+const findByKey = (key) => entries.find((e) => e.key === key) || null;
+
+/**
+ * Une source a été choisie et le transfert démarre : l'entrée RESTE dans la liste (état « downloading ») jusqu'à la fin du téléchargement.
+ * Identifiée par `id` (relance) ou par la clé de la demande. Sans effet si aucune entrée ne correspond.
+ */
+function markDownloading({ id, key } = {}) {
+  const entry = (id && get(id)) || (key && findByKey(key)) || null;
+  if (!entry) return null;
+  entry.status = 'downloading';
+  entry.lastMessage = 'Source trouvée : téléchargement en cours.';
+  persist();
+  return entry;
+}
+
+/** Téléchargement terminé (ou annulé) : retire l'entrée (`done` = terminé) ou la remet en attente d'un nouvel essai (annulé). */
+function finishDownloading(key, { done = true, quality = '' } = {}) {
+  const entry = key ? findByKey(key) : null;
+  if (!entry) return false;
+  if (done) {
+    entries = entries.filter((e) => e !== entry);
+    resolvedLog.push({ mode: entry.mode, artist: entry.artist, title: entry.title, album: entry.album, query: entry.query, qualityMode: entry.qualityMode, attempts: (entry.attempts || 0) + 1, quality: String(quality || '').slice(0, 40), resolvedAt: Date.now() });
+    persistResolved();
+  } else if (entry.status === 'downloading') {
+    entry.status = 'waiting';
+  }
+  persist();
+  return true;
+}
+
+/** Une source a été trouvée : l'entrée correspondante disparaît (par identifiant ou par demande identique). */
+function resolve({ id, request } = {}) {
+  const key = request ? keyOf(request) : null;
+  const before = entries.length;
+  entries = entries.filter((e) => e.id !== id && (!key || e.key !== key));
+  if (entries.length !== before) persist();
+  return before - entries.length;
+}
+
+const get = (id) => entries.find((e) => e.id === id) || null;
+
+function remove(id) {
+  const before = entries.length;
+  entries = entries.filter((e) => e.id !== id);
+  if (entries.length !== before) persist();
+  return entries.length !== before;
+}
+
+/** Nouveau texte de recherche pour les prochains essais. */
+function updateQuery(id, query) {
+  const entry = get(id);
+  if (!entry) return null;
+  const text = String(query || '').replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY_LENGTH);
+  if (!text) return false;
+  entry.query = text;
+  persist();
+  return entry;
+}
+
+const QUALITY_MODES = ['greater', 'exact', 'lower'];
+
+/**
+ * Qualité utilisée pour les prochains essais (automatiques et manuels).
+ * @returns {object|null|false|'conflict'} l'entrée ; null si introuvable ; false si qualité invalide ; 'conflict' si la même demande existe déjà dans cette qualité
+ */
+function updateQuality(id, qualityMode) {
+  const entry = get(id);
+  if (!entry) return null;
+  if (!QUALITY_MODES.includes(qualityMode)) return false;
+  if (entry.qualityMode === qualityMode) return entry;
+  const key = keyOf({ ...entry, qualityMode });
+  if (entries.some((e) => e.id !== id && e.key === key)) return 'conflict';
+  entry.qualityMode = qualityMode;
+  entry.key = key; // la clé contient la qualité : sinon un nouvel échec créerait une seconde entrée
+  persist();
+  return entry;
+}
+
+/** Profil de bibliothèque où sera rangé le fichier à la réussite d'un prochain essai (null = suivre le profil actif). */
+function updateProfile(id, profileId) {
+  const entry = get(id);
+  if (!entry) return null;
+  entry.profileId = profileId || null;
+  persist();
+  return entry;
+}
+
+function setStatus(id, status) {
+  const entry = get(id);
+  if (!entry) return;
+  entry.status = status;
+  persist();
+}
+
+/** Nombre d'essais permis pour cette entrée : celui choisi à la main (« Relancer pour X essais »), sinon le réglage général. */
+const limitOf = (entry, retry = settings.getRetrySettings()) => (Number.isInteger(entry.attemptLimit) && entry.attemptLimit > 0 ? entry.attemptLimit : retry.maxAttempts);
+
+/**
+ * « Relancer pour X essais » : l'entrée a droit à X essais de plus à partir de maintenant (celui qui va être lancé compte), puis elle
+ * est de nouveau abandonnée. Remplace le réglage général pour cette entrée seulement.
+ */
+function allowMoreAttempts(id, extra) {
+  const entry = get(id);
+  const n = Number(extra);
+  if (!entry || !Number.isInteger(n) || n < 1 || n > 50) return null;
+  entry.attemptLimit = entry.attempts + n;
+  persist();
+  return entry;
+}
+
+/** Retire plusieurs entrées (hors essai ou téléchargement en cours). @returns {{removed: number, skipped: number}} */
+function removeMany(ids) {
+  const wanted = new Set(Array.isArray(ids) ? ids : []);
+  const busy = (e) => e.status === 'retrying' || e.status === 'downloading';
+  const toRemove = entries.filter((e) => wanted.has(e.id) && !busy(e));
+  if (toRemove.length) {
+    const gone = new Set(toRemove);
+    entries = entries.filter((e) => !gone.has(e));
+    persist();
+  }
+  return { removed: toRemove.length, skipped: entries.filter((e) => wanted.has(e.id)).length };
+}
+
+/** Date du prochain essai automatique (ms), ou null : relance désactivée, essais épuisés ou essai en cours. */
+function nextAttemptAt(entry, retry = settings.getRetrySettings()) {
+  if (!retry.enabled || entry.status === 'retrying' || entry.status === 'downloading' || entry.attempts >= limitOf(entry, retry)) return null;
+  return entry.lastAttemptAt + retry.intervalMinutes * 60 * 1000;
+}
+
+/** Entrées à réessayer maintenant. */
+function due(now = Date.now()) {
+  const retry = settings.getRetrySettings();
+  return entries.filter((e) => e.status === 'waiting' && (nextAttemptAt(e, retry) || Infinity) <= now);
+}
+
+/** Liste pour l'interface : les plus récentes d'abord, avec le prochain essai et l'état « abandonné ». */
+function list() {
+  const retry = settings.getRetrySettings();
+  return [...entries]
+    .sort((a, b) => b.lastAttemptAt - a.lastAttemptAt)
+    .map((e) => ({
+      id: e.id,
+      mode: e.mode,
+      qualityMode: e.qualityMode,
+      profileId: e.profileId || null,
+      artist: e.artist,
+      title: e.title,
+      album: e.album,
+      query: e.query,
+      cover: e.meta?.cover || null,
+      origin: e.origin,
+      createdAt: e.createdAt,
+      lastAttemptAt: e.lastAttemptAt,
+      attempts: e.attempts,
+      maxAttempts: limitOf(e, retry),
+      customLimit: Number.isInteger(e.attemptLimit) && e.attemptLimit > 0,
+      lastMessage: e.lastMessage,
+      status: e.status,
+      exhausted: e.attempts >= limitOf(e, retry),
+      nextAttemptAt: nextAttemptAt(e, retry)
+    }));
+}
+
+const count = () => entries.length;
+
+module.exports = { FAILURES_FILE, resolvedSince, allowMoreAttempts, removeMany, onChange, keyOf, findByKey, markDownloading, finishDownloading, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };

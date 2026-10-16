@@ -1,0 +1,366 @@
+/*
+ * Lecteur d'extraits global (js/preview-player.js) et bouton lecture des miniatures.
+ * La barre est une grille : pochette | play | (artiste - titre / progression) | volume.
+ */
+
+/* Lecteur global collé en bas de page */
+.preview-player-bar {
+  position: fixed;
+  bottom: 1rem;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: calc(100% - 2rem);
+  max-width: 600px;
+  z-index: 9999;
+  background: rgb(var(--n-900));
+  border: 1px solid rgb(var(--n-700)); /* même contour que le bouton des téléchargements */
+  border-radius: 10px;
+  padding: 0.5rem 0.8rem;
+  color: rgb(var(--fg));
+  box-shadow: var(--shadow);
+  transition: transform 0.3s ease, opacity 0.3s ease;
+  box-sizing: border-box;
+}
+
+.preview-player-bar.hidden {
+  display: none !important;
+}
+
+/* Croix de fermeture : pastille ronde à cheval sur l'angle haut droit (PC et mobile) */
+.player-close-btn {
+  position: absolute;
+  top: -0.7rem;
+  right: -0.7rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(var(--n-800));
+  border: 1px solid rgb(var(--n-600));
+  border-radius: 50%;
+  color: rgb(var(--n-300));
+  font-size: 0.85rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  cursor: pointer;
+  z-index: 2;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.player-close-btn:hover {
+  color: rgb(var(--fg));
+  background: rgb(var(--n-700));
+  border-color: rgb(var(--n-500));
+}
+
+/* Conteneur intérieur en grille unifiée (PC et Mobile) */
+.player-container {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  display: grid !important;
+  grid-template-columns: auto auto 1fr auto !important;
+  grid-template-rows: auto auto !important;
+  gap: 0.2rem 0.5rem !important;
+  align-items: center !important;
+}
+
+.player-track-info,
+.player-controls {
+  display: contents !important;
+}
+
+/* 1. Pochette (Colonne 1 - alignée au bord gauche) */
+.player-cover-img {
+  grid-column: 1 !important;
+  grid-row: 1 / span 2 !important;
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 6px !important;
+  object-fit: cover !important;
+  background-color: rgb(var(--n-700));
+  flex-shrink: 0;
+  align-self: center !important;
+}
+
+/* 2. Play / Pause (Colonne 2 - aligné verticalement avec la pochette) */
+.player-btn-main {
+  grid-column: 2 !important;
+  grid-row: 1 / span 2 !important;
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 50%;
+  background: rgb(var(--acc-600));
+  color: rgb(var(--onacc));
+  border: none;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 0.75rem !important;
+  align-self: center !important;
+  margin: auto 0 !important;
+}
+
+/* PC : le bouton est dans un <div> intermédiaire qui, sinon, devient lui-même l'élément de grille
+   (en haut) : on le « dissout » pour que le bouton se place comme la pochette (lignes 1-2, centré). */
+@media (min-width: 769px) {
+  .player-controls > div:first-child {
+    display: contents !important;
+  }
+}
+
+/* 3. Bloc Artiste - Titre (Colonne 3, Ligne 1) */
+.player-text {
+  grid-column: 3 !important;
+  grid-row: 1 !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  gap: 0.3rem !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+}
+
+/* Artiste en premier */
+.player-artist {
+  order: 1 !important;
+  font-size: 0.85rem !important;
+  font-weight: 600 !important;
+  color: rgb(var(--fg)) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.player-artist::before {
+  display: none !important;
+}
+
+/* Titre en second avec séparateur */
+.player-title {
+  order: 2 !important;
+  font-size: 0.8rem !important;
+  font-weight: 400 !important;
+  color: rgb(var(--n-400)) !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.player-title::before {
+  content: "•" !important;
+  margin-right: 0.3rem !important;
+  opacity: 0.5 !important;
+}
+
+/* 4. Slider / Barre de progression (Colonne 3, Ligne 2) */
+.player-progress-container {
+  grid-column: 3 !important;
+  grid-row: 2 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.3rem !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
+.player-time {
+  font-size: 0.65rem !important;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  color: rgb(var(--n-400)) !important;
+  min-width: 24px !important;
+  text-align: center !important;
+}
+
+.player-progress-bar {
+  flex: 1 !important;
+  min-width: 0 !important;
+  height: 6px !important;
+  cursor: pointer;
+  border-radius: 2px;
+  /* Fond = couleur de la partie non lue ; le JS y dessine la partie lue en orange (dégradé en style en ligne) */
+  background: rgb(var(--n-600));
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.player-progress-bar::-webkit-slider-runnable-track {
+  height: 6px !important;
+  border-radius: 2px;
+  background: transparent; /* laisse voir le dégradé de la barre */
+}
+
+.player-progress-bar::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgb(var(--acc-600));
+  border: 2px solid rgb(var(--n-900));
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  margin-top: -3px; 
+}
+
+.player-progress-bar::-moz-range-track {
+  height: 6px !important;
+  border-radius: 2px;
+  background: transparent; /* laisse voir le dégradé de la barre */
+}
+
+.player-progress-bar::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgb(var(--acc-600));
+  border: 2px solid rgb(var(--n-900));
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+}
+
+/* Volume visible sur PC */
+.player-volume-container {
+  grid-column: 4 !important;
+  grid-row: 1 / span 2 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.4rem !important;
+  align-self: center !important;
+  color: rgb(var(--n-400));
+}
+
+/* Container miniature pochette (grille principale) */
+.track-cover-container {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.track-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.preview-play-btn {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 0.8);
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 0.85rem;
+}
+
+.grid .preview-play-btn,
+.grid-view .preview-play-btn {
+  font-size: 2.55rem;
+}
+
+.preview-play-btn:hover {
+  background: rgb(0 0 0 / 0.35);
+  color: #ffffff;
+}
+
+.preview-play-btn.is-active {
+  background: rgb(0 0 0 / 0.5);
+  color: rgb(var(--acc-500));
+}
+
+/* Accueil : le triangle « lecture » est décalé de 2px pour paraître centré ; l'icône « pause », symétrique, non */
+.btn-play-preview.is-playing > div {
+  padding-left: 0;
+}
+
+/* --- Mobile : seules les propriétés qui changent par rapport au PC sont redéfinies --- */
+@media (max-width: 768px) {
+  .preview-player-bar {
+    left: 80px !important;
+    right: 0.5rem !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+
+  .player-container {
+    grid-template-columns: auto auto 1fr !important;
+  }
+
+  /* Bouton de téléchargement mobile : ses marges négatives l'empêchent d'agrandir la 2e ligne
+     de la grille (sinon la pochette, centrée sur les 2 lignes, descend). */
+  .player-container > .track-dl-dropdown {
+    margin-block: -12px !important;
+  }
+
+  /* Menu des 3 qualités : ancré à la barre entière (et non au petit bouton) pour s'ouvrir AU-DESSUS d'elle.
+     Ainsi la pause, la barre de progression et la croix restent accessibles pendant qu'il est ouvert. */
+  .player-container > .track-dl-dropdown {
+    position: static !important;
+  }
+
+  .player-container .track-dl-menu {
+    bottom: 100% !important;
+    margin-bottom: 1.4rem !important; /* laisse la croix de fermeture (qui dépasse de la barre) cliquable */
+  }
+
+  /* Barre de progression : trait toujours fin (6px), mais zone tactile de 28px de haut.
+     Le trait est dessiné par le fond (dégradé posé par le JS), centré et limité à 6px de haut ;
+     les marges négatives évitent d'agrandir la barre du lecteur. */
+  .player-progress-bar {
+    height: 28px !important;
+    margin-block: -11px !important;
+    background-image: linear-gradient(rgb(var(--n-600)), rgb(var(--n-600)));
+    background-size: 100% 6px !important;
+    background-position: center !important;
+    background-repeat: no-repeat !important;
+    background-color: transparent !important;
+    border-radius: 0;
+    touch-action: pan-y;
+  }
+
+  /* Poignée plus grosse au doigt */
+  .player-progress-bar::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -7px;
+  }
+
+  .player-progress-bar::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* La barre n'a que 0.5rem de marge à droite : la croix déborde moins pour rester dans l'écran */
+  .player-close-btn {
+    right: -0.4rem;
+  }
+
+  /* Volume masqué sur mobile */
+  .player-volume-container {
+    display: none !important;
+  }
+
+  /* Artiste au-dessus, titre en dessous (en colonne au lieu de côte à côte) */
+  .player-text {
+    flex-direction: column !important;
+    gap: 0.1rem !important;
+  }
+
+  .player-artist { font-size: 0.77rem !important; }
+  .player-title { font-size: 0.70rem !important; }
+
+  /* Plus de point de séparation entre l'artiste et le titre */
+  .player-title::before {
+    display: none !important;
+  }
+}

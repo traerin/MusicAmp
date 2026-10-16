@@ -1,0 +1,1079 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music App – Installation</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='26' cy='26' r='20.5' fill='none' stroke='%23888' stroke-width='5.5'/%3E%3Cline x1='41.5' y1='41.5' x2='57' y2='57' stroke='%23888' stroke-width='7' stroke-linecap='round'/%3E%3Ccircle cx='26' cy='26' r='16.7' fill='%2326282b'/%3E%3Ccircle cx='26' cy='26' r='8.2' fill='%23ff6a1f'/%3E%3Ccircle cx='26' cy='26' r='2' fill='%2326282b'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#f4f3f0; --surface:#fff; --surface2:#ecebe7; --line:#dcdad5; --line2:#bebcb7;
+    --fg:#17181a; --muted:#6b6963; --acc:#ff6a1f; --acc-ink:#1b1209;
+    --ok:#15803d; --err:#c2261b; --warn:#a35b00; --code-bg:#161719; --code-fg:#d9dbde;
+    --shadow:0 1px 2px rgb(0 0 0/.06),0 4px 14px rgb(0 0 0/.06);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#141516; --surface:#1e2022; --surface2:#26282b; --line:#33363a; --line2:#4a4e53;
+      --fg:#f7f7f8; --muted:#9a9ea4; --ok:#4ade80; --err:#f87171; --warn:#fbbf24; --code-bg:#101112;
+      --shadow:0 1px 2px rgb(0 0 0/.4),0 4px 14px rgb(0 0 0/.35);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#141516; --surface:#1e2022; --surface2:#26282b; --line:#33363a; --line2:#4a4e53;
+    --fg:#f7f7f8; --muted:#9a9ea4; --ok:#4ade80; --err:#f87171; --warn:#fbbf24; --code-bg:#101112;
+    --shadow:0 1px 2px rgb(0 0 0/.4),0 4px 14px rgb(0 0 0/.35);
+  }
+  *{box-sizing:border-box}
+  html{color-scheme:light dark}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}
+  header h1{font-size:1.15rem;margin:0;font-weight:700}
+  header .sub{color:var(--muted);font-size:.85rem}
+  .spacer{flex:1}
+  main>*{min-width:0}
+  .icon-btn{flex-shrink:0;background:var(--surface);border:1px solid var(--line);color:var(--fg);border-radius:8px;width:38px;height:38px;cursor:pointer;font-size:1rem}
+  .icon-btn:hover{background:var(--surface2)}
+  main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;max-width:1280px;margin:0 auto;padding:20px}
+  @media (max-width:900px){main{grid-template-columns:minmax(0,1fr);padding:16px}}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;box-shadow:var(--shadow);margin-bottom:16px}
+  .card h2{margin:0 0 4px;font-size:1rem}
+  .card p.hint{margin:0 0 14px;color:var(--muted);font-size:.85rem}
+  .field{margin-bottom:14px}
+  .field:last-child{margin-bottom:0}
+  label{display:block;font-weight:600;font-size:.85rem;margin-bottom:5px}
+  label .var{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:400;color:var(--muted);font-size:.75rem;margin-left:6px}
+  label .opt{font-weight:400;color:var(--muted);font-size:.75rem;margin-left:6px}
+  .row{display:flex;gap:8px}
+  input[type=text],input[type=password],input[type=number],input[type=url]{
+    width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit;min-width:0}
+  input:focus{outline:2px solid var(--acc);outline-offset:0;border-color:transparent}
+  input.invalid{border-color:var(--err)}
+  .btn{background:var(--surface2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:0 12px;cursor:pointer;font:inherit;font-size:.82rem;white-space:nowrap;height:40px}
+  .btn:hover{background:var(--line)}
+  .btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:700}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn[disabled]{opacity:.45;cursor:not-allowed;filter:none}
+  .msg{font-size:.78rem;margin-top:4px;color:var(--muted)}
+  .msg.err{color:var(--err)} .msg.warn{color:var(--warn)}
+  .check{display:flex;align-items:center;gap:8px;font-weight:400}
+  .check input{width:auto}
+  details.card summary{cursor:pointer;font-weight:700;font-size:1rem;list-style:none}
+  details.card summary::-webkit-details-marker{display:none}
+  details.card summary::before{content:"▸ ";color:var(--acc)}
+  details.card[open] summary::before{content:"▾ "}
+  details.card .inner{margin-top:12px}
+  .preview{position:sticky;top:70px;align-self:start}
+  @media (max-width:900px){.preview{position:static}}
+  .tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+  .tab{background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit;font-size:.82rem;color:var(--fg)}
+  .tab[aria-selected=true]{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:700}
+  pre{margin:0;background:var(--code-bg);color:var(--code-fg);border-radius:10px;padding:14px;overflow:auto;max-height:55vh;font:12.5px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre}
+  .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .import{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:14px;font-size:.85rem}
+  .import code{font-family:ui-monospace,Menlo,Consolas,monospace}
+  select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;max-width:100%}
+  .where{color:var(--muted);font-size:.82rem;margin:0 0 10px}
+  .where code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--surface2);padding:1px 6px;border-radius:5px}
+  .problems{border:1px solid var(--err);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:.85rem;color:var(--err)}
+  .problems ul{margin:6px 0 0;padding-left:18px}
+  .ok{color:var(--ok);font-size:.85rem;margin-bottom:12px}
+  .steps{font-size:.85rem;color:var(--muted);margin:14px 0 0;padding-left:18px}
+  .steps code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--surface2);padding:1px 6px;border-radius:5px;color:var(--fg)}
+  [hidden]{display:none!important}
+  .note{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:.84rem;margin-top:10px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:9px;font-size:.85rem;opacity:0;pointer-events:none;transition:opacity .2s}
+  .toast.on{opacity:1}
+</style>
+<script>
+  // Thème mémorisé (si le navigateur l'autorise), sinon celui du système
+  try { const t = localStorage.getItem('setup-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
+</head>
+<body>
+<header>
+  <svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true">
+    <line x1="41.5" y1="41.5" x2="57" y2="57" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="26" cy="26" r="20.5" fill="none" stroke="currentColor" stroke-width="5.5"/>
+    <circle cx="26" cy="26" r="16.7" fill="#26282b"/>
+    <circle cx="26" cy="26" r="15.2" fill="none" stroke="#5b6066" stroke-width="1.2"/>
+    <circle cx="26" cy="26" r="12.2" fill="none" stroke="#5b6066" stroke-width="1.2"/>
+    <circle cx="26" cy="26" r="8.2" fill="#ff6a1f"/><circle cx="26" cy="26" r="2" fill="#26282b"/>
+  </svg>
+  <div><h1>Music App – Installation</h1><div class="sub">Génère les fichiers d'installation adaptés à ton système (music-automation + slskd)</div></div>
+  <div class="spacer"></div>
+  <button class="icon-btn" id="theme" title="Basculer thème clair / sombre" aria-label="Basculer thème clair / sombre">◐</button>
+</header>
+
+<main>
+  <form id="form" autocomplete="off" onsubmit="return false">
+
+    <section class="card">
+      <h2>Ton système</h2>
+      <p class="hint">Comment installes-tu le service ? Le formulaire, les fichiers générés et les étapes s'adaptent à ton choix.</p>
+      <div class="field">
+        <label for="METHOD">Système / méthode d'installation</label>
+        <select id="METHOD" style="width:100%"></select>
+        <div class="msg" id="method-detect"></div>
+        <div class="note" id="method-note"></div>
+      </div>
+      <div class="field" data-fam="compose run">
+        <label for="SLSKD_NETWORK">Réseau de slskd</label>
+        <select id="SLSKD_NETWORK" style="width:100%">
+          <option value="auto">Automatique</option>
+          <option value="host">host : slskd partage le réseau de la machine</option>
+          <option value="bridge">bridge : ports publiés, joint par son nom</option>
+        </select>
+        <div class="msg" id="msg-network"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 id="paths-title">1. Chemins sur ton serveur</h2>
+      <p class="hint" id="paths-hint">Ce sont des chemins de la machine qui héberge Docker (pas ceux du conteneur).</p>
+      <div class="field" data-fam="native" hidden>
+        <label for="APP_DIR">Dossier du projet <span class="var">APP_DIR</span></label>
+        <input type="text" id="APP_DIR" data-req data-type="path">
+        <div class="msg">Le dossier qui contient <b>package.json</b> et <b>src/</b>.</div>
+      </div>
+      <div class="field" data-fam="compose run">
+        <label for="DOCKER_CONFIG_PATH">Dossier des configurations Docker <span class="var">DOCKER_CONFIG_PATH</span></label>
+        <input type="text" id="DOCKER_CONFIG_PATH" placeholder="/srv/docker" data-req data-type="path">
+        <div class="msg">Doit contenir les sous-dossiers <b>music-automation</b> (le code) et <b>slskd</b> (sa config).</div>
+      </div>
+      <div class="field" data-fam="compose run">
+        <label for="NAS_PATH">Dossier de ton NAS / stockage <span class="var">NAS_PATH</span></label>
+        <input type="text" id="NAS_PATH" placeholder="/mnt/nas" data-req data-type="path">
+        <div class="msg">Il sera visible sous <b>/NAS</b> dans les deux conteneurs.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. music-automation</h2>
+      <p class="hint">L'application web.</p>
+      <div class="field">
+        <label for="MUSIC_AUTOMATION_PORT">Port du site <span class="var">MUSIC_AUTOMATION_PORT</span></label>
+        <input type="number" id="MUSIC_AUTOMATION_PORT" value="3000" min="1" max="65535" data-req data-type="port">
+      </div>
+      <div class="field">
+        <label for="DOWNLOADS_DIR"><span id="lt-dl">Dossier des téléchargements (vu du conteneur)</span> <span class="var">DOWNLOADS_DIR</span></label>
+        <input type="text" id="DOWNLOADS_DIR" value="/NAS/downloads" data-req data-type="cpath">
+        <div class="msg" id="msg-dl">Là où slskd dépose les fichiers. Commence par <b>/NAS</b>.</div>
+      </div>
+      <div class="field">
+        <label for="MUSIC_DIR"><span id="lt-music">Bibliothèque musicale (vue du conteneur)</span> <span class="var">MUSIC_DIR</span></label>
+        <input type="text" id="MUSIC_DIR" value="/NAS/Musique" data-req data-type="cpath">
+        <div class="msg" id="msg-music">Dossier final après import (Beets). Commence par <b>/NAS</b>.</div>
+      </div>
+      <div class="field">
+        <label for="TZ">Fuseau horaire <span class="var">TZ</span></label>
+        <input type="text" id="TZ" value="Europe/Paris" data-type="tz">
+        <div class="msg">Format « Continent/Ville » (ex. Europe/Paris, America/Montreal).</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. slskd (Soulseek)</h2>
+      <p class="hint">Connexion à slskd. Le même identifiant et mot de passe servent à l'interface slskd et au compte Soulseek.</p>
+      <div class="import">
+        <div><b>Tu as déjà un <code>slskd.yml</code> ?</b> Importe-le : l'identifiant, le mot de passe, la clé d'API et le dossier de téléchargement sont lus dans le fichier (rien n'est envoyé nulle part).</div>
+        <div class="row" style="margin-top:8px;flex-wrap:wrap;align-items:center">
+          <label class="btn" style="display:inline-flex;align-items:center;margin:0;font-weight:400" for="slskd-file">Choisir mon slskd.yml</label>
+          <input type="file" id="slskd-file" accept=".yml,.yaml,.txt,text/*" hidden>
+          <select id="slskd-key" hidden aria-label="Clé d'API à utiliser"></select>
+        </div>
+        <div class="msg" id="slskd-import-msg"></div>
+      </div>
+      <div class="field">
+        <label for="SLSKD_URL">Adresse de slskd vue par music-automation <span class="var">SLSKD_URL</span></label>
+        <input type="text" id="SLSKD_URL" placeholder="http://192.168.1.45:5030" data-req data-type="url">
+        <div class="msg" id="msg-slskd-url">slskd tourne en <i>network_mode: host</i> : utilise l'IP de ton serveur (pas « localhost »), port 5030 par défaut.</div>
+      </div>
+      <div class="field">
+        <label for="SLSKD_API_KEY">Clé d'API <span class="var">SLSKD_API_KEY</span></label>
+        <div class="row"><input type="password" id="SLSKD_API_KEY" data-req data-type="apikey" data-secret><button type="button" class="btn" data-show="SLSKD_API_KEY">Voir</button></div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <button type="button" class="btn" data-gen="SLSKD_API_KEY:len">Générer une clé de</button>
+          <input type="number" id="SLSKD_API_KEY_LEN" value="64" min="16" max="255" style="width:90px" aria-label="Longueur de la clé générée"> <span class="msg" style="margin:0">caractères (16 à 255)</span>
+        </div>
+        <div class="msg">Cette clé doit exister dans ton <code>slskd.yml</code>, sous <code>web.authentication.api_keys</code>. Reprends celle qui y est déjà (import ci-dessus) ou, si tu en génères une nouvelle, <b>pense à l'ajouter dans le slskd.yml</b> (et à redémarrer slskd).</div>
+      </div>
+      <div class="field">
+        <label for="SLSKD_USER">Identifiant <span class="var">SLSKD_USER</span></label>
+        <input type="text" id="SLSKD_USER" data-req>
+        <div class="msg">Une seule variable, utilisée dans le compose pour l'interface slskd (<code>SLSKD_USER</code>) et pour le compte Soulseek (<code>SLSKD_SLSK_USERNAME</code>). Elle l'emporte sur <code>web.authentication</code> du slskd.yml : garde les mêmes valeurs aux deux endroits.</div>
+      </div>
+      <div class="field">
+        <label for="SLSKD_PASS">Mot de passe <span class="var">SLSKD_PASS</span></label>
+        <div class="row"><input type="password" id="SLSKD_PASS" data-req data-secret><button type="button" class="btn" data-show="SLSKD_PASS">Voir</button><button type="button" class="btn" data-gen="SLSKD_PASS:20">Générer</button></div>
+        <div class="msg">Utilisé aussi pour le compte Soulseek (<code>SLSKD_SLSK_PASSWORD</code> dans le compose, <code>soulseek.password</code> dans le slskd.yml généré).</div>
+      </div>
+      <div class="field" id="field-puid" data-fam="compose run">
+        <label>Propriétaire des fichiers de slskd <span class="var">PUID / PGID</span><span class="opt">facultatif</span></label>
+        <div class="row">
+          <input type="text" id="PUID" value="1000" data-type="digits" aria-label="PUID" style="width:50%">
+          <input type="text" id="PGID" value="1000" data-type="digits" aria-label="PGID" style="width:50%">
+        </div>
+        <div class="msg" id="msg-puid">Propriétaire des fichiers créés par slskd.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. Plex <span class="opt" style="font-weight:400;color:var(--muted);font-size:.8rem">(facultatif)</span></h2>
+      <p class="hint">Pour lancer un scan de la bibliothèque après chaque import. Laisse vide pour désactiver.</p>
+      <div class="field">
+        <label for="PLEX_URL">Adresse de Plex <span class="var">PLEX_URL</span></label>
+        <input type="text" id="PLEX_URL" placeholder="http://192.168.1.45:32400" data-type="url">
+      </div>
+      <div class="field">
+        <label for="PLEX_TOKEN">Token Plex <span class="var">PLEX_TOKEN</span></label>
+        <div class="row"><input type="password" id="PLEX_TOKEN" data-secret><button type="button" class="btn" data-show="PLEX_TOKEN">Voir</button></div>
+      </div>
+      <div class="field">
+        <label for="PLEX_SECTION_ID">Identifiant de la bibliothèque musique <span class="var">PLEX_SECTION_ID</span></label>
+        <input type="text" id="PLEX_SECTION_ID" value="4" data-type="digits">
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>5. Telegram <span class="opt" style="font-weight:400;color:var(--muted);font-size:.8rem">(facultatif)</span></h2>
+      <p class="hint">Pour demander des téléchargements depuis Telegram. Laisse vide pour désactiver le bot.</p>
+      <div class="field">
+        <label for="TELEGRAM_TOKEN">Token du bot <span class="var">TELEGRAM_TOKEN</span></label>
+        <div class="row"><input type="password" id="TELEGRAM_TOKEN" placeholder="123456789:AA…" data-type="tgtoken" data-secret><button type="button" class="btn" data-show="TELEGRAM_TOKEN">Voir</button></div>
+        <div class="msg">Obtenu auprès de @BotFather.</div>
+      </div>
+      <div class="field">
+        <label for="TELEGRAM_ALLOWED_CHAT_IDS">Conversations autorisées <span class="var">TELEGRAM_ALLOWED_CHAT_IDS</span></label>
+        <input type="text" id="TELEGRAM_ALLOWED_CHAT_IDS" placeholder="123456789, -1001234567890" data-type="chatids">
+        <div class="msg">Identifiants séparés par des virgules. <b>Fortement conseillé</b> : sans cela, n'importe qui peut utiliser ton bot. (Écris au bot : l'identifiant refusé apparaît dans les logs.)</div>
+      </div>
+    </section>
+
+    <details class="card">
+      <summary>6. Sécurité du site (conseillé si accessible depuis Internet)</summary>
+      <div class="inner">
+        <p class="hint">Protège l'accès au site par identifiant + mot de passe. Voir SECURITE.md. Laisse vide pour ne rien activer.</p>
+        <div class="field">
+          <label for="AUTH_USER">Identifiant <span class="var">AUTH_USER</span></label>
+          <input type="text" id="AUTH_USER" data-type="authuser">
+        </div>
+        <div class="field">
+          <label for="AUTH_PASSWORD">Mot de passe <span class="var">AUTH_PASSWORD</span></label>
+          <div class="row"><input type="password" id="AUTH_PASSWORD" data-type="authpass" data-secret><button type="button" class="btn" data-show="AUTH_PASSWORD">Voir</button><button type="button" class="btn" data-gen="AUTH_PASSWORD:20">Générer</button></div>
+          <div class="msg">Sans HTTPS (reverse proxy, VPN), ce mot de passe circule en clair sur le réseau.</div>
+        </div>
+        <div class="field">
+          <label for="AUTH_SECRET">Secret des sessions <span class="var">AUTH_SECRET<span class="opt">facultatif</span></span></label>
+          <div class="row"><input type="password" id="AUTH_SECRET" data-secret><button type="button" class="btn" data-show="AUTH_SECRET">Voir</button><button type="button" class="btn" data-gen="AUTH_SECRET:48">Générer</button></div>
+          <div class="msg">Facultatif : sans lui, l'application crée un secret et le garde dans data/settings.json. Les connexions survivent aux redémarrages dans les deux cas.</div>
+        </div>
+        <div class="field">
+          <label for="TRUST_PROXY">Reverse proxy devant le site <span class="var">TRUST_PROXY</span></label>
+          <input type="text" id="TRUST_PROXY" placeholder="1" data-type="digits">
+          <div class="msg">Mets 1 si le site est derrière un reverse proxy (Nginx, Caddy, Traefik…).</div>
+        </div>
+        <div class="field">
+          <label for="PROXY_ALLOWED_HOSTS">Domaines supplémentaires autorisés <span class="var">PROXY_ALLOWED_HOSTS</span></label>
+          <input type="text" id="PROXY_ALLOWED_HOSTS" placeholder="exemple.com, cdn.exemple.com">
+          <div class="msg">Rarement utile : domaines d'images/audio que le serveur peut relayer en plus de ceux déjà prévus.</div>
+        </div>
+        <div class="field">
+          <label class="check"><input type="checkbox" id="CSP_ENFORCE"> Rendre la politique CSP bloquante <span class="var">CSP_ENFORCE</span></label>
+          <div class="msg">À n'activer qu'après avoir vérifié que le site fonctionne sans erreur CSP dans la console du navigateur.</div>
+        </div>
+      </div>
+    </details>
+  </form>
+
+  <aside class="preview">
+    <section class="card">
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <p class="where" id="where"></p>
+      <div id="problems"></div>
+      <pre id="out"></pre>
+      <div class="actions">
+        <button class="btn primary" id="copy">Copier</button>
+        <button class="btn" id="download">Télécharger</button>
+        <button class="btn" id="reset" title="Effacer tous les champs">Tout vider</button>
+      </div>
+      <ol class="steps" id="steps"></ol>
+    </section>
+    <p class="msg" style="padding:0 6px">Tout est calculé dans ton navigateur : rien n'est envoyé ni enregistré. Pense à ne pas partager le fichier généré (il contient tes mots de passe).</p>
+  </aside>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const inputs = [...document.querySelectorAll('#form input')];
+  let tab = 'env';
+
+  // ---------- Utilitaires ----------
+  const val = (id) => ($(id).type === 'checkbox' ? $(id).checked : $(id).value.trim());
+
+  /** Texte aléatoire sûr (lettres + chiffres) via l'API crypto du navigateur. */
+  function randomString(n) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    const max = 256 - (256 % chars.length);
+    let out = '';
+    while (out.length < n) {
+      const buf = new Uint8Array(n * 2);
+      crypto.getRandomValues(buf);
+      for (const b of buf) { if (b < max && out.length < n) out += chars[b % chars.length]; }
+    }
+    return out;
+  }
+
+  /** Valeur au format .env de Docker Compose : brute si sûre, sinon entre quotes. */
+  function envValue(v) {
+    if (v === '') return '';
+    if (/^[A-Za-z0-9_\-./:@,+=]+$/.test(v)) return v;
+    if (!v.includes("'")) return `'${v}'`;                           // quotes simples : tout est littéral (y compris $)
+    return '"' + v.replace(/[\\"$]/g, '\\$&') + '"';
+  }
+
+  const stripSlash = (v) => (v.length > 1 ? v.replace(/[\\/]+$/, '') : v);
+
+  // ---------- Validation ----------
+  const RULES = {
+    path: (v) => {
+      if (method().os === 'windows') return /^([A-Za-z]:[\\/]|\\\\)/.test(v) ? null : 'Chemin Windows attendu (ex. C:/docker ou D:\\Musique).';
+      return v.startsWith('/') ? null : 'Chemin absolu attendu (ex. /srv/docker).';
+    },
+    cpath: (v) => (!v.startsWith('/') ? 'Chemin absolu attendu (ex. /NAS/downloads).' : null),
+    port: (v) => (/^\d+$/.test(v) && +v >= 1 && +v <= 65535 ? null : 'Port entre 1 et 65535.'),
+    url: (v) => { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? null : 'L\'adresse doit commencer par http:// ou https://'; } catch { return 'Adresse invalide (ex. http://192.168.1.45:5030).'; } },
+    apikey: (v) => (v.length >= 16 && v.length <= 255 ? null : 'Entre 16 et 255 caractères (utilise « Générer »).'),
+    tz: (v) => (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(v) ? null : 'Format attendu : Europe/Paris.'),
+    digits: (v) => (/^\d+$/.test(v) ? null : 'Chiffres uniquement.'),
+    tgtoken: (v) => (/^\d+:[A-Za-z0-9_-]{30,}$/.test(v) ? null : 'Format inattendu (attendu : 123456789:AA…).'),
+    chatids: (v) => (v.split(',').every((x) => /^-?\d+$/.test(x.trim())) ? null : 'Identifiants numériques séparés par des virgules.'),
+    authuser: (v) => (/^[^\s:]+$/.test(v) ? null : 'Sans espace ni « : ».'),
+    authpass: (v) => (v.length >= 8 ? null : '8 caractères minimum (utilise « Générer »).')
+  };
+
+  /** Le champ appartient-il à la méthode choisie ? (les autres sont ignorés) */
+  const isShown = (el) => {
+    const holder = el.closest('[data-fam]');
+    return !el.closest('[hidden]') && (!holder || holder.dataset.fam.split(' ').includes(fam()));
+  };
+  /** Règle de validation : sans Docker, les dossiers de musique sont des chemins de ta machine (pas /NAS). */
+  const ruleOf = (el) => (el.dataset.type === 'cpath' && fam() === 'native' ? 'path' : el.dataset.type);
+
+  /** @returns {{errors: {id,msg}[], warns: string[]}} */
+  function validate() {
+    const errors = [];
+    const warns = [];
+    for (const el of inputs) {
+      if (el.type === 'checkbox') continue;
+      if (!isShown(el)) { el.classList.remove('invalid'); continue; } // champ propre à une autre méthode
+      const v = el.value.trim();
+      const label = el.closest('.field')?.querySelector('label .var')?.firstChild?.textContent || el.id;
+      let msg = null;
+      if (el.hasAttribute('data-req') && !v) msg = 'Champ obligatoire.';
+      else if (v && RULES[ruleOf(el)]) msg = RULES[ruleOf(el)](v);
+      el.classList.toggle('invalid', Boolean(msg) && (touched.has(el.id) || Boolean(v)));
+      if (msg) errors.push({ id: el.id, msg: `${label} : ${msg}` });
+    }
+    // Cohérences entre champs
+    if (val('PLEX_URL') && !val('PLEX_TOKEN')) errors.push({ id: 'PLEX_TOKEN', msg: 'PLEX_TOKEN : requis quand PLEX_URL est renseigné.' });
+    if (val('AUTH_USER') && !val('AUTH_PASSWORD')) errors.push({ id: 'AUTH_PASSWORD', msg: 'AUTH_PASSWORD : requis quand AUTH_USER est renseigné.' });
+    if (val('AUTH_PASSWORD') && !val('AUTH_USER')) errors.push({ id: 'AUTH_USER', msg: 'AUTH_USER : requis quand AUTH_PASSWORD est renseigné.' });
+    if (val('TELEGRAM_TOKEN') && !val('TELEGRAM_ALLOWED_CHAT_IDS')) warns.push('Telegram : sans TELEGRAM_ALLOWED_CHAT_IDS, n\'importe qui peut utiliser ton bot.');
+    if (!val('AUTH_USER')) warns.push('Sécurité : aucune authentification. Ne pas exposer le site sur Internet tel quel.');
+    for (const el of inputs) {
+      if (isShown(el) && el.type !== 'checkbox' && el.value.includes("'") && el.value.includes('$')) warns.push(`${el.id} : une apostrophe et un « $ » ensemble sont mal gérés par Docker Compose dans un .env. Change cette valeur.`);
+    }
+    if (fam() !== 'native') {
+      for (const id of ['DOWNLOADS_DIR', 'MUSIC_DIR']) {
+        const v = val(id);
+        if (v && v.startsWith('/') && !(v === '/NAS' || v.startsWith('/NAS/'))) warns.push(`${id} : en dehors de /NAS, ce dossier ne sera pas partagé avec ton NAS.`);
+      }
+      const slskdUrl = val('SLSKD_URL');
+      if (slskdUrl && /\/\/(localhost|127\.0\.0\.1)([:/]|$)/.test(slskdUrl)) warns.push('SLSKD_URL : depuis le conteneur, « localhost » désigne le conteneur lui-même. ' + (net() === 'bridge' ? 'Utilise http://slskd:5030.' : 'Utilise l\'IP de ton serveur.'));
+      if (slskdUrl && net() === 'host' && /\/\/slskd([:/]|$)/.test(slskdUrl)) warns.push('SLSKD_URL : en réseau « host », le nom « slskd » n\'est pas joignable : utilise l\'IP de ton serveur.');
+      if (method().desktop && /^(\\\\|\/\/)/.test(val('NAS_PATH'))) warns.push('NAS_PATH : Docker Desktop monte mal les partages réseau (\\\\serveur\\partage). Monte-le sur une lettre de lecteur ou utilise un dossier local.');
+    }
+    return { errors, warns };
+  }
+
+  const touched = new Set();
+
+  // ---------- Méthodes d'installation ----------
+  /**
+   * family : compose (Docker Compose) · run (docker run, sans Compose) · native (sans Docker)
+   * os     : linux · windows · mac            net : réseau de slskd par défaut (host | bridge)
+   * tab    : onglet affiché en premier       ids : [PUID, PGID] proposés       ph : exemples de chemins
+   */
+  const METHODS = {
+    'linux-compose': {
+      label: 'Linux (serveur, mini-PC, Raspberry Pi) : Docker Compose', group: 'Docker Compose', family: 'compose', os: 'linux', net: 'host', tab: 'env',
+      ids: ['1000', '1000'], ph: { cfg: '/srv/docker', nas: '/mnt/nas' },
+      note: 'Méthode de référence : slskd tourne en réseau « host », music-automation le joint par l\'IP de ton serveur.'
+    },
+    synology: {
+      label: 'Synology NAS (Container Manager, DSM 7.2 ou plus)', group: 'Docker Compose', family: 'compose', os: 'linux', net: 'host', tab: 'inline',
+      ids: ['1026', '100'], ph: { cfg: '/volume1/docker', nas: '/volume1/NAS' },
+      note: 'Passe par Container Manager > Projet. Avant DSM 7.2 (paquet « Docker »), il n\'y a pas de projets Compose : utilise la méthode « docker run » en SSH.'
+    },
+    qnap: {
+      label: 'QNAP NAS (Container Station)', group: 'Docker Compose', family: 'compose', os: 'linux', net: 'host', tab: 'inline',
+      ids: ['1000', '1000'], ph: { cfg: '/share/Container', nas: '/share/Multimedia' },
+      note: 'D\'après les retours d\'utilisateurs, Container Station ne lit pas les fichiers .env : utilise le compose « sans .env » (ou le .env en SSH).'
+    },
+    unraid: {
+      label: 'Unraid (plugin Docker Compose Manager)', group: 'Docker Compose', family: 'compose', os: 'linux', net: 'host', tab: 'env',
+      ids: ['99', '100'], ph: { cfg: '/mnt/user/appdata/music-app', nas: '/mnt/user/media' },
+      note: 'Installe le plugin « Docker Compose Manager » depuis Community Applications : chaque pile accepte un compose et un .env.'
+    },
+    'stack-ui': {
+      label: 'TrueNAS SCALE, OpenMediaVault, Portainer, Dockge… (pile / stack)', group: 'Docker Compose', family: 'compose', os: 'linux', net: 'host', tab: 'inline',
+      ids: ['1000', '1000'], ph: { cfg: '/srv/docker', nas: '/mnt/nas' },
+      note: 'Pour toute interface web qui accepte un compose : colle le compose « sans .env » (valeurs déjà remplies).'
+    },
+    'windows-compose': {
+      label: 'Windows (Docker Desktop)', group: 'Docker Compose', family: 'compose', os: 'windows', net: 'bridge', desktop: true, tab: 'env',
+      ids: ['1000', '1000'], ph: { cfg: 'C:/docker', nas: 'D:/Musique' },
+      note: 'Docker Desktop gère mal le réseau « host » : slskd est lancé avec ses ports publiés et music-automation le joint par son nom (http://slskd:5030).'
+    },
+    'mac-compose': {
+      label: 'macOS (Docker Desktop)', group: 'Docker Compose', family: 'compose', os: 'mac', net: 'bridge', desktop: true, tab: 'env',
+      ids: ['1000', '1000'], ph: { cfg: '/Users/toi/docker', nas: '/Users/toi/Music' },
+      note: 'Docker Desktop gère mal le réseau « host » : slskd est lancé avec ses ports publiés et music-automation le joint par son nom (http://slskd:5030).'
+    },
+    'docker-run': {
+      label: 'Docker sans Compose (commandes docker run, Linux ou NAS en SSH)', group: 'Docker seul', family: 'run', os: 'linux', net: 'host', tab: 'run',
+      ids: ['1000', '1000'], ph: { cfg: '/srv/docker', nas: '/mnt/nas' },
+      note: 'Un script shell qui construit l\'image puis lance les deux conteneurs. Sous Windows, préfère Docker Compose.'
+    },
+    'native-linux': {
+      label: 'Linux sans Docker (Node.js + service systemd)', group: 'Sans Docker', family: 'native', os: 'linux', tab: 'nenv',
+      ph: { app: '/opt/music-automation', dl: '/home/toi/downloads', music: '/home/toi/Musique' },
+      note: 'Il faut installer toi-même Node.js, Beets (Python) et slskd. Méthode moins testée que Docker.'
+    },
+    'native-windows': {
+      label: 'Windows sans Docker (Node.js + script PowerShell)', group: 'Sans Docker', family: 'native', os: 'windows', tab: 'ps1',
+      ph: { app: 'C:\\music-automation', dl: 'D:\\Musique\\downloads', music: 'D:\\Musique' },
+      note: 'Il faut installer toi-même Node.js, Python + Beets et slskd. Méthode moins testée que Docker.'
+    },
+    'native-mac': {
+      label: 'macOS sans Docker (Node.js + script shell)', group: 'Sans Docker', family: 'native', os: 'mac', tab: 'sh',
+      ph: { app: '/Users/toi/music-automation', dl: '/Users/toi/Downloads/slskd', music: '/Users/toi/Music' },
+      note: 'Il faut installer toi-même Node.js, Python + Beets et slskd. Méthode moins testée que Docker.'
+    }
+  };
+  const GROUPS = ['Docker Compose', 'Docker seul', 'Sans Docker'];
+  let methodId = 'linux-compose';
+  const method = () => METHODS[methodId];
+  const fam = () => method().family;
+  const net = () => {
+    const chosen = $('SLSKD_NETWORK').value;
+    return chosen === 'host' || chosen === 'bridge' ? chosen : method().net;
+  };
+
+  // ---------- Outils de formatage ----------
+  const fwd = (v) => v.replace(/\\/g, '/');                                    // Docker (même sous Windows) préfère « / »
+  const joinPath = (base, name) => `${stripSlash(base)}${base.includes('\\') && !base.includes('/') ? '\\' : '/'}${name}`;
+  const shq = (v) => `'${String(v).replace(/'/g, "'\\''")}'`;                  // shell : quotes simples
+  const psq = (v) => `'${String(v).replace(/'/g, "''")}'`;                     // PowerShell : quotes simples
+  const yq = (v) => JSON.stringify(String(v));                                  // YAML : chaîne entre guillemets (JSON est du YAML valide)
+  const yamlScalar = (v) => (/^[A-Za-z0-9_\-./~+@]+( [A-Za-z0-9_\-./~+@()]+)*$/.test(v) ? v : yq(v));
+
+  // ---------- Génération ----------
+  /** Variables de l'application, dans l'ordre : [nom vu par l'application, variable du formulaire, « req » | « opt » | valeur par défaut]. */
+  const APP_ENV = [
+    ['PORT', 'MUSIC_AUTOMATION_PORT', 'req'], ['SLSKD_URL', 'SLSKD_URL', 'req'], ['SLSKD_API_KEY', 'SLSKD_API_KEY', 'req'],
+    ['DOWNLOADS_DIR', 'DOWNLOADS_DIR', 'req'], ['MUSIC_DIR', 'MUSIC_DIR', 'req'],
+    ['PLEX_URL', 'PLEX_URL', 'opt'], ['PLEX_TOKEN', 'PLEX_TOKEN', 'opt'], ['PLEX_SECTION_ID', 'PLEX_SECTION_ID', '4'],
+    ['TELEGRAM_TOKEN', 'TELEGRAM_TOKEN', 'opt'], ['TELEGRAM_ALLOWED_CHAT_IDS', 'TELEGRAM_ALLOWED_CHAT_IDS', 'opt'],
+    ['AUTH_USER', 'AUTH_USER', 'opt'], ['AUTH_PASSWORD', 'AUTH_PASSWORD', 'opt'], ['AUTH_SECRET', 'AUTH_SECRET', 'opt'],
+    ['TRUST_PROXY', 'TRUST_PROXY', 'opt'], ['CSP_ENFORCE', 'CSP_ENFORCE', 'opt'], ['PROXY_ALLOWED_HOSTS', 'PROXY_ALLOWED_HOSTS', 'opt']
+  ];
+
+  /** Valeur d'un champ, nettoyée comme elle doit être écrite (chemins, listes, case à cocher, Docker : « / »). */
+  function cleanValue(name) {
+    let v = val(name);
+    if (name === 'CSP_ENFORCE') return v ? 'true' : '';
+    if (name === 'DOWNLOADS_DIR' || name === 'MUSIC_DIR') v = stripSlash(v);
+    if (name === 'DOCKER_CONFIG_PATH' || name === 'NAS_PATH') v = stripSlash(fwd(v));
+    if (name === 'TELEGRAM_ALLOWED_CHAT_IDS' || name === 'PROXY_ALLOWED_HOSTS') v = v.split(',').map((x) => x.trim()).filter(Boolean).join(',');
+    return v;
+  }
+
+  const ENV_SECTIONS = () => [
+    ['Chemins', [['DOCKER_CONFIG_PATH'], ['NAS_PATH']]],
+    ['music-automation', [['MUSIC_AUTOMATION_PORT'], ['DOWNLOADS_DIR'], ['MUSIC_DIR'], ['TZ']]],
+    ['slskd', [['SLSKD_URL'], ['SLSKD_API_KEY'], ['SLSKD_USER'], ['SLSKD_PASS'], ['PUID'], ['PGID']]],
+    ['Plex (facultatif)', [['PLEX_URL'], ['PLEX_TOKEN'], ['PLEX_SECTION_ID']]],
+    ['Telegram (facultatif)', [['TELEGRAM_TOKEN'], ['TELEGRAM_ALLOWED_CHAT_IDS']]],
+    ['Sécurité du site (facultatif)', [['AUTH_USER'], ['AUTH_PASSWORD'], ['AUTH_SECRET'], ['TRUST_PROXY'], ['CSP_ENFORCE'], ['PROXY_ALLOWED_HOSTS']]]
+  ];
+
+  /** Valeurs du fichier .env (nom -> texte), PUID / PGID avec leur repli. */
+  function envValues() {
+    const out = {};
+    for (const [, vars] of ENV_SECTIONS()) for (const [name] of vars) out[name] = cleanValue(name);
+    out.PUID = out.PUID || '1000';
+    out.PGID = out.PGID || '1000';
+    out.TZ = out.TZ || 'Europe/Paris';
+    return out;
+  }
+
+  function buildEnv() {
+    const values = envValues();
+    const lines = ['# Généré par Music App – Installation', '# Place ce fichier à côté de docker-compose.yml. Ne le partage pas (mots de passe).', ''];
+    for (const [title, vars] of ENV_SECTIONS()) {
+      lines.push(`# --- ${title} ---`);
+      for (const [name] of vars) lines.push(`${name}=${envValue(values[name])}`);
+      lines.push('');
+    }
+    return lines.join('\n');
+  }
+
+  /**
+   * docker-compose.yml. `inline` = false : les valeurs sont lues dans le .env (\${NOM}). `inline` = true : version autonome, valeurs
+   * déjà écrites (« $ » doublé, exigé par Compose) pour les interfaces qui ne lisent pas de .env (Container Manager, Container Station, Portainer…).
+   */
+  function buildCompose(inline) {
+    const values = envValues();
+    const interp = (tpl) => tpl.replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_, n, d) => (values[n] ? values[n] : (d || '')));
+    const item = (tpl, quote) => (inline ? yq(interp(tpl).replace(/\$/g, '$$$$')) : (quote ? `"${tpl}"` : tpl));
+    const host = net() === 'host';
+    const L = [];
+
+    L.push('services:', '  music-automation:', `    build: ${item('${DOCKER_CONFIG_PATH}/music-automation')}`, '    container_name: music-automation',
+      '    ports:', `      - ${item('${MUSIC_AUTOMATION_PORT}:${MUSIC_AUTOMATION_PORT}', true)}`, '    environment:');
+    for (const [name, source, kind] of APP_ENV) {
+      if (inline && kind === 'opt' && !values[source]) continue; // option vide : ligne inutile
+      const ref = kind === 'req' ? '${' + source + '}' : '${' + source + ':-' + (kind === 'opt' ? '' : kind) + '}';
+      L.push(`      - ${item(`${name}=${ref}`)}`);
+    }
+    L.push(`      - ${item('TZ=${TZ}')}`, '    volumes:', `      - ${item('${NAS_PATH}:/NAS')}`, `      - ${item('${DOCKER_CONFIG_PATH}/music-automation:/app')}`,
+      '    restart: unless-stopped', '', '  slskd:', '    image: slskd/slskd:latest', '    container_name: slskd');
+    if (host) L.push('    network_mode: host');
+    else L.push('    ports:', '      - "5030:5030"', '      - "5031:5031"', '      - "50300:50300"');
+    L.push('    environment:', '      - SLSKD_REMOTE_CONFIGURATION=true', `      - ${item('SLSKD_USER=${SLSKD_USER}')}`, `      - ${item('SLSKD_PASS=${SLSKD_PASS}')}`,
+      `      - ${item('SLSKD_SLSK_USERNAME=${SLSKD_USER}')}`, `      - ${item('SLSKD_SLSK_PASSWORD=${SLSKD_PASS}')}`,
+      `      - ${item('PUID=${PUID:-1000}')}`, `      - ${item('PGID=${PGID:-1000}')}`, `      - ${item('TZ=${TZ}')}`,
+      '    dns:', '      - 1.1.1.1', '      - 8.8.8.8', '    volumes:', `      - ${item('${DOCKER_CONFIG_PATH}/slskd:/app')}`, `      - ${item('${NAS_PATH}/:/NAS')}`,
+      '    restart: always', '');
+    return L.join('\n');
+  }
+
+  /** Variables vues par l'application, [nom, valeur], sans les options vides. */
+  function appEnvPairs() {
+    const values = envValues();
+    const pairs = [];
+    for (const [name, source, kind] of APP_ENV) {
+      let v = values[source];
+      if (!v && kind !== 'req' && kind !== 'opt') v = kind;
+      if (v || kind === 'req') pairs.push([name, v]);
+    }
+    pairs.push(['TZ', values.TZ]);
+    return pairs;
+  }
+
+  /** Script « docker run » équivalent au compose. */
+  function buildRun() {
+    const values = envValues();
+    const host = net() === 'host';
+    const cfg = values.DOCKER_CONFIG_PATH;
+    const nas = values.NAS_PATH;
+    const L = ['#!/bin/sh', '# Généré par Music App – Installation : construit l\'image puis lance slskd et music-automation.', 'set -e', ''];
+    if (!host) L.push('docker network create music-net 2>/dev/null || true', '');
+    L.push(`docker build -t music-automation ${shq(cfg + '/music-automation')}`, '', 'docker rm -f slskd music-automation 2>/dev/null || true', '');
+
+    const slskd = ['docker run -d --name slskd --restart always'];
+    slskd.push(host ? '  --network host' : '  --network music-net -p 5030:5030 -p 5031:5031 -p 50300:50300');
+    for (const [k, v] of [['SLSKD_REMOTE_CONFIGURATION', 'true'], ['SLSKD_USER', values.SLSKD_USER], ['SLSKD_PASS', values.SLSKD_PASS], ['SLSKD_SLSK_USERNAME', values.SLSKD_USER],
+      ['SLSKD_SLSK_PASSWORD', values.SLSKD_PASS], ['PUID', values.PUID], ['PGID', values.PGID], ['TZ', values.TZ]]) slskd.push(`  -e ${shq(`${k}=${v}`)}`);
+    slskd.push('  --dns 1.1.1.1 --dns 8.8.8.8', `  -v ${shq(cfg + '/slskd:/app')}`, `  -v ${shq(nas + '/:/NAS')}`, '  slskd/slskd:latest');
+    L.push(slskd.join(' \\\n'), '');
+
+    const app = ['docker run -d --name music-automation --restart unless-stopped'];
+    app.push(host ? `  -p ${values.MUSIC_AUTOMATION_PORT}:${values.MUSIC_AUTOMATION_PORT}` : `  --network music-net -p ${values.MUSIC_AUTOMATION_PORT}:${values.MUSIC_AUTOMATION_PORT}`);
+    for (const [k, v] of appEnvPairs()) app.push(`  -e ${shq(`${k}=${v}`)}`);
+    app.push(`  -v ${shq(nas + ':/NAS')}`, `  -v ${shq(cfg + '/music-automation:/app')}`, '  music-automation');
+    L.push(app.join(' \\\n'), '');
+    return L.join('\n');
+  }
+
+  // ----- Sans Docker -----
+  const appDir = () => val('APP_DIR');
+  const nativeEnvPairs = () => [...appEnvPairs(), ['BEETS_CONFIG', joinPath(appDir() || '.', 'beets-config.yaml')]];
+
+  function buildNativeEnv() {
+    const L = ['# Généré par Music App – Installation : variables du service (fichier lu par systemd, EnvironmentFile).',
+      '# Garde-le privé (mots de passe) : sudo chmod 600 /etc/music-automation.env', ''];
+    for (const [k, v] of nativeEnvPairs()) L.push(`${k}=${envValue(v)}`);
+    return L.join('\n') + '\n';
+  }
+
+  function buildService() {
+    return ['[Unit]', 'Description=Music App (music-automation)', 'After=network-online.target', 'Wants=network-online.target', '',
+      '[Service]', 'Type=simple', `WorkingDirectory=${appDir() || '/opt/music-automation'}`, 'EnvironmentFile=/etc/music-automation.env',
+      '# Conseillé : un utilisateur dédié (il doit pouvoir lire/écrire les dossiers ci-dessus et lancer « beet »)',
+      '#User=music', 'ExecStart=/usr/bin/env node src/index.js', 'Restart=on-failure', 'RestartSec=5', '',
+      '[Install]', 'WantedBy=multi-user.target', ''].join('\n');
+  }
+
+  function buildPowerShell() {
+    const L = ['# Généré par Music App – Installation : lance music-automation avec ses variables.',
+      '# Lancement : powershell -ExecutionPolicy Bypass -File start-music-automation.ps1', '',
+      `Set-Location ${psq(appDir() || 'C:\\music-automation')}`, ''];
+    for (const [k, v] of nativeEnvPairs()) L.push(`$env:${k} = ${psq(v)}`);
+    L.push('', 'node src/index.js', '');
+    return L.join('\n');
+  }
+
+  function buildShell() {
+    const L = ['#!/bin/sh', '# Généré par Music App – Installation : lance music-automation avec ses variables.', '# Lancement : sh start-music-automation.sh', '',
+      `cd ${shq(appDir() || '/Users/toi/music-automation')} || exit 1`, ''];
+    for (const [k, v] of nativeEnvPairs()) L.push(`export ${k}=${shq(v)}`);
+    L.push('', 'exec node src/index.js', '');
+    return L.join('\n');
+  }
+
+  /** slskd.yml minimal (version sans Docker, où les variables SLSKD_* du compose n'existent pas). */
+  function buildSlskdYml() {
+    const user = val('SLSKD_USER');
+    const pass = val('SLSKD_PASS');
+    return ['# Généré par Music App – Installation : configuration minimale de slskd.',
+      '# Identifiants Soulseek (ton compte) et accès à l\'interface web de slskd.',
+      'remote_configuration: true', '', 'soulseek:', `  username: ${yq(user)}`, `  password: ${yq(pass)}`, '',
+      'web:', '  port: 5030', '  authentication:', `    username: ${yq(user)}`, `    password: ${yq(pass)}`, '    api_keys:', '      music_automation:',
+      `        key: ${yq(val('SLSKD_API_KEY'))}`, '        role: readwrite', '', 'directories:', `  downloads: ${yq(cleanValue('DOWNLOADS_DIR'))}`, ''].join('\n');
+  }
+
+  /** beets-config.yaml : seules les lignes directory / library / log dépendent de ton installation. */
+  function buildBeets() {
+    const native = fam() === 'native';
+    const dir = native ? fwd(stripSlash(val('MUSIC_DIR'))) || '/chemin/de/ta/Musique' : stripSlash(val('MUSIC_DIR')) || '/NAS/Musique';
+    const base = native ? fwd(stripSlash(appDir())) || '/chemin/du/projet' : '/app';
+    return [
+      `directory: ${yamlScalar(dir)}`,
+      `library: ${yamlScalar(base + '/beets.db')}`,
+      '',
+      'import:',
+      '  move: yes',
+      '  copy: no',
+      '  write: yes',
+      '  autotag: yes',
+      '  timid: no',
+      '  quiet: yes',
+      '  resume: yes',
+      '  incremental: no',
+      '  quiet_fallback: asis',
+      '  none_rec_action: asis',
+      '  duplicate_action: skip',
+      `  log: ${yamlScalar(base + '/beets.log')}`,
+      '',
+      '# Plugins Beets',
+      'plugins: fetchart embedart scrub',
+      '',
+      "# Configuration des pochettes d'album",
+      'fetchart:',
+      '  auto: yes',
+      '  minwidth: 500',
+      '  sources:',
+      '    - filesystem',
+      '    - coverart',
+      '    - albumart',
+      '',
+      'embedart:',
+      '  auto: yes',
+      '',
+      '# Structure de nommage sécurisée et compatible avec Beets',
+      'paths:',
+      '  default: %if{$albumartist,$albumartist,$artist}/$album%if{$year, ($year)}/$track - $title',
+      '  singleton: Non-Album/$artist - $title',
+      '  comp: Compilations/$album%if{$year, ($year)}/$track - $title',
+      ''
+    ].join('\n');
+  }
+
+  // ---------- Fichiers et instructions selon la méthode ----------
+  const c = (t) => `<code>${escapeHtml(String(t))}</code>`;
+  const BEETS_WHERE_DOCKER = 'À placer à la racine du projet music-automation (vu comme <code>/app/beets-config.yaml</code> dans le conteneur). Seule la ligne <code>directory</code> change : elle doit être identique à <code>MUSIC_DIR</code>.';
+  const BEETS_WHERE_NATIVE = 'À placer à la racine du projet (à côté de <code>package.json</code>). Les lignes <code>directory</code>, <code>library</code> et <code>log</code> suivent tes chemins.';
+
+  function filesFor(id) {
+    const beets = (where) => ({ id: 'beets', label: 'beets-config.yaml', name: 'beets-config.yaml', where, build: buildBeets });
+    switch (METHODS[id].family) {
+      case 'compose': return [
+        { id: 'env', label: '.env', name: '.env', where: 'À placer à côté de ton <code>docker-compose.yml</code>.' + (METHODS[id].tab === 'inline' ? ' <b>Pas nécessaire</b> si tu utilises le compose « sans .env ».' : ''), build: buildEnv },
+        { id: 'compose', label: 'docker-compose.yml', name: 'docker-compose.yml', where: 'Compose qui lit ses valeurs dans le <code>.env</code> voisin.' + (net() === 'host' ? ' slskd est en réseau « host ».' : ' slskd est en réseau « bridge » : ports 5030, 5031 et 50300 publiés.'), build: () => buildCompose(false) },
+        { id: 'inline', label: 'docker-compose (sans .env)', name: 'docker-compose.yml', where: 'Même compose, mais <b>avec les valeurs déjà écrites</b> : à coller tel quel dans une interface qui ne lit pas de <code>.env</code>. Il contient tes mots de passe : ne le partage pas.', build: () => buildCompose(true) },
+        beets(BEETS_WHERE_DOCKER)
+      ];
+      case 'run': return [
+        { id: 'run', label: 'docker-run.sh', name: 'docker-run.sh', where: 'Script à lancer avec <code>sh docker-run.sh</code> (il construit l\'image puis lance les deux conteneurs). Il contient tes mots de passe : ne le partage pas.', build: buildRun },
+        beets(BEETS_WHERE_DOCKER)
+      ];
+      default: {
+        const os = METHODS[id].os;
+        const main = os === 'linux'
+          ? [{ id: 'nenv', label: 'music-automation.env', name: 'music-automation.env', where: 'À copier dans <code>/etc/music-automation.env</code> (variables du service).', build: buildNativeEnv },
+            { id: 'svc', label: 'music-automation.service', name: 'music-automation.service', where: 'À copier dans <code>/etc/systemd/system/music-automation.service</code>.', build: buildService }]
+          : os === 'windows'
+            ? [{ id: 'ps1', label: 'start-music-automation.ps1', name: 'start-music-automation.ps1', where: 'Script de lancement : à enregistrer où tu veux (par exemple dans le dossier du projet).', build: buildPowerShell }]
+            : [{ id: 'sh', label: 'start-music-automation.sh', name: 'start-music-automation.sh', where: 'Script de lancement : à enregistrer où tu veux (par exemple dans le dossier du projet).', build: buildShell }];
+        return [...main,
+          { id: 'slskd', label: 'slskd.yml', name: 'slskd.yml', where: 'Configuration de slskd (voir les étapes pour son emplacement). Elle contient tes mots de passe : ne la partage pas.', build: buildSlskdYml },
+          beets(BEETS_WHERE_NATIVE)];
+      }
+    }
+  }
+
+  /** Étapes d'installation (HTML) de la méthode choisie, avec les valeurs saisies. */
+  function stepsFor(id) {
+    const m = METHODS[id];
+    const cfg = val('DOCKER_CONFIG_PATH') || m.ph.cfg;
+    const port = val('MUSIC_AUTOMATION_PORT') || '3000';
+    const keys = 'Vérifie que <code>SLSKD_API_KEY</code>, <code>SLSKD_USER</code> et <code>SLSKD_PASS</code> correspondent à ton <code>slskd.yml</code> (section <code>web.authentication</code>) : la clé doit exister sous <code>web.authentication.api_keys</code>.';
+    const folders = `Crée les dossiers ${c(cfg + '/music-automation')} et ${c(cfg + '/slskd')}, puis copie le projet (code et Dockerfile) dans le premier. Place-y aussi le <code>beets-config.yaml</code>.`;
+    const ids = 'Pour <code>PUID</code> / <code>PGID</code> (propriétaire des fichiers de slskd) : en SSH, <code>id ton_utilisateur</code> donne tes valeurs.';
+    const open = `Ouvre le site : <code>http://${m.desktop ? 'localhost' : 'IP-de-ta-machine'}:${escapeHtml(port)}</code>.`;
+    switch (id) {
+      case 'linux-compose': return [
+        'Installe Docker et le plugin Compose (guide officiel : <code>docs.docker.com/engine/install</code>).', folders,
+        'Place le <code>.env</code> à côté de <code>docker-compose.yml</code> (par exemple dans ' + c(cfg) + ').', keys, ids,
+        'Dans ce dossier, lance : <code>docker compose up -d --build</code>', open];
+      case 'synology': return [
+        'Installe <b>Container Manager</b> depuis le Centre de paquets (DSM 7.2 ou plus). Il crée le dossier partagé <code>docker</code>.',
+        `Dans <b>File Station</b>, crée ${c(cfg + '/music-automation')}, ${c(cfg + '/slskd')} et ${c(cfg + '/stack')} : Container Manager ne crée pas les sous-dossiers à ta place. Copie le projet (code et Dockerfile) dans <code>music-automation</code>, avec le <code>beets-config.yaml</code>.`,
+        'Ouvre <b>Container Manager</b> > <b>Projet</b> > <b>Créer</b>. Nom : <code>music-app</code> ; chemin : ' + c(cfg + '/stack') + '.',
+        'Choisis <b>Créer docker-compose.yml</b> et colle l\'onglet <b>docker-compose (sans .env)</b> (le <code>.env</code> n\'est pas utile ici).',
+        'Pour <code>PUID</code> / <code>PGID</code> : en SSH, <code>id ton_utilisateur</code> donne tes valeurs (le formulaire propose 1026 / 100, valeurs fréquentes de Synology).', keys,
+        'Lance le projet (étape finale de l\'assistant), puis ouvre : <code>http://IP-du-NAS:' + escapeHtml(port) + '</code>. Autorise ces ports dans le pare-feu DSM si besoin.'];
+      case 'qnap': return [
+        'Installe <b>Container Station</b> (App Center).',
+        `Crée ${c(cfg + '/music-automation')} et ${c(cfg + '/slskd')} (dossier partagé de ton choix) ; copie le projet (code et Dockerfile) dans le premier, avec le <code>beets-config.yaml</code>.`,
+        'Dans Container Station : <b>Applications</b> > <b>Créer</b>, colle l\'onglet <b>docker-compose (sans .env)</b>. Container Station ne lit pas le <code>.env</code> d\'après les retours d\'utilisateurs.',
+        'Autre option : en SSH dans le dossier du compose, avec le <code>.env</code> à côté : <code>docker compose up -d --build</code>.', ids, keys,
+        open];
+      case 'unraid': return [
+        'Installe le plugin <b>Docker Compose Manager</b> depuis Community Applications.',
+        `Crée ${c(cfg + '/music-automation')} et ${c(cfg + '/slskd')} ; copie le projet (code et Dockerfile) dans le premier, avec le <code>beets-config.yaml</code>.`,
+        'Onglet <b>Docker</b> > <b>Add New Stack</b> : colle <code>docker-compose.yml</code>, puis dans le menu de la pile, <b>edit env</b> : colle le <code>.env</code>.',
+        'Unraid utilise en général <code>PUID=99</code> et <code>PGID=100</code> (déjà proposés).', keys, '<b>Compose Up</b> sur la pile, puis ' + open.charAt(0).toLowerCase() + open.slice(1)];
+      case 'stack-ui': return [
+        'Dans ton interface (Portainer : <b>Stacks</b> > <b>Add stack</b> ; Dockge : <b>Compose</b> ; OpenMediaVault : plugin compose d\'omv-extras ; TrueNAS SCALE : une application de type « pile » comme Dockge ou Portainer).',
+        folders, 'Colle l\'onglet <b>docker-compose (sans .env)</b> dans l\'éditeur de la pile.', ids, keys, 'Déploie la pile, puis ' + open.charAt(0).toLowerCase() + open.slice(1)];
+      case 'windows-compose': return [
+        'Installe <b>Docker Desktop</b> (docker.com) avec le moteur WSL 2, puis lance-le.',
+        `Crée ${c(cfg + '/music-automation')} et ${c(cfg + '/slskd')} ; copie le projet (code et Dockerfile) dans le premier, avec le <code>beets-config.yaml</code>. Écris les chemins avec des « / » (ex. <code>C:/docker</code>).`,
+        'Place le <code>.env</code> et le <code>docker-compose.yml</code> dans ' + c(cfg) + '.',
+        'Les dossiers de musique doivent être sur un disque de ton PC. Pour un partage réseau, vérifie que Docker y accède (par exemple en le montant sur une lettre de lecteur).',
+        keys, 'Dans PowerShell, dans ce dossier : <code>docker compose up -d --build</code>',
+        'Ouvre : <code>http://localhost:' + escapeHtml(port) + '</code>. Autorise Docker dans le pare-feu Windows si Windows le demande, et ouvre le port 50300 sur ta box pour les connexions entrantes Soulseek.'];
+      case 'mac-compose': return [
+        'Installe <b>Docker Desktop</b> pour Mac (docker.com) et lance-le.',
+        `Crée ${c(cfg + '/music-automation')} et ${c(cfg + '/slskd')} ; copie le projet (code et Dockerfile) dans le premier, avec le <code>beets-config.yaml</code>.`,
+        'Place le <code>.env</code> et le <code>docker-compose.yml</code> dans ' + c(cfg) + '. Les dossiers sous ton dossier personnel sont partagés avec Docker par défaut ; sinon ajoute-les dans <b>Settings</b> > <b>Resources</b> > <b>File sharing</b>.',
+        keys, 'Dans le Terminal, dans ce dossier : <code>docker compose up -d --build</code>',
+        'Ouvre : <code>http://localhost:' + escapeHtml(port) + '</code>. Ouvre le port 50300 sur ta box pour les connexions entrantes Soulseek.'];
+      case 'docker-run': return [
+        'Installe Docker (guide officiel : <code>docs.docker.com/engine/install</code>) ou, sur un NAS, son paquet Docker.', folders,
+        'Enregistre <code>docker-run.sh</code> (onglet ci-contre), puis lance : <code>sh docker-run.sh</code>', ids, keys, open];
+      case 'native-linux': return [
+        'Installe <b>Node.js</b> (version LTS récente), <b>Python 3</b> et <b>pip</b>.',
+        'Installe Beets : <code>pip install "beets[fetchart,embedart]"</code> (ou <code>pipx install</code> sur les distributions qui l\'exigent). Vérifie <code>beet version</code> avec l\'utilisateur du service.',
+        'Télécharge <b>slskd</b> (version Linux sur <code>github.com/slskd/slskd</code>, rubrique Releases), place le <code>slskd.yml</code> généré dans son dossier de configuration (voir la documentation de slskd : option <code>--app-dir</code> ou emplacement par défaut) et lance-le.',
+        `Copie le projet dans ${c(appDir() || m.ph.app)}, ajoute-y le <code>beets-config.yaml</code>, puis <code>npm install</code> dans ce dossier.`,
+        'Copie le fichier d\'environnement dans <code>/etc/music-automation.env</code> (<code>chmod 600</code>) et le service dans <code>/etc/systemd/system/</code>.',
+        'Lance : <code>sudo systemctl daemon-reload && sudo systemctl enable --now music-automation</code>', 'Ouvre : <code>http://IP-de-ta-machine:' + escapeHtml(port) + '</code>.'];
+      case 'native-windows': return [
+        'Installe <b>Node.js</b> (version LTS, nodejs.org) et <b>Python 3</b> (python.org, en cochant « Add to PATH »).',
+        'Dans PowerShell : <code>pip install "beets[fetchart,embedart]"</code>, puis ouvre une nouvelle fenêtre et vérifie <code>beet version</code>.',
+        'Télécharge <b>slskd</b> (version Windows sur <code>github.com/slskd/slskd</code>, rubrique Releases), place le <code>slskd.yml</code> généré dans son dossier de configuration (voir la documentation de slskd : option <code>--app-dir</code> ou emplacement par défaut) et lance <code>slskd.exe</code>.',
+        `Copie le projet dans ${c(appDir() || m.ph.app)}, ajoute-y le <code>beets-config.yaml</code>, puis <code>npm install</code> dans ce dossier.`,
+        'Lance : <code>powershell -ExecutionPolicy Bypass -File start-music-automation.ps1</code>',
+        'Ouvre : <code>http://localhost:' + escapeHtml(port) + '</code>. Pour un démarrage automatique : Planificateur de tâches (« Au démarrage de l\'ordinateur ») ou un outil comme NSSM.'];
+      default: return [
+        'Installe <b>Node.js</b> (version LTS) et <b>Python 3</b> (par exemple avec Homebrew : <code>brew install node python</code>).',
+        'Installe Beets : <code>pip3 install "beets[fetchart,embedart]"</code> (ou <code>pipx install</code>). Vérifie <code>beet version</code>.',
+        'Télécharge <b>slskd</b> (version macOS sur <code>github.com/slskd/slskd</code>, rubrique Releases), place le <code>slskd.yml</code> généré dans son dossier de configuration (voir la documentation de slskd : option <code>--app-dir</code> ou emplacement par défaut) et lance-le.',
+        `Copie le projet dans ${c(appDir() || m.ph.app)}, ajoute-y le <code>beets-config.yaml</code>, puis <code>npm install</code> dans ce dossier.`,
+        'Lance : <code>sh start-music-automation.sh</code>', 'Ouvre : <code>http://localhost:' + escapeHtml(port) + '</code>. Pour un démarrage automatique : <code>launchd</code>.'];
+    }
+  }
+
+  // ---------- Adaptation du formulaire à la méthode ----------
+  const setDefault = (id, value) => { const el = $(id); if (!el.dataset.dirty) el.value = value; };
+
+  function applyMethod(id, { remember = true } = {}) {
+    methodId = METHODS[id] ? id : 'linux-compose';
+    const m = method();
+    const f = fam();
+    if (remember) { try { localStorage.setItem('setup-method', methodId); } catch (e) { /* ignoré */ } }
+    $('METHOD').value = methodId;
+    $('method-note').textContent = m.note;
+
+    // Parties du formulaire propres à une famille
+    document.querySelectorAll('[data-fam]').forEach((el) => { el.hidden = !el.dataset.fam.split(' ').includes(f); });
+    $('field-puid').hidden = f === 'native' || Boolean(m.desktop);
+
+    // Textes qui changent
+    if (f === 'native') {
+      $('paths-title').textContent = '1. Dossier du projet';
+      $('paths-hint').textContent = 'Chemin de ta machine : le dossier où tu copies music-automation (celui qui contient package.json).';
+      $('lt-dl').textContent = 'Dossier des téléchargements (sur ta machine)';
+      $('lt-music').textContent = 'Bibliothèque musicale (sur ta machine)';
+      $('msg-dl').textContent = 'Là où slskd dépose les fichiers (le même dossier que dans le slskd.yml généré).';
+      $('msg-music').textContent = 'Dossier final après import (Beets).';
+      $('APP_DIR').placeholder = m.ph.app;
+      $('DOWNLOADS_DIR').placeholder = m.ph.dl;
+      $('MUSIC_DIR').placeholder = m.ph.music;
+    } else {
+      $('paths-title').textContent = '1. Chemins sur ton serveur';
+      $('paths-hint').textContent = m.desktop ? 'Ce sont des chemins de ton ordinateur (pas ceux du conteneur).' : 'Ce sont des chemins de la machine qui héberge Docker (pas ceux du conteneur).';
+      $('lt-dl').textContent = 'Dossier des téléchargements (vu du conteneur)';
+      $('lt-music').textContent = 'Bibliothèque musicale (vue du conteneur)';
+      $('msg-dl').innerHTML = 'Là où slskd dépose les fichiers. Commence par <b>/NAS</b>.';
+      $('msg-music').innerHTML = 'Dossier final après import (Beets). Commence par <b>/NAS</b>.';
+      $('DOCKER_CONFIG_PATH').placeholder = m.ph.cfg;
+      $('NAS_PATH').placeholder = m.ph.nas;
+      $('DOWNLOADS_DIR').placeholder = '/NAS/downloads';
+      $('MUSIC_DIR').placeholder = '/NAS/Musique';
+    }
+    updateNetwork();
+
+    // Valeurs proposées (sans écraser ce que tu as saisi toi-même)
+    setDefault('DOWNLOADS_DIR', f === 'native' ? '' : '/NAS/downloads');
+    setDefault('MUSIC_DIR', f === 'native' ? '' : '/NAS/Musique');
+    if (m.ids) { setDefault('PUID', m.ids[0]); setDefault('PGID', m.ids[1]); }
+    if (f !== 'native') {
+      const synoMsg = id === 'synology' ? ' Valeurs fréquentes sur Synology : 1026 / 100.' : (id === 'unraid' ? ' Unraid : 99 / 100.' : '');
+      $('msg-puid').textContent = 'Propriétaire des fichiers créés par slskd. En SSH, la commande « id ton_utilisateur » donne tes valeurs.' + synoMsg;
+    }
+
+    // Onglets et étapes
+    const files = filesFor(methodId);
+    if (!files.some((x) => x.id === tab)) tab = m.tab;
+    renderTabs();
+    render();
+  }
+
+  /** Réseau de slskd : libellé de l'option automatique, adresse proposée, explication. */
+  function updateNetwork() {
+    const f = fam();
+    const m = method();
+    $('SLSKD_NETWORK').options[0].textContent = `Automatique : ${m.net === 'bridge' ? 'bridge (ports publiés)' : 'host'}`;
+    const bridge = f !== 'native' && net() === 'bridge';
+    setDefault('SLSKD_URL', f === 'native' ? 'http://localhost:5030' : (bridge ? 'http://slskd:5030' : ''));
+    $('SLSKD_URL').placeholder = f === 'native' ? 'http://localhost:5030' : (bridge ? 'http://slskd:5030' : 'http://192.168.1.45:5030');
+    $('msg-network').innerHTML = net() === 'host'
+      ? '<b>host</b> : slskd partage le réseau de ta machine (conseillé sous Linux et sur les NAS). Non disponible de façon fiable sous Docker Desktop.'
+      : '<b>bridge</b> : slskd a ses ports publiés (5030, 5031, 50300) et music-automation le joint par son nom.';
+    $('msg-slskd-url').innerHTML = f === 'native'
+      ? 'slskd tourne sur la même machine : <code>http://localhost:5030</code> (port 5030 par défaut).'
+      : (bridge
+        ? 'En réseau <i>bridge</i>, music-automation joint slskd par son nom : <code>http://slskd:5030</code>.'
+        : 'slskd tourne en <i>network_mode: host</i> : utilise l\'IP de ton serveur (pas « localhost »), port 5030 par défaut.');
+  }
+
+  function renderTabs() {
+    const files = filesFor(methodId);
+    $('tabs').innerHTML = files.map((x) => `<button class="tab" role="tab" data-tab="${x.id}" aria-selected="${x.id === tab}">${escapeHtml(x.label)}</button>`).join('');
+    $('tabs').querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => { tab = t.dataset.tab; render(); }));
+  }
+
+  const currentFile = () => filesFor(methodId).find((x) => x.id === tab) || filesFor(methodId)[0];
+
+  // ---------- Affichage ----------
+  function render() {
+    const { errors, warns } = validate();
+    const f = currentFile();
+    $('where').innerHTML = f.where;
+    $('out').textContent = f.build();
+    $('steps').innerHTML = stepsFor(methodId).map((s) => `<li>${s}</li>`).join('');
+
+    let html = '';
+    if (errors.length) {
+      html += `<div class="problems"><b>${errors.length} point(s) à corriger</b><ul>${errors.slice(0, 8).map((e) => `<li>${escapeHtml(e.msg)}</li>`).join('')}</ul></div>`;
+    } else {
+      html += '<div class="ok">✔ Tous les champs obligatoires sont valides.</div>';
+    }
+    if (warns.length) html += `<div class="msg warn" style="margin:-4px 0 12px">${warns.map((w) => '⚠ ' + escapeHtml(w)).join('<br>')}</div>`;
+    $('problems').innerHTML = html;
+
+    $('copy').disabled = $('download').disabled = errors.length > 0;
+    document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === f.id)));
+  }
+
+  const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function toast(text) {
+    const t = $('toast');
+    t.textContent = text; t.classList.add('on');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove('on'), 1800);
+  }
+
+  // ---------- Événements ----------
+  inputs.forEach((el) => {
+    el.addEventListener('input', () => { el.dataset.dirty = '1'; render(); }); // valeur saisie à la main : plus remplacée par une valeur proposée
+    el.addEventListener('blur', () => { touched.add(el.id); render(); });
+  });
+
+  document.querySelectorAll('[data-gen]').forEach((b) => b.addEventListener('click', () => {
+    let [id, n] = b.dataset.gen.split(':');
+    if (n === 'len') {
+      const len = Math.min(255, Math.max(16, parseInt($('SLSKD_API_KEY_LEN').value, 10) || 64));
+      $('SLSKD_API_KEY_LEN').value = len;
+      n = len;
+    }
+    $(id).value = randomString(+n);
+    $(id).type = 'text'; // on montre la valeur générée pour pouvoir la noter
+    document.querySelector(`[data-show="${id}"]`).textContent = 'Masquer';
+    render();
+  }));
+
+
+  // ---------- Import d'un slskd.yml existant ----------
+  /**
+   * Lecture minimale d'un slskd.yml (sans bibliothèque YAML) : on ignore les lignes commentées et on suit
+   * l'indentation pour retrouver web.authentication.username / password / api_keys.<nom>.key|role et directories.downloads.
+   */
+  function parseSlskdYml(text) {
+    const out = { username: '', password: '', downloads: '', keys: [] };
+    const stack = []; // [{indent, name}]
+    const unquote = (raw) => {
+      let v = raw.trim();
+      const q = v[0];
+      if (q === '"' || q === "'") { const end = v.indexOf(q, 1); return end > 0 ? v.slice(1, end) : v.slice(1); }
+      return v.replace(/\s+#.*$/, '').trim();
+    };
+    for (const line of text.replace(/\r/g, '').split('\n')) {
+      if (!line.trim() || line.trim().startsWith('#')) continue;
+      const m = line.match(/^(\s*)([A-Za-z0-9_-]+):(?:\s+(.*))?$/);
+      if (!m) continue;
+      const indent = m[1].replace(/\t/g, '  ').length;
+      while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
+      const path = stack.map((n) => n.name);
+      const name = m[2];
+      const value = m[3] === undefined ? '' : unquote(m[3]);
+      if (!value) { stack.push({ indent, name }); continue; }
+      const full = [...path, name].join('.');
+      if (full === 'web.authentication.username') out.username = value;
+      else if (full === 'web.authentication.password') out.password = value;
+      else if (full === 'directories.downloads') out.downloads = value;
+      else if (path.join('.') === 'web.authentication.api_keys' ) { /* clé mal formée : ignorée */ }
+      else if (path.length === 4 && path.slice(0, 3).join('.') === 'web.authentication.api_keys') {
+        let entry = out.keys.find((k) => k.name === path[3]);
+        if (!entry) { entry = { name: path[3], key: '', role: '' }; out.keys.push(entry); }
+        if (name === 'key') entry.key = value;
+        if (name === 'role') entry.role = value;
+      }
+    }
+    out.keys = out.keys.filter((k) => k.key);
+    return out;
+  }
+
+  let importedKeys = [];
+  function applyKey(i) {
+    const k = importedKeys[i];
+    if (!k) return;
+    $('SLSKD_API_KEY').value = k.key;
+    render();
+  }
+
+  $('slskd-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const msg = $('slskd-import-msg');
+    const select = $('slskd-key');
+    try {
+      const data = parseSlskdYml(await file.text());
+      const done = [];
+      if (data.username) { $('SLSKD_USER').value = data.username; done.push('identifiant'); }
+      if (data.password) { $('SLSKD_PASS').value = data.password; done.push('mot de passe'); }
+      if (data.downloads) { $('DOWNLOADS_DIR').value = data.downloads; $('DOWNLOADS_DIR').dataset.dirty = '1'; done.push('dossier de téléchargement'); }
+      importedKeys = data.keys;
+      select.hidden = importedKeys.length < 2;
+      if (importedKeys.length) {
+        select.innerHTML = importedKeys.map((k, i) => `<option value="${i}">${escapeHtml(k.name)}${k.role ? ' (' + escapeHtml(k.role) + ')' : ''}</option>`).join('');
+        applyKey(0);
+        done.push(importedKeys.length > 1 ? 'clé d\'API (choisis la bonne dans la liste)' : `clé d'API « ${importedKeys[0].name} »`);
+      }
+      msg.className = done.length ? 'msg' : 'msg warn';
+      msg.textContent = done.length ? '✔ Importé : ' + done.join(', ') + '.' : 'Aucune information trouvée (lignes décommentées de web.authentication / directories).';
+      touched.add('SLSKD_API_KEY');
+      render();
+    } catch (err) {
+      msg.className = 'msg err';
+      msg.textContent = 'Lecture impossible : ' + err.message;
+    }
+    e.target.value = '';
+  });
+  $('slskd-key').addEventListener('change', (e) => applyKey(+e.target.value));
+
+  document.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => {
+    const el = $(b.dataset.show);
+    const hidden = el.type === 'password';
+    el.type = hidden ? 'text' : 'password';
+    b.textContent = hidden ? 'Masquer' : 'Voir';
+  }));
+
+  $('METHOD').innerHTML = GROUPS.map((g) => `<optgroup label="${g}">${Object.entries(METHODS).filter(([, m]) => m.group === g).map(([id, m]) => `<option value="${id}">${escapeHtml(m.label)}</option>`).join('')}</optgroup>`).join('');
+  $('METHOD').addEventListener('change', () => { $('method-detect').textContent = ''; applyMethod($('METHOD').value); });
+  $('SLSKD_NETWORK').addEventListener('change', () => { updateNetwork(); render(); });
+
+  $('copy').addEventListener('click', async () => {
+    const text = $('out').textContent;
+    try { await navigator.clipboard.writeText(text); toast('Copié dans le presse-papier'); }
+    catch {
+      const r = document.createRange(); r.selectNodeContents($('out'));
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      toast('Sélectionné : fais Ctrl+C');
+    }
+  });
+
+  $('download').addEventListener('click', () => {
+    const blob = new Blob([$('out').textContent], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = currentFile().name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  $('reset').addEventListener('click', () => {
+    if (!confirm('Vider tous les champs ?')) return;
+    inputs.forEach((el) => { if (el.type === 'checkbox') el.checked = false; else el.value = ''; delete el.dataset.dirty; });
+    $('MUSIC_AUTOMATION_PORT').value = '3000'; $('PLEX_SECTION_ID').value = '4'; $('TZ').value = 'Europe/Paris'; $('SLSKD_API_KEY_LEN').value = '64';
+    $('SLSKD_NETWORK').value = 'auto';
+    touched.clear(); applyMethod(methodId, { remember: false });
+  });
+
+  $('theme').addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme')
+      || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('setup-theme', next); } catch (e) {}
+  });
+
+  // Méthode de départ : celle mémorisée, sinon d'après le système de ton ordinateur (modifiable)
+  function detectOs() {
+    const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    const ua = navigator.userAgent || '';
+    if (/win/i.test(platform) || /Windows/.test(ua)) return { id: 'windows-compose', name: 'Windows' };
+    if (/mac/i.test(platform) || /Macintosh/.test(ua)) return { id: 'mac-compose', name: 'macOS' };
+    return { id: 'linux-compose', name: /Linux|X11|CrOS/.test(ua) && !/Android/.test(ua) ? 'Linux' : '' };
+  }
+  let startId = '';
+  try { startId = localStorage.getItem('setup-method') || ''; } catch (e) { /* ignoré */ }
+  if (!METHODS[startId]) {
+    const detected = detectOs();
+    startId = detected.id;
+    if (detected.name) $('method-detect').textContent = `Ton ordinateur semble sous ${detected.name}. Si le service sera installé sur un autre appareil (NAS, serveur…), choisis-le dans la liste.`;
+  }
+  applyMethod(startId, { remember: false });
+})();
+</script>
+</body>
+</html>

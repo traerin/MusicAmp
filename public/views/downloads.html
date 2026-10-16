@@ -1,0 +1,1682 @@
+<style>
+    /* Styles propres à la vue « Téléchargements » */
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .empty-state {
+      background: rgb(var(--n-900));
+      border: 1px solid rgb(var(--n-700));
+      padding: 32px;
+      border-radius: 8px;
+      text-align: center;
+      color: rgb(var(--n-400));
+    }
+
+    /* --- ACCORDÉONS --- */
+    .album-accordion {
+      background: rgb(var(--n-900));
+      border-radius: 8px;
+      margin-bottom: 12px;
+      overflow: hidden;
+      border: 1px solid rgb(var(--n-700));
+    }
+
+    .accordion-header {
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      background: rgb(var(--n-900));
+      user-select: none;
+      transition: background 0.2s ease;
+    }
+
+    .accordion-header:hover {
+      background: rgb(var(--n-800));
+    }
+
+    .album-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .album-title {
+      font-weight: 600;
+      font-size: 16px;
+    }
+
+    .album-meta {
+      font-size: 12px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      color: rgb(var(--n-400));
+    }
+
+    .accordion-toggle-icon {
+      font-size: 12px;
+      color: rgb(var(--n-400));
+      transition: transform 0.2s ease;
+    }
+
+    .accordion-content {
+      display: none;
+      padding: 12px 20px 20px 20px;
+      border-top: 1px solid rgb(var(--n-700));
+      background: rgb(var(--n-950));
+    }
+
+    .accordion-content.open {
+      display: block;
+    }
+
+    /* --- PISTES --- */
+    .track-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid rgb(var(--n-800));
+      font-size: 14px;
+    }
+
+    .track-row:last-child {
+      border-bottom: none;
+    }
+
+    .track-name {
+      color: rgb(var(--n-200));
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 70%;
+    }
+
+    /* BADGES */
+    .status-badge {
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    .status-completed { background: rgb(var(--green-500) / 0.15); color: rgb(var(--green-400)); }
+    .status-downloading { background: rgb(var(--blue-500) / 0.15); color: rgb(var(--blue-400)); }
+    .status-failed { background: rgb(var(--red-500) / 0.15); color: rgb(var(--red-400)); }
+
+    /* --- TITRES DE SECTION --- */
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 12px 0;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: rgb(var(--n-300));
+    }
+
+    .section-count {
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 12px;
+      font-weight: 500;
+      color: rgb(var(--n-400));
+    }
+
+    /* --- HISTORIQUE --- */
+    .history-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      margin-bottom: 12px;
+      background: rgb(var(--n-900));
+      border: 1px solid rgb(var(--n-700));
+      border-radius: 8px;
+    }
+
+    .history-check {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      cursor: pointer;
+      accent-color: rgb(var(--teal-500, 20 184 166));
+    }
+
+    /* Sélection partielle (certains morceaux seulement) : trait blanc sur fond orange */
+    .history-check:indeterminate {
+      -webkit-appearance: none;
+      appearance: none;
+      border-radius: 3px;
+      border: 1px solid #f59e0b;
+      background: linear-gradient(#fff, #fff) center / 10px 2px no-repeat, #f59e0b;
+    }
+
+    .history-file-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 0 8px 4px;
+      border-bottom: 1px solid rgb(var(--n-800));
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .history-file-row:last-child {
+      border-bottom: none;
+    }
+
+    .history-file-row .track-name {
+      max-width: none;
+      min-width: 0;
+    }
+
+    .history-header {
+      padding: 14px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      background: rgb(var(--n-900));
+      user-select: none;
+      transition: background 0.2s ease;
+    }
+
+    .history-header:hover {
+      background: rgb(var(--n-800));
+    }
+
+    .history-main {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .history-main .album-info {
+      min-width: 0;
+    }
+
+    .history-main .album-title,
+    .history-main .album-meta {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .history-detail {
+      font-size: 12px;
+      color: rgb(var(--n-400));
+      padding: 8px 0 4px 0;
+    }
+
+    .history-detail code {
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      color: rgb(var(--n-200));
+      word-break: break-all;
+    }
+
+    /* --- ONGLETS (Téléchargements / Échecs) --- */
+    .dl-tabs {
+      display: flex;
+      gap: 6px;
+      padding: 4px;
+      margin-bottom: 20px;
+      background: rgb(var(--n-900));
+      border: 1px solid rgb(var(--n-700));
+      border-radius: 12px;
+    }
+
+    .dl-tab {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 9px 14px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      color: rgb(var(--n-400));
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    @media (max-width: 420px) {
+      .dl-tab { padding: 9px 6px; gap: 6px; font-size: 13px; }
+      .dl-tab > i { display: none; }
+    }
+
+    @media (hover: hover) {
+      .dl-tab:hover { color: rgb(var(--n-200)); }
+    }
+
+    .dl-tab[aria-selected="true"] {
+      background: rgb(var(--n-800));
+      color: rgb(var(--n-50, 248 250 252));
+    }
+
+    .dl-tab-count {
+      min-width: 20px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-align: center;
+      background: rgb(var(--red-500) / 0.18);
+      color: rgb(var(--red-400));
+    }
+
+    /* --- ÉCHECS --- */
+    .failure-card {
+      background: rgb(var(--n-900));
+      border: 1px solid rgb(var(--n-700));
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+
+    .failure-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .failure-title {
+      font-weight: 600;
+      font-size: 15px;
+      overflow-wrap: anywhere;
+    }
+
+    .failure-meta {
+      font-size: 12px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      color: rgb(var(--n-400));
+      margin-top: 4px;
+    }
+
+    .failure-quality {
+      font: inherit;
+      font-size: 12px;
+      padding: 1px 4px;
+      border-radius: 6px;
+      background: rgb(var(--n-950));
+      color: rgb(var(--acc-400)); /* couleur d'accentuation, ajustée pour rester lisible en thème clair comme en sombre */
+      font-weight: 600;
+      border: 1px solid rgb(var(--n-700));
+      cursor: pointer;
+    }
+
+    .failure-quality:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .failure-next {
+      font-size: 13px;
+      margin-top: 10px;
+      color: rgb(var(--n-200));
+    }
+
+    .failure-query {
+      width: 100%;
+      min-width: 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 14px;
+      background: rgb(var(--n-950));
+      color: rgb(var(--n-100, 241 245 249));
+      border: 1px solid rgb(var(--n-700));
+    }
+
+    .failure-query:focus {
+      outline: none;
+      border-color: rgb(var(--teal-500, 20 184 166));
+    }
+
+    .failure-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+  </style>
+
+  <!-- EN-TÊTE -->
+  <header class="max-w-5xl mx-auto p-4 flex items-center justify-between border-b border-slate-800/80 mb-6">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-teal-600/20 text-teal-400 flex items-center justify-center border border-teal-500/30">
+        <i class="fa-solid fa-download text-sm"></i>
+      </div>
+      <h1 class="text-lg font-bold text-white tracking-wide mb-0">Téléchargements</h1>
+    </div>
+  </header>
+
+  <!-- LISTES (remplies par le script ci-dessous) -->
+  <main class="max-w-5xl mx-auto px-4">
+    <div class="container">
+      <!-- Onglets -->
+      <div class="dl-tabs" role="tablist" aria-label="Sections de la page">
+        <button type="button" role="tab" id="tab-btn-downloads" aria-selected="true" aria-controls="tab-downloads" data-tab="downloads" class="dl-tab">
+          <i class="fa-solid fa-download"></i> Téléchargements
+        </button>
+        <button type="button" role="tab" id="tab-btn-failures" aria-selected="false" aria-controls="tab-failures" data-tab="failures" class="dl-tab">
+          <i class="fa-solid fa-triangle-exclamation"></i> Échecs <span class="dl-tab-count" id="failures-tab-count" style="display: none;"></span>
+        </button>
+      </div>
+
+      <div id="tab-downloads" role="tabpanel" aria-labelledby="tab-btn-downloads">
+      <!-- Téléchargements en cours : un téléchargement terminé quitte ce bloc pour l'historique -->
+      <h2 class="section-title"><i class="fa-solid fa-arrow-down"></i> Téléchargements <span class="section-count" id="active-count"></span> <span class="section-count" id="total-speed" style="text-transform: none;"></span></h2>
+      <div id="downloads-list">
+        <div class="empty-state">Chargement des téléchargements...</div>
+      </div>
+
+      <!-- Historique : tous les téléchargements terminés (fichier JSON côté serveur) -->
+      <h2 class="section-title" style="margin-top: 36px;"><i class="fa-solid fa-clock-rotate-left"></i> Historique <span class="section-count" id="history-count"></span></h2>
+      <div id="history-toolbar" class="history-toolbar" style="display: none;">
+        <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
+          <input type="checkbox" id="history-select-all" class="history-check" aria-label="Tout cocher / décocher">
+          <span>Tout cocher</span>
+        </label>
+        <span id="history-selected" class="text-xs text-slate-400"></span>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" id="history-playlist-selected" disabled
+                  title="Ajouter les lignes cochées à une playlist Plex"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+            <i class="fa-solid fa-folder-plus mr-1"></i> Playlist Plex
+          </button>
+          <button type="button" id="history-move-selected" disabled
+                  title="Changer de profil de bibliothèque : déplace les fichiers cochés vers un autre dossier / une autre bibliothèque Plex"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed hidden">
+            <i class="fa-solid fa-right-left mr-1"></i> Profil
+          </button>
+          <button type="button" id="history-remove-selected" disabled
+                  title="Enlever les lignes cochées de l'historique, sans supprimer les fichiers"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+            <i class="fa-solid fa-eraser mr-1"></i> Retirer de la liste
+          </button>
+          <button type="button" id="history-delete-selected" disabled
+                  title="Supprimer de la bibliothèque les fichiers des lignes cochées"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+            <i class="fa-solid fa-trash-can mr-1"></i> Supprimer
+          </button>
+        </div>
+      </div>
+      <div id="history-list">
+        <div class="empty-state">Chargement de l'historique...</div>
+      </div>
+      </div>
+
+      <!-- Échecs : recherches pour lesquelles aucune source n'a été trouvée (réessayées plus tard) -->
+      <div id="tab-failures" role="tabpanel" aria-labelledby="tab-btn-failures" hidden>
+        <p class="text-sm text-slate-400 mb-4" id="failures-intro">
+          Morceaux et albums pour lesquels aucune source n'a été trouvée sur Soulseek.
+        </p>
+        <div id="failures-toolbar" class="history-toolbar mb-4" style="display: none;">
+          <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
+            <input type="checkbox" id="failures-select-all" class="history-check" aria-label="Tout cocher / décocher">
+            <span>Tout cocher</span>
+          </label>
+          <span id="failures-selected" class="text-xs text-slate-400"></span>
+          <div class="flex flex-wrap items-center gap-2 ml-auto">
+            <span class="inline-flex items-center gap-1.5">
+              <button type="button" id="failures-retry-selected" disabled
+                      title="Relancer les demandes cochées, une par une : chacune a droit à ce nombre d'essais (le premier part tout de suite)"
+                      class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+                <i class="fa-solid fa-rotate-right mr-1"></i> Relancer pour
+              </button>
+              <select id="failures-attempts" data-action="f-attempts" aria-label="Nombre d'essais" class="failure-quality" style="padding:5px 6px"></select>
+              <span class="text-xs text-slate-400">essais</span>
+            </span>
+            <button type="button" id="failures-remove-selected" disabled
+                    title="Retirer les demandes cochées de la liste des échecs (plus aucun essai)"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+              <i class="fa-solid fa-trash-can mr-1"></i> Supprimer
+            </button>
+            <button type="button" id="failures-retry-all"
+                    title="Relancer tous les échecs, un par un"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+              <i class="fa-solid fa-rotate-right mr-1"></i> <span id="failures-retry-all-label">Tout relancer</span>
+            </button>
+          </div>
+        </div>
+        <div id="failures-list">
+          <div class="empty-state">Chargement...</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+<script>
+  /**
+   * Vue « Téléchargements » : affiche l'état envoyé par le serveur via Socket.IO
+   * (événements downloads_state et download_progress), un accordéon par album / titre, puis l'historique
+   * des téléchargements terminés (route /api/downloads/history, mis à jour par l'événement history_updated),
+   * puis l'onglet « Échecs » (route /api/failures, mis à jour par l'événement failures_updated).
+   */
+  (function () {
+    const { escapeHtml } = MusicUI;
+    const socket = window.socket; // connexion partagée, créée par download-toast.js
+
+    /** Accordéons ouverts : on s'en souvient d'un rafraîchissement à l'autre. */
+    const openAccordions = new Set();
+    /** Annulations en cours (même principe). */
+    const cancelingGroups = new Set();
+
+    const isDone = (status) => status === 'completed' || status === 'done';
+    const isFailed = (status) => status === 'failed' || status === 'error';
+
+    /** Identifiant utilisable dans un id HTML / un onclick. */
+    function getAlbumKey(album) {
+      const rawId = album.key || album.id || album.albumId || album.parentDir || album.title || album.filename || 'default';
+      return String(rawId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    }
+
+    // --- Pastille d'état d'un album (classes Tailwind écrites en entier pour rester repérables) ---
+    const BADGE_BASE = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border';
+    const STATUS_BADGES = {
+      processing: { classes: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: 'fa-gear fa-spin', text: 'Traitement Beets' },
+      completed: { classes: 'bg-green-500/20 text-green-400 border-green-500/30', icon: 'fa-check', text: 'Terminé' },
+      failed: { classes: 'bg-red-500/20 text-red-400 border-red-500/30', icon: 'fa-xmark', text: 'Échec' },
+      downloading: { classes: 'bg-blue-500/20 text-blue-400 border-blue-500/30', icon: 'fa-arrow-down fa-bounce', text: 'En cours' }
+    };
+
+    function getStatusBadge(status) {
+      const key = isDone(status) ? 'completed' : isFailed(status) ? 'failed' : (status === 'processing' ? 'processing' : 'downloading');
+      const { classes, icon, text } = STATUS_BADGES[key];
+      return `<span class="${BADGE_BASE} ${classes}"><i class="fa-solid ${icon}"></i> ${text}</span>`;
+    }
+
+    /** Titre affiché : « Artiste - Album » ou, à défaut, ce qu'on trouve. */
+    function formatDisplayTitle(album) {
+      const artist = album.artist || album.artistName;
+      const albumName = album.metaTitle || album.album || album.albumTitle;
+      const trackName = album.track || album.trackTitle;
+
+      if (artist && albumName) return `${artist} - ${albumName}`;
+      if (artist && trackName) return `${artist} - ${trackName}`;
+      if (artist) return `${artist} - Morceau inconnu`;
+      return album.title || album.parentDir || album.filename || album.folder || 'Téléchargement sans titre';
+    }
+
+    function trackRowHtml(track) {
+      const [cssClass, text] = isDone(track.status) ? ['status-completed', 'Terminé']
+        : isFailed(track.status) ? ['status-failed', 'Échec']
+        : ['status-downloading', 'En cours'];
+
+      return `
+        <div class="track-row">
+          <span class="track-name">🎵 ${escapeHtml(track.filename || track.name || track.title || 'Morceau')}</span>
+          <span class="status-badge ${cssClass}">${text}</span>
+        </div>`;
+    }
+
+    /** Croix à côté de « En cours » : arrête le téléchargement. */
+    function cancelButtonHtml(album) {
+      if (!album.canCancel) return '';
+      const busy = cancelingGroups.has(String(album.id));
+      return `<button type="button" title="Arrêter le téléchargement" aria-label="Arrêter le téléchargement" ${busy ? 'disabled' : ''}
+                data-group-id="${escapeHtml(String(album.id))}"
+                onclick="event.stopPropagation(); cancelDownload(this)"
+                class="w-8 h-8 flex items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''}">
+                <i class="fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-xmark'} text-xs"></i>
+              </button>`;
+    }
+
+    /** Vitesse lisible : octets par seconde -> « 2,3 Mo/s » ou « 850 Ko/s ». */
+    function formatSpeed(bytesPerSecond) {
+      const mb = bytesPerSecond / (1024 * 1024);
+      if (mb >= 1) return `${mb.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo/s`;
+      return `${Math.max(1, Math.round(bytesPerSecond / 1024))} Ko/s`;
+    }
+
+    function albumHtml(album) {
+      const albumKey = getAlbumKey(album);
+      const isOpen = openAccordions.has(albumKey);
+      const tracks = album.tracks || (album.filename || album.title ? [album] : []);
+
+      const totalTracks = tracks.length || album.totalTracks || 1;
+      const completedTracks = tracks.length > 0
+        ? tracks.filter((t) => isDone(t.status)).length
+        : (album.completedTracks || 0);
+
+      const progressPercent = isDone(album.status)
+        ? 100
+        : Math.round(album.progress || album.progressPercent || (completedTracks / totalTracks) * 100);
+
+      return `
+        <div class="album-accordion">
+          <div class="accordion-header" onclick="toggleAccordion('${albumKey}')">
+            <div class="album-info">
+              <div class="album-title">${escapeHtml(formatDisplayTitle(album))}</div>
+              <div class="album-meta">${completedTracks} / ${totalTracks} ${totalTracks > 1 ? 'morceaux' : 'morceau'} (${progressPercent}%)${album.speed > 0 && !isDone(album.status) ? ` · ${formatSpeed(album.speed)}` : ''}</div>
+            </div>
+            <div class="flex items-center gap-3">
+              ${getStatusBadge(album.status)}
+              ${playlistButtonHtml(album)}
+              ${cancelButtonHtml(album)}
+              <span class="accordion-toggle-icon" id="icon-${albumKey}">${isOpen ? '▲' : '▼'}</span>
+            </div>
+          </div>
+          <div class="accordion-content ${isOpen ? 'open' : ''}" id="acc-${albumKey}">
+            ${tracks.length > 0 ? tracks.map(trackRowHtml).join('') : '<div class="text-xs text-slate-500 py-2">Aucun morceau répertorié</div>'}
+          </div>
+        </div>`;
+    }
+
+    function renderDownloadsPage(albums) {
+      const listEl = document.getElementById('downloads-list');
+      if (!listEl) return; // on a quitté la vue
+
+      const countEl = document.getElementById('active-count');
+      if (countEl) countEl.textContent = albums.length ? `(${albums.length})` : '';
+
+      // Vitesse totale : somme des vitesses de tous les téléchargements en cours
+      const totalSpeed = albums.reduce((sum, a) => sum + (isDone(a.status) ? 0 : (Number(a.speed) || 0)), 0);
+      const speedEl = document.getElementById('total-speed');
+      if (speedEl) speedEl.textContent = totalSpeed > 0 ? `· ${formatSpeed(totalSpeed)} au total` : '';
+      listEl.innerHTML = albums.length === 0
+        ? '<div class="empty-state">Aucun téléchargement en cours.</div>'
+        : albums.map(albumHtml).join('');
+    }
+
+    /** Ouvre / ferme un accordéon (appelé par le onclick du HTML généré, donc global). */
+    window.toggleAccordion = function (albumId) {
+      const id = String(albumId);
+      const isOpen = !openAccordions.has(id);
+
+      if (isOpen) openAccordions.add(id); else openAccordions.delete(id);
+      document.getElementById(`acc-${id}`)?.classList.toggle('open', isOpen);
+      const icon = document.getElementById(`icon-${id}`);
+      if (icon) icon.textContent = isOpen ? '▲' : '▼';
+    };
+
+    /** Popup de confirmation « Oui / Annuler » : renvoie une promesse (true si « Oui »). */
+    function confirmDialog(title, detail, icon = 'fa-trash-can') {
+      return new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.className = 'fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60';
+        overlay.innerHTML = `
+          <div role="dialog" aria-modal="true" aria-labelledby="confirm-title"
+               class="w-full max-w-sm rounded-2xl border border-slate-700/60 bg-slate-900 p-5 shadow-2xl">
+            <div class="flex items-start gap-3">
+              <div class="w-9 h-9 shrink-0 rounded-lg bg-red-500/15 text-red-400 border border-red-500/30 flex items-center justify-center">
+                <i class="fa-solid ${icon} text-sm"></i>
+              </div>
+              <div>
+                <h2 id="confirm-title" class="text-base font-semibold text-white mb-1">${escapeHtml(title)}</h2>
+                <p class="text-sm text-slate-400 mb-0">${escapeHtml(detail)}</p>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 mt-5">
+              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
+              <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 text-snow [@media(hover:hover)]:hover:bg-red-500 transition active:scale-95">Oui</button>
+            </div>
+          </div>`;
+
+        const close = (answer) => {
+          document.removeEventListener('keydown', onKey, true);
+          overlay.remove();
+          resolve(answer);
+        };
+        const onKey = (event) => {
+          if (event.key === 'Escape') { event.preventDefault(); close(false); }
+        };
+        overlay.addEventListener('click', (event) => {
+          if (event.target === overlay) return close(false); // clic à côté de la boîte = annuler
+          const answer = event.target.closest('[data-answer]')?.dataset.answer;
+          if (answer) close(answer === 'yes');
+        });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(overlay);
+        overlay.querySelector('[data-answer="no"]').focus(); // le choix par défaut est « Annuler »
+      });
+    }
+
+    // ---- Playlist Plex -------------------------------------------------------
+
+    const PLAYLIST_BTN_CLASS = 'w-8 h-8 flex items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95';
+    let playlistBusy = false; // une demande à Plex est en cours
+    let lastPlaylistChoice = ''; // dernière playlist choisie (id) ou '' = nouvelle
+
+    /** Bouton « Ajouter à une playlist Plex » d'un téléchargement terminé (liste en cours). */
+    function playlistButtonHtml(album) {
+      if (!album.canDelete) return ''; // terminé et fichiers rangés connus
+      return `<button type="button" title="Ajouter à une playlist Plex" aria-label="Ajouter à une playlist Plex"
+                data-group-id="${escapeHtml(String(album.id))}" data-label="${escapeHtml(formatDisplayTitle(album))}"
+                onclick="event.stopPropagation(); addGroupToPlaylist(this)"
+                class="${PLAYLIST_BTN_CLASS}"><i class="fa-solid fa-folder-plus text-xs"></i></button>`;
+    }
+
+    /**
+     * Popup « Ajouter à une playlist » : liste des playlists Plex + « Nouvelle playlist » avec saisie du nom.
+     * Renvoie { playlistId } ou { title }, ou null si annulé.
+     */
+    function playlistDialog(label) {
+      return new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.className = 'fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60';
+        overlay.innerHTML = `
+          <div role="dialog" aria-modal="true" aria-labelledby="pl-title"
+               class="w-full max-w-sm rounded-2xl border border-slate-700/60 bg-slate-900 p-5 shadow-2xl">
+            <div class="flex items-start gap-3">
+              <div class="w-9 h-9 shrink-0 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center justify-center">
+                <i class="fa-solid fa-folder-plus text-sm"></i>
+              </div>
+              <div class="min-w-0">
+                <h2 id="pl-title" class="text-base font-semibold text-white mb-1">Ajouter à une playlist Plex</h2>
+                <p class="text-sm text-slate-400 mb-0 break-words">${escapeHtml(label)}</p>
+              </div>
+            </div>
+            <div id="pl-body" class="mt-4 text-sm text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Chargement des playlists…</div>
+            <div class="flex justify-end gap-2 mt-5">
+              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
+              <button type="button" data-answer="yes" disabled class="px-4 py-2 rounded-xl text-sm font-semibold bg-amber-600 text-snow [@media(hover:hover)]:hover:bg-amber-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">Ajouter</button>
+            </div>
+          </div>`;
+
+        const body = overlay.querySelector('#pl-body');
+        const okBtn = overlay.querySelector('[data-answer="yes"]');
+        let closed = false;
+
+        const close = (answer) => {
+          closed = true;
+          document.removeEventListener('keydown', onKey, true);
+          overlay.remove();
+          resolve(answer);
+        };
+        const currentAnswer = () => {
+          const select = overlay.querySelector('#pl-select');
+          if (!select) return null;
+          if (select.value) return { playlistId: select.value };
+          const title = overlay.querySelector('#pl-name').value.trim().replace(/\s+/g, ' ');
+          return title ? { title } : null;
+        };
+        const refresh = () => {
+          const select = overlay.querySelector('#pl-select');
+          if (!select) return;
+          overlay.querySelector('#pl-new').style.display = select.value ? 'none' : 'block';
+          okBtn.disabled = !currentAnswer();
+        };
+        const submit = () => {
+          const answer = currentAnswer();
+          if (answer) { lastPlaylistChoice = answer.playlistId || ''; close(answer); }
+        };
+        const onKey = (event) => {
+          if (event.key === 'Escape') { event.preventDefault(); close(null); }
+          else if (event.key === 'Enter' && event.target.id === 'pl-name') { event.preventDefault(); submit(); }
+        };
+
+        overlay.addEventListener('click', (event) => {
+          if (event.target === overlay) return close(null);
+          const answer = event.target.closest('[data-answer]')?.dataset.answer;
+          if (answer === 'no') close(null);
+          else if (answer === 'yes') submit();
+        });
+        overlay.addEventListener('input', refresh);
+        overlay.addEventListener('change', refresh);
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(overlay);
+
+        fetch('/api/plex/playlists')
+          .then(async (res) => ({ res, data: await res.json().catch(() => ({})) }))
+          .then(({ res, data }) => {
+            if (closed) return;
+            if (!res.ok || data.error) throw new Error(data.error || 'Plex injoignable');
+            if (data.configured === false) throw new Error('Plex n\'est pas configuré (PLEX_URL / PLEX_TOKEN)');
+            const playlists = data.playlists || [];
+            const preset = playlists.some((p) => p.id === lastPlaylistChoice) ? lastPlaylistChoice : (playlists.length ? playlists[0].id : '');
+            body.innerHTML = `
+              <label for="pl-select" class="block text-xs font-semibold text-slate-300 mb-1">Playlist</label>
+              <select id="pl-select" class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
+                ${playlists.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === preset ? 'selected' : ''}>${escapeHtml(p.title)} (${p.count})</option>`).join('')}
+                <option value="" ${preset === '' ? 'selected' : ''}>➕ Nouvelle playlist…</option>
+              </select>
+              <div id="pl-new" class="mt-3">
+                <label for="pl-name" class="block text-xs font-semibold text-slate-300 mb-1">Nom de la nouvelle playlist</label>
+                <input id="pl-name" type="text" maxlength="150" autocomplete="off" placeholder="Ex. : Soirée du samedi"
+                       class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
+              </div>
+              ${data.skippedSmart ? `<p class="text-xs text-amber-400 mt-3 mb-0">${plural(data.skippedSmart, 'playlist intelligente masquée', 'playlists intelligentes masquées')} : Plex ne permet pas d'y ajouter des morceaux à la main.</p>` : ''}
+              ${playlists.length === 0 && !data.skippedSmart ? '<p class="text-xs text-slate-500 mt-3 mb-0">Plex n\'a renvoyé aucune playlist musicale pour ce compte (le jeton PLEX_TOKEN est celui d\'un autre utilisateur ?).</p>' : ''}
+              <p class="text-xs text-slate-500 mt-3 mb-0">Les morceaux déjà présents dans la playlist ne sont pas ajoutés une seconde fois.</p>`;
+            refresh();
+            (preset === '' ? overlay.querySelector('#pl-name') : overlay.querySelector('#pl-select')).focus();
+          })
+          .catch((err) => {
+            if (closed) return;
+            window.showToast?.(err.message, 'error');
+            close(null);
+          });
+      });
+    }
+
+    /** Envoie l'ajout à Plex et affiche le résultat (nouvelle playlist, doublons ignorés, introuvables). */
+    async function addToPlaylist(payload, label) {
+      if (playlistBusy) return;
+      playlistBusy = true;
+      try {
+        const choice = await playlistDialog(label);
+        if (!choice) return;
+        window.showToast?.('Ajout à la playlist en cours…', 'success');
+        const res = await fetch('/api/plex/playlist/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, ...choice })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Ajout à la playlist impossible');
+
+        const name = `« ${data.playlist?.title || ''} »`;
+        const extras = [];
+        if (data.duplicates) extras.push(`${data.duplicates} déjà présent${data.duplicates > 1 ? 's' : ''}`);
+        if (data.notFound) extras.push(`${data.notFound} introuvable${data.notFound > 1 ? 's' : ''} dans Plex`);
+        const suffix = extras.length ? ` (${extras.join(', ')})` : '';
+        if (data.added > 0) {
+          window.showToast?.(`${data.added} morceau${data.added > 1 ? 'x' : ''} ajouté${data.added > 1 ? 's' : ''} à ${name}${data.playlist?.created ? ' (playlist créée)' : ''}${suffix}`, 'success');
+        } else if (data.notFound > 0 && !data.duplicates) {
+          window.showToast?.(`Aucun morceau trouvé dans Plex : le scan de la bibliothèque est peut-être en cours, réessaie dans un instant`, 'error');
+        } else {
+          window.showToast?.(`Rien à ajouter à ${name}${suffix}`, 'success');
+        }
+      } catch (err) {
+        window.showToast?.(err.message, 'error');
+      } finally {
+        playlistBusy = false;
+      }
+    }
+
+    window.addGroupToPlaylist = function (button) {
+      return addToPlaylist({ groupId: button.dataset.groupId }, button.dataset.label || 'Téléchargement');
+    };
+
+    /** Clic sur la croix (appelé par le onclick du HTML généré, donc global). */
+    window.cancelDownload = async function (button) {
+      const id = button.dataset.groupId;
+      if (cancelingGroups.has(id)) return;
+      if (!(await confirmDialog('Êtes-vous sûr de vouloir arrêter ce téléchargement ?', 'Le téléchargement sera annulé et les fichiers déjà reçus seront supprimés.', 'fa-xmark'))) return;
+
+      cancelingGroups.add(id);
+      button.disabled = true;
+      button.classList.add('opacity-50', 'cursor-wait');
+      try {
+        const res = await fetch('/api/downloads/cancel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Annulation impossible');
+        window.showToast?.('Téléchargement annulé', 'success');
+      } catch (err) {
+        window.showToast?.(err.message, 'error');
+      } finally {
+        cancelingGroups.delete(id);
+        socket?.emit('get-downloads'); // la liste se met à jour (le téléchargement disparaît si l'annulation a réussi)
+      }
+    };
+
+
+    // =========================================================================
+    // HISTORIQUE : téléchargements terminés (fichier JSON côté serveur)
+    // =========================================================================
+
+    let historyItems = [];
+    /**
+     * Sélection (conservée d'un rafraîchissement à l'autre) :
+     *  - selFiles : morceaux cochés, clé « id de la ligne + fichier » (lignes dont on connaît les fichiers) ;
+     *  - selWhole : lignes cochées en entier quand on ne connaît pas leurs fichiers (retrait de l'historique seulement).
+     * Une case d'album est « tout », « une partie » (orange) ou « rien » d'après ses morceaux.
+     */
+    const selFiles = new Set();
+    const selWhole = new Set();
+    const fileKey = (id, file) => `${id}\n${file}`;
+    const itemFiles = (item) => (Array.isArray(item.libraryFiles) ? item.libraryFiles : []);
+    const baseName = (file) => String(file).split(/[\\/]/).pop();
+
+    function entryCount(item) {
+      const files = itemFiles(item);
+      return files.length
+        ? { sel: files.filter((f) => selFiles.has(fileKey(item.id, f))).length, total: files.length }
+        : { sel: selWhole.has(item.id) ? 1 : 0, total: 1 };
+    }
+
+    const stateOf = (sel, total) => (sel === 0 ? 'none' : sel === total ? 'all' : 'some');
+    const entryState = (item) => { const c = entryCount(item); return stateOf(c.sel, c.total); };
+
+    /** Coche / décoche tous les morceaux d'une ligne. */
+    function setEntry(item, on) {
+      const files = itemFiles(item);
+      if (files.length) files.forEach((f) => (on ? selFiles.add(fileKey(item.id, f)) : selFiles.delete(fileKey(item.id, f))));
+      else if (on) selWhole.add(item.id); else selWhole.delete(item.id);
+    }
+
+    /** État de la case générale d'après tous les morceaux de toutes les lignes. */
+    function globalState() {
+      let sel = 0;
+      let total = 0;
+      for (const item of historyItems) { const c = entryCount(item); sel += c.sel; total += c.total; }
+      return stateOf(sel, total);
+    }
+
+    /** Sélection au format attendu par le serveur : [{ id, files? }] (files absent = ligne entière). */
+    function selectionItems(onlyWithFiles = false) {
+      const out = [];
+      for (const item of historyItems) {
+        const files = itemFiles(item);
+        if (files.length) {
+          const picked = files.filter((f) => selFiles.has(fileKey(item.id, f)));
+          if (picked.length) out.push(picked.length === files.length ? { id: item.id } : { id: item.id, files: picked });
+        } else if (!onlyWithFiles && selWhole.has(item.id)) {
+          out.push({ id: item.id });
+        }
+      }
+      return out;
+    }
+
+    const selectedCount = () => historyItems.reduce((n, item) => n + entryCount(item).sel, 0);
+    /** Lignes dont une suppression est en cours. */
+    const busyIds = new Set();
+    let historyBusy = false; // une action (suppression, retrait) est en cours
+
+    const historyKey = (item) => `h_${String(item.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+    function formatDateTime(iso) {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function historyTitle(item) {
+      return item.artist ? `${item.artist} - ${item.title}` : item.title;
+    }
+
+    function historyRowHtml(item) {
+      const key = historyKey(item);
+      const isOpen = openAccordions.has(key);
+      const busy = busyIds.has(item.id);
+      const count = item.trackCount || (item.tracks || []).length || 1;
+      const when = formatDateTime(item.completedAt);
+      const profileNames = profilesCount() > 1 && item.profiles?.length ? `Profil : ${item.profiles.map((p) => p.name).join(' + ')}` : '';
+      const metaParts = [when, `${count} ${count > 1 ? 'morceaux' : 'morceau'}`, profileNames].filter(Boolean);
+      const trashLabel = item.canDelete ? 'Supprimer de la bibliothèque' : 'Suppression impossible : emplacement des fichiers inconnu';
+      const importBadge = item.imported
+        ? ''
+        : '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-amber-500/20 text-amber-400 border-amber-500/30" title="Le rangement dans la bibliothèque n\'a pas abouti"><i class="fa-solid fa-triangle-exclamation"></i> Non rangé</span>';
+
+      // Fichiers rangés connus : une case par morceau (nom tel qu'il est dans la bibliothèque) ; sinon simple liste
+      const files = itemFiles(item);
+      const tracks = files.length
+        ? files.map((file, i) => `
+          <label class="history-file-row">
+            <input type="checkbox" class="history-check" data-action="select-file" data-id="${escapeHtml(item.id)}" data-i="${i}"
+                   aria-label="Sélectionner ${escapeHtml(baseName(file))}" ${selFiles.has(fileKey(item.id, file)) ? 'checked' : ''}>
+            <span class="track-name">🎵 ${escapeHtml(baseName(file))}</span>
+          </label>`).join('')
+        : (item.tracks || []).map((name) => `
+          <div class="track-row"><span class="track-name">🎵 ${escapeHtml(name)}</span></div>`).join('');
+
+      return `
+        <div class="album-accordion" data-history-id="${escapeHtml(item.id)}">
+          <div class="history-header" data-action="toggle" data-key="${key}">
+            <div class="history-main">
+              <input type="checkbox" class="history-check" data-action="select" data-id="${escapeHtml(item.id)}"
+                     aria-label="Sélectionner ${escapeHtml(historyTitle(item))}" ${entryState(item) === 'all' ? 'checked' : ''}>
+              <div class="album-info">
+                <div class="album-title">${escapeHtml(historyTitle(item))}</div>
+                <div class="album-meta">${escapeHtml(metaParts.join(' · '))}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+              ${importBadge}
+              <button type="button" data-action="playlist" data-id="${escapeHtml(item.id)}" ${busy || !item.canDelete ? 'disabled' : ''}
+                      title="${item.canDelete ? 'Ajouter à une playlist Plex' : 'Impossible : emplacement des fichiers inconnu'}" aria-label="Ajouter à une playlist Plex"
+                      class="${PLAYLIST_BTN_CLASS} ${busy ? 'opacity-50 cursor-wait' : ''} ${item.canDelete ? '' : 'opacity-40 cursor-not-allowed'}">
+                <i class="fa-solid fa-folder-plus text-xs"></i>
+              </button>
+              ${profilesCount() > 1 ? `<button type="button" data-action="move" data-id="${escapeHtml(item.id)}" ${busy || !item.canDelete ? 'disabled' : ''}
+                      title="${item.canDelete ? 'Changer de profil de bibliothèque (déplace les fichiers)' : 'Impossible : emplacement des fichiers inconnu'}" aria-label="Changer de profil de bibliothèque"
+                      class="w-8 h-8 flex items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''} ${item.canDelete ? '' : 'opacity-40 cursor-not-allowed'}">
+                <i class="fa-solid fa-right-left text-xs"></i>
+              </button>` : ''}
+              <button type="button" data-action="remove" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
+                      title="Retirer de l'historique (les fichiers restent dans la bibliothèque)" aria-label="Retirer de l'historique"
+                      class="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-700/60 bg-slate-800 text-slate-300 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''}">
+                <i class="fa-solid fa-eraser text-xs"></i>
+              </button>
+              <button type="button" data-action="delete" data-id="${escapeHtml(item.id)}" ${busy || !item.canDelete ? 'disabled' : ''}
+                      title="${trashLabel}" aria-label="${trashLabel}"
+                      class="w-8 h-8 flex items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''} ${item.canDelete ? '' : 'opacity-40 cursor-not-allowed'}">
+                <i class="fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-trash-can'} text-xs"></i>
+              </button>
+              <span class="accordion-toggle-icon" id="icon-${key}">${isOpen ? '▲' : '▼'}</span>
+            </div>
+          </div>
+          <div class="accordion-content ${isOpen ? 'open' : ''}" id="acc-${key}">
+            <div class="history-detail">
+              <div>Téléchargé le <code>${escapeHtml(formatDateTime(item.completedAt) || '—')}</code>${item.username ? ` · source <code>${escapeHtml(item.username)}</code>` : ''}</div>
+              <div>Rangé dans : ${item.destination ? `<code>${escapeHtml(item.destination)}</code>` : '<em>inconnu</em>'}</div>
+            </div>
+            ${tracks}
+          </div>
+        </div>`;
+    }
+
+    /** Met à jour toutes les cases (album, morceaux, case générale) et la barre d'outils d'après la sélection. */
+    function syncSelectionUi() {
+      const listEl = document.getElementById('history-list');
+      if (listEl) {
+        for (const item of historyItems) {
+          const row = listEl.querySelector(`[data-history-id="${CSS.escape(item.id)}"]`);
+          if (!row) continue;
+          const state = entryState(item);
+          const box = row.querySelector('[data-action="select"]');
+          if (box) { box.checked = state === 'all'; box.indeterminate = state === 'some'; }
+          itemFiles(item).forEach((file, i) => {
+            const fileBox = row.querySelector(`[data-action="select-file"][data-i="${i}"]`);
+            if (fileBox) fileBox.checked = selFiles.has(fileKey(item.id, file));
+          });
+        }
+      }
+      updateHistoryToolbar();
+    }
+
+    function updateHistoryToolbar() {
+      const toolbar = document.getElementById('history-toolbar');
+      if (!toolbar) return;
+      toolbar.style.display = historyItems.length ? 'flex' : 'none';
+
+      const all = document.getElementById('history-select-all');
+      const state = globalState();
+      all.checked = historyItems.length > 0 && state === 'all';
+      all.indeterminate = state === 'some';
+      all.disabled = historyBusy;
+
+      const selected = selectedCount();
+      document.getElementById('history-selected').textContent = selected ? `${selected} ${selected > 1 ? 'sélectionnés' : 'sélectionné'}` : '';
+      document.getElementById('history-remove-selected').disabled = historyBusy || selected === 0;
+      document.getElementById('history-playlist-selected').disabled = historyBusy || selectionItems(true).length === 0;
+      document.getElementById('history-move-selected').disabled = historyBusy || selectionItems(true).length === 0;
+      document.getElementById('history-delete-selected').disabled = historyBusy || selectionItems(true).length === 0;
+      const countEl = document.getElementById('history-count');
+      if (countEl) countEl.textContent = historyItems.length ? `(${historyItems.length})` : '';
+    }
+
+    function renderHistory() {
+      const listEl = document.getElementById('history-list');
+      if (!listEl) return; // on a quitté la vue
+      // Sélection d'éléments disparus entre-temps (ligne retirée, fichier supprimé) : on l'oublie
+      const alive = new Set(historyItems.flatMap((i) => itemFiles(i).map((f) => fileKey(i.id, f))));
+      for (const key of Array.from(selFiles)) if (!alive.has(key)) selFiles.delete(key);
+      for (const id of Array.from(selWhole)) if (!historyItems.some((i) => i.id === id && itemFiles(i).length === 0)) selWhole.delete(id);
+      listEl.innerHTML = historyItems.length === 0
+        ? '<div class="empty-state">Aucun téléchargement terminé pour le moment.</div>'
+        : historyItems.map(historyRowHtml).join('');
+      syncSelectionUi();
+    }
+
+    async function loadHistory() {
+      try {
+        const res = await fetch('/api/downloads/history');
+        if (!res.ok) throw new Error('Historique indisponible');
+        const data = await res.json();
+        historyItems = Array.isArray(data.items) ? data.items : [];
+        renderHistory();
+      } catch (err) {
+        const listEl = document.getElementById('history-list');
+        if (listEl) listEl.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    /** Appelle une route de l'historique pour une liste de lignes. */
+    async function historyRequest(url, items) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Action impossible');
+      return data;
+    }
+
+    const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+    /** Nombre de morceaux visés par une sélection [{ id, files? }]. */
+    function selectionFileCount(items) {
+      return items.reduce((n, it) => n + (it.files ? it.files.length : (itemFiles(historyItems.find((i) => i.id === it.id) || {}).length || 1)), 0);
+    }
+
+    /** Poubelle (une ligne ou la sélection) : supprime les fichiers de la bibliothèque ; une ligne cochée en partie garde ses autres morceaux. */
+    // ---------- Profils de bibliothèque (Réglages > Bibliothèque) ----------
+    let libProfiles = { active: '', profiles: [] };
+    const profilesCount = () => libProfiles.profiles.length;
+
+    async function loadProfiles() {
+      try {
+        const res = await fetch('/api/library-profiles');
+        if (res.ok) libProfiles = await res.json();
+      } catch (err) { /* sans profils supplémentaires, rien n'est affiché */ }
+      const moveBtn = document.getElementById('history-move-selected');
+      if (moveBtn) moveBtn.classList.toggle('hidden', profilesCount() < 2);
+    }
+
+    /** Popup « Changer de profil » : liste des profils (hors ceux qui contiennent déjà tout). Renvoie l'id choisi ou null. */
+    function profileDialog(label, currentIds) {
+      return new Promise((resolve) => {
+        const choices = libProfiles.profiles;
+        const preset = (choices.find((p) => !currentIds.includes(p.id)) || choices[0] || {}).id || '';
+        const overlay = document.createElement('div');
+        overlay.className = 'fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60';
+        overlay.innerHTML = `
+          <div role="dialog" aria-modal="true" aria-labelledby="pf-title" class="w-full max-w-sm rounded-2xl border border-slate-700/60 bg-slate-900 p-5 shadow-2xl">
+            <h2 id="pf-title" class="text-base font-semibold text-white mb-1"><i class="fa-solid fa-right-left text-teal-400 mr-2"></i>Changer de profil</h2>
+            <p class="text-sm text-slate-400 mb-3 break-words">${escapeHtml(label)}</p>
+            <div class="space-y-2">${choices.map((p) => `
+              <label class="flex items-start gap-2 rounded-lg border border-slate-700/60 bg-slate-800/50 px-3 py-2 cursor-pointer">
+                <input type="radio" name="pf" value="${escapeHtml(p.id)}" class="mt-1 accent-teal-500" ${p.id === preset ? 'checked' : ''}>
+                <span class="min-w-0 text-sm text-slate-200 break-words">${escapeHtml(p.name)}${currentIds.includes(p.id) ? ' <span class="text-xs text-slate-500">(actuel)</span>' : ''}
+                  <span class="block text-xs text-slate-500 font-mono break-all">${escapeHtml(p.musicDir)}</span></span>
+              </label>`).join('')}</div>
+            <p class="text-xs text-slate-500 mt-3 mb-0">Les fichiers sont déplacés dans le dossier du profil choisi (même sous-dossier Artiste/Album), puis Plex rescanne les deux bibliothèques. Un fichier déjà présent à l'arrivée n'est jamais écrasé.</p>
+            <div class="flex justify-end gap-2 mt-5">
+              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
+              <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95">Déplacer</button>
+            </div>
+          </div>`;
+        const close = (answer) => { document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(answer); };
+        const onKey = (event) => { if (event.key === 'Escape') { event.preventDefault(); close(null); } };
+        overlay.addEventListener('click', (event) => {
+          if (event.target === overlay) return close(null);
+          const answer = event.target.closest('[data-answer]')?.dataset.answer;
+          if (answer === 'no') close(null);
+          else if (answer === 'yes') close(overlay.querySelector('input[name="pf"]:checked')?.value || null);
+        });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(overlay);
+      });
+    }
+
+    /** Déplace les fichiers d'une ligne ou de la sélection vers un autre profil de bibliothèque. */
+    async function moveHistoryItems(items) {
+      if (historyBusy || items.length === 0) return;
+      const current = new Set();
+      for (const it of items) (historyItems.find((i) => i.id === it.id)?.profiles || []).forEach((p) => current.add(p.id));
+      const first = historyItems.find((i) => i.id === items[0].id);
+      const label = items.length === 1 && first && !items[0].files
+        ? historyTitle(first)
+        : plural(selectionFileCount(items), 'morceau sélectionné', 'morceaux sélectionnés');
+      const profileId = await profileDialog(label, [...current]);
+      if (!profileId) return;
+      const target = libProfiles.profiles.find((p) => p.id === profileId);
+
+      const ids = items.map((it) => it.id);
+      historyBusy = true;
+      ids.forEach((id) => busyIds.add(id));
+      renderHistory();
+      window.showToast?.(`Déplacement vers « ${target?.name || ''} » en cours…`, 'success');
+      try {
+        const res = await fetch('/api/downloads/history/move', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items, profileId })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Déplacement impossible');
+        if (data.moved > 0) window.showToast?.(`${plural(data.moved, 'fichier déplacé', 'fichiers déplacés')} vers « ${target?.name || ''} »`, 'success');
+        if (data.skipped?.length) {
+          const s = data.skipped[0];
+          window.showToast?.(`${plural(data.skipped.length, 'fichier non déplacé', 'fichiers non déplacés')}${s.file ? ' : ' + baseName(s.file) : ''} (${s.reason})`, data.moved > 0 ? 'success' : 'error');
+        }
+      } catch (err) {
+        window.showToast?.(err.message, 'error');
+      } finally {
+        historyBusy = false;
+        ids.forEach((id) => busyIds.delete(id));
+        await loadHistory();
+      }
+    }
+
+    async function deleteHistoryItems(items) {
+      if (historyBusy || items.length === 0) return;
+      const partial = items.some((it) => it.files);
+      const question = partial
+        ? `Êtes-vous sûr de vouloir supprimer ${plural(selectionFileCount(items), 'morceau sélectionné', 'morceaux sélectionnés')} ?`
+        : items.length > 1
+          ? `Êtes-vous sûr de vouloir supprimer ces ${items.length} téléchargements ?`
+          : 'Êtes-vous sûr de vouloir supprimer ce téléchargement ?';
+      if (!(await confirmDialog(question, 'Les fichiers seront supprimés définitivement de la bibliothèque.'))) return;
+
+      const ids = items.map((it) => it.id);
+      historyBusy = true;
+      ids.forEach((id) => busyIds.add(id));
+      renderHistory();
+      try {
+        const data = await historyRequest('/api/downloads/history/delete', items);
+        if (data.partial > 0) {
+          window.showToast?.(`${plural(data.filesDeleted, 'fichier supprimé', 'fichiers supprimés')} de la bibliothèque`, 'success');
+        } else if (data.removed > 0) {
+          window.showToast?.(`${plural(data.removed, 'téléchargement supprimé', 'téléchargements supprimés')} (${plural(data.filesDeleted, 'fichier', 'fichiers')})`, 'success');
+        }
+        if (data.kept?.length) {
+          const first = data.kept[0];
+          window.showToast?.(`${plural(data.kept.length, 'élément non supprimé', 'éléments non supprimés')} : ${first.title} (${first.reason})`, 'error');
+        }
+      } catch (err) {
+        window.showToast?.(err.message, 'error');
+      } finally {
+        historyBusy = false;
+        ids.forEach((id) => busyIds.delete(id));
+        await loadHistory();
+      }
+    }
+
+    /** Gomme (une ligne ou la sélection) : retire de la liste, sans toucher aux fichiers. */
+    async function removeHistoryItems(items) {
+      if (historyBusy || items.length === 0) return;
+      historyBusy = true;
+      updateHistoryToolbar();
+      try {
+        const data = await historyRequest('/api/downloads/history/remove', items);
+        window.showToast?.(items.some((it) => it.files)
+          ? 'Sélection retirée de l\'historique'
+          : `${plural(data.removed, 'ligne retirée', 'lignes retirées')} de l'historique`, 'success');
+      } catch (err) {
+        window.showToast?.(err.message, 'error');
+      } finally {
+        historyBusy = false;
+        await loadHistory();
+      }
+    }
+
+    function setupHistory() {
+      const listEl = document.getElementById('history-list');
+      if (!listEl) return;
+
+      listEl.addEventListener('click', (event) => {
+        const target = event.target.closest('[data-action]');
+        if (!target) return;
+        const { action, id, key } = target.dataset;
+
+        if (action === 'select') { // case d'album : ne déplie pas la ligne ; orange ou cochée → tout décocher, sinon tout cocher
+          event.stopPropagation();
+          const item = historyItems.find((i) => i.id === id);
+          if (item) setEntry(item, entryState(item) === 'none');
+          syncSelectionUi();
+        } else if (action === 'select-file') { // case d'un morceau
+          event.stopPropagation();
+          const item = historyItems.find((i) => i.id === id);
+          const file = item && itemFiles(item)[Number(target.dataset.i)];
+          if (file !== undefined) { if (target.checked) selFiles.add(fileKey(id, file)); else selFiles.delete(fileKey(id, file)); }
+          syncSelectionUi();
+        } else if (action === 'remove') {
+          event.stopPropagation();
+          removeHistoryItems([{ id }]);
+        } else if (action === 'playlist') {
+          event.stopPropagation();
+          const item = historyItems.find((i) => i.id === id);
+          if (item?.canDelete) addToPlaylist({ historyItems: [{ id }] }, historyTitle(item));
+        } else if (action === 'move') {
+          event.stopPropagation();
+          const item = historyItems.find((i) => i.id === id);
+          if (item?.canDelete) moveHistoryItems([{ id }]);
+        } else if (action === 'delete') {
+          event.stopPropagation();
+          deleteHistoryItems([{ id }]);
+        } else if (action === 'toggle') {
+          window.toggleAccordion(key);
+        }
+      });
+
+      document.getElementById('history-select-all').addEventListener('change', (event) => {
+        // orange ou cochée → tout décocher ; décochée → tout cocher
+        const on = globalState() === 'none';
+        historyItems.forEach((i) => setEntry(i, on));
+        syncSelectionUi();
+      });
+      document.getElementById('history-delete-selected').addEventListener('click', () => deleteHistoryItems(selectionItems(true)));
+      document.getElementById('history-move-selected').addEventListener('click', () => moveHistoryItems(selectionItems(true)));
+      document.getElementById('history-remove-selected').addEventListener('click', () => removeHistoryItems(selectionItems()));
+      document.getElementById('history-playlist-selected').addEventListener('click', () => {
+        const items = selectionItems(true);
+        if (items.length === 0) return;
+        const first = historyItems.find((i) => i.id === items[0].id);
+        const label = items.length === 1 && first
+          ? (items[0].files ? `${historyTitle(first)} (${plural(items[0].files.length, 'morceau', 'morceaux')})` : historyTitle(first))
+          : `${plural(selectionFileCount(items), 'morceau sélectionné', 'morceaux sélectionnés')}`;
+        addToPlaylist({ historyItems: items }, label);
+      });
+
+      loadProfiles().then(() => { if (historyItems.length) renderHistory(); });
+      loadHistory();
+    }
+
+    function handleHistoryUpdated() {
+      if (!historyBusy) loadHistory(); // pendant une action, la liste est rechargée à la fin
+    }
+
+    // =========================================================================
+    // ONGLETS + ÉCHECS : recherches sans résultat, réessayées plus tard
+    // =========================================================================
+    let failureItems = [];
+    let failuresBulkRunning = false;
+    /** Textes en cours de modification (conservés d'un rafraîchissement à l'autre). */
+    const failureDrafts = new Map();
+    const failureBusy = new Set();
+    let failuresPendingRender = false;
+    /** Cases cochées dans la liste des échecs, et nombre d'essais choisi pour « Relancer pour X essais ». */
+    const failSel = new Set();
+    const ATTEMPT_CHOICES = [1, 2, 3, 5, 10, 20];
+    let attemptsChoice = 3;
+    const attemptsOptionsHtml = () => ATTEMPT_CHOICES.map((n) => `<option value="${n}" ${n === attemptsChoice ? 'selected' : ''}>${n}</option>`).join('');
+
+    const failureInList = () => document.activeElement?.closest?.('#failures-list') && (document.activeElement.tagName === 'SELECT' || (document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox'));
+
+    /** « dans 5 h 12 min » / « dans 3 j » ; « dans un instant » quand l'heure est passée. */
+    function formatIn(ms) {
+      if (ms <= 60 * 1000) return 'dans un instant';
+      const minutes = Math.round(ms / 60000);
+      if (minutes < 60) return `dans ${minutes} min`;
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return `dans ${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+      const days = Math.floor(hours / 24);
+      return `dans ${days} j${hours % 24 ? ` ${hours % 24} h` : ''}`;
+    }
+
+    function formatAgo(ms) {
+      const minutes = Math.round(ms / 60000);
+      if (minutes < 1) return 'à l\'instant';
+      if (minutes < 60) return `il y a ${minutes} min`;
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return `il y a ${hours} h`;
+      return `il y a ${Math.floor(hours / 24)} j`;
+    }
+
+    const formatClock = (ts) => new Date(ts).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const QUALITY_NAMES = { greater: 'FLAC', exact: '320 kbps', lower: '< 320 kbps' };
+
+    function nextAttemptHtml(item) {
+      if (item.status === 'retrying') return '<i class="fa-solid fa-spinner fa-spin text-teal-400"></i> Essai en cours…';
+      if (item.status === 'downloading') return '<i class="fa-solid fa-download text-teal-400"></i> Téléchargement en cours : la demande sortira de la liste quand il sera terminé (s\'il échoue, elle reste ici).';
+      if (item.exhausted) return `<i class="fa-solid fa-ban text-slate-400"></i> Abandonné après ${item.attempts} essai${item.attempts > 1 ? 's' : ''} ${item.customLimit ? '(le nombre choisi)' : '(le maximum réglé)'}. « Relancer maintenant » reste possible.`;
+      if (!item.nextAttemptAt) return '<i class="fa-solid fa-pause text-slate-400"></i> Relance automatique désactivée (Réglages › Téléchargements).';
+      return `<i class="fa-regular fa-clock text-teal-400"></i> Prochain essai : <strong>${escapeHtml(formatClock(item.nextAttemptAt))}</strong> <span class="text-slate-400" data-next="${item.nextAttemptAt}">(${formatIn(item.nextAttemptAt - Date.now())})</span>`;
+    }
+
+    function failureCardHtml(item) {
+      const busy = item.status === 'retrying' || item.status === 'downloading' || failureBusy.has(item.id);
+      const name = item.mode === 'album' ? (item.album || item.title) : item.title;
+      const title = item.artist ? `${item.artist} - ${name}` : name;
+      const draft = failureDrafts.has(item.id) ? failureDrafts.get(item.id) : item.query;
+      const dirty = draft.trim() !== item.query;
+      const qualitySelect = `<select data-action="f-quality" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
+                title="Qualité utilisée pour les prochains essais (automatiques et manuels)" aria-label="Qualité utilisée pour les prochains essais"
+                class="failure-quality">${Object.entries(QUALITY_NAMES).map(([value, label]) => `<option value="${value}" ${value === item.qualityMode ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+      const profileSelect = profilesCount() > 1
+        ? `<select data-action="f-profile" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
+                title="Profil de bibliothèque où sera rangé le fichier quand il sera trouvé" aria-label="Profil de bibliothèque"
+                class="failure-quality">${libProfiles.profiles.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === (item.profileId && libProfiles.profiles.some((q) => q.id === item.profileId) ? item.profileId : libProfiles.active) ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>`
+        : '';
+      const meta = [
+        item.mode === 'album' ? 'Album' : 'Morceau',
+        `essai ${item.attempts}/${item.maxAttempts}`,
+        `dernier ${formatAgo(Date.now() - item.lastAttemptAt)}`,
+        item.origin === 'telegram' ? 'via Telegram' : ''
+      ].filter(Boolean).join(' · ');
+      return `
+        <div class="failure-card" data-failure-id="${escapeHtml(item.id)}">
+          <div class="failure-head">
+            <input type="checkbox" class="history-check" data-action="f-select" data-id="${escapeHtml(item.id)}" ${failSel.has(item.id) ? 'checked' : ''}
+                   aria-label="Sélectionner ${escapeHtml(title)}" style="margin-top:3px">
+            <div class="min-w-0 flex-1">
+              <div class="failure-title">${escapeHtml(title)}</div>
+              <div class="failure-meta">${escapeHtml(meta)} · ${qualitySelect}${profileSelect ? ' · ' + profileSelect : ''}</div>
+            </div>
+            <button type="button" data-action="f-remove" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
+                    title="Retirer de la liste (plus aucun essai)" aria-label="Retirer de la liste"
+                    class="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-not-allowed' : ''}">
+              <i class="fa-solid fa-trash-can text-xs"></i>
+            </button>
+          </div>
+          <div class="failure-next">${nextAttemptHtml(item)}</div>
+          ${item.lastMessage ? `<div class="text-xs text-slate-500 mt-1">${escapeHtml(item.lastMessage)}</div>` : ''}
+          <label class="block text-xs text-slate-400 mt-3 mb-1" for="fq-${escapeHtml(item.id)}">Texte de recherche utilisé pour les prochains essais</label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="fq-${escapeHtml(item.id)}" class="failure-query" maxlength="200" data-action="f-input" data-id="${escapeHtml(item.id)}"
+                   value="${escapeHtml(draft)}" autocomplete="off" ${busy ? 'disabled' : ''}>
+            <button type="button" data-action="f-save" data-id="${escapeHtml(item.id)}" ${dirty && !busy ? '' : 'disabled'}
+                    class="px-3 py-2 rounded-lg text-xs font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
+              <i class="fa-solid fa-floppy-disk mr-1"></i> Enregistrer
+            </button>
+          </div>
+          <div class="failure-actions">
+            <button type="button" data-action="f-retry" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
+                    class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+              <i class="fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-rotate-right'} mr-1"></i> Relancer maintenant
+            </button>
+            <span class="inline-flex items-center gap-1.5">
+              <button type="button" data-action="f-retry-n" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
+                      title="Relancer maintenant, puis jusqu'à ce nombre d'essais au total avant d'abandonner"
+                      class="px-3 py-2 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+                <i class="fa-solid fa-rotate-right mr-1"></i> Relancer pour
+              </button>
+              <select data-action="f-attempts" aria-label="Nombre d'essais" ${busy ? 'disabled' : ''} class="failure-quality" style="padding:6px 6px">${attemptsOptionsHtml()}</select>
+              <span class="text-xs text-slate-400">essais</span>
+            </span>
+          </div>
+        </div>`;
+    }
+
+    /** Bouton « Tout relancer » : visible s'il y a des échecs, grisé pendant une relance (générale ou d'une entrée). */
+    function updateRetryAllButton() {
+      const bar = document.getElementById('failures-toolbar');
+      const button = document.getElementById('failures-retry-all');
+      if (!bar || !button) return;
+      bar.style.display = failureItems.length ? '' : 'none';
+      const running = failuresBulkRunning || failureItems.some((i) => i.status === 'retrying') || failureBusy.size > 0;
+      button.disabled = running;
+      updateFailuresSelectionUi(running);
+      document.getElementById('failures-retry-all-label').textContent = failuresBulkRunning
+        ? 'Relance en cours…'
+        : `Tout relancer (${failureItems.length})`;
+      button.querySelector('i').className = `fa-solid ${failuresBulkRunning ? 'fa-spinner fa-spin' : 'fa-rotate-right'} mr-1`;
+    }
+
+    /** Cases à cocher : « Tout cocher » (à moitié coché si sélection partielle), compteur, boutons de la barre. */
+    function updateFailuresSelectionUi(running = failuresBulkRunning) {
+      const all = document.getElementById('failures-select-all');
+      if (!all) return;
+      for (const id of Array.from(failSel)) if (!failureItems.some((i) => i.id === id)) failSel.delete(id); // entrée disparue
+      const n = failSel.size;
+      all.checked = failureItems.length > 0 && n === failureItems.length;
+      all.indeterminate = n > 0 && n < failureItems.length;
+      document.getElementById('failures-selected').textContent = n ? `${n} ${n > 1 ? 'sélectionnées' : 'sélectionnée'}` : '';
+      document.getElementById('failures-retry-selected').disabled = running || n === 0;
+      document.getElementById('failures-remove-selected').disabled = n === 0;
+      const sel = document.getElementById('failures-attempts');
+      if (sel && !sel.options.length) sel.innerHTML = attemptsOptionsHtml();
+      if (sel) sel.value = String(attemptsChoice);
+    }
+
+    function renderFailures() {
+      const listEl = document.getElementById('failures-list');
+      if (!listEl) return; // on a quitté la vue
+      const badge = document.getElementById('failures-tab-count');
+      if (badge) {
+        badge.textContent = failureItems.length;
+        badge.style.display = failureItems.length ? '' : 'none';
+      }
+      updateRetryAllButton();
+      if (failureInList()) { failuresPendingRender = true; return; } // on ne casse pas une saisie en cours
+      failuresPendingRender = false;
+      for (const id of Array.from(failureDrafts.keys())) {
+        if (!failureItems.some((i) => i.id === id)) failureDrafts.delete(id); // entrée disparue entre-temps
+      }
+      listEl.innerHTML = failureItems.length === 0
+        ? '<div class="empty-state">Aucun échec : toutes les recherches ont trouvé une source.</div>'
+        : failureItems.map(failureCardHtml).join('');
+    }
+
+    async function loadFailures() {
+      try {
+        if (!libProfiles.profiles.length) await loadProfiles(); // pour le menu « profil » de chaque échec
+        const res = await fetch('/api/failures');
+        if (!res.ok) throw new Error('Liste des échecs indisponible');
+        const data = await res.json();
+        failureItems = Array.isArray(data.failures) ? data.failures : [];
+        failuresBulkRunning = Boolean(data.bulkRunning);
+        renderFailures();
+      } catch (err) {
+        const listEl = document.getElementById('failures-list');
+        if (listEl) listEl.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function failureRequest(url, body) {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || 'Action impossible');
+      return data;
+    }
+
+    async function runFailureAction(id, work) {
+      if (failureBusy.has(id)) return;
+      failureBusy.add(id);
+      renderFailures();
+      try {
+        await work();
+      } catch (err) {
+        window.showToast?.(err.message, 'error');
+      } finally {
+        failureBusy.delete(id);
+        await loadFailures();
+      }
+    }
+
+    function setupFailures() {
+      const listEl = document.getElementById('failures-list');
+      if (!listEl) return;
+
+      listEl.addEventListener('input', (event) => {
+        const input = event.target.closest('[data-action="f-input"]');
+        if (!input) return;
+        failureDrafts.set(input.dataset.id, input.value);
+        const item = failureItems.find((i) => i.id === input.dataset.id);
+        const save = listEl.querySelector(`[data-action="f-save"][data-id="${CSS.escape(input.dataset.id)}"]`);
+        if (save && item) save.disabled = input.value.trim() === item.query || !input.value.trim();
+      });
+      listEl.addEventListener('change', (event) => {
+        const checkEl = event.target.closest('input[data-action="f-select"]');
+        if (checkEl) {
+          if (checkEl.checked) failSel.add(checkEl.dataset.id); else failSel.delete(checkEl.dataset.id);
+          updateFailuresSelectionUi();
+          return;
+        }
+        const attemptsEl = event.target.closest('select[data-action="f-attempts"]');
+        if (attemptsEl) {
+          attemptsChoice = Number(attemptsEl.value) || 3;
+          listEl.querySelectorAll('select[data-action="f-attempts"]').forEach((el) => { el.value = String(attemptsChoice); });
+          updateFailuresSelectionUi();
+          return;
+        }
+        const profileSelectEl = event.target.closest('select[data-action="f-profile"]');
+        if (profileSelectEl) {
+          const { id } = profileSelectEl.dataset;
+          const profileId = profileSelectEl.value;
+          const name = libProfiles.profiles.find((p) => p.id === profileId)?.name || '';
+          profileSelectEl.blur();
+          runFailureAction(id, async () => {
+            await failureRequest('/api/failures/update', { id, profileId });
+            window.showToast?.(`Quand il sera trouvé, le fichier ira dans « ${name} »`, 'success');
+          });
+          return;
+        }
+        const select = event.target.closest('select[data-action="f-quality"]');
+        if (!select) return;
+        const { id } = select.dataset;
+        const qualityMode = select.value;
+        select.blur(); // sinon la liste ne se redessine pas (champ actif) et garderait une qualité refusée par le serveur
+        runFailureAction(id, async () => {
+          await failureRequest('/api/failures/update', { id, qualityMode });
+          window.showToast?.(`Prochains essais en ${QUALITY_NAMES[qualityMode] || qualityMode}`, 'success');
+        });
+      });
+      listEl.addEventListener('focusout', () => {
+        setTimeout(() => { if (failuresPendingRender && !failureInList()) renderFailures(); }, 0);
+      });
+      listEl.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.matches('[data-action="f-input"]')) {
+          listEl.querySelector(`[data-action="f-save"][data-id="${CSS.escape(event.target.dataset.id)}"]`)?.click();
+        }
+      });
+
+      listEl.addEventListener('click', async (event) => {
+        const target = event.target.closest('button[data-action]');
+        if (!target || target.disabled) return;
+        const { action, id } = target.dataset;
+        const item = failureItems.find((i) => i.id === id);
+        if (!item) return;
+
+        if (action === 'f-save') {
+          const query = (failureDrafts.get(id) ?? item.query).trim();
+          if (!query) return;
+          runFailureAction(id, async () => {
+            await failureRequest('/api/failures/update', { id, query });
+            failureDrafts.delete(id);
+            window.showToast?.('Texte de recherche enregistré', 'success');
+          });
+        } else if (action === 'f-retry') {
+          runFailureAction(id, async () => {
+            // Un texte modifié mais pas encore enregistré est enregistré d'abord : c'est lui qu'on veut essayer
+            const draft = (failureDrafts.get(id) ?? item.query).trim();
+            if (draft && draft !== item.query) {
+              await failureRequest('/api/failures/update', { id, query: draft });
+              failureDrafts.delete(id);
+            }
+            await failureRequest('/api/failures/retry', { id });
+            window.showToast?.('Nouvel essai lancé', 'success');
+          });
+        } else if (action === 'f-retry-n') {
+          const attempts = attemptsChoice;
+          runFailureAction(id, async () => {
+            const draft = (failureDrafts.get(id) ?? item.query).trim();
+            if (draft && draft !== item.query) {
+              await failureRequest('/api/failures/update', { id, query: draft });
+              failureDrafts.delete(id);
+            }
+            await failureRequest('/api/failures/retry', { id, attempts });
+            window.showToast?.(`Nouvel essai lancé (${attempts} essai${attempts > 1 ? 's' : ''} au total)`, 'success');
+          });
+        } else if (action === 'f-remove') {
+          const label = item.artist ? `${item.artist} - ${item.mode === 'album' ? (item.album || item.title) : item.title}` : item.title;
+          if (!(await confirmDialog('Retirer de la liste des échecs ?', `« ${label} » ne sera plus réessayé.`))) return;
+          runFailureAction(id, async () => {
+            await failureRequest('/api/failures/remove', { id });
+            failureDrafts.delete(id);
+            window.showToast?.('Retiré de la liste des échecs', 'success');
+          });
+        }
+      });
+
+      document.getElementById('failures-select-all')?.addEventListener('change', () => {
+        // à moitié ou complètement coché → tout décocher ; décoché → tout cocher
+        if (failSel.size === 0) failureItems.forEach((i) => failSel.add(i.id)); else failSel.clear();
+        listEl.querySelectorAll('input[data-action="f-select"]').forEach((box) => { box.checked = failSel.has(box.dataset.id); });
+        updateFailuresSelectionUi();
+      });
+      document.getElementById('failures-attempts')?.addEventListener('change', (event) => {
+        attemptsChoice = Number(event.target.value) || 3;
+        listEl.querySelectorAll('select[data-action="f-attempts"]').forEach((el) => { el.value = String(attemptsChoice); });
+      });
+      document.getElementById('failures-retry-selected')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        if (button.disabled || failSel.size === 0) return;
+        button.disabled = true;
+        try {
+          const data = await failureRequest('/api/failures/retry-selected', { ids: Array.from(failSel), attempts: attemptsChoice });
+          failuresBulkRunning = true;
+          failSel.clear();
+          window.showToast?.(data.message || 'Relance lancée', 'success');
+        } catch (err) {
+          window.showToast?.(err.message, 'error');
+        } finally {
+          await loadFailures();
+        }
+      });
+      document.getElementById('failures-remove-selected')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        if (button.disabled || failSel.size === 0) return;
+        const n = failSel.size;
+        if (!(await confirmDialog('Retirer de la liste des échecs ?', `${n} demande${n > 1 ? 's' : ''} ne ser${n > 1 ? 'ont' : 'a'} plus réessayée${n > 1 ? 's' : ''}.`))) return;
+        button.disabled = true;
+        try {
+          const data = await failureRequest('/api/failures/remove-many', { ids: Array.from(failSel) });
+          failSel.clear();
+          window.showToast?.(data.skipped ? `${data.removed} retirée${data.removed > 1 ? 's' : ''}, ${data.skipped} ignorée${data.skipped > 1 ? 's' : ''} (essai en cours)` : `${data.removed} retirée${data.removed > 1 ? 's' : ''} de la liste des échecs`, 'success');
+        } catch (err) {
+          window.showToast?.(err.message, 'error');
+        } finally {
+          await loadFailures();
+        }
+      });
+
+      document.getElementById('failures-retry-all')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          const data = await failureRequest('/api/failures/retry-all', {});
+          failuresBulkRunning = true;
+          window.showToast?.(data.message || 'Relance lancée', 'success');
+        } catch (err) {
+          window.showToast?.(err.message, 'error');
+        } finally {
+          await loadFailures();
+        }
+      });
+
+      loadFailures();
+    }
+
+    /** Compte à rebours « dans 5 min » : mis à jour sans recharger la liste. */
+    if (window.failuresClock) clearInterval(window.failuresClock);
+    window.failuresClock = setInterval(() => {
+      const nodes = document.querySelectorAll('#failures-list [data-next]');
+      if (!document.getElementById('failures-list')) return clearInterval(window.failuresClock);
+      nodes.forEach((node) => { node.textContent = `(${formatIn(Number(node.dataset.next) - Date.now())})`; });
+    }, 30000);
+
+    function selectDownloadsTab(name) {
+      window.downloadsTab = name;
+      document.querySelectorAll('.dl-tab').forEach((btn) => btn.setAttribute('aria-selected', String(btn.dataset.tab === name)));
+      document.getElementById('tab-downloads').hidden = name !== 'downloads';
+      document.getElementById('tab-failures').hidden = name !== 'failures';
+      if (name === 'failures') loadFailures(); // heure des prochains essais à jour dès l'ouverture
+    }
+
+    function setupTabs() {
+      document.querySelectorAll('.dl-tab').forEach((btn) => btn.addEventListener('click', () => selectDownloadsTab(btn.dataset.tab)));
+      selectDownloadsTab(window.downloadsTab || 'downloads');
+    }
+
+    function handleFailuresUpdated() { loadFailures(); }
+
+    function handleSocketData(data) {
+      if (!data) return;
+      // Un téléchargement déjà inscrit dans l'historique n'est plus « en cours »
+      renderDownloadsPage((Array.isArray(data) ? data : Object.values(data)).filter((g) => !g.archived));
+    }
+
+    if (socket) {
+      // Ce script est ré-exécuté à chaque visite de la vue : on retire l'écouteur de la visite précédente
+      if (window.downloadsViewHandler) {
+        socket.off('downloads_state', window.downloadsViewHandler);
+        socket.off('download_progress', window.downloadsViewHandler);
+      }
+      if (window.historyViewHandler) socket.off('history_updated', window.historyViewHandler);
+      if (window.failuresViewHandler) socket.off('failures_updated', window.failuresViewHandler);
+      window.downloadsViewHandler = handleSocketData;
+      window.historyViewHandler = handleHistoryUpdated;
+      window.failuresViewHandler = handleFailuresUpdated;
+      socket.on('failures_updated', handleFailuresUpdated);
+      socket.on('history_updated', handleHistoryUpdated);
+
+      socket.on('downloads_state', handleSocketData);
+      socket.on('download_progress', handleSocketData);
+      socket.emit('get-downloads'); // demande l'état actuel sans attendre le prochain événement
+    }
+
+    setupHistory();
+    setupFailures();
+    setupTabs();
+  })();
+</script>

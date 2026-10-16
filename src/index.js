@@ -1,0 +1,238 @@
+/**
+ * Music Automation : point d'entrée du serveur.
+ *
+ * Rôle de ce fichier : assembler les morceaux et démarrer le serveur.
+ * La logique est répartie dans les modules voisins :
+ *
+ *   config.js        variables d'environnement et constantes
+ *   logger.js        logs (console + page « Logs » en temps réel)
+ *   helpers.js       petites fonctions utilitaires
+ *   catalog.js       recherche / albums / artistes (MusicBrainz, Deezer, SoundCloud)
+ *   metadata.js      métadonnées à partir d'un lien, d'un id ou d'un texte
+ *   downloader.js    moteur de téléchargement Soulseek (slskd)
+ *   postProcess.js   import Beets, scan Plex, notification Telegram
+ *   telegramBot.js   bot Telegram
+ *   settingsStore.js réglages modifiables depuis la page Réglages (sécurité, cache)
+ *   settingsRoutes.js routes /api/settings/...
+ *   routes.js        routes HTTP /api/...
+ */
+const logger = require('./logger'); // doit rester le premier require (voir logger.js)
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const { Server } = require('socket.io');
+const config = require('./config');
+const security = require('./security');
+const { registerRoutes } = require('./routes');
+const { initTelegramBot } = require('./telegramBot');
+const downloader = require('./downloader');
+const { plainSearchText } = require('./helpers');
+const { catalogVariants, norm } = require('./trackNames');
+const catalog = require('./catalog');
+
+const { log } = logger;
+
+const app = express();
+const server = http.createServer(app);
+server.requestTimeout = 30 * 60 * 1000; // l'envoi d'un gros fichier audio peut dépasser les 5 min par défaut de Node
+// allowRequest : une connexion temps réel n'est acceptée qu'avec une session valide (voir security.js)
+const io = new Server(server, { allowRequest: security.socketAllowRequest });
+downloader.setSocketServer(io);
+
+// Une erreur imprévue ne doit pas arrêter le serveur
+process.on('uncaughtException', (err) => {
+  console.error('💥 Erreur non interceptée (Uncaught Exception) :', err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('💥 Promesse rejetée non gérée :', reason);
+});
+
+// --- Temps réel : l'interface reçoit l'état des téléchargements via Socket.IO ---
+downloader.configureAutoSleep({
+  countClients: () => io.engine.clientsCount,
+  isEnabled: () => require('./settingsStore').getSoulseekSettings().autoSleep
+});
+
+io.on('connection', (socket) => {
+  log(`🔌 Client Web connecté (ID: ${socket.id})`);
+  downloader.autoSleepClientConnected(); // veille automatique (Réglages > Téléchargements) : réveille slskd si besoin
+  socket.on('disconnect', () => setImmediate(downloader.autoSleepClientDisconnected));
+  socket.emit('downloads_state', downloader.getFormattedDownloadsState());
+  socket.on('get-downloads', () => {
+    socket.emit('downloads_state', downloader.getFormattedDownloadsState());
+  });
+});
+
+// --- Sécurité : en-têtes, authentification, anti-CSRF, limitation de débit (dans cet ordre, avant tout le reste) ---
+app.disable('x-powered-by');
+if (config.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(config.TRUST_PROXY) ? Number(config.TRUST_PROXY) : config.TRUST_PROXY);
+app.use(security.securityHeaders);
+app.use(security.authMiddleware);
+app.use(security.csrfGuard);
+
+// NB : dans app.use('/api', ...), req.path est relatif au point de montage (« /cover », pas « /api/cover »)
+const isHeavyAsset = (req) => /^\/(cover|proxy|soundcloud|upload)/.test(req.path); // « upload » : un dossier entier = beaucoup de requêtes
+app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 600, skip: (req) => !isHeavyAsset(req) })); // pochettes / extraits
+app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 240, skip: isHeavyAsset }));                // le reste de l'API
+app.use('/api/slskd', security.rateLimit({ windowMs: 60 * 1000, max: 60 }));                               // actions Soulseek
+
+// --- Fichiers statiques et API ---
+// hls.js (lecture des extraits SoundCloud) est servi depuis node_modules ; le .map évite un avertissement Firefox
+const hlsDist = path.join(__dirname, '../node_modules/hls.js/dist');
+app.use('/js/hls.min.js', express.static(path.join(hlsDist, 'hls.min.js')));
+app.use('/js/hls.min.js.map', express.static(path.join(hlsDist, 'hls.min.js.map')));
+
+app.use(express.json({ limit: '200kb' }));
+// Polices et icônes (fichiers qui ne changent pas) : gardées 30 jours par le navigateur, plus de revalidation à chaque page
+app.use('/fonts', express.static(path.join(config.PUBLIC_DIR, 'fonts'), { maxAge: '30d', immutable: true }));
+app.use('/vendor', express.static(path.join(config.PUBLIC_DIR, 'vendor'), { maxAge: '30d', immutable: true }));
+app.use(express.static(config.PUBLIC_DIR, { etag: true, lastModified: true, maxAge: 0 }));
+
+logger.registerLogRoutes(app);
+registerRoutes(app);
+require('./settingsRoutes').registerSettingsRoutes(app); // page Réglages (roue crantée)
+
+// Application mono-page : toute autre URL renvoie index.html (le routeur JS affiche la bonne vue)
+app.get(/.*/, (req, res) => {
+  if (req.path.startsWith('/api')) {
+    return res.status(404).json({ error: 'Route API introuvable' });
+  }
+  res.sendFile(path.join(config.PUBLIC_DIR, 'index.html'));
+});
+
+// =============================================================================
+// BOT TELEGRAM : branchement sur le moteur de téléchargement
+// =============================================================================
+
+/**
+ * Un résultat correspond-il vraiment au texte cherché ? La recherche libre de Deezer est très large : pour « Muster Men
+ * London & Tina » (morceau absent de Deezer) elle renvoie des titres sans aucun rapport. On garde un résultat si au moins la
+ * moitié des mots cherchés se retrouvent dans « artiste titre album » (ordre indifférent).
+ */
+function isRelevantResult(item, query) {
+  const wanted = norm(query).split(' ').filter(Boolean);
+  if (wanted.length === 0) return true;
+  const have = new Set(norm(`${item.artist} ${item.title} ${item.remix || ''} ${item.album || ''} ${item.searchText || ''}`).split(' ').filter(Boolean));
+  return wanted.filter((word) => have.has(word)).length / wanted.length >= 0.5;
+}
+
+/** Fiche de la recherche unifiée (celle du site) -> élément de la liste Telegram. */
+function toBotItem(result) {
+  const noisy = result.source === 'soundcloud' || Boolean(result.isVideo); // titre non officiel : artiste souvent inconnu, texte nettoyé à part
+  return {
+    type: result.type,
+    id: result.id,
+    artist: result.artistIsAccount ? '' : (result.artist || ''),
+    title: result.title || '',
+    album: result.album || '',
+    remix: '',
+    source: result.source,
+    noisy,
+    searchText: noisy ? (result.searchText || '') : ''
+  };
+}
+
+/**
+ * Recherche proposée à l'utilisateur dans Telegram : la MÊME recherche unifiée que le site (Deezer, MusicBrainz, SoundCloud,
+ * YouTube Music), avec ses relances sur des versions nettoyées du texte.
+ *   1. recherche unifiée sur le texte (avec `hint` = { artist, title } quand on les connaît : lien analysé), résultats filtrés
+ *      (voir isRelevantResult) ;
+ *   2. si rien de pertinent : relance sur des versions plus propres du texte ;
+ *   3. sinon un seul élément « raw » : lancer la recherche Soulseek directement avec le texte (comme sur le site pour une fiche
+ *      SoundCloud / vidéo : mots du texte, ordre indifférent, puis liste « Échecs »).
+ * Le tableau renvoyé porte `searchInfo` = { original, used, why } quand une version nettoyée a servi, `rawOnly` pour le dernier cas.
+ */
+async function searchForTelegram(query, hint = {}) {
+  const variants = catalogVariants(query, hint);
+
+  const unified = async (text, extra = {}) => {
+    try {
+      const { results, info } = await catalog.smartSearch(text, { type: 'track', ...extra });
+      const items = results.map(toBotItem).filter((item) => item.title && isRelevantResult(item, text)).slice(0, 20);
+      if (items.length && info) items.searchInfo = info;
+      return items;
+    } catch (err) {
+      log(`⚠️ [Telegram] Recherche unifiée impossible pour "${text}" : ${err.message}`);
+      return [];
+    }
+  };
+
+  const direct = await unified(query, { hint });
+  if (direct.length) return direct;
+
+  const tried = new Set([query.trim().toLowerCase()]);
+  for (const variant of variants) {
+    const key = variant.text.trim().toLowerCase();
+    if (tried.has(key)) continue; // même texte (seule la syntaxe Deezer / MusicBrainz change) : déjà cherché
+    tried.add(key);
+    const found = await unified(variant.text);
+    if (found.length) {
+      log(`🔁 [Telegram] Rien de pertinent pour "${query}" : relancé sur "${variant.text}" (${variant.why}).`);
+      if (variant.text.trim().toLowerCase() !== query.trim().toLowerCase()) {
+        found.searchInfo = { original: query, used: variant.text, why: variant.why };
+      }
+      return found;
+    }
+  }
+
+  log(`ℹ️ [Telegram] Aucune fiche ne correspond à "${query}" : recherche Soulseek directe proposée.`);
+  const rawOnly = [{ type: 'track', id: 'raw', artist: '', title: String(query).trim(), album: '', remix: '', raw: true, noisy: true, searchText: '' }];
+  rawOnly.rawOnly = true;
+  return rawOnly;
+}
+
+/**
+ * Lance le téléchargement Soulseek d'un élément choisi dans Telegram.
+ * Le moteur (downloader.autoDownloadWithFallback) retente seul avec des recherches plus propres si rien n'est trouvé ;
+ * si rien n'est trouvé du tout, la demande est gardée dans la liste « Échecs » pour être réessayée plus tard.
+ * @returns {Promise<{success: boolean, message: string, retriedWith?: string, nextAttemptAt?: number, attempts?: number}>}
+ */
+async function startDownloadFromTelegram({ artist, title, album, type, qualityMode, telegramChatId, onRetry, noisy = false, fallbackQueries = [] }) {
+  const mainTitle = type === 'album' ? (album || title) : title;
+  const queryText = `${artist} ${mainTitle}`.trim();
+  log(`📩 [Telegram] Demande reçue : ${queryText}`);
+
+  try {
+    const { data } = await downloader.slskdApi.post('/api/v0/searches', { searchText: plainSearchText(queryText) });
+    const searchId = data?.id || data?.Id;
+    if (!searchId) throw new Error('Impossible de créer la recherche sur Slskd (ID non reçu).');
+    log(`🔎 [Telegram] Recherche créée sur Slskd avec ID : ${searchId} ("${queryText}")`);
+
+    const result = await downloader.autoDownloadWithFallback(searchId, {
+      searchText: queryText, searchQuery: queryText, query: queryText, mode: type, qualityMode: qualityMode || 'greater',
+      meta: { artist, title, album, telegramChatId, scOnly: Boolean(noisy), fallbackQueries: fallbackQueries.map((t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 200)).filter(Boolean) }, origin: 'telegram', onRetry
+    });
+
+    const retriedWith = result.usedQuery && result.usedQuery !== queryText ? result.usedQuery : undefined;
+    log(`${result.success ? '✅' : '❌'} [Telegram] ${result.message}`);
+    return retriedWith ? { ...result, retriedWith } : result;
+  } catch (err) {
+    log(`❌ [Telegram] Erreur auto-download : ${err.message}`);
+    return { success: false, message: `Erreur technique : ${err.message}` };
+  }
+}
+
+// =============================================================================
+// DÉMARRAGE
+// =============================================================================
+
+server.listen(config.PORT, () => {
+  log(`🚀 Serveur Music Automation à l'écoute sur le port ${config.PORT}`);
+  security.logSecurityStatus();
+  downloader.checkSlskdConnection();
+  downloader.startDownloadWatcher();
+  require('./failureDigest').start(); // résumé périodique des échecs par mail (Réglages > Téléchargements)
+  downloader.startFailureRetries(); // réessaie les recherches sans résultat (voir failedStore.js)
+  require('./batchImport').resume(); // reprend la file d'import par lot si elle n'était pas terminée (voir batchImport.js)
+  require('./localUpload').cleanupStale(); // efface les envois de fichiers abandonnés (plus de 24 h)
+  require('./coverCleanup').startCoverCleanup(); // supprime les pochettes de plus de X jours (voir coverCleanup.js)
+  initTelegramBot({
+    performInternalSearch: searchForTelegram,
+    triggerDownload: startDownloadFromTelegram
+  });
+});
+
+module.exports = {
+  executeAutoDownloadSearch: downloader.executeAutoDownloadSearch,
+  handleAlbumDownloadFailure: downloader.handleAlbumDownloadFailure
+};

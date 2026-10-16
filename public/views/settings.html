@@ -1,0 +1,1742 @@
+<!-- Page « Réglages » (roue crantée de l'en-tête) : onglets Sécurité, Cache, Téléchargements et Apparence. Données : /api/settings (voir src/settingsRoutes.js) -->
+<div id="settings-view" class="max-w-3xl mx-auto pb-16">
+  <div class="flex items-center gap-3 mb-5">
+    <i class="fa-solid fa-gear text-xl text-emerald-400"></i>
+    <h1 class="text-xl sm:text-2xl font-bold text-white">Réglages</h1>
+  </div>
+
+  <!-- ONGLETS -->
+  <!-- Téléphone : menu déroulant (les onglets ci-dessous sont réservés aux écrans plus larges) -->
+  <!-- Reste ancré en haut de la page quand on défile (le fond évite que le contenu apparaisse derrière) -->
+  <div class="sm:hidden sticky z-30 -mx-6 px-6 pt-2 pb-3 mb-3 bg-zinc-950" style="top:-1.5rem">
+    <label for="tab-select" class="sr-only">Section des réglages</label>
+    <select id="tab-select" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent">
+      <option value="security">Sécurité</option>
+      <option value="cache">Cache</option>
+      <option value="peers">Téléchargements</option>
+      <option value="library">Bibliothèque</option>
+      <option value="appearance">Apparence</option>
+    </select>
+  </div>
+  <div class="hidden sm:flex sm:flex-nowrap sm:gap-1 border-b border-slate-700/60 mb-6" role="tablist">
+    <button type="button" id="tab-btn-security" data-tab="security" role="tab" class="px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2">
+      <i class="fa-solid fa-shield-halved text-xs !hidden sm:!inline"></i><span>Sécurité</span>
+    </button>
+    <button type="button" id="tab-btn-cache" data-tab="cache" role="tab" class="px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2">
+      <i class="fa-solid fa-broom text-xs !hidden sm:!inline"></i><span>Cache</span>
+    </button>
+    <button type="button" id="tab-btn-peers" data-tab="peers" role="tab" class="px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2">
+      <i class="fa-solid fa-download text-xs !hidden sm:!inline"></i><span>Téléchargements</span>
+    </button>
+    <button type="button" id="tab-btn-library" data-tab="library" role="tab" class="px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2">
+      <i class="fa-solid fa-folder-tree text-xs !hidden sm:!inline"></i><span>Bibliothèque</span>
+    </button>
+    <button type="button" id="tab-btn-appearance" data-tab="appearance" role="tab" class="px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2">
+      <i class="fa-solid fa-palette text-xs !hidden sm:!inline"></i><span>Apparence</span>
+    </button>
+  </div>
+
+  <div id="settings-loading" class="text-sm text-slate-400">Chargement des réglages…</div>
+  <div id="settings-error" class="hidden rounded-xl border border-red-500/40 bg-red-500/10 text-red-400 text-sm px-4 py-3"></div>
+
+  <!-- ===================== ONGLET SÉCURITÉ ===================== -->
+  <div id="tab-security" style="display:none" class="flex-col gap-5">
+
+    <!-- Connexion -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-lock text-emerald-400 text-sm"></i>Connexion</h2>
+        <span id="auth-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Identifiant et mot de passe demandés pour accéder à tout le site (pages, API, logs).</p>
+
+      <div id="auth-open-warning" class="hidden mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 text-sm px-4 py-3">
+        <i class="fa-solid fa-triangle-exclamation mr-1"></i>Aucune connexion n'est demandée : toute personne qui peut joindre ce site peut le contrôler, et modifier ces réglages. Ne l'expose pas sur Internet tel quel.
+      </div>
+
+      <label class="flex items-center gap-3 mb-4 cursor-pointer select-none">
+        <input type="checkbox" id="auth-enabled" class="w-4 h-4 accent-teal-500">
+        <span class="text-sm text-white font-medium">Demander un identifiant et un mot de passe</span>
+      </label>
+
+      <div id="auth-fields" class="grid gap-3 sm:grid-cols-2">
+        <div class="sm:col-span-2">
+          <label for="s-auth-user" class="block text-xs font-semibold text-slate-400 mb-1">Identifiant</label>
+          <input type="text" id="s-auth-user" autocomplete="off" maxlength="64" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+        </div>
+        <div>
+          <label for="s-auth-password" class="block text-xs font-semibold text-slate-400 mb-1"><span id="auth-password-label">Mot de passe</span></label>
+          <input type="password" id="s-auth-password" autocomplete="new-password" maxlength="200" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+        </div>
+        <div>
+          <label for="s-auth-password2" class="block text-xs font-semibold text-slate-400 mb-1">Confirmer le mot de passe</label>
+          <input type="password" id="s-auth-password2" autocomplete="new-password" maxlength="200" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+        </div>
+        <p class="sm:col-span-2 text-xs text-slate-500 -mt-1">8 caractères minimum, 16 ou plus recommandé. Le mot de passe est enregistré sous forme d'empreinte, jamais en clair.</p>
+      </div>
+
+      <div id="auth-current-wrap" class="mt-3" style="display:none">
+        <label for="s-auth-current" class="block text-xs font-semibold text-slate-400 mb-1">Mot de passe actuel <span class="font-normal">(nécessaire pour modifier ou désactiver la connexion)</span></label>
+        <input type="password" id="s-auth-current" autocomplete="current-password" maxlength="200" class="w-full sm:w-1/2 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+      </div>
+
+      <p id="auth-source-note" class="text-xs text-slate-500 mt-3"></p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="auth-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="auth-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Retirer ce réglage</button>
+        <span id="auth-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <!-- Telegram -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-brands fa-telegram text-emerald-400 text-sm"></i>Telegram</h2>
+        <span id="tg-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Identifiants des discussions autorisées à utiliser le bot. Le changement s'applique immédiatement.</p>
+
+      <div id="tg-open-warning" class="hidden mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 text-sm px-4 py-3">
+        <i class="fa-solid fa-triangle-exclamation mr-1"></i>La liste est vide : n'importe qui trouvant le bot peut lui demander des téléchargements.
+      </div>
+
+      <label for="s-tg-ids" class="block text-xs font-semibold text-slate-400 mb-1">Ajouter un identifiant <span class="font-normal">(Entrée pour valider)</span></label>
+      <div class="flex gap-2">
+        <input type="text" id="s-tg-ids" autocomplete="off" placeholder="Ex : 123456789 ou -1001234567890" class="flex-1 min-w-0 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono">
+        <button type="button" id="tg-add" class="shrink-0 bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Ajouter</button>
+      </div>
+
+      <p class="text-xs font-semibold text-slate-400 mt-4 mb-2">Comptes autorisés</p>
+      <ul id="tg-list" class="flex flex-col gap-2"></ul>
+      <p id="tg-list-empty" class="text-xs text-slate-500" style="display:none">Aucun identifiant : le bot est ouvert à tous.</p>
+
+      <div id="tg-recent-wrap" class="mt-4" style="display:none">
+        <p class="text-xs font-semibold text-slate-400 mb-2">Discussions récentes avec le bot <span class="font-normal">(écris-lui un message pour qu'elle apparaisse ici)</span></p>
+        <ul id="tg-recent" class="flex flex-col gap-2"></ul>
+      </div>
+      <p id="tg-recent-empty" class="text-xs text-slate-500 mt-3" style="display:none">Aucune discussion vue depuis le dernier démarrage. Écris un message à ton bot, puis recharge cette page : ton identifiant s'affichera ici, prêt à être ajouté.</p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="tg-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="tg-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir au docker-compose</button>
+        <span id="tg-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <!-- Avancé -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-sliders text-emerald-400 text-sm"></i>Protections du navigateur et sites autorisés</h2>
+      <p class="text-sm text-slate-400 mb-4">Réglages avancés, à ne changer que si tu sais pourquoi.</p>
+
+      <label class="flex items-start gap-3 mb-1 cursor-pointer select-none">
+        <input type="checkbox" id="s-csp" class="w-4 h-4 mt-0.5 accent-teal-500">
+        <span class="text-sm text-white font-medium">Politique de sécurité de contenu (CSP) bloquante</span>
+      </label>
+      <p class="text-xs text-slate-500 ml-7 mb-4">Désactivée : le navigateur signale seulement les violations dans sa console. Activée : il les bloque. À activer après quelques jours sans message « Content Security Policy » dans la console ; si une page se met à mal s'afficher, décoche et enregistre.</p>
+
+      <label for="s-hosts" class="block text-xs font-semibold text-slate-400 mb-1">Sites supplémentaires que le serveur peut contacter <span class="font-normal">(pochettes, extraits, liens collés ; un par ligne ou séparés par des virgules)</span></label>
+      <textarea id="s-hosts" rows="3" autocomplete="off" placeholder="exemple.com" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono"></textarea>
+      <details class="mt-2">
+        <summary class="text-xs text-slate-400 cursor-pointer select-none">Sites déjà autorisés d'office</summary>
+        <p id="hosts-builtin" class="text-xs text-slate-500 mt-2 font-mono break-words"></p>
+      </details>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="adv-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="adv-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir au docker-compose</button>
+        <span id="adv-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <!-- Lecture seule -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/40 p-5">
+      <h2 class="text-sm font-semibold text-slate-300 mb-2"><i class="fa-solid fa-file-lines mr-2 text-slate-500"></i>Défini dans le docker-compose (non modifiable ici)</h2>
+      <ul class="text-xs text-slate-400 flex flex-col gap-1">
+        <li><span class="font-mono text-slate-300">TRUST_PROXY</span> : <span id="ro-trust-proxy"></span></li>
+        <li><span class="font-mono text-slate-300">AUTH_SECRET</span> : <span id="ro-secret"></span></li>
+        <li><span class="font-mono text-slate-300">TELEGRAM_TOKEN</span> : <span id="ro-token"></span></li>
+      </ul>
+      <p class="text-xs text-slate-500 mt-3">Les réglages faits ici sont enregistrés dans <span class="font-mono">data/settings.json</span> et l'emportent sur le docker-compose. En cas de blocage (mot de passe oublié) : supprime ce fichier et redémarre le conteneur.</p>
+    </section>
+  </div>
+
+  <!-- ===================== ONGLET CACHE ===================== -->
+  <div id="tab-cache" style="display:none" class="flex-col gap-5">
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-image text-emerald-400 text-sm"></i>Pochettes</h2>
+        <span id="cache-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Les pochettes déjà affichées sont gardées sur le serveur pour s'afficher plus vite. Celles qui ne servent plus sont supprimées automatiquement ; une pochette supprimée est simplement retéléchargée quand on en a de nouveau besoin.</p>
+
+      <div id="cache-stats" class="grid grid-cols-3 gap-3 mb-5 text-center">
+        <div class="rounded-xl bg-slate-800/60 border border-slate-700/60 py-3"><div class="text-lg font-bold text-white" id="stat-covers">–</div><div class="text-[11px] text-slate-400">pochettes</div></div>
+        <div class="rounded-xl bg-slate-800/60 border border-slate-700/60 py-3"><div class="text-lg font-bold text-white" id="stat-size">–</div><div class="text-[11px] text-slate-400">occupés</div></div>
+        <div class="rounded-xl bg-slate-800/60 border border-slate-700/60 py-3"><div class="text-lg font-bold text-white" id="stat-expired">–</div><div class="text-[11px] text-slate-400">à supprimer au prochain passage</div></div>
+      </div>
+
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label for="s-cache-days" class="block text-xs font-semibold text-slate-400 mb-1">Supprimer les pochettes non utilisées depuis (jours)</label>
+          <input type="number" id="s-cache-days" min="0" max="3650" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <p class="text-xs text-slate-500 mt-1">0 = ne jamais supprimer.</p>
+        </div>
+        <div>
+          <label for="s-cache-hours" class="block text-xs font-semibold text-slate-400 mb-1">Vérifier toutes les (heures)</label>
+          <input type="number" id="s-cache-hours" min="1" max="8760" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <p class="text-xs text-slate-500 mt-1">Par défaut : toutes les 24 h.</p>
+        </div>
+      </div>
+
+      <p id="cache-oldest" class="text-xs text-slate-500 mt-3"></p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="cache-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="cache-clean" title="Applique tout de suite la règle ci-dessus (durée enregistrée) ; ne vide pas tout le cache." class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-broom text-xs"></i>Supprimer les pochettes périmées</button>
+        <button type="button" id="cache-clear" title="Supprime toutes les pochettes du cache, quelle que soit leur ancienneté (elles seront retéléchargées au besoin)." class="bg-slate-800 text-red-400 border border-slate-700/60 hover:bg-red-900/40 hover:text-red-300 px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-trash text-xs"></i><span id="cache-clear-label">Tout supprimer</span></button>
+        <button type="button" id="cache-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir au docker-compose</button>
+        <span id="cache-msg" class="text-sm"></span>
+      </div>
+      <p class="text-xs text-slate-500 mt-3">« Supprimer les pochettes périmées » applique tout de suite la règle ci-dessus, avec la durée <span class="font-semibold">enregistrée</span> (<span id="clean-rule">–</span>) : seules les pochettes non affichées depuis plus longtemps sont supprimées. Cela ne vide pas tout le cache : pour tout supprimer, quelle que soit l'ancienneté, utilise « Tout supprimer » (un second clic de confirmation est demandé). Pense à « Enregistrer » avant si tu viens de changer la durée.</p>
+    </section>
+  </div>
+
+  <!-- ===================== ONGLET TÉLÉCHARGEMENTS ===================== -->
+  <div id="tab-peers" style="display:none" class="flex-col gap-5">
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-ranking-star text-emerald-400 text-sm"></i>Choix du peer Soulseek</h2>
+        <span id="peers-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Chaque source reçoit une note, la meilleure est téléchargée. Un peer avec une file d'attente fait patienter : ces réglages disent à quel point on l'évite, même s'il est rapide. S'applique au prochain téléchargement.</p>
+
+      <div class="grid gap-3 sm:grid-cols-3">
+        <div>
+          <label for="s-peer-base" class="block text-xs font-semibold text-slate-400 mb-1">Pénalité dès qu'il y a une file (points)</label>
+          <input type="number" id="s-peer-base" min="0" max="100000" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 15000.</p>
+        </div>
+        <div>
+          <label for="s-peer-place" class="block text-xs font-semibold text-slate-400 mb-1">Pénalité par place dans la file (points)</label>
+          <input type="number" id="s-peer-place" min="0" max="20000" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 2000.</p>
+        </div>
+        <div>
+          <label for="s-peer-speed" class="block text-xs font-semibold text-slate-400 mb-1">Vitesse prise en compte au maximum (Mo/s)</label>
+          <input type="number" id="s-peer-speed" min="1" max="1000" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 10. Chaque Mo/s vaut +1000 points.</p>
+        </div>
+      </div>
+
+      <p id="peers-example" class="text-xs text-slate-400 mt-4"></p>
+      <p class="text-xs text-slate-500 mt-1">Repères : un slot libre vaut +20000, un fichier FLAC +5000. Mets les deux pénalités à 0 pour ne plus tenir compte de la file d'attente.</p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="peers-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="peers-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="peers-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-moon text-indigo-400 text-sm"></i>Veille automatique de Slskd</h2>
+        <span id="soulseek-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Quand plus personne n'est sur le site (toutes les pages fermées depuis 3 minutes), Slskd est déconnecté du réseau Soulseek : il n'upload plus. Dès que tu reviens sur le site, il est reconnecté automatiquement (quelques secondes). Rien n'est coupé tant qu'un téléchargement est en cours, et une recherche ou un téléchargement demandé entre-temps (Telegram par exemple) le réveille aussi. Le bouton « Veille » de l'accueil reste utilisable : une veille posée à la main n'est jamais levée automatiquement.</p>
+
+      <label class="flex items-center gap-3 mb-1 cursor-pointer select-none">
+        <input type="checkbox" id="s-soulseek-autosleep" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <span class="text-sm text-slate-200">Déconnecter Slskd de Soulseek quand je quitte le site, le reconnecter à mon retour</span>
+      </label>
+      <p class="text-xs text-slate-500">Par défaut : désactivé.</p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="soulseek-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="soulseek-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="soulseek-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-rotate-right text-amber-400 text-sm"></i>Relance des échecs</h2>
+        <span id="retry-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Quand aucune source n'est trouvée sur Soulseek (même après les recherches de repli), le morceau ou l'album est gardé dans l'onglet « Échecs » de la page Téléchargements et réessayé plus tard. S'applique tout de suite à toute la liste.</p>
+
+      <label class="flex items-center gap-3 mb-4 cursor-pointer select-none">
+        <input type="checkbox" id="s-retry-enabled" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <span class="text-sm text-slate-200">Réessayer automatiquement les échecs</span>
+      </label>
+
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label for="s-retry-interval" class="block text-xs font-semibold text-slate-400 mb-1">Délai entre deux essais (minutes)</label>
+          <input type="number" id="s-retry-interval" min="5" max="43200" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
+          <p class="text-xs text-slate-500 mt-1"><span id="retry-interval-human"></span> Par défaut : 360 (6 h). Entre 5 min et 30 jours.</p>
+        </div>
+        <div>
+          <label for="s-retry-max" class="block text-xs font-semibold text-slate-400 mb-1">Nombre d'essais au maximum</label>
+          <input type="number" id="s-retry-max" min="1" max="50" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 5. Le premier essai (celui qui a échoué) compte. Après le dernier, la demande reste dans la liste, sans nouvel essai automatique.</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="retry-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="retry-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="retry-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-envelope text-sky-400 text-sm"></i>Résumé des échecs par mail</h2>
+        <span id="digest-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Reçois par mail, à la fréquence de ton choix, la liste des demandes sans source trouvée : celles qui attendent une relance (avec la date du prochain essai), celles abandonnées après le dernier essai, et les nouvelles depuis le dernier résumé.</p>
+
+      <div id="digest-smtp-warn" style="display:none" class="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+        L'envoi de mails n'est pas encore configuré : renseigne le serveur d'envoi ci-dessous (Gmail : <code>smtp.gmail.com</code>, port 587, ton adresse Gmail et un « mot de passe d'application »).
+      </div>
+
+      <details id="digest-smtp-box" class="mb-4 rounded-xl border border-slate-700/60 bg-slate-900/40 px-4 py-3">
+        <summary class="cursor-pointer select-none text-sm font-semibold text-slate-200">Serveur d'envoi (SMTP) <span id="digest-smtp-state" class="ml-2 text-xs font-normal text-slate-500"></span></summary>
+        <div class="grid gap-3 sm:grid-cols-2 mt-3">
+          <div>
+            <label for="s-smtp-host" class="block text-xs font-semibold text-slate-400 mb-1">Serveur</label>
+            <input type="text" id="s-smtp-host" autocomplete="off" placeholder="smtp.gmail.com" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="s-smtp-port" class="block text-xs font-semibold text-slate-400 mb-1">Port</label>
+              <input type="number" id="s-smtp-port" min="1" max="65535" placeholder="587" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+            </div>
+            <div>
+              <label for="s-smtp-secure" class="block text-xs font-semibold text-slate-400 mb-1">Chiffrement</label>
+              <select id="s-smtp-secure" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+                <option value="">Automatique</option>
+                <option value="true">TLS direct (465)</option>
+                <option value="false">STARTTLS (587)</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label for="s-smtp-user" class="block text-xs font-semibold text-slate-400 mb-1">Identifiant</label>
+            <input type="text" id="s-smtp-user" autocomplete="off" placeholder="toi@gmail.com" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          </div>
+          <div>
+            <label for="s-smtp-pass" class="block text-xs font-semibold text-slate-400 mb-1">Mot de passe</label>
+            <input type="password" id="s-smtp-pass" autocomplete="new-password" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+            <p class="text-xs text-slate-500 mt-1" id="s-smtp-pass-hint">Jamais réaffiché une fois enregistré.</p>
+          </div>
+          <div class="sm:col-span-2">
+            <label for="s-smtp-from" class="block text-xs font-semibold text-slate-400 mb-1">Adresse d'expédition</label>
+            <input type="text" id="s-smtp-from" autocomplete="off" placeholder="Music App &lt;toi@gmail.com&gt; (par défaut : l'identifiant)" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 mt-3">Les champs laissés vides reprennent les variables <code>SMTP_*</code> du docker-compose, si elles existent. Le mot de passe est gardé dans <code>data/settings.json</code> (lisible seulement par le serveur) : utilise de préférence un mot de passe d'application.</p>
+      </details>
+
+      <label class="flex items-center gap-3 mb-4 cursor-pointer select-none">
+        <input type="checkbox" id="s-digest-enabled" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <span class="text-sm text-slate-200">Envoyer le résumé par mail</span>
+      </label>
+
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="sm:col-span-2">
+          <label for="s-digest-email" class="block text-xs font-semibold text-slate-400 mb-1">Adresse(s) mail</label>
+          <input type="text" id="s-digest-email" autocomplete="email" placeholder="toi@exemple.fr" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
+          <p class="text-xs text-slate-500 mt-1">Plusieurs adresses possibles, séparées par une virgule (5 au maximum).</p>
+        </div>
+        <div>
+          <label for="s-digest-every" class="block text-xs font-semibold text-slate-400 mb-1">Tous les</label>
+          <div class="flex gap-2">
+            <input type="number" id="s-digest-every" min="1" step="1" class="w-24 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
+            <select id="s-digest-unit" class="flex-1 bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
+              <option value="hours">heures</option>
+              <option value="days">jours</option>
+              <option value="weeks">semaines</option>
+            </select>
+          </div>
+          <p class="text-xs text-slate-500 mt-1" id="digest-every-hint">Par défaut : 1 jour.</p>
+        </div>
+        <div>
+          <label for="s-digest-format" class="block text-xs font-semibold text-slate-400 mb-1">Format du mail</label>
+          <select id="s-digest-format" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+            <option value="html">Mis en page (HTML)</option>
+            <option value="text">Texte brut</option>
+          </select>
+        </div>
+        <div class="flex items-end sm:col-span-2">
+          <label class="flex items-center gap-3 mb-2 cursor-pointer select-none">
+            <input type="checkbox" id="s-digest-onlyifany" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <span class="text-sm text-slate-200">Ne rien envoyer s'il n'y a aucun échec</span>
+          </label>
+        </div>
+      </div>
+      <p id="digest-last" class="text-xs text-slate-500 mt-3"></p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="digest-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="digest-test" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer et envoyer un essai</button>
+        <button type="button" id="digest-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="digest-msg" class="text-sm"></span>
+      </div>
+      <p class="text-xs text-slate-500 mt-2">Le mail d'essai est envoyé même s'il n'y a aucun échec, avec les réglages saisis ci-dessus (ils sont enregistrés au passage).</p>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-brands fa-youtube text-red-400 text-sm"></i>YouTube Music</h2>
+        <span id="youtube-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Par défaut, la recherche YouTube Music ne renvoie que les morceaux du catalogue. En activant les vidéos, les clips, lives, remixes et autres contenus qui n'existent que sous forme de vidéo apparaissent aussi, après les morceaux. Leur titre est nettoyé automatiquement ; le nom de la chaîne est ignoré (artiste inconnu si le titre ne le contient pas). S'applique à la prochaine recherche.</p>
+
+      <label class="flex items-center gap-3 mb-1 cursor-pointer select-none">
+        <input type="checkbox" id="s-youtube-videos" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <span class="text-sm text-slate-200">Inclure les vidéos dans les résultats YouTube Music</span>
+      </label>
+      <p class="text-xs text-slate-500">Par défaut : désactivé. Les résultats peuvent être moins propres qu'avec les seuls morceaux.</p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="youtube-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="youtube-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="youtube-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-magnifying-glass text-sm" style="color: rgb(var(--teal-400, 45 212 191));"></i>Bandcamp et Beatport</h2>
+        <span id="sources-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Ces deux plateformes n'ont pas d'API publique : la recherche lit les pages de résultats de leur site. Si l'un des sites change sa page ou refuse les requêtes, la source reste simplement vide (un message apparaît dans les logs) et les autres sources continuent de répondre. Ici, vous les activez ou non pour tout le service (site et bot Telegram) ; sur la page d'accueil, chaque utilisateur peut aussi les masquer de sa recherche. S'applique à la prochaine recherche.</p>
+
+      <label class="flex items-center gap-3 mb-2 cursor-pointer select-none">
+        <input type="checkbox" id="s-source-bandcamp" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <span class="text-sm text-slate-200">Bandcamp (morceaux)</span>
+      </label>
+      <label class="flex items-center gap-3 mb-1 cursor-pointer select-none">
+        <input type="checkbox" id="s-source-beatport" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <span class="text-sm text-slate-200">Beatport (morceaux, avec le nom du mix et un extrait audio)</span>
+      </label>
+      <p class="text-xs text-slate-500">Par défaut : activées. Chaque recherche ajoute une requête vers ces sites (6 secondes au maximum), avec un petit cache de 2 minutes.</p>
+
+      <div class="mt-4 rounded-xl border border-slate-700/60 bg-slate-900/40 px-4 py-3">
+        <div class="flex items-center justify-between gap-3 mb-1">
+          <label for="s-brave-key" class="text-sm font-semibold text-slate-200">Clé Brave Search (pour Bandcamp)</label>
+          <span id="brave-state" class="text-xs text-slate-500"></span>
+        </div>
+        <p class="text-xs text-slate-400 mb-2">La recherche du site Bandcamp refuse les accès automatiques. Avec une clé de l'API officielle <strong>Brave Search</strong>, l'appli trouve les morceaux Bandcamp via ce moteur de recherche (« texte site:bandcamp.com »), sans passer par la recherche du site. Une recherche = une requête Brave. Clé à créer sur <code>api-dashboard.search.brave.com</code> (offre « Search » ; quota gratuit et tarifs : voir leur page de tarifs).</p>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input type="password" id="s-brave-key" autocomplete="off" placeholder="Colle ta clé ici" class="flex-1 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <button type="button" id="brave-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer la clé</button>
+          <button type="button" id="brave-clear" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Effacer</button>
+        </div>
+        <span id="brave-msg" class="text-sm block mt-2"></span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="sources-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="sources-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="sources-msg" class="text-sm"></span>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===================== ONGLET APPARENCE ===================== -->
+  <!-- ===================== ONGLET BIBLIOTHÈQUE ===================== -->
+  <div id="tab-library" style="display:none" class="flex-col gap-5">
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-folder-tree text-emerald-400 text-sm"></i>Profils de bibliothèque</h2>
+        <span id="lib-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Un profil = une bibliothèque musicale Plex + le dossier où les fichiers sont rangés. Le profil <strong class="text-slate-200">actif</strong> sert à ranger les nouveaux fichiers (Beets), à rescanner Plex et aux playlists. Le profil « Par défaut » reprend les valeurs du .env (<code>PLEX_SECTION_ID</code>, <code>MUSIC_DIR</code>).</p>
+      <div id="lib-list" class="space-y-2"></div>
+      <div id="lib-plex-warn" class="hidden text-xs text-amber-400 mt-3"></div>
+      <div class="mt-4"><button type="button" id="lib-new" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-plus text-xs"></i>Nouveau profil</button></div>
+    </section>
+
+    <section id="lib-form" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <h2 id="lib-form-title" class="text-base font-semibold text-white mb-3">Nouveau profil</h2>
+      <div class="grid gap-3 max-w-2xl">
+        <div>
+          <label for="lib-name" class="block text-xs font-semibold text-slate-400 mb-1">Nom du profil</label>
+          <input type="text" id="lib-name" maxlength="60" autocomplete="off" placeholder="Ex. Musique électro" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+        </div>
+        <div>
+          <label for="lib-section" class="block text-xs font-semibold text-slate-400 mb-1">Bibliothèque Plex (type musique)</label>
+          <div class="flex items-stretch gap-2">
+          <select id="lib-section" class="flex-1 min-w-0 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm"></select>
+          <button type="button" id="lib-section-refresh" title="Relire la liste des bibliothèques sur Plex" aria-label="Actualiser la liste des bibliothèques" class="flex-shrink-0 bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-3.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-rotate text-xs" id="lib-section-refresh-icon"></i><span class="hidden sm:inline">Actualiser</span></button>
+          </div>
+          <input type="text" id="lib-section-manual" inputmode="numeric" autocomplete="off" placeholder="Numéro de la bibliothèque (ex. 4)" class="hidden mt-2 w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <p id="lib-section-hint" class="text-xs text-slate-500 mt-1"></p>
+        </div>
+        <div>
+          <label for="lib-dir" class="block text-xs font-semibold text-slate-400 mb-1">Dossier de la bibliothèque (chemin vu par l'application, prérempli d'après Plex)</label>
+          <input type="text" id="lib-dir" autocomplete="off" spellcheck="false" placeholder="/NAS/Musique" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono">
+          <p class="text-xs text-slate-500 mt-1">Prérempli avec le dossier de la bibliothèque choisie dans Plex. Avec Docker, ce chemin peut être différent dans le conteneur : corrige-le dans ce cas. Il doit exister et être accessible en écriture.</p>
+        </div>
+        <div class="pt-3 mt-1 border-t border-slate-700/60">
+          <h3 class="text-sm font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-folder-open text-emerald-400 text-xs"></i>Nommage des dossiers et fichiers (Beets)</h3>
+          <p class="text-xs text-slate-500 mb-3">Comment Beets range les nouveaux fichiers de ce profil, relativement au dossier de la bibliothèque. Les champs sont préremplis d'après ton <code>beets-config.yaml</code> (section <code>paths</code>) et servent à écrire la configuration Beets de ce profil. Les fichiers déjà rangés ne sont pas déplacés.</p>
+          <div id="lib-paths" class="grid gap-4"></div>
+          <button type="button" id="lib-paths-reset" class="mt-3 bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-rotate-left text-[10px]"></i>Reprendre les formats de beets-config.yaml</button>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="lib-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer le profil</button>
+        <button type="button" id="lib-cancel" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Annuler</button>
+        <span id="lib-msg" class="text-sm"></span>
+      </div>
+      <p class="text-xs text-slate-500 mt-3 mb-0">À l'enregistrement, la configuration Beets du profil est créée automatiquement (dans le dossier <code>data/beets</code>, d'après ton <code>beets-config.yaml</code> : le dossier, la base de données et les formats de nommage ci-dessus changent ; le reste est repris tel quel). La couleur et le nom de l'application se règlent dans l'onglet Apparence, pour le profil actif. Le profil « Par défaut » utilise directement ton <code>beets-config.yaml</code>, qui n'est jamais modifié.</p>
+    </section>
+  </div>
+
+  <div id="tab-appearance" style="display:none" class="flex-col gap-5">
+    <p id="appearance-profile-note" class="hidden text-sm rounded-xl border border-slate-700/60 bg-slate-900/60 text-slate-300 px-4 py-3"></p>
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-signature text-emerald-400 text-sm"></i>Nom de l'application</h2>
+        <span id="appname-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Le nom affiché dans l'en-tête et dans l'onglet du navigateur. Il est enregistré sur le serveur, donc le même sur tous tes appareils. Sur un petit écran, un nom long est coupé par « … » dans l'en-tête (le nom complet s'affiche au survol).</p>
+
+      <div class="max-w-sm">
+        <label for="s-appname" class="block text-xs font-semibold text-slate-400 mb-1">Nom</label>
+        <input type="text" id="s-appname" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Music App" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+        <p class="text-xs text-slate-500 mt-1">De 1 à 24 caractères. Par défaut : Music App.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="appname-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="appname-reset" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-rotate-left text-xs"></i>Réinitialiser</button>
+        <span id="appname-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-droplet text-emerald-400 text-sm"></i>Couleur d'accentuation</h2>
+        <span id="accent-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">La couleur vive de l'application (boutons, liens, anneaux de progression). L'aperçu est immédiat ; « Enregistrer » la garde sur le serveur, donc la même sur tous tes appareils. Les nuances claires, foncées et la couleur du texte posé dessus sont calculées automatiquement pour les thèmes sombre et clair.</p>
+
+      <div class="flex flex-wrap items-end gap-3">
+        <div>
+          <label for="s-accent-picker" class="block text-xs font-semibold text-slate-400 mb-1">Sélecteur</label>
+          <div class="relative">
+            <button type="button" id="s-accent-picker" aria-haspopup="dialog" aria-expanded="false" title="Choisir une couleur" class="block w-16 h-11 rounded-xl border border-slate-700/60 cursor-pointer" style="background: #ff6a1f;"></button>
+            <!-- Sélecteur intégré à la page (le sélecteur natif du navigateur ne peut pas être fermé par la page, notamment sous Firefox) -->
+            <div id="accent-pop" role="dialog" aria-label="Choisir une couleur" style="display:none; position:absolute; left:0; top:calc(100% + 8px); z-index:50; width:232px; padding:12px; border-radius:14px; background: rgb(var(--n-900)); border: 1px solid rgb(var(--n-700)); box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);">
+              <div id="accent-sv" tabindex="0" aria-label="Saturation et luminosité" style="position:relative; width:100%; height:150px; border-radius:8px; cursor:crosshair; touch-action:none; background: linear-gradient(to top, #000, rgba(0,0,0,0)), linear-gradient(to right, #fff, rgba(255,255,255,0)), hsl(20 100% 50%);">
+                <div id="accent-sv-dot" style="position:absolute; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1px rgb(0 0 0 / 0.5); pointer-events:none;"></div>
+              </div>
+              <input type="range" id="accent-hue" min="0" max="360" value="20" aria-label="Teinte" style="display:block; width:100%; height:14px; margin:12px 0 0; border-radius:7px; -webkit-appearance:none; appearance:none; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); cursor:pointer;">
+            </div>
+          </div>
+        </div>
+        <div class="w-40">
+          <label for="s-accent-hex" class="block text-xs font-semibold text-slate-400 mb-1">Code couleur</label>
+          <input type="text" id="s-accent-hex" maxlength="7" autocomplete="off" spellcheck="false" placeholder="#FF6A1F" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono uppercase">
+        </div>
+      </div>
+
+      <p id="accent-hint" class="text-xs text-amber-400 mt-3" style="display:none"></p>
+      <p class="text-xs text-slate-500 mt-3">L'icône de l'onglet du navigateur et celle de l'écran d'accueil du téléphone gardent leur orange : ce sont des images.</p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="accent-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="accent-reset" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-rotate-left text-xs"></i>Réinitialiser</button>
+        <span id="accent-msg" class="text-sm"></span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<style>
+  #accent-hue::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid rgb(0 0 0 / 0.45); }
+  #accent-hue::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid rgb(0 0 0 / 0.45); }
+  #accent-hue::-moz-range-track { background: transparent; }
+</style>
+
+<script>
+  /**
+   * Page Réglages. Le script est ré-exécuté à chaque visite de la vue, d'où l'IIFE (pas de variables globales).
+   * Chaque section enregistre séparément (POST /api/settings/security ou /cache). Les textes venant du serveur
+   * (noms Telegram, par exemple) sont insérés avec textContent, jamais en HTML.
+   */
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    const show = (el, visible, display = 'block') => { el.style.display = visible ? display : 'none'; };
+    let state = null;
+
+    // ---------- Utilitaires ----------
+    async function api(method, url, body) {
+      const res = await fetch(url, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined
+      });
+      let data = null;
+      try { data = await res.json(); } catch (e) { /* réponse sans JSON */ }
+      if (!res.ok) throw new Error((data && data.error) || `Erreur ${res.status}`);
+      return data;
+    }
+
+    function setMessage(id, text, kind) {
+      const el = $(id);
+      el.textContent = text || '';
+      el.className = 'text-sm ' + (kind === 'error' ? 'text-red-400' : kind === 'ok' ? 'text-emerald-400' : 'text-slate-400');
+    }
+
+    function setBadge(id, text, tone) {
+      const el = $(id);
+      el.textContent = text;
+      const tones = {
+        ok: 'bg-emerald-500/15 text-emerald-400',
+        warn: 'bg-amber-500/15 text-amber-400',
+        off: 'bg-slate-700/60 text-slate-300'
+      };
+      el.className = 'text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md ' + (tones[tone] || tones.off);
+    }
+
+    const sourceLabel = (source) => (source === 'interface' ? 'réglé ici' : 'valeur du docker-compose');
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} o`;
+      if (bytes < 1048576) return `${(bytes / 1024).toFixed(0)} Ko`;
+      if (bytes < 1073741824) return `${(bytes / 1048576).toFixed(1)} Mo`;
+      return `${(bytes / 1073741824).toFixed(2)} Go`;
+    }
+
+    function daysAgo(ms) {
+      const days = Math.floor((Date.now() - ms) / 86400000);
+      if (days <= 0) return 'aujourd\'hui';
+      return days === 1 ? 'il y a 1 jour' : `il y a ${days} jours`;
+    }
+
+    const parseIds = (text) => [...new Set(String(text).split(/[\s,;]+/).map((v) => v.trim()).filter(Boolean))];
+
+    // ---------- Onglets ----------
+    const TAB_ON = 'px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2 text-white border-teal-500';
+    const TAB_OFF = 'px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2 text-slate-400 border-transparent hover:text-white';
+
+    function selectTab(name) {
+      for (const tab of ['security', 'cache', 'peers', 'library', 'appearance']) {
+        $(`tab-btn-${tab}`).className = tab === name ? TAB_ON : TAB_OFF;
+        $(`tab-btn-${tab}`).setAttribute('aria-selected', tab === name ? 'true' : 'false');
+        show($(`tab-${tab}`), tab === name && state !== null, 'flex');
+      }
+      $('tab-select').value = name;
+      if (name === 'library') loadLibrary();
+    }
+
+    $('tab-select').addEventListener('change', () => selectTab($('tab-select').value));
+    document.querySelectorAll('#settings-view [data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => selectTab(btn.dataset.tab));
+    });
+
+    // ---------- Affichage ----------
+    function renderAuth() {
+      const auth = state.security.auth;
+      $('auth-enabled').checked = auth.enabled;
+      $('s-auth-user').value = auth.user || '';
+      $('s-auth-password').value = '';
+      $('s-auth-password2').value = '';
+      $('s-auth-current').value = '';
+      $('auth-password-label').textContent = auth.enabled ? 'Nouveau mot de passe (laisser vide pour le garder)' : 'Mot de passe';
+
+      if (auth.enabled) setBadge('auth-badge', `Activée · ${sourceLabel(auth.source)}`, 'ok');
+      else setBadge('auth-badge', 'Désactivée', 'warn');
+
+      show($('auth-open-warning'), !auth.enabled);
+      show($('auth-current-wrap'), auth.enabled);
+      show($('auth-fields'), $('auth-enabled').checked, 'grid');
+      show($('auth-revert'), auth.source === 'interface', 'inline-block');
+
+      $('auth-source-note').textContent = auth.source === 'environnement'
+        ? 'Ces identifiants sont ceux du docker-compose (AUTH_USER / AUTH_PASSWORD). En enregistrer de nouveaux ici les remplace.'
+        : auth.source === 'interface'
+          ? (auth.hasEnvCredentials
+            ? '« Retirer ce réglage » efface ce qui est enregistré ici et rétablit les identifiants du docker-compose.'
+            : '« Retirer ce réglage » efface ce qui est enregistré ici : retour au docker-compose, où aucun identifiant n\'est défini (donc sans connexion).')
+          : 'Sans connexion, l\'accès est libre. Pense à un VPN comme Tailscale, ou à un reverse proxy HTTPS, si le site est joignable de l\'extérieur.';
+    }
+
+    // Liste de travail des comptes autorisés (modifiée ici, appliquée au clic sur « Enregistrer »)
+    let tgList = []; // [{ id, name, username, groupTitle }]
+    const TG_ID = /^-?\d{1,20}$/;
+
+    /** Nom / @ / groupe connus pour un identifiant : mémorisés par le serveur, sinon tirés des discussions récentes. */
+    function infoFor(id) {
+      const tg = state.security.telegram;
+      const saved = (tg.chatInfo && tg.chatInfo[id]) || {};
+      const recent = (tg.recentChats || []).find((c) => c.chatId === id || (c.userId !== '' && c.userId === id));
+      const fromRecent = recent
+        ? (recent.chatId === id && recent.userId !== id
+          ? { name: '', username: '', groupTitle: recent.groupTitle }
+          : { name: recent.name, username: recent.username, groupTitle: '' })
+        : {};
+      return {
+        name: saved.name || fromRecent.name || '',
+        username: saved.username || fromRecent.username || '',
+        groupTitle: saved.groupTitle || fromRecent.groupTitle || ''
+      };
+    }
+
+    function addTgIds(ids, info) {
+      const added = [];
+      const invalid = [];
+      let duplicates = 0;
+      for (const id of ids) {
+        if (!TG_ID.test(id)) { invalid.push(id); continue; }
+        if (tgList.some((e) => e.id === id)) { duplicates += 1; continue; }
+        tgList.push({ id, ...(info || infoFor(id)) });
+        added.push(id);
+      }
+      renderTgList();
+      renderRecentChats();
+      if (invalid.length) setMessage('tg-msg', `« ${invalid.join(', ')} » n'est pas un identifiant valide (chiffres uniquement, avec un « - » devant pour un groupe).`, 'error');
+      else if (duplicates && !added.length) setMessage('tg-msg', 'Cet identifiant est déjà dans la liste.', 'error');
+      else if (added.length) setMessage('tg-msg', 'Ajouté. Clique sur Enregistrer pour appliquer.', 'info');
+      return added.length;
+    }
+
+    function renderTgList() {
+      const list = $('tg-list');
+      list.textContent = '';
+      for (const entry of tgList) {
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between gap-3 rounded-xl bg-slate-800/60 border border-slate-700/60 px-3 py-2';
+        li.dataset.id = entry.id;
+
+        const info = document.createElement('div');
+        info.className = 'min-w-0';
+        const name = document.createElement('div');
+        name.className = 'text-sm text-white font-medium truncate';
+        if (entry.name || entry.username || entry.groupTitle) {
+          name.textContent = entry.name || (entry.groupTitle ? '' : '');
+          if (!entry.name && entry.groupTitle) name.textContent = entry.groupTitle;
+          if (entry.username) {
+            const handle = document.createElement('span');
+            handle.className = 'ml-2 text-xs font-normal text-slate-400';
+            handle.textContent = `@${entry.username}`;
+            name.appendChild(handle);
+          }
+        } else {
+          name.textContent = 'Nom inconnu';
+          name.className = 'text-sm text-slate-400 italic truncate';
+        }
+        info.append(name);
+        if (entry.name && entry.groupTitle) {
+          const group = document.createElement('div');
+          group.className = 'text-xs text-slate-400 truncate';
+          group.textContent = `Groupe : ${entry.groupTitle}`;
+          info.append(group);
+        } else if (!entry.name && entry.groupTitle) {
+          const group = document.createElement('div');
+          group.className = 'text-xs text-slate-400 truncate';
+          group.textContent = 'Groupe';
+          info.append(group);
+        }
+        const id = document.createElement('div');
+        id.className = 'text-xs text-slate-400 font-mono';
+        id.textContent = entry.id;
+        info.append(id);
+        if (!entry.name && !entry.username && !entry.groupTitle) {
+          const hint = document.createElement('div');
+          hint.className = 'text-xs text-slate-500';
+          hint.textContent = 'Le nom s\'affichera dès que ce compte écrira au bot.';
+          info.append(hint);
+        }
+        li.appendChild(info);
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'shrink-0 w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 transition active:scale-95';
+        remove.setAttribute('aria-label', `Retirer ${entry.id}`);
+        remove.title = 'Retirer de la liste';
+        remove.textContent = '×';
+        remove.style.fontSize = '20px';
+        remove.style.lineHeight = '1';
+        remove.addEventListener('click', () => {
+          tgList = tgList.filter((e) => e.id !== entry.id);
+          renderTgList();
+          renderRecentChats();
+          setMessage('tg-msg', 'Retiré. Clique sur Enregistrer pour appliquer.', 'info');
+        });
+        li.appendChild(remove);
+        list.appendChild(li);
+      }
+      show($('tg-list-empty'), tgList.length === 0);
+    }
+
+    /** Valide le champ de saisie (Entrée ou bouton Ajouter) ; plusieurs identifiants collés d'un coup sont acceptés. */
+    function submitTgInput() {
+      const ids = parseIds($('s-tg-ids').value);
+      if (!ids.length) return;
+      const before = tgList.length;
+      addTgIds(ids);
+      if (tgList.length > before) $('s-tg-ids').value = '';
+    }
+
+    function renderTelegram() {
+      const tg = state.security.telegram;
+      $('s-tg-ids').value = '';
+      tgList = tg.chatIds.map((id) => ({ id, ...infoFor(id) }));
+      renderTgList();
+
+      if (!tg.tokenDefined && !tg.botActive) setBadge('tg-badge', 'Bot inactif', 'off');
+      else setBadge('tg-badge', tg.chatIds.length ? `${tg.chatIds.length} autorisé(s) · ${sourceLabel(tg.source)}` : 'Ouvert à tous', tg.chatIds.length ? 'ok' : 'warn');
+
+      show($('tg-open-warning'), tg.chatIds.length === 0 && (tg.tokenDefined || tg.botActive));
+      show($('tg-revert'), tg.source === 'interface', 'inline-block');
+      renderRecentChats();
+    }
+
+    function renderRecentChats() {
+      const tg = state.security.telegram;
+      const list = $('tg-recent');
+      const inInput = tgList.map((e) => e.id);
+      list.textContent = '';
+
+      for (const chat of tg.recentChats) {
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between gap-3 rounded-xl bg-slate-800/60 border border-slate-700/60 px-3 py-2';
+
+        const info = document.createElement('div');
+        info.className = 'min-w-0';
+        const name = document.createElement('div');
+        name.className = 'text-sm text-white font-medium truncate';
+        name.textContent = chat.name;
+        if (chat.username) {
+          const handle = document.createElement('span');
+          handle.className = 'ml-2 text-xs font-normal text-slate-400';
+          handle.textContent = `@${chat.username}`;
+          name.appendChild(handle);
+        }
+        const id = document.createElement('div');
+        id.className = 'text-xs text-slate-400 font-mono';
+        id.textContent = chat.chatId;
+        info.append(name);
+        if (chat.groupTitle) {
+          const group = document.createElement('div');
+          group.className = 'text-xs text-slate-400 truncate';
+          group.textContent = `Groupe : ${chat.groupTitle}`;
+          info.append(group);
+        }
+        info.append(id);
+        li.appendChild(info);
+
+        if (inInput.includes(chat.chatId) || (chat.userId !== '' && inInput.includes(chat.userId))) {
+          const tag = document.createElement('span');
+          tag.className = 'text-xs font-semibold text-emerald-400 shrink-0';
+          tag.textContent = 'Dans la liste';
+          li.appendChild(tag);
+        } else {
+          const add = document.createElement('button');
+          add.type = 'button';
+          add.className = 'shrink-0 bg-slate-700/70 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition active:scale-95';
+          add.textContent = 'Ajouter à la liste';
+          add.addEventListener('click', () => {
+            // Groupe : on garde le titre du groupe (le nom de l'expéditeur ne dit pas qui est ce groupe)
+            const isGroup = chat.groupTitle !== '' && chat.userId !== chat.chatId;
+            addTgIds([chat.chatId], isGroup
+              ? { name: '', username: '', groupTitle: chat.groupTitle }
+              : { name: chat.name, username: chat.username, groupTitle: '' });
+          });
+          li.appendChild(add);
+        }
+        list.appendChild(li);
+      }
+
+      const hasChats = tg.recentChats.length > 0;
+      show($('tg-recent-wrap'), hasChats);
+      show($('tg-recent-empty'), !hasChats && tg.botActive);
+    }
+
+    function renderAdvanced() {
+      const sec = state.security;
+      $('s-csp').checked = sec.csp.enforce;
+      $('s-hosts').value = sec.proxyHosts.custom.join('\n');
+      $('hosts-builtin').textContent = sec.proxyHosts.builtin.join(', ') + ' (et leurs sous-domaines)';
+      show($('adv-revert'), sec.csp.source === 'interface' || sec.proxyHosts.source === 'interface', 'inline-block');
+
+      $('ro-trust-proxy').textContent = sec.trustProxy || 'non défini';
+      $('ro-secret').textContent = {
+        environnement: 'défini (les connexions survivent aux redémarrages)',
+        automatique: 'non défini : un secret a été créé automatiquement dans data/settings.json (les connexions survivent aux redémarrages)',
+        aucun: 'non défini : un secret sera créé automatiquement à la première connexion',
+        temporaire: 'non défini et data/settings.json n\'est pas inscriptible : les connexions seront perdues au prochain redémarrage'
+      }[state.sessionSecret] || '';
+      $('ro-token').textContent = sec.telegram.tokenDefined ? 'défini' : 'non défini (bot Telegram désactivé)';
+    }
+
+    function renderCache() {
+      const cache = state.cache;
+      $('s-cache-days').value = cache.coverMaxAgeDays;
+      $('s-cache-hours').value = cache.cleanupIntervalHours;
+      $('clean-rule').textContent = cache.coverMaxAgeDays ? `plus de ${cache.coverMaxAgeDays} jour(s) sans affichage` : 'durée à 0 : rien n\'est supprimé';
+      if (cache.coverMaxAgeDays === 0) setBadge('cache-badge', 'Nettoyage désactivé', 'warn');
+      else setBadge('cache-badge', `${cache.coverMaxAgeDays} j · ${sourceLabel(cache.source)}`, 'ok');
+
+      $('stat-covers').textContent = cache.stats.covers.toLocaleString('fr-FR');
+      $('stat-size').textContent = formatBytes(cache.stats.bytes);
+      $('stat-expired').textContent = cache.coverMaxAgeDays === 0 ? '–' : cache.stats.expired.toLocaleString('fr-FR');
+      $('cache-oldest').textContent = cache.stats.oldestUseMs
+        ? `Pochette inutilisée depuis le plus longtemps : ${daysAgo(cache.stats.oldestUseMs)}.`
+        : 'Le cache des pochettes est vide.';
+      show($('cache-revert'), cache.source === 'interface', 'inline-block');
+    }
+
+    function renderPeers() {
+      const peers = state.peers;
+      $('s-peer-base').value = peers.queueBasePenalty;
+      $('s-peer-place').value = peers.queuePerPlacePenalty;
+      $('s-peer-speed').value = peers.speedCapMBs;
+      setBadge('peers-badge', peers.source === 'interface' ? 'réglé ici' : 'valeurs par défaut', peers.source === 'interface' ? 'ok' : 'off');
+      show($('peers-revert'), peers.source === 'interface', 'inline-block');
+      renderPeersExample();
+    }
+
+    // ---------- Relance des échecs ----------
+    /** 90 -> « = 1 h 30 min. » ; 2880 -> « = 2 j. » */
+    function humanMinutes(total) {
+      if (!Number.isFinite(total) || total < 1) return '';
+      const days = Math.floor(total / 1440);
+      const hours = Math.floor((total % 1440) / 60);
+      const minutes = Math.round(total % 60);
+      const parts = [days ? `${days} j` : '', hours ? `${hours} h` : '', minutes ? `${minutes} min` : ''].filter(Boolean);
+      return `= ${parts.join(' ')}.`;
+    }
+
+    function renderRetryHint() {
+      $('retry-interval-human').textContent = humanMinutes(Number($('s-retry-interval').value));
+      const on = $('s-retry-enabled').checked;
+      $('s-retry-interval').disabled = !on;
+      $('s-retry-max').disabled = !on;
+    }
+
+    function renderRetry() {
+      const retry = state.retry;
+      $('s-retry-enabled').checked = retry.enabled;
+      $('s-retry-interval').value = retry.intervalMinutes;
+      $('s-retry-max').value = retry.maxAttempts;
+      setBadge('retry-badge', !retry.enabled ? 'Désactivée' : (retry.source === 'interface' ? 'réglée ici' : 'valeurs par défaut'), !retry.enabled ? 'warn' : (retry.source === 'interface' ? 'ok' : 'off'));
+      show($('retry-revert'), retry.source === 'interface', 'inline-block');
+      renderRetryHint();
+    }
+
+    function renderYoutube() {
+      const digest = state.digest;
+      $('s-digest-enabled').checked = digest.enabled;
+      $('s-digest-email').value = digest.email;
+      $('s-digest-every').value = digest.every;
+      $('s-digest-unit').value = digest.unit;
+      $('s-digest-onlyifany').checked = digest.onlyIfAny;
+      setBadge('digest-badge', digest.enabled ? 'Activé' : (digest.source === 'interface' ? 'désactivé' : 'valeurs par défaut'), digest.enabled ? 'ok' : 'off');
+      show($('digest-revert'), digest.source === 'interface', 'inline-block');
+      $('s-digest-format').value = digest.format;
+      show($('digest-smtp-warn'), !digest.smtp.configured, 'block');
+      const sm = digest.smtp;
+      $('s-smtp-host').value = sm.stored.host;
+      $('s-smtp-port').value = sm.stored.port;
+      $('s-smtp-secure').value = sm.stored.secure;
+      $('s-smtp-user').value = sm.stored.user;
+      $('s-smtp-from').value = sm.stored.from;
+      $('s-smtp-pass').value = '';
+      $('s-smtp-pass-hint').textContent = sm.hasPass ? 'Un mot de passe est enregistré : laisse vide pour le garder.' : 'Jamais réaffiché une fois enregistré.';
+      $('digest-smtp-state').textContent = sm.configured ? `✓ ${sm.host}:${sm.port}` : 'non configuré';
+      if (!sm.configured) $('digest-smtp-box').open = true;
+      $('digest-last').textContent = digest.enabled && digest.lastSentAt ? `Dernier résumé (ou activation) : ${new Date(digest.lastSentAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}.` : '';
+      renderDigestHint();
+      const soulseek = state.soulseek;
+      $('s-soulseek-autosleep').checked = soulseek.autoSleep;
+      setBadge('soulseek-badge', soulseek.autoSleep ? 'Activée' : (soulseek.source === 'interface' ? 'désactivée' : 'valeurs par défaut'), soulseek.autoSleep ? 'ok' : 'off');
+      show($('soulseek-revert'), soulseek.source === 'interface', 'inline-block');
+      const youtube = state.youtube;
+      $('s-youtube-videos').checked = youtube.videos;
+      setBadge('youtube-badge', youtube.videos ? 'Vidéos incluses' : (youtube.source === 'interface' ? 'morceaux seuls' : 'valeurs par défaut'), youtube.videos ? 'ok' : 'off');
+      show($('youtube-revert'), youtube.source === 'interface', 'inline-block');
+    }
+
+    function renderSearchSources() {
+      const sources = state.searchSources;
+      $('s-source-bandcamp').checked = sources.bandcamp;
+      $('s-source-beatport').checked = sources.beatport;
+      const active = [sources.bandcamp && 'Bandcamp', sources.beatport && 'Beatport'].filter(Boolean);
+      setBadge('sources-badge', active.length === 2 ? 'Les deux actives' : (active.length ? `${active[0]} seul` : 'Désactivées'), active.length === 2 ? 'ok' : (active.length ? 'warn' : 'off'));
+      show($('sources-revert'), sources.source === 'interface', 'inline-block');
+      const brave = state.braveSearch || { configured: false, source: 'aucune' };
+      $('brave-state').textContent = brave.configured ? (brave.source === 'environnement' ? '✓ clé du docker-compose' : '✓ clé enregistrée') : 'aucune clé';
+      $('s-brave-key').value = '';
+      $('s-brave-key').placeholder = brave.configured ? 'Une clé est enregistrée (colle-en une autre pour la remplacer)' : 'Colle ta clé ici';
+      show($('brave-clear'), brave.source === 'interface', 'inline-block');
+    }
+
+    /** Exemple chiffré avec les valeurs saisies : une source rapide mais en file contre une source plus lente sans file. */
+    function renderPeersExample() {
+      const base = Number($('s-peer-base').value);
+      const place = Number($('s-peer-place').value);
+      const cap = Number($('s-peer-speed').value);
+      if (![base, place, cap].every(Number.isFinite) || cap <= 0) { $('peers-example').textContent = ''; return; }
+      const score = (speed, queue) => 50000 + Math.round(Math.min(speed, cap) * 1000) - (queue > 0 ? base + queue * place : 0);
+      const queued = score(20, 14);
+      const free = score(14, 0);
+      $('peers-example').textContent = `Exemple : un peer à 20 Mo/s avec 14 en file = ${queued.toLocaleString('fr-FR')} points ; un peer à 14 Mo/s sans file = ${free.toLocaleString('fr-FR')} points → `
+        + (free > queued ? 'le second est choisi.' : free < queued ? 'le premier est choisi.' : 'égalité.');
+    }
+
+    // ---------- Apparence : couleur d'accentuation ----------
+    // L'aperçu s'applique tout de suite à toute l'interface (Accent, js/accent.js) ; « Enregistrer » la garde sur le serveur.
+    function renderProfileNote() {
+      const p = state.appearance.profile;
+      const note = $('appearance-profile-note');
+      const visible = Boolean(p && p.count > 1);
+      note.textContent = visible
+        ? (p.builtin
+          ? `Ces réglages s'appliquent au profil actif « ${p.name} ». Chaque profil a sa propre couleur et son propre nom : change de profil (sur l'accueil ou dans l'onglet Bibliothèque) pour régler les autres.`
+          : `Ces réglages s'appliquent au profil actif « ${p.name} » : ils ne changent pas les autres profils.`)
+        : '';
+      show(note, visible);
+    }
+
+    function renderAccent() {
+      renderProfileNote();
+      const appearance = state.appearance;
+      const current = appearance.accent || appearance.defaultAccent;
+      setPicker(current);
+      $('s-accent-hex').value = current.toUpperCase();
+      const custom = Boolean(appearance.accent) && appearance.accent !== appearance.defaultAccent;
+      setBadge('accent-badge', custom ? 'réglée ici' : 'orange d\'origine', custom ? 'ok' : 'off');
+      renderAccentHint();
+    }
+
+    function renderAccentHint() {
+      const hint = $('accent-hint');
+      const v = window.Accent && Accent.visibility($('s-accent-hex').value);
+      const weak = [];
+      if (v && v.dark < 2) weak.push('sombre');
+      if (v && v.light < 2) weak.push('clair');
+      hint.textContent = weak.length ? `Cette couleur sera peu visible sur le thème ${weak.join(' et sur le thème ')}.` : '';
+      show(hint, weak.length > 0);
+    }
+
+    /** Aperçu en direct (sans enregistrer) quand le code saisi est valide. */
+    function previewAccent(hex) {
+      if (!window.Accent) return;
+      if (Accent.apply(hex)) { renderAccentHint(); if (Accent.watchPreview) Accent.watchPreview(); }
+    }
+
+    // Sélecteur de couleur intégré : carré saturation/luminosité + curseur de teinte. Il se ferme au clic ailleurs et sur Échap.
+    const pickerState = { h: 20, s: 1, v: 1 };
+
+    function hsvToHex(h, sat, val) {
+      const f = (n) => {
+        const k = (n + h / 60) % 6;
+        const c = val - val * sat * Math.max(0, Math.min(k, 4 - k, 1));
+        return Math.round(c * 255).toString(16).padStart(2, '0');
+      };
+      return `#${f(5)}${f(3)}${f(1)}`;
+    }
+
+    function hexToHsv(hex) {
+      const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      let h = 0;
+      if (d) {
+        if (max === r) h = ((g - b) / d + 6) % 6;
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+      }
+      return { h, s: max ? d / max : 0, v: max };
+    }
+
+    /** Affiche la couleur dans le sélecteur (pastille, carré, curseur de teinte), sans prévenir le reste de la page. */
+    function setPicker(hex) {
+      const parsed = hexToHsv(hex);
+      pickerState.s = parsed.s;
+      pickerState.v = parsed.v;
+      if (parsed.s > 0 && parsed.v > 0) pickerState.h = parsed.h; // gris / noir : on garde la teinte déjà choisie
+      drawPicker();
+    }
+
+    function drawPicker() {
+      const { h, s: sat, v: val } = pickerState;
+      $('s-accent-picker').style.background = hsvToHex(h, sat, val);
+      $('accent-sv').style.backgroundColor = hsvToHex(h, 1, 1);
+      $('accent-sv-dot').style.left = `${sat * 100}%`;
+      $('accent-sv-dot').style.top = `${(1 - val) * 100}%`;
+      $('accent-hue').value = Math.round(h);
+    }
+
+    /** Une couleur vient d'être choisie dans le sélecteur : champ de saisie + aperçu en direct. */
+    function onPick() {
+      const hex = hsvToHex(pickerState.h, pickerState.s, pickerState.v);
+      drawPicker();
+      $('s-accent-hex').value = hex.toUpperCase();
+      setMessage('accent-msg', 'Aperçu. Clique sur Enregistrer pour le garder.', 'info');
+      previewAccent(hex);
+    }
+
+    function setPickerOpen(open) {
+      $('accent-pop').style.display = open ? 'block' : 'none';
+      $('s-accent-picker').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    $('s-accent-picker').addEventListener('click', () => setPickerOpen($('accent-pop').style.display === 'none'));
+
+    function dragSv(event) {
+      const rect = $('accent-sv').getBoundingClientRect();
+      pickerState.s = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+      pickerState.v = 1 - Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+      onPick();
+    }
+    $('accent-sv').addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      $('accent-sv').focus();
+      $('accent-sv').setPointerCapture(event.pointerId);
+      dragSv(event);
+    });
+    $('accent-sv').addEventListener('pointermove', (event) => { if ($('accent-sv').hasPointerCapture(event.pointerId)) dragSv(event); });
+    $('accent-sv').addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? 0.1 : 0.02;
+      const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+      if (!moves[event.key]) return;
+      event.preventDefault();
+      pickerState.s = Math.min(1, Math.max(0, pickerState.s + moves[event.key][0]));
+      pickerState.v = Math.min(1, Math.max(0, pickerState.v + moves[event.key][1]));
+      onPick();
+    });
+    $('accent-hue').addEventListener('input', () => { pickerState.h = Number($('accent-hue').value); onPick(); });
+
+    function closePickerOnOutsideClick(event) {
+      if (!document.getElementById('accent-pop')) { // vue quittée : on retire l'écouteur
+        document.removeEventListener('pointerdown', closePickerOnOutsideClick, true);
+        document.removeEventListener('keydown', closePickerOnEscape, true);
+        return;
+      }
+      if ($('accent-pop').style.display === 'none') return;
+      if ($('accent-pop').contains(event.target) || $('s-accent-picker').contains(event.target)) return;
+      setPickerOpen(false);
+    }
+    function closePickerOnEscape(event) {
+      if (event.key === 'Escape' && document.getElementById('accent-pop') && $('accent-pop').style.display !== 'none') {
+        setPickerOpen(false);
+        $('s-accent-picker').focus();
+      }
+    }
+    if (window.__accentPickerCleanup) window.__accentPickerCleanup(); // une seule paire d'écouteurs, même après plusieurs visites de la vue
+    window.__accentPickerCleanup = () => {
+      document.removeEventListener('pointerdown', closePickerOnOutsideClick, true);
+      document.removeEventListener('keydown', closePickerOnEscape, true);
+    };
+    document.addEventListener('pointerdown', closePickerOnOutsideClick, true);
+    document.addEventListener('keydown', closePickerOnEscape, true);
+
+    $('s-accent-hex').addEventListener('input', () => {
+      const hex = window.Accent && Accent.normalize($('s-accent-hex').value);
+      if (!hex) { setMessage('accent-msg', 'Code incomplet ou invalide (ex. #FF6A1F).', 'error'); return; }
+      setPicker(hex);
+      setMessage('accent-msg', 'Aperçu. Clique sur Enregistrer pour le garder.', 'info');
+      previewAccent(hex);
+    });
+
+    async function postAppearance(body) {
+      const data = await api('POST', '/api/settings/appearance', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+
+    $('accent-save').addEventListener('click', () => save($('accent-save'), 'accent-msg', async () => {
+      const hex = Accent.normalize($('s-accent-hex').value);
+      if (!hex) throw new Error('Code couleur invalide : saisis un code comme #FF6A1F.');
+      await postAppearance({ accent: hex });
+      await Accent.syncFromServer(true); // couleur effective : celle du profil actif s'il en impose une
+      return 'Enregistré. Appliqué à tous tes appareils.';
+    }));
+
+    $('accent-reset').addEventListener('click', () => save($('accent-reset'), 'accent-msg', async () => {
+      await postAppearance({ accent: null });
+      await Accent.syncFromServer(true);
+      return 'Orange d\'origine rétabli.';
+    }));
+
+    // ---------- Apparence : nom de l'application ----------
+    function renderAppName() {
+      const appearance = state.appearance;
+      $('s-appname').value = appearance.appName;
+      setBadge('appname-badge', appearance.appNameSource === 'interface' ? 'réglé ici' : 'nom d\'origine', appearance.appNameSource === 'interface' ? 'ok' : 'off');
+    }
+
+    $('appname-save').addEventListener('click', () => save($('appname-save'), 'appname-msg', async () => {
+      const name = ($('s-appname').value || '').replace(/\s+/g, ' ').trim();
+      if (!name) throw new Error('Saisis un nom (de 1 à 24 caractères), ou clique sur Réinitialiser.');
+      await postAppearance({ appName: name });
+      await AppName.syncFromServer(true);
+      return 'Enregistré. Appliqué à tous tes appareils.';
+    }));
+
+    $('appname-reset').addEventListener('click', () => save($('appname-reset'), 'appname-msg', async () => {
+      await postAppearance({ appName: null });
+      await AppName.syncFromServer(true);
+      return 'Nom d\'origine rétabli.';
+    }));
+
+    function render() {
+      renderAuth();
+      renderAccent();
+      renderAppName();
+      renderPeers();
+      renderRetry();
+      renderYoutube();
+      renderSearchSources();
+      renderTelegram();
+      renderAdvanced();
+      renderCache();
+    }
+
+    // ---------- Enregistrements ----------
+    async function save(button, messageId, work) {
+      button.disabled = true;
+      setMessage(messageId, 'Enregistrement…', 'info');
+      try {
+        const message = await work();
+        setMessage(messageId, message || 'Enregistré.', 'ok');
+      } catch (err) {
+        setMessage(messageId, err.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function postSecurity(body) {
+      const data = await api('POST', '/api/settings/security', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+
+    $('auth-enabled').addEventListener('change', () => show($('auth-fields'), $('auth-enabled').checked, 'grid'));
+
+    $('auth-save').addEventListener('click', () => save($('auth-save'), 'auth-msg', async () => {
+      const wasEnabled = state.security.auth.enabled;
+      const current = $('s-auth-current').value;
+      if (!$('auth-enabled').checked) {
+        if (!wasEnabled) return 'La connexion est déjà désactivée.';
+        await postSecurity({ auth: { enabled: false }, currentPassword: current });
+        return 'Connexion désactivée. Le site est maintenant accessible sans mot de passe.';
+      }
+      const password = $('s-auth-password').value;
+      if (password !== $('s-auth-password2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
+      await postSecurity({ auth: { enabled: true, user: $('s-auth-user').value, password: password || undefined }, currentPassword: current });
+      return password ? 'Enregistré. Tu restes connecté ; les autres appareils devront se reconnecter.' : 'Identifiant enregistré.';
+    }));
+
+    $('auth-revert').addEventListener('click', () => save($('auth-revert'), 'auth-msg', async () => {
+      await postSecurity({ auth: null, currentPassword: $('s-auth-current').value });
+      return state.security.auth.enabled ? 'Identifiants du docker-compose rétablis.' : 'Connexion retirée.';
+    }));
+
+    $('tg-save').addEventListener('click', () => save($('tg-save'), 'tg-msg', async () => {
+      if ($('s-tg-ids').value.trim()) { // identifiant tapé mais pas encore validé par Entrée
+        submitTgInput();
+        if ($('s-tg-ids').value.trim()) throw new Error('L\'identifiant saisi n\'est pas valide ou est déjà dans la liste : rien n\'a été enregistré.');
+      }
+      const info = {};
+      for (const e of tgList) {
+        if (e.name || e.username || e.groupTitle) info[e.id] = { name: e.name, username: e.username, groupTitle: e.groupTitle };
+      }
+      await postSecurity({ telegramChatIds: tgList.map((e) => e.id), telegramChatInfo: info });
+      return 'Enregistré. Appliqué immédiatement.';
+    }));
+    $('tg-revert').addEventListener('click', () => save($('tg-revert'), 'tg-msg', async () => {
+      await postSecurity({ telegramChatIds: null });
+      return 'Valeur du docker-compose rétablie.';
+    }));
+    $('s-tg-ids').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); submitTgInput(); }
+    });
+    $('tg-add').addEventListener('click', submitTgInput);
+
+    $('adv-save').addEventListener('click', () => save($('adv-save'), 'adv-msg', async () => {
+      await postSecurity({ cspEnforce: $('s-csp').checked, proxyHosts: $('s-hosts').value });
+      return $('s-csp').checked ? 'Enregistré. Recharge la page (Ctrl+F5) pour appliquer la politique bloquante.' : 'Enregistré.';
+    }));
+    $('adv-revert').addEventListener('click', () => save($('adv-revert'), 'adv-msg', async () => {
+      await postSecurity({ cspEnforce: null, proxyHosts: null });
+      return 'Valeurs du docker-compose rétablies.';
+    }));
+
+    async function postCache(body) {
+      const data = await api('POST', '/api/settings/cache', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+
+    $('cache-save').addEventListener('click', () => save($('cache-save'), 'cache-msg', async () => {
+      await postCache({ cache: { coverMaxAgeDays: $('s-cache-days').value, cleanupIntervalHours: $('s-cache-hours').value } });
+      return state.cache.coverMaxAgeDays === 0 ? 'Enregistré. Le nettoyage automatique est désactivé.' : 'Enregistré. Appliqué immédiatement.';
+    }));
+    $('cache-revert').addEventListener('click', () => save($('cache-revert'), 'cache-msg', async () => {
+      await postCache({ cache: null });
+      return 'Valeurs du docker-compose rétablies.';
+    }));
+    async function postPeers(body) {
+      const data = await api('POST', '/api/settings/peers', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    for (const id of ['s-peer-base', 's-peer-place', 's-peer-speed']) $(id).addEventListener('input', renderPeersExample);
+    $('peers-save').addEventListener('click', () => save($('peers-save'), 'peers-msg', async () => {
+      await postPeers({ peers: { queueBasePenalty: $('s-peer-base').value, queuePerPlacePenalty: $('s-peer-place').value, speedCapMBs: $('s-peer-speed').value } });
+      return 'Enregistré. Appliqué au prochain téléchargement.';
+    }));
+    async function postRetry(body) {
+      const data = await api('POST', '/api/settings/retry', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    for (const id of ['s-retry-enabled', 's-retry-interval']) $(id).addEventListener('input', renderRetryHint);
+    $('s-retry-enabled').addEventListener('change', renderRetryHint);
+    $('retry-save').addEventListener('click', () => save($('retry-save'), 'retry-msg', async () => {
+      // Désactivée, les deux nombres sont grisés mais restent enregistrés (ils servent à la réactivation)
+      await postRetry({ retry: { enabled: $('s-retry-enabled').checked, intervalMinutes: $('s-retry-interval').value, maxAttempts: $('s-retry-max').value } });
+      return state.retry.enabled ? 'Enregistré. Appliqué à toute la liste des échecs.' : 'Enregistré. Plus aucune relance automatique (« Relancer maintenant » reste possible).';
+    }));
+    $('retry-revert').addEventListener('click', () => save($('retry-revert'), 'retry-msg', async () => {
+      await postRetry({ retry: null });
+      return 'Valeurs par défaut rétablies.';
+    }));
+    function renderDigestHint() {
+      const u = state.digest.units[$('s-digest-unit').value];
+      $('s-digest-every').min = u.min; $('s-digest-every').max = u.max;
+      $('digest-every-hint').textContent = `Par défaut : 1 jour. Entre ${u.min} et ${u.max} ${u.label}.`;
+    }
+    $('s-digest-unit').addEventListener('change', renderDigestHint);
+    async function postDigest(body) {
+      const data = await api('POST', '/api/settings/digest', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    async function saveDigestForm() {
+      // Serveur d'envoi d'abord (s'il est rempli ou déjà enregistré), puis le résumé
+      const smtpBody = { host: $('s-smtp-host').value, port: $('s-smtp-port').value, secure: $('s-smtp-secure').value, user: $('s-smtp-user').value, pass: $('s-smtp-pass').value, from: $('s-smtp-from').value };
+      if (state.digest.smtp.source === 'interface' || Object.entries(smtpBody).some(([, v]) => v !== '')) await api('POST', '/api/settings/smtp', { smtp: smtpBody });
+      await postDigest({ digest: { enabled: $('s-digest-enabled').checked, email: $('s-digest-email').value, every: $('s-digest-every').value, unit: $('s-digest-unit').value, onlyIfAny: $('s-digest-onlyifany').checked, format: $('s-digest-format').value } });
+    }
+    $('digest-save').addEventListener('click', () => save($('digest-save'), 'digest-msg', async () => {
+      await saveDigestForm();
+      if (!state.digest.enabled) return 'Enregistré. Aucun résumé ne sera envoyé.';
+      return state.digest.smtp.configured ? 'Enregistré. Premier résumé à l\'issue du délai choisi.' : 'Enregistré, mais l\'envoi de mails n\'est pas configuré (serveur d\'envoi à renseigner ci-dessus).';
+    }));
+    $('digest-revert').addEventListener('click', () => save($('digest-revert'), 'digest-msg', async () => {
+      await postDigest({ digest: null });
+      return 'Valeurs par défaut rétablies.';
+    }));
+    $('digest-test').addEventListener('click', () => save($('digest-test'), 'digest-msg', async () => {
+      await saveDigestForm(); // le mail d'essai utilise ce qui est saisi : on l'enregistre d'abord
+      setMessage('digest-msg', 'Envoi du mail d\'essai…', 'info');
+      const data = await api('POST', '/api/settings/digest/test', {});
+      return data.message;
+    }));
+    async function postSoulseek(body) {
+      const data = await api('POST', '/api/settings/soulseek', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    $('soulseek-save').addEventListener('click', () => save($('soulseek-save'), 'soulseek-msg', async () => {
+      await postSoulseek({ soulseek: { autoSleep: $('s-soulseek-autosleep').checked } });
+      return state.soulseek.autoSleep ? 'Enregistré. Slskd se déconnectera 3 minutes après la fermeture du site.' : 'Enregistré. Plus de veille automatique (Slskd est reconnecté s\'il dormait).';
+    }));
+    $('soulseek-revert').addEventListener('click', () => save($('soulseek-revert'), 'soulseek-msg', async () => {
+      await postSoulseek({ soulseek: null });
+      return 'Valeurs par défaut rétablies.';
+    }));
+    async function postYoutube(body) {
+      const data = await api('POST', '/api/settings/youtube', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    $('youtube-save').addEventListener('click', () => save($('youtube-save'), 'youtube-msg', async () => {
+      await postYoutube({ youtube: { videos: $('s-youtube-videos').checked } });
+      return state.youtube.videos ? 'Enregistré. Les vidéos apparaissent dès la prochaine recherche.' : 'Enregistré. Seuls les morceaux seront cherchés sur YouTube Music.';
+    }));
+    async function postSearchSources(body) {
+      const data = await api('POST', '/api/settings/search-sources', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    $('sources-save').addEventListener('click', () => save($('sources-save'), 'sources-msg', async () => {
+      await postSearchSources({ searchSources: { bandcamp: $('s-source-bandcamp').checked, beatport: $('s-source-beatport').checked } });
+      return 'Enregistré. S\'applique dès la prochaine recherche.';
+    }));
+    async function postBraveKey(key) {
+      const data = await api('POST', '/api/settings/brave-key', { key });
+      state = data.settings;
+      render();
+    }
+    $('brave-save').addEventListener('click', () => save($('brave-save'), 'brave-msg', async () => {
+      const key = $('s-brave-key').value.trim();
+      if (!key) throw new Error('Colle d\'abord la clé.');
+      await postBraveKey(key);
+      return 'Clé enregistrée. Les morceaux Bandcamp passent par Brave Search dès la prochaine recherche.';
+    }));
+    $('brave-clear').addEventListener('click', () => save($('brave-clear'), 'brave-msg', async () => {
+      await postBraveKey(null);
+      return 'Clé effacée.';
+    }));
+    $('sources-revert').addEventListener('click', () => save($('sources-revert'), 'sources-msg', async () => {
+      await postSearchSources({ searchSources: null });
+      return 'Valeurs par défaut rétablies.';
+    }));
+    $('youtube-revert').addEventListener('click', () => save($('youtube-revert'), 'youtube-msg', async () => {
+      await postYoutube({ youtube: null });
+      return 'Valeurs par défaut rétablies.';
+    }));
+    $('peers-revert').addEventListener('click', () => save($('peers-revert'), 'peers-msg', async () => {
+      await postPeers({ peers: null });
+      return 'Valeurs par défaut rétablies.';
+    }));
+    $('cache-clean').addEventListener('click', () => save($('cache-clean'), 'cache-msg', async () => {
+      const data = await api('POST', '/api/settings/cache/clean');
+      state = data.settings;
+      render();
+      if (data.result.disabled) return 'Le nettoyage est désactivé (durée à 0).';
+      if (data.result.removed === 0) return 'Rien à supprimer : toutes les pochettes ont servi récemment.';
+      return `${data.result.removed} fichier(s) supprimé(s) (${formatBytes(data.result.bytes)} libérés).`;
+    }));
+
+    // « Tout supprimer » : un premier clic demande confirmation (4 s), le second vide tout le cache des pochettes
+    let clearArmed = null;
+    function disarmClear() {
+      clearTimeout(clearArmed);
+      clearArmed = null;
+      $('cache-clear-label').textContent = 'Tout supprimer';
+    }
+    $('cache-clear').addEventListener('click', () => {
+      if (!clearArmed) {
+        $('cache-clear-label').textContent = 'Confirmer : tout supprimer ?';
+        clearArmed = setTimeout(disarmClear, 4000);
+        return;
+      }
+      disarmClear();
+      save($('cache-clear'), 'cache-msg', async () => {
+        const data = await api('POST', '/api/settings/cache/clear');
+        state = data.settings;
+        render();
+        if (data.result.removed === 0) return 'Le cache était déjà vide.';
+        return `Cache vidé : ${data.result.removed} fichier(s) supprimé(s) (${formatBytes(data.result.bytes)} libérés).`;
+      });
+    });
+
+    // ---------- Bibliothèque : profils (bibliothèque Plex + dossier) ----------
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let lib = null;              // { active, profiles }
+    let libSections = null;      // { configured, sections, error } (Plex)
+    let libEditing = null;       // id du profil en cours de modification ('' = nouveau)
+    let libDeleteArmed = null;   // id du profil dont la suppression attend confirmation
+
+    // ---------- Profils : apparence et nommage Beets ----------
+    const PATH_FIELDS = [
+      { key: 'default', title: 'Albums', hint: 'Morceaux d\'un album (variable `default` de Beets).', examples: [
+        '%if{$albumartist,$albumartist,$artist}/$album%if{$year, ($year)}/$track - $title',
+        '$albumartist/$album/$track $title',
+        '%upper{%left{$albumartist,1}}/$albumartist/$album%if{$year, ($year)}/$track - $title',
+        '$genre/$albumartist/$album ($year)/$disc-$track $title',
+        '$albumartist - $album%if{$year, ($year)}/$track. $title'
+      ] },
+      { key: 'singleton', title: 'Morceaux hors album', hint: 'Morceaux sans album (variable `singleton`).', examples: [
+        'Non-Album/$artist - $title',
+        'Singles/$artist/$title',
+        '$artist/Singles/$title'
+      ] },
+      { key: 'comp', title: 'Compilations', hint: 'Albums de plusieurs artistes (variable `comp`).', examples: [
+        'Compilations/$album%if{$year, ($year)}/$track - $title',
+        'Various Artists/$album/$track $title',
+        'Compilations/$album/$disc-$track $title'
+      ] }
+    ];
+
+    // Morceau d'exemple pour l'aperçu des formats
+    const BEETS_SAMPLE = { albumartist: 'Daft Punk', artist: 'Daft Punk', album: 'Discovery', title: 'One More Time', track: '01', tracktotal: '14',
+      disc: '1', disctotal: '1', year: '2001', month: '03', day: '12', genre: 'House', label: 'Virgin', albumtype: 'album', format: 'FLAC', bitrate: '1000', ext: 'flac' };
+
+    /** Aperçu approximatif d'un format Beets : $variables, ${variables} et les fonctions courantes (%if, %ifdef, %upper, %lower, %title, %left, %right, %asciify). */
+    function renderBeetsTemplate(template) {
+      const truthy = (v) => v.trim() !== '' && !(/^-?\d+(\.\d+)?$/.test(v.trim()) && Number(v) === 0);
+      const titleCase = (v) => v.replace(/\w\S*/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+      function evalText(text) {
+        let out = '';
+        for (let i = 0; i < text.length;) {
+          const ch = text[i];
+          if (ch === '$') {
+            if (text[i + 1] === '$') { out += '$'; i += 2; continue; }
+            const braced = /^\$\{(\w+)\}/.exec(text.slice(i)) || /^\$(\w+)/.exec(text.slice(i));
+            if (braced) { out += Object.prototype.hasOwnProperty.call(BEETS_SAMPLE, braced[1]) ? BEETS_SAMPLE[braced[1]] : braced[0]; i += braced[0].length; continue; }
+          } else if (ch === '%') {
+            const m = /^%(\w+)\{/.exec(text.slice(i));
+            if (m) {
+              let depth = 1, j = i + m[0].length;
+              for (; j < text.length && depth > 0; j++) { if (text[j] === '{') depth++; else if (text[j] === '}') depth--; }
+              if (depth === 0) {
+                const inner = text.slice(i + m[0].length, j - 1);
+                const args = []; let level = 0, last = 0;
+                for (let k = 0; k < inner.length; k++) {
+                  if (inner[k] === '{') level++; else if (inner[k] === '}') level--;
+                  else if (inner[k] === ',' && level === 0) { args.push(inner.slice(last, k)); last = k + 1; }
+                }
+                args.push(inner.slice(last));
+                out += callFn(m[1], args); i = j; continue;
+              }
+            }
+          }
+          out += ch; i += 1;
+        }
+        return out;
+      }
+      function callFn(name, args) {
+        const ev = args.map(evalText);
+        switch (name) {
+          case 'if': return truthy(ev[0] || '') ? (ev[1] || '') : (ev[2] || '');
+          case 'ifdef': return Object.prototype.hasOwnProperty.call(BEETS_SAMPLE, (args[0] || '').trim()) ? (ev[1] || '') : (ev[2] || '');
+          case 'upper': return (ev[0] || '').toUpperCase();
+          case 'lower': return (ev[0] || '').toLowerCase();
+          case 'title': return titleCase(ev[0] || '');
+          case 'left': return (ev[0] || '').slice(0, Number(ev[1]) || 0);
+          case 'right': return Number(ev[1]) > 0 ? (ev[0] || '').slice(-Number(ev[1])) : '';
+          case 'asciify': return (ev[0] || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+          case 'aunique': return ''; // (désambiguïsation entre albums homonymes : rien pour cet exemple)
+          default: return `%${name}{${args.join(',')}}`;
+        }
+      }
+      const rendered = evalText(template);
+      // Beets remplace les caractères interdits des noms (: ? * " < > |) et retire les points / espaces en fin de dossier
+      return rendered.split('/').map((part) => part.replace(/[<>:"?*|\\]/g, '_').replace(/[. ]+$/, '').trim()).join('/') + '.' + BEETS_SAMPLE.ext;
+    }
+
+    /** Champs de nommage (créés une fois) : saisie, exemples cliquables, aperçu. */
+    function buildPathFields() {
+      $('lib-paths').innerHTML = PATH_FIELDS.map((f) => `
+        <div data-path="${f.key}">
+          <label for="lib-path-${f.key}" class="block text-xs font-semibold text-slate-300 mb-0.5">${esc(f.title)}</label>
+          <p class="text-[11px] text-slate-500 mb-1">${esc(f.hint)}</p>
+          <input type="text" id="lib-path-${f.key}" autocomplete="off" spellcheck="false" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-xs font-mono">
+          <p class="text-xs mt-1 text-slate-400 break-all">Aperçu : <span id="lib-path-preview-${f.key}" class="text-emerald-400 font-mono"></span></p>
+          <p class="text-[11px] font-semibold text-slate-500 mt-2 mb-1">Exemples (clique pour utiliser) :</p>
+          <div class="grid gap-1">${f.examples.map((ex, i) => `<button type="button" data-path-ex="${f.key}" data-i="${i}" class="text-left rounded-lg border border-slate-700/60 bg-slate-800/40 hover:bg-slate-700/60 px-3 py-1.5 transition">
+            <span class="block text-[11px] font-mono text-slate-300 break-all">${esc(ex)}</span>
+            <span class="block text-[11px] text-slate-500 break-all">→ ${esc(renderBeetsTemplate(ex))}</span></button>`).join('')}</div>
+        </div>`).join('');
+      PATH_FIELDS.forEach((f) => $(`lib-path-${f.key}`).addEventListener('input', () => renderPathPreview(f.key)));
+    }
+    function renderPathPreview(key) {
+      const value = $(`lib-path-${key}`).value.trim();
+      $(`lib-path-preview-${key}`).textContent = value ? renderBeetsTemplate(value) : '—';
+    }
+    function setPathFields(values) {
+      PATH_FIELDS.forEach((f) => { $(`lib-path-${f.key}`).value = values[f.key] || ''; renderPathPreview(f.key); });
+    }
+    buildPathFields();
+    $('lib-paths').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-path-ex]');
+      if (!btn) return;
+      const field = PATH_FIELDS.find((f) => f.key === btn.dataset.pathEx);
+      $(`lib-path-${field.key}`).value = field.examples[Number(btn.dataset.i)];
+      renderPathPreview(field.key);
+    });
+    $('lib-paths-reset').addEventListener('click', () => setPathFields((lib && lib.pathDefaults) || {}));
+
+    // La couleur et le nom de l'application se règlent dans l'onglet Apparence (ceux du profil actif) ; on les relit après un changement de profil.
+    function restoreLook() {
+      if (window.Accent) Accent.syncFromServer(true);
+      if (window.AppName) AppName.syncFromServer(true);
+    }
+
+    async function loadLibrary() {
+      try {
+        lib = await api('GET', '/api/library-profiles');
+        renderLibrary();
+      } catch (err) {
+        setMessage('lib-msg', err.message, 'error');
+      }
+    }
+
+    function renderLibrary() {
+      if (!lib) return;
+      const active = lib.profiles.find((p) => p.active);
+      setBadge('lib-badge', active ? `Actif : ${active.name}` : '', 'ok');
+      $('lib-list').innerHTML = lib.profiles.map((p) => {
+        const armed = libDeleteArmed === p.id;
+        const btn = 'px-3 py-1.5 rounded-lg text-xs font-semibold border transition active:scale-95';
+        return `<div class="rounded-xl border ${p.active ? 'border-teal-500/50 bg-teal-500/5' : 'border-slate-700/60 bg-slate-800/40'} p-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-sm font-semibold text-white break-words">${esc(p.name)}${p.active ? ' <span class="ml-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">actif</span>' : ''}</div>
+              <div class="text-xs text-slate-400 mt-1 break-words">Bibliothèque Plex : ${p.sectionTitle ? esc(p.sectionTitle) + ' ' : ''}<span class="text-slate-500">(n° ${esc(p.sectionId)})</span></div>
+              <div class="text-xs text-slate-400 break-all font-mono">${esc(p.musicDir)}</div>
+              ${p.accent || p.appName || Object.keys(p.paths || {}).length ? `<div class="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">${p.accent ? `<span class="inline-flex items-center gap-1"><span class="inline-block w-3 h-3 rounded-full border border-slate-600" style="background:${esc(p.accent)}"></span>${esc(p.accent.toUpperCase())}</span>` : ''}${p.appName ? `<span>Nom : ${esc(p.appName)}</span>` : ''}${Object.keys(p.paths || {}).length ? '<span>Nommage Beets personnalisé</span>' : ''}</div>` : ''}
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-lib-act="scan" data-id="${esc(p.id)}" title="Demande à Plex de scanner cette bibliothèque" class="${btn} bg-slate-800 text-slate-200 border-slate-700/60 hover:bg-slate-700"><i class="fa-solid fa-rotate mr-1"></i>Scanner Plex</button>
+              ${p.active ? '' : `<button type="button" data-lib-act="activate" data-id="${esc(p.id)}" class="${btn} bg-teal-600 border-transparent text-onacc hover:bg-teal-500">Activer</button>`}
+              ${p.builtin ? '' : `<button type="button" data-lib-act="edit" data-id="${esc(p.id)}" class="${btn} bg-slate-800 text-slate-200 border-slate-700/60 hover:bg-slate-700">Modifier</button>
+              <button type="button" data-lib-act="delete" data-id="${esc(p.id)}" class="${btn} border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/25">${armed ? 'Confirmer ?' : 'Supprimer'}</button>`}
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function loadSections() {
+      if (libSections) return libSections;
+      try { libSections = await api('GET', '/api/plex/sections'); } catch (err) { libSections = { configured: true, sections: [], error: err.message }; }
+      return libSections;
+    }
+
+    async function openLibForm(profile) {
+      libEditing = profile ? profile.id : '';
+      $('lib-form-title').textContent = profile ? `Modifier « ${profile.name} »` : 'Nouveau profil';
+      $('lib-name').value = profile ? profile.name : '';
+      $('lib-dir').value = profile ? profile.musicDir : '';
+      setPathFields({ ...((lib && lib.pathDefaults) || {}), ...((profile && profile.paths) || {}) }); // formats du profil, sinon ceux de beets-config.yaml
+      setMessage('lib-msg', '');
+      $('lib-form').classList.remove('hidden');
+      if (!profile) { $('lib-section').innerHTML = ''; $('lib-section-manual').value = ''; }
+      libDirTouched = Boolean(profile); // un profil existant garde son dossier ; un nouveau profil est prérempli d'après Plex
+      await refreshSections(profile);
+      $('lib-name').focus();
+    }
+
+    /** Remplit la liste des bibliothèques Plex (ou la saisie manuelle si Plex est indisponible). */
+    function fillSections(info, profile, keepValue) {
+      const sel = $('lib-section');
+      const manual = $('lib-section-manual');
+      const wanted = keepValue != null ? String(keepValue) : (profile ? String(profile.sectionId) : '');
+      if (info.sections && info.sections.length) {
+        sel.classList.remove('hidden'); manual.classList.add('hidden');
+        sel.innerHTML = '<option value="">— choisir —</option>' + info.sections.map((s) => `<option value="${esc(s.id)}" data-title="${esc(s.title)}" data-dir="${esc((s.locations || [])[0] || '')}">${esc(s.title)}${s.locations.length ? ' — ' + esc(s.locations.join(', ')) : ''}</option>`).join('');
+        if (wanted && !info.sections.some((s) => s.id === wanted)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(wanted)}" data-title="${esc((profile && profile.sectionTitle) || '')}">Bibliothèque n° ${esc(wanted)} (absente de Plex)</option>`);
+        sel.value = wanted;
+        $('lib-section-hint').textContent = 'Liste lue sur ton serveur Plex (bibliothèques de type musique). Une bibliothèque ajoutée depuis l\'ouverture de cette page : bouton « Actualiser ».';
+      } else {
+        // Plex non configuré ou injoignable : saisie du numéro à la main
+        sel.classList.add('hidden'); manual.classList.remove('hidden');
+        manual.value = wanted;
+        $('lib-section-hint').textContent = info.configured === false
+          ? 'Plex n\'est pas configuré (PLEX_URL / PLEX_TOKEN) : saisis le numéro de la bibliothèque.'
+          : `Liste Plex indisponible${info.error ? ' (' + info.error + ')' : ''} : saisis le numéro de la bibliothèque (ou réessaie avec « Actualiser »).`;
+      }
+    }
+
+    /** (Re)lit la liste sur Plex en gardant la bibliothèque déjà choisie. */
+    async function refreshSections(profile) {
+      const icon = $('lib-section-refresh-icon');
+      const btn = $('lib-section-refresh');
+      const current = !$('lib-section').classList.contains('hidden') ? $('lib-section').value : $('lib-section-manual').value;
+      btn.disabled = true; icon.classList.add('fa-spin');
+      libSections = null;
+      try {
+        const info = await loadSections();
+        fillSections(info, profile, profile ? null : current);
+      } finally {
+        btn.disabled = false; icon.classList.remove('fa-spin');
+      }
+    }
+
+    function closeLibForm() { libEditing = null; $('lib-form').classList.add('hidden'); restoreLook(); }
+
+    let libDirTouched = false; // vrai dès que le dossier a été saisi / modifié à la main : on ne l'écrase plus
+    $('lib-dir').addEventListener('input', () => { libDirTouched = true; });
+    $('lib-section').addEventListener('change', () => {
+      // Nouveau choix de bibliothèque : le dossier est prérempli avec celui de Plex, sauf s'il a été saisi à la main
+      const dir = $('lib-section').selectedOptions[0]?.dataset.dir || '';
+      if (dir && (!libDirTouched || !$('lib-dir').value.trim())) { $('lib-dir').value = dir; libDirTouched = false; }
+    });
+    $('lib-section-refresh').addEventListener('click', () => refreshSections(libEditing ? lib.profiles.find((p) => p.id === libEditing) : null));
+    $('lib-new').addEventListener('click', () => openLibForm(null));
+    $('lib-cancel').addEventListener('click', closeLibForm);
+    $('lib-save').addEventListener('click', () => {
+      const sel = $('lib-section');
+      const manual = !sel.classList.contains('hidden') ? false : true;
+      const opt = sel.selectedOptions[0];
+      const body = {
+        name: $('lib-name').value,
+        sectionId: manual ? $('lib-section-manual').value : sel.value,
+        sectionTitle: manual ? '' : (opt ? opt.dataset.title || '' : ''),
+        musicDir: $('lib-dir').value,
+        paths: Object.fromEntries(PATH_FIELDS.map((f) => [f.key, $(`lib-path-${f.key}`).value]))
+      };
+      save($('lib-save'), 'lib-msg', async () => {
+        const data = libEditing ? await api('POST', '/api/library-profiles/update', { ...body, id: libEditing }) : await api('POST', '/api/library-profiles/create', body);
+        lib = data;
+        closeLibForm();
+        renderLibrary();
+        restoreLook(); // le profil actif a peut-être une nouvelle couleur / un nouveau nom
+        window.showToast?.('Profil enregistré', 'success');
+        return 'Profil enregistré.';
+      });
+    });
+
+    $('lib-list').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-lib-act]');
+      if (!btn) return;
+      const id = btn.dataset.id;
+      const act = btn.dataset.libAct;
+      try {
+        if (act === 'edit') return openLibForm(lib.profiles.find((p) => p.id === id));
+        if (act === 'scan') {
+          btn.disabled = true;
+          try {
+            const r = await api('POST', '/api/library-profiles/scan', { id });
+            window.showToast?.(`Scan Plex demandé pour « ${r.profile} »`, 'success');
+          } finally { btn.disabled = false; }
+          return;
+        }
+        if (act === 'activate') { lib = await api('POST', '/api/library-profiles/activate', { id }); restoreLook(); }
+        if (act === 'delete') {
+          if (libDeleteArmed !== id) { libDeleteArmed = id; setTimeout(() => { if (libDeleteArmed === id) { libDeleteArmed = null; renderLibrary(); } }, 4000); return renderLibrary(); }
+          libDeleteArmed = null;
+          lib = await api('POST', '/api/library-profiles/delete', { id });
+          restoreLook();
+        }
+        renderLibrary();
+      } catch (err) {
+        setMessage('lib-msg', err.message, 'error');
+        window.showToast?.(err.message, 'error');
+      }
+    });
+
+    // ---------- Chargement ----------
+    (async function init() {
+      const requested = new URLSearchParams(window.location.search).get('tab');
+      try {
+        state = await api('GET', '/api/settings');
+        $('settings-loading').style.display = 'none';
+        render();
+        selectTab(['cache', 'peers', 'library', 'appearance'].includes(requested) ? requested : 'security');
+      } catch (err) {
+        $('settings-loading').style.display = 'none';
+        const box = $('settings-error');
+        box.textContent = `Impossible de charger les réglages : ${err.message}`;
+        box.classList.remove('hidden');
+        selectTab(['cache', 'peers', 'library', 'appearance'].includes(requested) ? requested : 'security');
+      }
+    })();
+  })();
+</script>

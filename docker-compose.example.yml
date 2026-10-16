@@ -1,0 +1,59 @@
+# Music App + slskd. Copie ce fichier en docker-compose.yml (à côté du .env).
+# Les variables viennent du .env ; une variable vide désactive la fonction correspondante.
+services:
+  music-automation:
+    build: ${DOCKER_CONFIG_PATH}/music-automation
+    container_name: music-automation
+    ports:
+      - "${MUSIC_AUTOMATION_PORT}:${MUSIC_AUTOMATION_PORT}"
+    environment:
+      - PORT=${MUSIC_AUTOMATION_PORT}
+      - SLSKD_URL=${SLSKD_URL}
+      - SLSKD_API_KEY=${SLSKD_API_KEY}
+      - DOWNLOADS_DIR=${DOWNLOADS_DIR}
+      - MUSIC_DIR=${MUSIC_DIR}
+      - PLEX_URL=${PLEX_URL:-}
+      - PLEX_TOKEN=${PLEX_TOKEN:-}
+      - PLEX_SECTION_ID=${PLEX_SECTION_ID:-4}
+      - TELEGRAM_TOKEN=${TELEGRAM_TOKEN:-}
+      - TELEGRAM_ALLOWED_CHAT_IDS=${TELEGRAM_ALLOWED_CHAT_IDS:-}
+      - AUTH_USER=${AUTH_USER:-}
+      - AUTH_PASSWORD=${AUTH_PASSWORD:-}
+      - AUTH_SECRET=${AUTH_SECRET:-}
+      - TRUST_PROXY=${TRUST_PROXY:-}
+      - CSP_ENFORCE=${CSP_ENFORCE:-}
+      - PROXY_ALLOWED_HOSTS=${PROXY_ALLOWED_HOSTS:-}
+      - BEATPORT_USERNAME=${BEATPORT_USERNAME:-}
+      - BEATPORT_PASSWORD=${BEATPORT_PASSWORD:-}
+      - BRAVE_SEARCH_API_KEY=${BRAVE_SEARCH_API_KEY:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ${NAS_PATH}:/NAS
+      - ${DOCKER_CONFIG_PATH}/music-automation:/app
+    restart: unless-stopped
+
+  slskd:
+    image: slskd/slskd:latest
+    container_name: slskd
+    network_mode: host
+    environment:
+      - SLSKD_REMOTE_CONFIGURATION=true
+      - SLSKD_USER=${SLSKD_USER}
+      - SLSKD_PASS=${SLSKD_PASS}
+      - SLSKD_SLSK_USERNAME=${SLSKD_USER}
+      - SLSKD_SLSK_PASSWORD=${SLSKD_PASS}
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ:-Europe/Paris}
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    volumes:
+      - ${DOCKER_CONFIG_PATH}/slskd:/app
+      - ${NAS_PATH}/:/NAS
+    restart: always

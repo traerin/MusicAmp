@@ -1,0 +1,36 @@
+# --- Secrets et configuration personnelle : NE JAMAIS PUBLIER ---
+.env
+.env.*
+!.env.example
+docker-compose.yml
+slskd.yml
+
+# --- Données de l'application (réglages, mots de passe, jetons, historique) ---
+data/
+src/telegram_sessions.json
+*.illisible-*
+
+# --- Beets (base et journal personnels) ---
+beets.db
+beets.log
+beets-config.yaml
+
+# --- Cache et fichiers temporaires ---
+src/cache/
+node_modules/
+*.tmp
+*.log
+npm-debug.log*
+
+# --- Systèmes ---
+.DS_Store
+Thumbs.db
+
+# --- Anciennes versions et sauvegardes ---
+_old_versions/
+beets.db*
+beets.blb
+beets.log*
+*.backup*
+*.bak
+*.old

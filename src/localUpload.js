@@ -1,0 +1,238 @@
+/**
+ * Envoi de fichiers audio depuis l'ordinateur de l'utilisateur :
+ *   1. le navigateur ouvre une « session » d'envoi (start),
+ *   2. envoie les fichiers un par un (file) — corps brut, écrit directement sur le disque,
+ *   3. demande l'import (finish) : chaque dossier envoyé passe par Beets (comme un téléchargement terminé)
+ *      et se retrouve classé dans la bibliothèque, puis Plex est rescanné.
+ *
+ * Les fichiers sont déposés dans DOWNLOADS_DIR/_uploads/<session>/<dossier>/… puis importés avec
+ * processWithBeets() (file d'attente unique, déplacement de secours, scan Plex : tout est réutilisé).
+ * Aucune dépendance supplémentaire : pas de « multipart », le corps de la requête EST le fichier.
+ */
+const crypto = require('crypto');
+const path = require('path');
+const fs = require('fs-extra');
+const config = require('./config');
+const { log } = require('./logger');
+const { processWithBeets } = require('./postProcess');
+
+const { DOWNLOADS_DIR } = config;
+const STAGING_ROOT = path.join(DOWNLOADS_DIR, '_uploads');
+
+const AUDIO_RE = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg|opus|wma)$/i; // formats acceptés
+const COVER_RE = /\.(jpe?g|png)$/i;                                 // pochettes d'un dossier d'album (facultatif)
+const MAX_FILE_BYTES = (Number(process.env.UPLOAD_MAX_MB) || 2048) * 1024 * 1024;
+const MAX_FILES_PER_SESSION = 2000;
+const STALE_MS = 24 * 3600 * 1000;      // une session abandonnée est effacée après 24 h
+const KEEP_SESSIONS = 30;               // sessions gardées en mémoire (pour l'affichage)
+const LOOSE_GROUP = 'Fichiers envoyés'; // dossier des fichiers envoyés sans dossier
+
+const sessions = new Map(); // id → session
+const ID_RE = /^[a-f0-9]{16}$/;
+
+// ---------------------------------------------------------------------------
+// Noms de fichiers
+// ---------------------------------------------------------------------------
+
+/** Nettoie UN segment de chemin (jamais de « .. », de séparateur ni de caractère interdit). */
+function cleanSegment(seg) {
+  let s = String(seg || '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f<>:"|?*\\/]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')       // pas de fichier caché ni de « .. »
+    .replace(/[. ]+$/, '');
+  if (s.length > 180) {
+    const ext = path.extname(s);
+    s = s.slice(0, 180 - ext.length) + ext;
+  }
+  return s;
+}
+
+/**
+ * Chemin relatif envoyé par le navigateur → { group, rel } sûr, ou { error }.
+ * Le premier dossier devient le « groupe » (= un import Beets) ; sans dossier, groupe commun.
+ */
+function parseName(raw) {
+  let decoded;
+  try { decoded = decodeURIComponent(String(raw || '')); } catch { return { error: 'nom de fichier illisible' }; }
+  const parts = decoded.split(/[\\/]+/).map(cleanSegment).filter(Boolean);
+  if (!parts.length) return { error: 'nom de fichier vide' };
+  const file = parts[parts.length - 1];
+  if (!AUDIO_RE.test(file) && !COVER_RE.test(file)) return { error: 'format non accepté (audio uniquement)' };
+  const dirs = parts.slice(0, -1);
+  const group = dirs.length ? dirs[0] : LOOSE_GROUP;
+  const rel = dirs.length ? [...dirs.slice(1), file] : [file];
+  return { group, rel, isAudio: AUDIO_RE.test(file) };
+}
+
+/** Évite d'écraser un fichier déjà présent : « a.flac » → « a (2).flac ». */
+async function freePath(full) {
+  if (!(await fs.pathExists(full))) return full;
+  const ext = path.extname(full);
+  const base = full.slice(0, full.length - ext.length);
+  let n = 2;
+  while (await fs.pathExists(`${base} (${n})${ext}`)) n++;
+  return `${base} (${n})${ext}`;
+}
+
+// ---------------------------------------------------------------------------
+// Sessions
+// ---------------------------------------------------------------------------
+
+function publicView(s) {
+  return {
+    id: s.id,
+    status: s.status, // receiving | queued | importing | done | error
+    createdAt: s.createdAt,
+    files: s.files,
+    groups: [...s.groups.values()].map((g) => ({
+      name: g.name, files: g.files, status: g.status, destination: g.destination || null, message: g.message || ''
+    }))
+  };
+}
+
+function state() {
+  return { sessions: [...sessions.values()].sort((a, b) => b.createdAt - a.createdAt).map(publicView) };
+}
+
+function start() {
+  const id = crypto.randomBytes(8).toString('hex');
+  sessions.set(id, { id, status: 'receiving', createdAt: Date.now(), files: 0, groups: new Map() });
+  // On ne garde en mémoire que les dernières sessions terminées
+  const done = [...sessions.values()].filter((s) => s.status === 'done' || s.status === 'error').sort((a, b) => b.createdAt - a.createdAt);
+  for (const old of done.slice(KEEP_SESSIONS)) sessions.delete(old.id);
+  return id;
+}
+
+/**
+ * Reçoit UN fichier (le flux de la requête est écrit tel quel sur le disque).
+ * @returns {Promise<{ok: true, name: string} | {ok: false, status: number, error: string}>}
+ */
+async function receiveFile(id, rawName, req) {
+  const s = ID_RE.test(String(id)) ? sessions.get(id) : null;
+  if (!s || s.status !== 'receiving') return { ok: false, status: 404, error: 'Session d\'envoi inconnue ou déjà terminée.' };
+  if (s.files >= MAX_FILES_PER_SESSION) return { ok: false, status: 413, error: `Trop de fichiers (maximum ${MAX_FILES_PER_SESSION} par envoi).` };
+
+  const parsed = parseName(rawName);
+  if (parsed.error) return { ok: false, status: 415, error: parsed.error };
+
+  const declared = Number(req.headers['content-length']);
+  if (declared > MAX_FILE_BYTES) return { ok: false, status: 413, error: `Fichier trop gros (maximum ${Math.round(MAX_FILE_BYTES / 1048576)} Mo).` };
+
+  const groupDir = path.join(STAGING_ROOT, id, parsed.group);
+  const target = await freePath(path.join(groupDir, ...parsed.rel));
+  // Garde-fou : on reste forcément dans le dossier de la session
+  if (!path.resolve(target).startsWith(path.resolve(STAGING_ROOT, id) + path.sep)) return { ok: false, status: 400, error: 'Chemin refusé.' };
+  await fs.ensureDir(path.dirname(target));
+  const partial = `${target}.part`;
+
+  let written = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      const out = fs.createWriteStream(partial);
+      let failed = false;
+      const fail = (err) => { if (!failed) { failed = true; out.destroy(); reject(err); } };
+      req.on('data', (chunk) => {
+        written += chunk.length;
+        if (written > MAX_FILE_BYTES) fail(Object.assign(new Error('Fichier trop gros'), { code: 'TOO_BIG' }));
+      });
+      req.on('aborted', () => fail(new Error('Envoi interrompu')));
+      req.on('error', fail);
+      out.on('error', fail);
+      out.on('finish', () => { if (!failed) resolve(); });
+      req.pipe(out);
+    });
+    if (!written) throw Object.assign(new Error('Fichier vide'), { code: 'EMPTY' });
+    if (declared && written !== declared) throw new Error('Envoi incomplet');
+    await fs.move(partial, target);
+  } catch (err) {
+    await fs.remove(partial).catch(() => {});
+    const status = err.code === 'TOO_BIG' ? 413 : (err.code === 'EMPTY' ? 400 : 500);
+    return { ok: false, status, error: err.message };
+  }
+
+  s.files++;
+  let g = s.groups.get(parsed.group);
+  if (!g) { g = { name: parsed.group, files: 0, status: 'waiting' }; s.groups.set(parsed.group, g); }
+  g.files++;
+  return { ok: true, name: path.basename(target) };
+}
+
+/** Lance l'import des dossiers reçus (en arrière-plan) ; renvoie tout de suite. */
+function finish(id) {
+  const s = ID_RE.test(String(id)) ? sessions.get(id) : null;
+  if (!s) return { ok: false, status: 404, error: 'Session d\'envoi inconnue.' };
+  if (s.status !== 'receiving') return { ok: true, session: publicView(s) }; // déjà lancé
+  if (!s.files) {
+    s.status = 'error';
+    fs.remove(path.join(STAGING_ROOT, id)).catch(() => {});
+    return { ok: false, status: 400, error: 'Aucun fichier reçu.' };
+  }
+  s.status = 'queued';
+  runImport(s).catch((err) => { s.status = 'error'; log(`❌ Import d'envoi ${id} : ${err.message}`); });
+  return { ok: true, session: publicView(s) };
+}
+
+async function runImport(s) {
+  s.status = 'importing';
+  let failures = 0;
+  for (const g of s.groups.values()) {
+    const dir = path.join(STAGING_ROOT, s.id, g.name);
+    g.status = 'importing';
+    if (!(await fs.pathExists(dir))) { g.status = 'error'; g.message = 'Dossier introuvable.'; failures++; continue; }
+    // Seuls des fichiers de pochette, sans audio : rien à importer
+    if (!(await hasAudio(dir))) { g.status = 'error'; g.message = 'Aucun fichier audio.'; failures++; await fs.remove(dir).catch(() => {}); continue; }
+    log(`📤 Import des fichiers envoyés : « ${g.name} » (${g.files} fichier(s))`);
+    // Même chemin que pour un téléchargement terminé : tri par les tags (Beets), secours manuel, scan Plex
+    const result = await processWithBeets({
+      mode: 'album',
+      parentDir: path.posix.join('_uploads', s.id, g.name),
+      filename: '',
+      meta: {},
+      searchQuery: g.name
+    });
+    if (result && result.imported) {
+      g.status = 'done';
+      g.destination = result.destination || null;
+    } else {
+      g.status = 'error';
+      g.message = 'Beets n\'a pas pu importer ce dossier (voir les logs). Les fichiers restent dans le dossier d\'envoi.';
+      failures++;
+    }
+  }
+  s.status = failures ? 'error' : 'done';
+  // Plus rien d'audio dans la session (tout est importé) : on retire le dossier
+  const root = path.join(STAGING_ROOT, s.id);
+  if (!(await hasAudio(root))) await fs.remove(root).catch(() => {});
+}
+
+async function hasAudio(dir) {
+  try {
+    for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory() ? await hasAudio(full) : AUDIO_RE.test(e.name)) return true;
+    }
+  } catch { /* dossier absent */ }
+  return false;
+}
+
+/** Au démarrage : efface les envois abandonnés ou restés là après un redémarrage (plus de 24 h). */
+async function cleanupStale() {
+  try {
+    if (!(await fs.pathExists(STAGING_ROOT))) return;
+    for (const name of await fs.readdir(STAGING_ROOT)) {
+      const full = path.join(STAGING_ROOT, name);
+      const st = await fs.stat(full).catch(() => null);
+      if (st && Date.now() - st.mtimeMs > STALE_MS) {
+        await fs.remove(full);
+        log(`🧹 Envoi abandonné effacé : ${name}`);
+      }
+    }
+  } catch (err) {
+    log(`⚠️ Nettoyage des envois : ${err.message}`);
+  }
+}
+
+module.exports = { start, receiveFile, finish, state, cleanupStale, _internals: { parseName, cleanSegment, STAGING_ROOT } };

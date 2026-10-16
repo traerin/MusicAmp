@@ -1,0 +1,207 @@
+<div class="max-w-6xl mx-auto w-full">
+  <!-- En-tête / Bouton Retour -->
+  <header class="flex justify-between items-center mb-8">
+    <a href="/" data-link class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold glass text-slate-300 hover:text-white transition group cursor-pointer">
+      <i class="fa-solid fa-arrow-left group-hover:-translate-x-1 transition-transform"></i>
+      <span>Retour à la recherche</span>
+    </a>
+
+    <a href="/log" data-link class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition">
+      <i class="fa-solid fa-terminal"></i>
+      <span>Logs</span>
+    </a>
+  </header>
+
+  <!-- Chargement -->
+  <div id="loader" class="flex flex-col items-center justify-center my-24 gap-3">
+    <i class="fa-solid fa-circle-notch fa-spin text-5xl text-teal-400"></i>
+    <p class="text-slate-400 text-sm">Chargement du profil artiste...</p>
+  </div>
+
+  <!-- Alerte Erreur -->
+  <div id="errorMessage" class="hidden bg-red-900/30 border border-red-500/50 text-red-200 p-4 rounded-xl mb-8 flex items-center gap-3">
+    <i class="fa-solid fa-triangle-exclamation text-red-400 text-xl"></i>
+    <span id="errorText">Erreur lors du chargement.</span>
+  </div>
+
+  <!-- Conteneur principal -->
+  <main id="artistContent" class="hidden flex-col">
+    <!-- En-tête Artiste -->
+    <div id="artistHeader" class="glass p-6 md:p-8 rounded-3xl shadow-xl mb-10 flex flex-col md:flex-row items-center gap-8">
+      <div class="w-40 h-40 md:w-48 md:h-48 rounded-2xl overflow-hidden bg-slate-900 shadow-2xl border border-slate-700/50 flex-shrink-0">
+        <img id="artistPicture" src="/assets/placeholder.svg" alt="Photo de l'artiste" class="w-full h-full object-cover">
+      </div>
+      
+      <div class="text-center md:text-left flex-1">
+        <span class="inline-block text-xs font-semibold tracking-wider text-teal-400 uppercase mb-2">Artiste</span>
+        <h1 id="artistName" class="text-3xl md:text-5xl font-black text-white mb-4">--</h1>
+        
+        <div class="flex flex-wrap justify-center md:justify-start gap-6 text-slate-400 text-xs sm:text-sm">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-compact-disc text-teal-400"></i>
+            <span id="artistAlbumsCount">0 album</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section Top Titres -->
+    <section id="topTracksSection" class="mb-10 hidden">
+      <div class="flex items-center gap-3 mb-4 pb-2 border-b border-slate-800">
+        <i class="fa-solid fa-fire text-teal-400 text-xl"></i>
+        <h2 class="text-2xl font-bold text-white">Titres populaires</h2>
+      </div>
+      <div id="topTracksList" class="space-y-2">
+        <!-- Lignes de pistes injectées par le script -->
+      </div>
+    </section>
+
+    <!-- Section Discographie -->
+    <section id="discographySection" class="hidden">
+      <div class="flex items-center gap-3 mb-6 pb-3 border-b border-slate-800">
+        <i class="fa-solid fa-record-vinyl text-teal-400 text-xl"></i>
+        <h2 class="text-2xl font-bold text-white">Discographie</h2>
+      </div>
+
+      <div id="albumsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+        <!-- Les cartes d'albums s'injectent ici -->
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+  /**
+   * Vue « Artiste » : /artist?id=<id>. Charge /api/artist/<id> et affiche la photo,
+   * les titres populaires (avec extrait audio et téléchargement) et la discographie.
+   */
+  (function initArtistView() {
+    const { escapeHtml, getProxyCoverUrl, withCoverFallback, COVER_FALLBACK_ATTR } = MusicUI;
+    const $ = (id) => document.getElementById(id);
+
+    function showError(message) {
+      $('loader').classList.add('hidden');
+      $('errorText').textContent = message;
+      $('errorMessage').classList.remove('hidden');
+    }
+
+    async function loadArtist() {
+      const params = new URLSearchParams(window.location.search);
+      const artistId = params.get('id');
+      const searchQuery = params.get('q');
+      const trackTitle = params.get('title'); // aide à départager les artistes homonymes
+
+      if (!artistId && !searchQuery) {
+        showError("Aucun identifiant ou nom d'artiste fourni dans l'URL.");
+        return;
+      }
+
+      try {
+        const url = artistId
+          ? `/api/artist/${encodeURIComponent(artistId)}`
+          : `/api/artist/search?q=${encodeURIComponent(searchQuery)}${trackTitle ? `&title=${encodeURIComponent(trackTitle)}` : ''}`;
+
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Erreur serveur (${response.status})`);
+
+        const data = await response.json();
+        if (!data || (!data.artist && !data.name)) throw new Error('Artiste introuvable.');
+
+        renderArtistPage(data);
+
+        // Artiste trouvé par son nom : l'adresse prend l'id réel (lien partageable, et plus de nouvelle recherche au retour)
+        if (!artistId && data.artist?.id) {
+          history.replaceState(history.state, '', `/artist?id=${encodeURIComponent(data.artist.id)}`);
+        }
+      } catch (err) {
+        console.error('Erreur Chargement Artiste:', err);
+        showError('Impossible de charger les données de cet artiste.');
+      }
+    }
+
+    function renderArtistPage(data) {
+      const artist = data.artist || data;
+      const artistName = artist.name || artist.title || 'Artiste inconnu';
+      const pictureUrl = getProxyCoverUrl(artist.picture || artist.cover || artist.image);
+      const albums = data.albums || artist.albums || [];
+
+      const picture = $('artistPicture');
+      picture.src = pictureUrl;
+      withCoverFallback(picture);
+
+      $('artistName').textContent = artistName;
+      $('artistAlbumsCount').textContent = `${albums.length} album${albums.length > 1 ? 's' : ''}`;
+
+      renderTopTracks(data.topTracks || data.tracks || [], artistName, pictureUrl);
+      renderDiscography(albums);
+
+      $('loader').classList.add('hidden');
+      $('artistContent').classList.remove('hidden');
+      $('artistContent').classList.add('flex');
+    }
+
+    function renderTopTracks(tracks, artistName, fallbackPicture) {
+      if (tracks.length === 0) {
+        $('topTracksSection').classList.add('hidden');
+        return;
+      }
+
+      $('topTracksList').innerHTML = tracks.map((track, index) => {
+        const coverUrl = getProxyCoverUrl(track.cover || fallbackPicture);
+        const albumTitle = track.albumTitle || track.album || '';
+
+        return MusicUI.trackRowHtml({
+          index: index + 1,
+          coverHtml: PreviewPlayer.renderTrackCoverHtml(track, coverUrl, artistName),
+          title: track.title || 'Titre inconnu',
+          featuring: track.featuring,
+          subtitle: albumTitle,
+          duration: track.duration,
+          download: {
+            query: `${artistName} ${track.title}`,
+            type: 'track',
+            meta: {
+              id: track.id || track.mbid || null,
+              title: track.title || '',
+              artist: artistName,
+              album: albumTitle,
+              cover: coverUrl
+            }
+          }
+        });
+      }).join('');
+
+      $('topTracksSection').classList.remove('hidden');
+    }
+
+    function renderDiscography(albums) {
+      if (albums.length === 0) {
+        $('discographySection').classList.add('hidden');
+        return;
+      }
+
+      $('albumsGrid').innerHTML = albums.map((album) => {
+        const albumId = album.mbid || album.id;
+        const coverUrl = getProxyCoverUrl(album.cover || album.image);
+        const year = album.year || (album.release_date ? String(album.release_date).substring(0, 4) : '');
+        const title = album.title || 'Titre inconnu';
+
+        return `
+          <a href="/album?mbid=${encodeURIComponent(albumId)}" data-link class="glass p-3 sm:p-4 rounded-2xl hover:bg-slate-800/80 transition flex flex-col group border border-slate-800">
+            <div class="aspect-square w-full rounded-xl overflow-hidden bg-slate-900 mb-3 shadow-md border border-slate-700/40">
+              <img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(album.title)}" ${COVER_FALLBACK_ATTR}
+                   class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+            </div>
+            <h3 class="font-bold text-white text-xs sm:text-sm truncate" title="${escapeHtml(album.title)}">${escapeHtml(title)}</h3>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-1 flex items-center justify-between">
+              <span>${escapeHtml(year) || 'Album'}</span>
+              ${album.tracksCount ? `<span>${album.tracksCount} titres</span>` : ''}
+            </p>
+          </a>`;
+      }).join('');
+
+      $('discographySection').classList.remove('hidden');
+    }
+
+    loadArtist();
+  })();
+</script>

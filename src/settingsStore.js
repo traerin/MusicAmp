@@ -314,6 +314,13 @@ function setDigestLastSent(ts) {
   try { save(); } catch (err) { data = previous; }
 }
 
+/** Import par lot : { concurrency } = nombre de lignes cherchées sur Soulseek en même temps (1 à 10, défaut 3). */
+const BATCH_DEFAULTS = Object.freeze({ concurrency: 3 });
+function getBatchSettings() {
+  const st = data.batch && typeof data.batch === 'object' ? data.batch : {};
+  return { concurrency: Number.isInteger(st.concurrency) && st.concurrency >= 1 && st.concurrency <= 10 ? st.concurrency : BATCH_DEFAULTS.concurrency };
+}
+
 /** Soulseek : { autoSleep } = déconnecter slskd du réseau Soulseek quand plus personne n'est sur le site (et le reconnecter au retour). Désactivé par défaut. */
 const SOULSEEK_DEFAULTS = Object.freeze({ autoSleep: false });
 
@@ -436,7 +443,7 @@ function parseAuthChange(change) {
 /**
  * Applique un ensemble de changements. Une valeur `null` retire le réglage de l'interface (retour au docker-compose).
  * Tout est validé AVANT d'écrire : une saisie invalide ne modifie rien.
- * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, retry?, youtube?, soulseek?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
+ * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
  * @returns {string[]} noms des réglages modifiés
  */
 function update(patch) {
@@ -572,6 +579,15 @@ function update(patch) {
       if (d.enabled && (!was.enabled || was.every !== next.digest.every || was.unit !== d.unit)) next.digestLastSent = Date.now();
     }
     changed.push('résumé des échecs par mail');
+  }
+
+  if (patch.batch !== undefined) {
+    if (patch.batch === null) delete next.batch;
+    else {
+      if (!patch.batch || typeof patch.batch !== 'object') throw new SettingsError('Demande invalide.');
+      next.batch = { concurrency: parseWholeNumber(patch.batch.concurrency, 'Recherches en parallèle', 1, 10) };
+    }
+    changed.push('import par lot');
   }
 
   if (patch.soulseek !== undefined) {
@@ -760,6 +776,7 @@ module.exports = {
   getRetrySettings,
   getYoutubeSettings,
   getSoulseekSettings,
+  getBatchSettings,
   getDigestSettings,
   getBraveSearchKey,
   getSmtpStored,

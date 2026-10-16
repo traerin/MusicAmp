@@ -1,4 +1,4 @@
-<!-- Page « Import par lot » : une liste de recherches (texte ou lien) lues dans un fichier CSV / JSON / texte, traitées une par une.
+<!-- Page « Import par lot » : une liste de recherches (texte ou lien) lues dans un fichier CSV / JSON / texte, traitées plusieurs à la fois (réglage « Recherches en parallèle »).
      Données : /api/batch (voir src/batchImport.js). L'analyse du fichier se fait dans le navigateur ; la file, elle, tourne sur le serveur. -->
 <div id="batch-view" class="max-w-4xl mx-auto pb-16">
   <div class="flex items-center gap-3 mb-2">
@@ -13,7 +13,7 @@
 
   <div id="tab-list" role="tabpanel">
   <p class="text-sm text-slate-400 mb-5">
-    Une ligne = une recherche (texte ou lien). Chaque ligne est cherchée sur Soulseek puis téléchargée, une à la fois ; ce qui n'est pas trouvé va dans l'onglet « Échecs » de la page Téléchargements.
+    Une ligne = une recherche (texte ou lien). Chaque ligne est cherchée sur Soulseek puis téléchargée, plusieurs à la fois (réglable dans la file d'import) ; ce qui n'est pas trouvé va dans l'onglet « Échecs » de la page Téléchargements.
   </p>
 
   <!-- ===================== 1. LISTE ===================== -->
@@ -100,6 +100,14 @@
     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
       <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-bars-progress text-emerald-400 text-sm"></i>File d'import</h2>
       <span id="batch-queue-summary" class="text-xs text-slate-400"></span>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 mb-3 text-xs text-slate-400">
+      <label for="batch-concurrency">Recherches en parallèle</label>
+      <select id="batch-concurrency" class="rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-2 py-1">
+        <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
+        <option value="5">5</option><option value="6">6</option><option value="8">8</option><option value="10">10</option>
+      </select>
+      <span class="text-slate-500">Plus = plus rapide, mais plus de recherches simultanées envoyées à Soulseek. 3 à 5 est un bon compromis. S'applique tout de suite.</span>
     </div>
     <div id="batch-queue-empty" class="text-sm text-slate-500">Aucune ligne dans la file.</div>
     <div id="batch-queue-actions" class="hidden flex flex-wrap gap-2 mb-3">
@@ -846,6 +854,11 @@
 
   function renderQueue(state) {
     const items = state.items || [];
+    const conc = $('batch-concurrency');
+    if (conc && state.concurrency && document.activeElement !== conc) {
+      if (![...conc.options].some((o) => o.value === String(state.concurrency))) conc.add(new Option(String(state.concurrency), String(state.concurrency)));
+      conc.value = String(state.concurrency);
+    }
     const c = state.counts || {};
     $('batch-queue-empty').classList.toggle('hidden', items.length > 0);
     $('batch-queue-box').classList.toggle('hidden', items.length === 0);
@@ -856,7 +869,7 @@
     root.querySelector('[data-batch-action="clear"]').classList.toggle('hidden', !finished);
     const bits = [];
     if (c.pending) bits.push(`${c.pending} en attente`);
-    if (c.working) bits.push('1 en cours');
+    if (c.working) bits.push(`${c.working} en cours`);
     if (c.started) bits.push(`${c.started} lancé${c.started > 1 ? 's' : ''}`);
     if (c.failed) bits.push(`${c.failed} sans source`);
     if (c.error) bits.push(`${c.error} erreur${c.error > 1 ? 's' : ''}`);
@@ -890,6 +903,17 @@
   }
 
   let currentFileName = '';
+  $('batch-concurrency').addEventListener('change', async (e) => {
+    const n = Number(e.target.value);
+    try {
+      await api('/api/batch/concurrency', { concurrency: n });
+      window.showToast?.(`${n} recherche${n > 1 ? 's' : ''} en parallèle`, 'success');
+      refreshQueue();
+    } catch (err) {
+      window.showToast?.(err.message, 'error');
+    }
+    e.target.blur();
+  });
   $('batch-file').addEventListener('change', (e) => { currentFileName = e.target.files[0]?.name || ''; readFile(e.target.files[0]); });
   const drop = $('batch-drop');
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('border-teal-500/60'); }));

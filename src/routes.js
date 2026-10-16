@@ -37,7 +37,7 @@ const COVER_MAX_BYTES = 10 * 1024 * 1024; // une pochette plus lourde n'en est p
 fs.ensureDirSync(config.COVER_CACHE_DIR);
 
 // =============================================================================
-// IMPORT PAR LOT : liste de recherches (texte ou lien) traitées une par une
+// IMPORT PAR LOT : liste de recherches (texte ou lien) traitées plusieurs à la fois
 // =============================================================================
 
 function batchStateRoute(req, res) {
@@ -52,6 +52,15 @@ function batchImportRoute(req, res) {
     if (err instanceof HttpError) return res.status(err.status).json({ success: false, message: err.message });
     log(`❌ Import par lot : ${err.message}`);
     res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+/** POST /api/batch/concurrency { concurrency } : nombre de lignes traitées en même temps (1 à 10). */
+function batchConcurrencyRoute(req, res) {
+  try {
+    res.json({ success: true, concurrency: batchImport.setConcurrency(req.body?.concurrency) });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
   }
 }
 
@@ -853,6 +862,7 @@ function registerRoutes(app) {
   app.post('/api/failures/remove-many', failuresRemoveManyRoute);
   app.get('/api/batch', batchStateRoute);
   app.post('/api/batch/import', batchImportRoute);
+  app.post('/api/batch/concurrency', batchConcurrencyRoute);
   app.post('/api/batch/cancel', batchCancelRoute);
   app.post('/api/batch/clear', batchClearRoute);
   app.post('/api/batch/retry-errors', batchRetryErrorsRoute);

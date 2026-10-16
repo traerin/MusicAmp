@@ -1,11 +1,13 @@
 /**
- * Import par lot : une liste de recherches (texte ou lien), lancées l'une après l'autre.
+ * Import par lot : une liste de recherches (texte ou lien), traitées plusieurs à la fois (réglable : 1 à 10, défaut 3).
  *
  * Chaque ligne suit le même chemin qu'une demande faite depuis la page d'accueil :
  *   recherche Soulseek -> sélection (recherche + replis) -> téléchargement.
  * Rien trouvé : la demande va dans « Échecs » (réessayée plus tard selon les réglages), comme pour toute recherche.
  *
- * - Une seule ligne à la fois (pour ne pas saturer slskd) ; la file continue même si la page est fermée.
+ * - N lignes en même temps (« Recherches en parallèle », page Import par lot) : la recherche Soulseek d'une ligne prend souvent
+ *   une minute ou plus, les traiter en parallèle accélère beaucoup le lot. Un téléchargement lancé ne bloque pas la ligne suivante.
+ *   La file continue même si la page est fermée.
  * - La file est enregistrée (data/batch-import.json) : un redémarrage de l'application la reprend où elle en était.
  * - Soulseek déconnecté : la file attend la reconnexion (aucune ligne n'est perdue).
  *
@@ -17,6 +19,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { log } = require('./logger');
 const { HttpError, sleep, plainSearchText } = require('./helpers');
+const settings = require('./settingsStore');
 
 const BATCH_FILE = process.env.BATCH_FILE || path.join(__dirname, '..', 'data', 'batch-import.json');
 const MAX_ITEMS_PER_IMPORT = 1000;
@@ -30,8 +33,10 @@ const OFFLINE_CHECK_MS = 30 * 1000;
 const FINISHED = new Set(['started', 'failed', 'error', 'cancelled']);
 
 let items = load();
-let running = false;
+let activeWorkers = 0; // lignes traitées en ce moment (une « tâche » par ligne en parallèle)
 let stopRequested = false;
+let lastOfflineLog = 0;
+const concurrency = () => settings.getBatchSettings().concurrency;
 
 // -----------------------------------------------------------------------------
 // Enregistrement
@@ -248,21 +253,28 @@ async function waitForSoulseek() {
     try {
       if (downloader.isSoulseekOnline(await downloader.getSoulseekState())) return true;
     } catch (e) { /* état illisible : on réessaie */ }
-    log('⏸️ Import par lot en pause : Soulseek n\'est pas connecté.');
+    if (Date.now() - lastOfflineLog > OFFLINE_CHECK_MS - 1000) { // un seul message pour toutes les tâches
+      lastOfflineLog = Date.now();
+      log('⏸️ Import par lot en pause : Soulseek n\'est pas connecté.');
+    }
     await sleep(OFFLINE_CHECK_MS);
   }
 }
 
-async function runQueue() {
-  if (running) return;
-  running = true;
-  stopRequested = false;
+/**
+ * Une « tâche » : prend la prochaine ligne en attente, la traite, recommence. Plusieurs tâches tournent en même temps
+ * (autant que le réglage « Recherches en parallèle ») ; chacune s'arrête quand il n'y a plus rien à faire, ou quand le réglage
+ * a été baissé.
+ */
+async function worker(n) {
+  activeWorkers += 1;
   try {
+    await sleep(n * 1500); // départs décalés : les recherches n'arrivent pas toutes à la même seconde sur slskd
     for (;;) {
-      const item = items.find((i) => i.status === 'pending');
-      if (!item || stopRequested) break;
+      if (stopRequested || activeWorkers > concurrency()) break;
       if (!(await waitForSoulseek())) break;
-
+      const item = items.find((i) => i.status === 'pending'); // pris et marqué sans pause : deux tâches ne prennent jamais la même ligne
+      if (!item) break;
       item.status = 'working';
       item.message = '';
       persist();
@@ -279,10 +291,28 @@ async function runQueue() {
       await sleep(PAUSE_BETWEEN_ITEMS_MS);
     }
   } finally {
-    running = false;
-    const counts = summary();
-    if (counts.pending === 0) log(`✅ Import par lot terminé : ${counts.started} lancé(s), ${counts.failed} sans source (dans « Échecs »), ${counts.error} erreur(s).`);
+    activeWorkers -= 1;
+    if (activeWorkers === 0) {
+      const counts = summary();
+      if (counts.pending === 0) log(`✅ Import par lot terminé : ${counts.started} lancé(s), ${counts.failed} sans source (dans « Échecs »), ${counts.error} erreur(s).`);
+    }
   }
+}
+
+/** Démarre les tâches manquantes (jusqu'au réglage, sans dépasser le nombre de lignes en attente). */
+function runQueue() {
+  stopRequested = false;
+  const pending = items.filter((i) => i.status === 'pending').length;
+  const missing = Math.min(concurrency() - activeWorkers, pending); // les tâches en cours ont déjà leur ligne : chaque ligne en attente peut en occuper une de plus
+  for (let k = 0; k < missing; k += 1) worker(k).catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+  return Promise.resolve();
+}
+
+/** Change le nombre de lignes traitées en même temps ; une hausse démarre aussitôt les tâches en plus. */
+function setConcurrency(value) {
+  settings.update({ batch: { concurrency: value } });
+  runQueue();
+  return concurrency();
 }
 
 // -----------------------------------------------------------------------------
@@ -331,7 +361,8 @@ function summary() {
 
 function state() {
   return {
-    running,
+    running: activeWorkers > 0,
+    concurrency: concurrency(),
     counts: summary(),
     items: items.map((i) => ({
       id: i.id,
@@ -385,4 +416,4 @@ function resume() {
   }
 }
 
-module.exports = { enqueue, state, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest } };
+module.exports = { enqueue, state, setConcurrency, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest } };

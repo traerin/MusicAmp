@@ -29,6 +29,8 @@
   const STATE_TTL_MS = 5 * 60 * 1000;                // un état non mis à jour depuis 5 min est abandonné
   const AUTO_CLOSE_MS = 3000;
   const FINALIZE_DELAY_MS = 1000;                    // pause entre 100 % et « fichiers disponibles »
+  const ORPHAN_GRACE_MS = 8000;                      // téléchargement disparu de l'état du serveur : son toast part après ce délai
+  const FAILED_CLOSE_MS = 6000;                      // toast « problème sur le téléchargement » : fermé après ce délai
 
   const FINAL_MESSAGE = 'Fichiers déplacés et disponibles sur PlexAmp !';
   const SEARCHING_MESSAGE = 'Recherche de peer en cours...';
@@ -412,6 +414,8 @@
         showCompleted(toast, data.displayLabel, data.subtitle);
       } else if (data.mode === 'progress') {
         setToastData(toast, data.displayLabel, data.subtitle, 'progress', data.progressPercent || 0);
+        // Téléchargement suivi par le serveur : rattaché à sa clé, pour être fermé s'il n'existe plus (voir closeOrphanToasts)
+        if (!toast.dataset.serverKey) toast.dataset.serverKey = cleanString(data.displayLabel);
       } else {
         setToastData(toast, data.displayLabel, data.subtitle || SEARCHING_MESSAGE, 'spinner');
       }
@@ -521,11 +525,42 @@
   // ÉVÉNEMENTS SERVEUR (Socket.IO)
   // ===========================================================================
 
+  /**
+   * Toasts « orphelins » : rattachés à un téléchargement du serveur (data-server-key) qui n'apparaît plus dans la liste complète
+   * envoyée par le serveur (transfert échoué puis retiré, téléchargement purgé, signal de fin manqué pendant un gros lot…).
+   * Sans cela, ils restaient affichés indéfiniment sur la page ouverte. On laisse un court délai (le téléchargement peut
+   * réapparaître au message suivant), puis on les ferme. Un toast terminé (coche verte) se ferme déjà de lui-même.
+   */
+  function closeOrphanToasts(container, albums) {
+    const present = new Set(albums.map((album) => {
+      const realName = album.metaTitle || album.parentDir || '';
+      return cleanString(album.artist ? `${album.artist} - ${realName}` : realName);
+    }));
+    Array.from(container.children).forEach((toast) => {
+      const key = toast.dataset.serverKey;
+      if (!key || toast.dataset.completed === 'true' || toast.dataset.postProcessTimer === 'true') return;
+      if (present.has(key)) {
+        if (toast.dataset.orphanTimer) { clearTimeout(Number(toast.dataset.orphanTimer)); delete toast.dataset.orphanTimer; }
+        return;
+      }
+      if (toast.dataset.orphanTimer) return; // déjà programmé
+      toast.dataset.orphanTimer = String(setTimeout(() => {
+        delete toast.dataset.orphanTimer;
+        if (!toast.parentElement || toast.dataset.completed === 'true') return;
+        const id = toast.dataset.primaryId;
+        if (id) window.dismissToast(id); else toast.remove();
+        if (toast.parentElement) toast.remove(); // retiré même si son identifiant a changé entre-temps
+        updateMobileBadge();
+      }, ORPHAN_GRACE_MS));
+    });
+  }
+
   /** Reçoit l'état des téléchargements (un objet ou une liste) et met les toasts à jour. */
   function updateToasts(data) {
     if (!data) return;
     const container = getOrCreateContainer();
     const albums = Array.isArray(data) ? data : [data];
+    if (Array.isArray(data)) closeOrphanToasts(container, data); // liste complète : les toasts dont le téléchargement a disparu sont fermés
 
     // Un téléchargement est « en cours » tant qu'il n'est ni terminé ni en import (les échecs ont leur propre événement)
     const isRunning = (album) => {
@@ -665,6 +700,11 @@
     if (toast.dataset.completed === 'true' || toast.dataset.postProcessTimer === 'true') return;
 
     window.updateToast(toast, displayLabel, 'Problème sur le téléchargement : la demande est dans la liste des échecs', 'error', false, ICONS.error);
+    removeToastState(primaryId);
+    // Fermé après quelques secondes (avant : il restait jusqu'à un clic sur la croix)
+    if (toast.dataset.timerId) clearTimeout(Number(toast.dataset.timerId));
+    const id = toast.dataset.primaryId || primaryId;
+    toast.dataset.timerId = String(setTimeout(() => { window.dismissToast(id); if (toast.parentElement) toast.remove(); updateMobileBadge(); }, FAILED_CLOSE_MS));
   });
 
   // Aucun résultat trouvé sur Slskd

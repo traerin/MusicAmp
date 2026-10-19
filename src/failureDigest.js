@@ -1,9 +1,10 @@
 /**
- * Résumé périodique des téléchargements en échec / en relance, envoyé par mail (Réglages > Téléchargements).
+ * Résumé périodique des téléchargements en échec / en relance, envoyé par mail et/ou par Telegram (Réglages > Téléchargements).
  *
  * Contenu : les demandes sans source (liste « Échecs » de la page Téléchargements) classées en « abandonnées » (plus d'essai
  * automatique), « en attente de relance » (avec la date du prochain essai) et « téléchargement en cours », les nouvelles depuis le
- * dernier résumé étant signalées. Envoi par SMTP (mailer.js) à la fréquence choisie ; le compte à rebours est vérifié chaque minute.
+ * dernier résumé étant signalées. Envoi par SMTP (mailer.js) et/ou par le bot Telegram (aux comptes autorisés cochés), à la
+ * fréquence choisie ; le compte à rebours est vérifié chaque minute.
  */
 const failures = require('./failedStore');
 const settings = require('./settingsStore');
@@ -11,6 +12,8 @@ const mailer = require('./mailer');
 const { log } = require('./logger');
 
 const MAX_LINES = 100;
+const TG_PER_SECTION = 30;        // Telegram : lignes au maximum par bloc (le reste est résumé en « … et N autres »)
+const TG_CHUNK = 3800;            // un message Telegram fait au plus 4096 caractères : on découpe en dessous
 const CHECK_INTERVAL_MS = 60 * 1000;
 let timer = null;
 let sending = false;
@@ -92,7 +95,7 @@ function build(groups, appName, accentValue) {
     if (shown.length < sec.list.length) text.push(`… et ${sec.list.length - shown.length} autre(s).`);
     return { ...sec, shown };
   });
-  text.push('', '—', 'Message automatique. Fréquence, format et destinataires : Réglages > Téléchargements > Résumé des échecs par mail.');
+  text.push('', '—', 'Message automatique. Fréquence, format et destinataires : Réglages > Téléchargements > Résumé des échecs.');
 
   // --- HTML ---
   const pill = (n, label, color, bg) => `<td style="padding:0 6px 6px 0"><div style="background:${bg};border-radius:10px;padding:10px 14px;text-align:center;min-width:92px"><div style="font-size:22px;font-weight:700;color:${color};line-height:1.1">${n}</div><div style="font-size:11px;color:#6b7280;margin-top:2px">${label}</div></div></td>`;
@@ -110,39 +113,111 @@ function build(groups, appName, accentValue) {
 ${intro ? `<p style="margin:0 0 16px;font-size:14px;color:#374151;line-height:1.5">${esc(intro)}</p>` : ''}
 ${groups.total ? `<table role="presentation" cellspacing="0" cellpadding="0"><tr>${stats}</tr></table>` : '<div style="font-size:40px;text-align:center;padding:12px 0;color:#059669">&#10003;</div>'}
 ${rows}
-<p style="margin:22px 0 0;font-size:11px;color:#9ca3af;line-height:1.5">Message automatique. Fréquence, format et destinataires : Réglages &rsaquo; Téléchargements &rsaquo; Résumé des échecs par mail.</p>
+<p style="margin:22px 0 0;font-size:11px;color:#9ca3af;line-height:1.5">Message automatique. Fréquence, format et destinataires : Réglages &rsaquo; Téléchargements &rsaquo; Résumé des échecs.</p>
 </td></tr></table></td></tr></table></body></html>`;
   return { subject, text: text.join('\n'), html };
 }
 
 /**
- * Envoie le résumé maintenant.
+ * Version Telegram, volontairement courte : une ligne par demande, « Artiste – Titre · qualité » (qualité obtenue pour les
+ * téléchargés, demandée pour les autres). Messages en HTML simple (gras), découpés sous la limite de 4096 caractères.
+ * @returns {string[]}
+ */
+function buildTelegram(groups, appName) {
+  const sections = [
+    { kind: 'resolved', icon: '✅', title: 'Téléchargés', list: groups.resolved },
+    { kind: 'waiting', icon: '⏳', title: 'En attente de relance', list: groups.waiting },
+    { kind: 'exhausted', icon: '⛔', title: 'Abandonnés', list: groups.exhausted }
+  ].filter((x) => x.list.length);
+
+  const lines = [`<b>${esc(appName)} — échecs</b>`];
+  if (!groups.total) lines.push('', 'Rien en échec. ✓');
+  for (const sec of sections) {
+    const shown = sec.list.slice(0, TG_PER_SECTION);
+    lines.push('', `${sec.icon} <b>${esc(sec.title)} (${sec.list.length})</b>`);
+    for (const f of shown) {
+      const quality = sec.kind === 'resolved' ? (f.quality || qualityOf(f)) : qualityOf(f);
+      lines.push(`• ${esc(labelOf(f).replace(/^(Album|Titre) : /, ''))} · ${esc(quality)}`);
+    }
+    if (shown.length < sec.list.length) lines.push(`… et ${sec.list.length - shown.length} autre(s)`);
+  }
+
+  // Découpage par lignes entières
+  const messages = [];
+  let current = '';
+  for (const line of lines) {
+    const piece = line.length > TG_CHUNK ? `${line.slice(0, TG_CHUNK - 1)}…` : line;
+    if (current && current.length + 1 + piece.length > TG_CHUNK) { messages.push(current); current = piece; } else current = current ? `${current}\n${piece}` : piece;
+  }
+  if (current) messages.push(current);
+  return messages;
+}
+
+/** Destinataires Telegram encore valables : cochés ET toujours autorisés à parler au bot. */
+const telegramRecipients = (cfg) => cfg.telegramTo.filter((id) => settings.getTelegramChatIds().map(String).includes(String(id)));
+
+/**
+ * Envoie le résumé maintenant, par chaque moyen activé (mail, Telegram).
  * @param {{ test?: boolean }} opts test : envoie même s'il n'y a aucun échec, sans toucher au compte à rebours
- * @returns {Promise<{sent: boolean, reason?: string, to?: string[]}>}
+ * @returns {Promise<{sent: boolean, reason?: string, to?: string[], telegram?: string[], errors?: string[]}>}
+ *   to : adresses mail servies ; telegram : identifiants Telegram servis ; errors : moyens en échec (si un autre a réussi)
  */
 async function sendDigest({ test = false } = {}) {
   const cfg = settings.getDigestSettings();
-  const to = cfg.email ? settings.parseEmails(cfg.email) : [];
-  if (!to.length) throw new Error('Aucune adresse mail enregistrée.');
-  if (!mailer.isConfigured()) throw new Error('Envoi de mails non configuré : renseigne le serveur d\'envoi (SMTP) et l\'adresse d\'expédition dans Réglages > Téléchargements.');
+  const mailOn = cfg.enabled && Boolean(cfg.email);
+  const tgTo = cfg.telegram ? telegramRecipients(cfg) : [];
+  if (!mailOn && !cfg.telegram) throw new Error('Coche au moins un moyen d\'envoi (mail ou Telegram) et enregistre.');
+  if (cfg.telegram && !tgTo.length && !mailOn) throw new Error('Aucun destinataire Telegram valable : coche au moins un compte autorisé.');
 
   const since = settings.getDigestLastSent();
   const groups = collect(since);
   if (!test && cfg.onlyIfAny && groups.total === 0) return { sent: false, reason: 'aucun échec' };
 
-  const mail = build(groups, settings.getAppName(), settings.getAccent());
-  if (cfg.format === 'text') delete mail.html; // « mail brut » : texte seul
-  if (test) { mail.subject = `[Test] ${mail.subject}`; }
-  await mailer.sendMail({ to, ...mail });
+  const errors = [];
+  let to = [];
+  if (mailOn) {
+    try {
+      to = settings.parseEmails(cfg.email);
+      if (!mailer.isConfigured()) throw new Error('envoi de mails non configuré : renseigne le serveur d\'envoi (SMTP) et l\'adresse d\'expédition dans Réglages > Téléchargements');
+      const mail = build(groups, settings.getAppName(), settings.getAccent());
+      if (cfg.format === 'text') delete mail.html; // « mail brut » : texte seul
+      if (test) mail.subject = `[Test] ${mail.subject}`;
+      await mailer.sendMail({ to, ...mail });
+      log(`✉️ Résumé des échecs envoyé à ${to.join(', ')} (${groups.total} demande(s)).`);
+    } catch (err) {
+      to = [];
+      errors.push(`Mail : ${err.message}`);
+    }
+  }
+
+  const telegram = [];
+  if (cfg.telegram) {
+    if (!tgTo.length) errors.push('Telegram : aucun destinataire valable (les comptes cochés ne sont plus autorisés)');
+    const { sendTelegramHtml } = require('./telegramBot'); // chargé ici : évite une dépendance circulaire au démarrage
+    const messages = buildTelegram(groups, settings.getAppName());
+    if (test) messages[0] = `<b>[Test]</b> ${messages[0]}`;
+    for (const chatId of tgTo) {
+      try {
+        for (const m of messages) await sendTelegramHtml(chatId, m);
+        telegram.push(chatId);
+      } catch (err) {
+        const why = err.response?.body?.description || err.message;
+        errors.push(`Telegram (${chatId}) : ${/chat not found|bot was blocked|user is deactivated/i.test(why) ? `${why} — cette personne doit d'abord écrire au bot (ou l'a bloqué)` : why}`);
+      }
+    }
+    if (telegram.length) log(`✈️ Résumé des échecs envoyé par Telegram à ${telegram.length} destinataire(s) (${groups.total} demande(s)).`);
+  }
+
+  if (!to.length && !telegram.length) throw new Error(errors.join(' · ') || 'Rien n\'a pu être envoyé.');
+  if (errors.length) log(`⚠️ Résumé des échecs : envoi partiel (${errors.join(' · ')}).`);
   if (!test) settings.setDigestLastSent(Date.now());
-  log(`✉️ Résumé des échecs envoyé à ${to.join(', ')} (${groups.total} demande(s)).`);
-  return { sent: true, to };
+  return { sent: true, to, telegram, errors };
 }
 
 async function tick() {
   if (sending) return;
   const cfg = settings.getDigestSettings();
-  if (!cfg.enabled || !cfg.email) return;
+  if (!settings.digestActive(cfg)) return;
   const last = settings.getDigestLastSent();
   if (!last) { settings.setDigestLastSent(Date.now()); return; }
   if (Date.now() - last < settings.digestIntervalMs(cfg)) return;
@@ -167,4 +242,4 @@ function start() {
   if (timer.unref) timer.unref();
 }
 
-module.exports = { start, sendDigest, build, collect, tick };
+module.exports = { start, sendDigest, build, buildTelegram, collect, tick };

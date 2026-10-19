@@ -408,6 +408,15 @@ function sendTelegramMessage(chatId, text) {
   return Promise.resolve();
 }
 
+/**
+ * Envoie un message en HTML (balises <b>, <i>… ; le texte doit déjà être échappé) et SIGNALE l'échec, contrairement à
+ * sendTelegramMessage : sert au résumé des échecs, qui doit savoir si le message est parti.
+ */
+async function sendTelegramHtml(chatId, html) {
+  if (!botInstance) throw new Error('le bot Telegram n\'est pas actif (jeton manquant ou invalide)');
+  await botInstance.sendMessage(chatId, html, { parse_mode: 'HTML', disable_web_page_preview: true });
+}
+
 /** Arrête le bot en cours (s'il tourne) et le relance avec le jeton actuel (assistant d'installation). */
 async function restartTelegramBot() {
   if (botInstance) {
@@ -423,6 +432,7 @@ module.exports = {
   initTelegramBot,
   restartTelegramBot,
   sendTelegramMessage,
+  sendTelegramHtml,
   getRecentChats,
   isBotActive,
   cleanSearchQuery,

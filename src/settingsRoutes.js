@@ -213,13 +213,17 @@ function registerSettingsRoutes(app) {
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
 
-  /** Envoie tout de suite un mail d'essai à l'adresse ENREGISTRÉE (même s'il n'y a aucun échec). */
+  /** Envoie tout de suite un résumé d'essai aux destinataires ENREGISTRÉS (mail et/ou Telegram), même s'il n'y a aucun échec. */
   app.post('/api/settings/digest/test', limiter, async (req, res) => {
     try {
       const result = await require('./failureDigest').sendDigest({ test: true });
-      res.json({ ok: true, message: `Mail d'essai envoyé à ${result.to.join(', ')}.` });
+      const done = [];
+      if (result.to.length) done.push(`par mail à ${result.to.join(', ')}`);
+      if (result.telegram.length) done.push(`par Telegram à ${result.telegram.length} destinataire${result.telegram.length > 1 ? 's' : ''}`);
+      const message = `Essai envoyé ${done.join(' et ')}.${result.errors.length ? ` Échec : ${result.errors.join(' · ')}` : ''}`;
+      res.json({ ok: true, partial: result.errors.length > 0, message });
     } catch (err) {
-      log(`⚠️ Mail d'essai non envoyé : ${err.message}`);
+      log(`⚠️ Résumé d'essai non envoyé : ${err.message}`);
       res.status(400).json({ error: err.message });
     }
   });

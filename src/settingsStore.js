@@ -349,12 +349,13 @@ function getYoutubeSettings() {
 }
 
 /**
- * Résumé périodique des échecs par mail : { enabled, email (une ou plusieurs adresses, séparées par des virgules), every + unit
- * (hours | days | weeks), onlyIfAny (ne rien envoyer s'il n'y a aucun échec) }. Désactivé par défaut.
- * L'envoi lui-même utilise le SMTP du docker-compose (voir mailer.js).
+ * Résumé périodique des échecs : { enabled (envoi par mail), email (une ou plusieurs adresses, séparées par des virgules),
+ * telegram (envoi par Telegram), telegramTo (identifiants Telegram destinataires, pris parmi les comptes autorisés du bot),
+ * every + unit (hours | days | weeks), onlyIfAny (ne rien envoyer s'il n'y a aucun échec) }. Désactivé par défaut.
+ * Mail : SMTP (voir mailer.js). Telegram : le bot du site (il ne peut écrire qu'à quelqu'un qui lui a déjà parlé).
  */
 const DIGEST_UNITS = { hours: { label: 'heures', min: 1, max: 720, minutes: 60 }, days: { label: 'jours', min: 1, max: 90, minutes: 1440 }, weeks: { label: 'semaines', min: 1, max: 52, minutes: 10080 } };
-const DIGEST_DEFAULTS = Object.freeze({ enabled: false, email: '', every: 1, unit: 'days', onlyIfAny: true, format: 'html' });
+const DIGEST_DEFAULTS = Object.freeze({ enabled: false, email: '', telegram: false, telegramTo: [], every: 1, unit: 'days', onlyIfAny: true, format: 'html' });
 const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 
 function getDigestSettings() {
@@ -363,12 +364,17 @@ function getDigestSettings() {
   return {
     enabled: typeof st.enabled === 'boolean' ? st.enabled : DIGEST_DEFAULTS.enabled,
     email: typeof st.email === 'string' ? st.email : DIGEST_DEFAULTS.email,
+    telegram: st.telegram === true,
+    telegramTo: Array.isArray(st.telegramTo) ? st.telegramTo.map(String) : [],
     every: Number.isInteger(st.every) && st.every >= 1 ? st.every : DIGEST_DEFAULTS.every,
     unit,
     onlyIfAny: typeof st.onlyIfAny === 'boolean' ? st.onlyIfAny : DIGEST_DEFAULTS.onlyIfAny,
     format: st.format === 'text' ? 'text' : 'html'
   };
 }
+
+/** Le résumé part-il par au moins un moyen (mail coché, ou Telegram coché avec au moins un destinataire) ? */
+const digestActive = (d = getDigestSettings()) => Boolean((d.enabled && d.email) || (d.telegram && d.telegramTo.length));
 
 const digestIntervalMs = (d = getDigestSettings()) => d.every * DIGEST_UNITS[d.unit].minutes * 60 * 1000;
 
@@ -652,9 +658,18 @@ function update(patch) {
       const u = DIGEST_UNITS[d.unit];
       const emails = String(d.email ?? '').trim() ? parseEmails(d.email) : [];
       if (d.enabled && !emails.length) throw new SettingsError('Adresse mail : saisis au moins une adresse pour activer le résumé.');
+      // Telegram : destinataires pris parmi les comptes autorisés du bot
+      const telegram = d.telegram === true;
+      const allowed = getTelegramChatIds().map(String);
+      const tgTo = [...new Set((Array.isArray(d.telegramTo) ? d.telegramTo : []).map((v) => String(v).trim()).filter(Boolean))];
+      const unknownTg = tgTo.find((id) => !allowed.includes(id));
+      if (unknownTg) throw new SettingsError(`Telegram : « ${unknownTg.slice(0, 30)} » ne fait pas partie des comptes autorisés du bot (Réglages › Sécurité).`);
+      if (telegram && !tgTo.length) throw new SettingsError('Telegram : coche au moins un destinataire pour envoyer le résumé par Telegram.');
       next.digest = {
         enabled: d.enabled,
         email: emails.join(', '),
+        telegram,
+        telegramTo: tgTo,
         every: parseWholeNumber(d.every, 'Fréquence', u.min, u.max),
         unit: d.unit,
         onlyIfAny: d.onlyIfAny,
@@ -662,9 +677,9 @@ function update(patch) {
       };
       // Activation (ou changement de fréquence) : le compte à rebours repart de maintenant
       const was = getDigestSettings();
-      if (d.enabled && (!was.enabled || was.every !== next.digest.every || was.unit !== d.unit)) next.digestLastSent = Date.now();
+      if (digestActive(next.digest) && (!digestActive(was) || was.every !== next.digest.every || was.unit !== d.unit)) next.digestLastSent = Date.now();
     }
-    changed.push('résumé des échecs par mail');
+    changed.push('résumé des échecs');
   }
 
   if (patch.batch !== undefined) {
@@ -871,6 +886,7 @@ module.exports = {
   getBraveSearchKey,
   getSmtpStored,
   digestIntervalMs,
+  digestActive,
   parseEmails,
   getDigestLastSent,
   setDigestLastSent,

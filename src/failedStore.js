@@ -169,7 +169,10 @@ function finishDownloading(key, { done = true, quality = '' } = {}) {
   if (!entry) return false;
   if (done) {
     entries = entries.filter((e) => e !== entry);
-    resolvedLog.push({ mode: entry.mode, artist: entry.artist, title: entry.title, album: entry.album, query: entry.query, qualityMode: entry.qualityMode, attempts: (entry.attempts || 0) + 1, quality: String(quality || '').slice(0, 40), resolvedAt: Date.now() });
+    // Profil de rangement : celui figé à la demande, sinon le profil actif (là où le fichier vient d'être rangé)
+    let profileId = entry.profileId || null;
+    if (!profileId) { try { profileId = require('./libraryProfiles').current().id; } catch (e) { /* profils indisponibles */ } }
+    resolvedLog.push({ profileId, mode: entry.mode, artist: entry.artist, title: entry.title, album: entry.album, query: entry.query, qualityMode: entry.qualityMode, attempts: (entry.attempts || 0) + 1, quality: String(quality || '').slice(0, 40), resolvedAt: Date.now() });
     persistResolved();
   } else if (entry.status === 'downloading') {
     entry.status = 'waiting';

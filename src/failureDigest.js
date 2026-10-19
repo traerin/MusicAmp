@@ -32,6 +32,36 @@ const qualityOf = (f) => QUALITY_NAMES[f.qualityMode] || f.qualityMode || '?';
 const triesText = (n) => `${n} essai${n > 1 ? 's' : ''}`;
 
 /**
+ * Profils de bibliothèque : avec un seul profil, le résumé reste tel quel ; avec plusieurs, il est regroupé par profil
+ * (nom du profil en titre, puis les blocs habituels). Une demande sans profil figé va dans le profil actif.
+ */
+function profileTools() {
+  let profiles = [];
+  let activeId = null;
+  try {
+    const lp = require('./libraryProfiles');
+    profiles = lp.list();
+    activeId = lp.current().id;
+  } catch (e) { /* profils indisponibles : pas de regroupement */ }
+  const order = new Map(profiles.map((p, i) => [p.id, i]));
+  const idOf = (f) => f.profileId || activeId;
+  const nameOf = (id) => profiles.find((p) => p.id === id)?.name || 'Profil supprimé';
+  return { multiple: profiles.length > 1, idOf, nameOf, rank: (id) => (order.has(id) ? order.get(id) : 9999) };
+}
+
+/** Les blocs d'un groupe de demandes, dans l'ordre Téléchargés / En attente / Abandonnés. */
+const blocksOf = (g, defs) => defs.map((d) => ({ ...d, list: g[d.kind] })).filter((x) => x.list.length);
+
+/**
+ * Blocs à afficher : sans regroupement, ceux de `groups` ; avec plusieurs profils, ceux de chaque profil (champ `profile`
+ * = nom du profil, à afficher en titre quand il change).
+ */
+function sectionsFor(groups, defs) {
+  if (!groups.byProfile) return blocksOf(groups, defs);
+  return groups.byProfile.flatMap((p) => blocksOf(p, defs).map((sec) => ({ ...sec, profile: p.name })));
+}
+
+/**
  * Regroupe ce qui doit figurer dans le résumé. `since` : ms du dernier résumé.
  *  - resolved   : demandes d'abord en échec, téléchargées depuis le dernier résumé (qualité obtenue)
  *  - waiting    : en attente d'une relance (qualité demandée, dernière erreur, prochain essai)
@@ -42,7 +72,23 @@ function collect(since = 0) {
   const resolved = failures.resolvedSince(since);
   const exhausted = rows.filter((f) => f.status !== 'downloading' && f.exhausted);
   const waiting = rows.filter((f) => f.status === 'downloading' || !f.exhausted);
+  // Plusieurs profils : mêmes listes, réparties par profil (ordre des profils dans Réglages)
+  const pt = profileTools();
+  let byProfile = null;
+  if (pt.multiple) {
+    const map = new Map();
+    const add = (kind, f) => {
+      const id = pt.idOf(f);
+      if (!map.has(id)) map.set(id, { id, name: pt.nameOf(id), resolved: [], waiting: [], exhausted: [] });
+      map.get(id)[kind].push(f);
+    };
+    resolved.forEach((f) => add('resolved', f));
+    waiting.forEach((f) => add('waiting', f));
+    exhausted.forEach((f) => add('exhausted', f));
+    byProfile = [...map.values()].sort((a, b) => pt.rank(a.id) - pt.rank(b.id) || a.name.localeCompare(b.name));
+  }
   return {
+    byProfile,
     resolved, waiting, exhausted,
     total: resolved.length + waiting.length + exhausted.length,
     newCount: rows.filter((f) => f.isNew).length
@@ -75,11 +121,11 @@ function build(groups, appName, accentValue) {
   if (groups.exhausted.length) parts.push(plural(groups.exhausted.length, 'abandonné', 'abandonnés'));
   const subject = groups.total ? `[${appName}] Demandes en échec : ${parts.join(', ')}` : `[${appName}] Aucune demande en échec`;
 
-  const sections = [
-    { kind: 'resolved', title: 'Téléchargés', hint: 'enfin trouvés', list: groups.resolved, color: '#059669', bg: '#ecfdf5' },
-    { kind: 'waiting', title: 'En attente de relance', hint: '', list: groups.waiting, color: '#d97706', bg: '#fffbeb' },
-    { kind: 'exhausted', title: 'Abandonnés', hint: 'plus de relance automatique', list: groups.exhausted, color: '#dc2626', bg: '#fef2f2' }
-  ].filter((x) => x.list.length);
+  const sections = sectionsFor(groups, [
+    { kind: 'resolved', title: 'Téléchargés', hint: 'enfin trouvés', color: '#059669', bg: '#ecfdf5' },
+    { kind: 'waiting', title: 'En attente de relance', hint: '', color: '#d97706', bg: '#fffbeb' },
+    { kind: 'exhausted', title: 'Abandonnés', hint: 'plus de relance automatique', color: '#dc2626', bg: '#fef2f2' }
+  ]);
 
   // Le bilan chiffré est déjà donné par l'objet, les compteurs et les titres de blocs : on ne dit un mot que s'il n'y a rien
   const intro = groups.total ? '' : 'Aucune demande en échec ni nouveau téléchargement : tout est à jour.';
@@ -87,13 +133,15 @@ function build(groups, appName, accentValue) {
   // --- texte brut ---
   let budget = MAX_LINES;
   const text = [`${appName} — résumé des demandes en échec`, '='.repeat(40), ...(intro ? [intro] : [])];
-  const rendered = sections.map((sec) => {
+  const rendered = sections.map((sec, i) => {
     const shown = sec.list.slice(0, Math.max(0, budget));
     budget -= shown.length;
+    const newProfile = sec.profile && sec.profile !== sections[i - 1]?.profile;
+    if (newProfile) text.push('', `### ${sec.profile} ###`);
     text.push('', `${sec.title.toUpperCase()} (${sec.list.length})${sec.hint ? ` — ${sec.hint}` : ''}`);
     shown.forEach((f) => text.push(`- ${f.isNew ? '[nouveau] ' : ''}${labelOf(f)}`, `    ${detailsOf(sec.kind, f).join(' ; ')}`));
     if (shown.length < sec.list.length) text.push(`… et ${sec.list.length - shown.length} autre(s).`);
-    return { ...sec, shown };
+    return { ...sec, shown, newProfile };
   });
   text.push('', '—', 'Message automatique. Fréquence, format et destinataires : Réglages > Téléchargements > Résumé des échecs.');
 
@@ -103,7 +151,8 @@ function build(groups, appName, accentValue) {
   const rows = rendered.map((sec) => {
     const items = sec.shown.map((f) => `<tr><td style="padding:10px 14px;border-top:1px solid #f1f5f9"><div style="font-size:14px;color:#111827;font-weight:600">${f.isNew ? `<span style="background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:700;border-radius:4px;padding:2px 6px;margin-right:6px;vertical-align:1px">NOUVEAU</span>` : ''}${esc(labelOf(f))}</div><div style="font-size:12px;color:#6b7280;margin-top:3px;line-height:1.5">${detailsOf(sec.kind, f).map(esc).join(' &middot; ')}</div></td></tr>`).join('');
     const more = sec.shown.length < sec.list.length ? `<tr><td style="padding:8px 14px;font-size:12px;color:#6b7280;border-top:1px solid #f1f5f9">… et ${sec.list.length - sec.shown.length} autre(s).</td></tr>` : '';
-    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0 0;border:1px solid #e5e7eb;border-radius:12px;border-collapse:separate;overflow:hidden"><tr><td style="background:${sec.bg};padding:10px 14px;font-size:13px;font-weight:700;color:${sec.color}">${esc(sec.title)} (${sec.list.length})${sec.hint ? `<span style="font-weight:400;color:#6b7280"> &middot; ${esc(sec.hint)}</span>` : ''}</td></tr>${items}${more}</table>`;
+    const head = sec.newProfile ? `<div style="margin:26px 0 0;font-size:16px;font-weight:700;color:#111827">&#127925; ${esc(sec.profile)}</div>` : '';
+    return `${head}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:${sec.newProfile ? 10 : 18}px 0 0;border:1px solid #e5e7eb;border-radius:12px;border-collapse:separate;overflow:hidden"><tr><td style="background:${sec.bg};padding:10px 14px;font-size:13px;font-weight:700;color:${sec.color}">${esc(sec.title)} (${sec.list.length})${sec.hint ? `<span style="font-weight:400;color:#6b7280"> &middot; ${esc(sec.hint)}</span>` : ''}</td></tr>${items}${more}</table>`;
   }).join('');
   const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f3f4f6">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f4f6"><tr><td align="center" style="padding:24px 12px">
@@ -124,15 +173,16 @@ ${rows}
  * @returns {string[]}
  */
 function buildTelegram(groups, appName) {
-  const sections = [
-    { kind: 'resolved', icon: '✅', title: 'Téléchargés', list: groups.resolved },
-    { kind: 'waiting', icon: '⏳', title: 'En attente de relance', list: groups.waiting },
-    { kind: 'exhausted', icon: '⛔', title: 'Abandonnés', list: groups.exhausted }
-  ].filter((x) => x.list.length);
+  const sections = sectionsFor(groups, [
+    { kind: 'resolved', icon: '✅', title: 'Téléchargés' },
+    { kind: 'waiting', icon: '⏳', title: 'En attente de relance' },
+    { kind: 'exhausted', icon: '⛔', title: 'Abandonnés' }
+  ]);
 
   const lines = [`<b>${esc(appName)} — échecs</b>`];
   if (!groups.total) lines.push('', 'Rien en échec. ✓');
-  for (const sec of sections) {
+  sections.forEach((sec, i) => {
+    if (sec.profile && sec.profile !== sections[i - 1]?.profile) lines.push('', `🎵 <b><u>${esc(sec.profile)}</u></b>`);
     const shown = sec.list.slice(0, TG_PER_SECTION);
     lines.push('', `${sec.icon} <b>${esc(sec.title)} (${sec.list.length})</b>`);
     for (const f of shown) {
@@ -140,7 +190,7 @@ function buildTelegram(groups, appName) {
       lines.push(`• ${esc(labelOf(f).replace(/^(Album|Titre) : /, ''))} · ${esc(quality)}`);
     }
     if (shown.length < sec.list.length) lines.push(`… et ${sec.list.length - shown.length} autre(s)`);
-  }
+  });
 
   // Découpage par lignes entières
   const messages = [];

@@ -1,5 +1,5 @@
 # Music App + slskd. Copie ce fichier en docker-compose.yml (à côté du .env).
-# Les variables viennent du .env ; une variable vide désactive la fonction correspondante.
+# Les variables viennent du .env. Celles laissées vides peuvent être réglées dans l'assistant d'installation (première ouverture du site).
 services:
   music-automation:
     build: ${DOCKER_CONFIG_PATH}/music-automation
@@ -8,10 +8,10 @@ services:
       - "${MUSIC_AUTOMATION_PORT}:${MUSIC_AUTOMATION_PORT}"
     environment:
       - PORT=${MUSIC_AUTOMATION_PORT}
-      - SLSKD_URL=${SLSKD_URL}
-      - SLSKD_API_KEY=${SLSKD_API_KEY}
-      - DOWNLOADS_DIR=${DOWNLOADS_DIR}
-      - MUSIC_DIR=${MUSIC_DIR}
+      - SLSKD_URL=${SLSKD_URL:-}
+      - SLSKD_API_KEY=${SLSKD_API_KEY:-}
+      - DOWNLOADS_DIR=${DOWNLOADS_DIR:-/NAS/downloads}
+      - MUSIC_DIR=${MUSIC_DIR:-/NAS/Musique}
       - PLEX_URL=${PLEX_URL:-}
       - PLEX_TOKEN=${PLEX_TOKEN:-}
       - PLEX_SECTION_ID=${PLEX_SECTION_ID:-4}

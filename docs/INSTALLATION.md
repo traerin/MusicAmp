@@ -1,6 +1,37 @@
 # Installation
 
-Ce guide part de zéro : un serveur Linux avec Docker. Compte 20 à 30 minutes.
+## Installation automatique (recommandée)
+
+Sur un serveur Linux avec Docker et Docker Compose :
+
+```bash
+git clone https://github.com/TON_PSEUDO/music-automation.git
+cd music-automation
+./installer.sh
+```
+
+1. Le script vérifie Docker, puis s'assure de ne **rien écraser** : il s'arrête si un `docker-compose.yml` ou un `slskd/slskd.yml` existe déjà dans ce dossier, si un conteneur `music-app` ou `music-app-slskd` existe, ou si le port choisi est occupé. Il n'écrit que dans le dossier du projet ; un compose « principal » ailleurs (ex. `/opt/docker`) n'est jamais touché.
+2. Il pose deux questions : **port du site** (3000 par défaut) et **dossier de la bibliothèque musicale** sur le serveur (ex. `/NAS/Musique`, créé s'il n'existe pas et que tu le demandes).
+3. Il crée `docker-compose.yml` (projet Docker séparé nommé `music-app`), `slskd/slskd.yml` (clé d'API générée), les dossiers `data/` et `downloads/`, construit et lance Music App + slskd, puis affiche l'adresse et le **code d'installation**.
+4. Ouvre l'adresse : l'**assistant** demande le code, le compte administrateur, ton **compte Soulseek** (écrit directement dans la configuration de slskd, qui se connecte aussitôt), vérifie les dossiers, puis Plex, Telegram, Beatport, Brave Search en facultatif.
+
+Ensuite :
+
+| Action | Commande (dans le dossier du projet) |
+|---|---|
+| Arrêter / relancer | `docker compose stop` / `docker compose up -d` |
+| Mettre à jour | `git pull && docker compose up -d --build` |
+| Voir les logs | `docker logs music-app` |
+| Changer le port ou la bibliothèque | modifier les lignes marquées ◀ dans `docker-compose.yml`, puis `docker compose up -d` |
+| Repartir de zéro | `docker compose down`, puis `./installer.sh --force` (les anciens fichiers sont gardés en copie datée) |
+
+Pour de meilleurs résultats sur Soulseek, ouvre sur ta box le port affiché à la fin du script (50300 par défaut, connexions entrantes).
+
+---
+
+## Installation manuelle (avancée)
+
+À utiliser si tu veux intégrer Music App à un docker-compose existant. La suite de ce document décrit cette méthode.
 
 ## Sommaire
 
@@ -11,7 +42,7 @@ Ce guide part de zéro : un serveur Linux avec Docker. Compte 20 à 30 minutes.
 5. [Remplir le fichier `.env`](#5-remplir-le-fichier-env)
 6. [Le `docker-compose.yml`](#6-le-docker-composeyml)
 7. [Beets](#7-beets-rangement-de-la-bibliothèque)
-8. [Démarrer](#8-démarrer)
+8. [Démarrer et lancer l'assistant d'installation](#8-démarrer-et-lancer-lassistant-dinstallation)
 9. [Premiers réglages dans l'interface](#9-premiers-réglages-dans-linterface)
 10. [Référence : toutes les variables](#10-référence--toutes-les-variables)
 11. [Mettre à jour](#11-mettre-à-jour)
@@ -29,8 +60,6 @@ Ce guide part de zéro : un serveur Linux avec Docker. Compte 20 à 30 minutes.
 | **Plex** | ➖ facultatif | Rescan automatique, playlists |
 | Bot **Telegram** | ➖ facultatif | Demander des morceaux depuis Telegram |
 | Compte **Beatport**, clé **Brave Search**, serveur **SMTP** | ➖ facultatif | Recherche Beatport par API, résultats Bandcamp, résumé par mail |
-
-> 💡 Un générateur est fourni : ouvre `installation/installation.html` dans ton navigateur, remplis les champs, il produit le `.env`, le `docker-compose.yml` et le `beets-config.yaml`. Rien n'est envoyé sur Internet. (Il ne connaît pas encore les variables Beatport, Brave Search et SMTP : ajoute-les à la main, ou règle-les dans l'interface.)
 
 ---
 
@@ -113,7 +142,7 @@ DOWNLOADS_DIR=/NAS/downloads
 MUSIC_DIR=/NAS/Musique
 ```
 
-Tout le reste est facultatif : voir la [référence des variables](#10-référence--toutes-les-variables).
+Avec l'assistant d'installation (étape 8), seuls les chemins, le port et le compte Soulseek (`SLSKD_USER` / `SLSKD_PASS`) sont nécessaires dans le `.env` : slskd, dossiers, Plex, Telegram… se règlent dans le navigateur. Tu peux aussi tout mettre dans le `.env` : voir la [référence des variables](#10-référence--toutes-les-variables).
 
 > ⚠️ Le `.env` contient tes mots de passe : il est listé dans `.gitignore` et ne doit **jamais** être publié.
 
@@ -172,24 +201,32 @@ paths:
 
 ---
 
-## 8. Démarrer
+## 8. Démarrer et lancer l'assistant d'installation
 
 ```bash
 cd /opt/docker
 docker compose up -d --build
-docker logs -f music-automation
+docker logs music-automation
 ```
 
-Dans les logs, tu dois voir :
+Dans les logs, repère :
 
 ```
-🚀 Serveur Music Automation à l'écoute sur le port 3000
-✅ Connexion à Slskd réussie !
+🛠️  INSTALLATION : ouvre le site dans ton navigateur pour configurer Music App.
+🔑 Code d'installation : ABCD-EFGH
 ```
 
-Ouvre `http://IP-DU-SERVEUR:3000`. La pastille **« Slskd connecté »** en haut de l'accueil doit être verte.
+Ouvre `http://IP-DU-SERVEUR:3000` : tant que l'installation n'est pas faite, toute page mène à l'**assistant**.
 
----
+1. **Code d'installation** (celui des logs) : seul quelqu'un qui a accès au serveur peut configurer le site. Un nouveau code est créé à chaque redémarrage.
+2. **Compte administrateur** (ou « pas de mot de passe » pour un usage uniquement chez toi).
+3. **slskd** : adresse + clé d'API, bouton « Générer » et bloc prêt à coller dans `slskd.yml`, bouton « Tester ».
+4. **Dossiers** : téléchargements et bibliothèque, vérifiés (et créés si besoin) ; le `beets-config.yaml` est créé, ou sa ligne `directory` mise à jour.
+5. **Plex** (facultatif) : connexion puis choix de la bibliothèque musicale dans une liste.
+6. **Options** (facultatif) : bot Telegram, compte Beatport, clé Brave Search.
+7. **Récapitulatif** → « Terminer » : tout est appliqué sans redémarrage, puis direction l'accueil.
+
+Les valeurs saisies sont enregistrées dans `data/settings.json` et priment sur le `.env` (un champ laissé vide reprend la valeur du `.env`). Une installation déjà configurée par le `.env` (avec `SLSKD_API_KEY`) ne voit jamais l'assistant.
 
 ## 9. Premiers réglages dans l'interface
 

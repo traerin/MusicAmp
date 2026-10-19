@@ -52,6 +52,13 @@ const slskdApi = axios.create({
   headers: { 'X-API-KEY': config.SLSKD_API_KEY, 'Content-Type': 'application/json' },
   timeout: 10000
 });
+// Adresse et clé relues à chaque requête : elles peuvent changer à chaud (assistant d'installation, sans redémarrage)
+slskdApi.interceptors.request.use((cfg) => {
+  cfg.baseURL = config.SLSKD_URL;
+  if (cfg.headers && typeof cfg.headers.set === 'function') cfg.headers.set('X-API-KEY', config.SLSKD_API_KEY);
+  else cfg.headers = { ...(cfg.headers || {}), 'X-API-KEY': config.SLSKD_API_KEY };
+  return cfg;
+});
 
 /**
  * TRACKER : tous les fichiers en cours de téléchargement ou récemment terminés.
@@ -1247,17 +1254,49 @@ async function retryFailure(id) {
 let retryTimer = null;
 let retryRunning = false;
 
-/** Toutes les minutes : réessaie, une à la fois, les entrées dont le délai est écoulé (si la relance est activée). */
+/** Nombre de relances menées en même temps : le réglage « Recherches en parallèle » de l'import par lot (3 par défaut). */
+const retryConcurrency = () => Math.max(1, Math.min(10, settings.getBatchSettings().concurrency || 1));
+
+/**
+ * Réessaie les entrées `ids`, plusieurs à la fois (retryConcurrency), dans l'ordre de la liste.
+ * @param {string[]} ids
+ * @param {(id: string, result: object|null) => void} [onDone]  appelé après chaque entrée
+ * @returns {Promise<{found: number, stoppedOffline: boolean}>}
+ */
+async function runRetryPool(ids, onDone = () => {}) {
+  let next = 0;
+  let found = 0;
+  let stoppedOffline = false;
+  const worker = async () => {
+    while (!stoppedOffline && next < ids.length) {
+      const id = ids[next++];
+      let result = null;
+      try {
+        if (failures.get(id)?.status === 'waiting') { // retirée, ou déjà relancée à la main entre-temps : on passe
+          if (!isSoulseekOnline(await getSoulseekState())) { stoppedOffline = true; break; }
+          result = await retryFailure(id);
+          if (result?.success) found++;
+        }
+      } catch (err) {
+        log(`⚠️ Relance d'un échec : ${err.message}`);
+      }
+      onDone(id, result);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(retryConcurrency(), ids.length) }, worker));
+  return { found, stoppedOffline };
+}
+
+/** Toutes les minutes : réessaie les entrées dont le délai est écoulé (si la relance est activée), plusieurs à la fois. */
 function startFailureRetries() {
   if (retryTimer) return;
   retryTimer = setInterval(async () => {
     if (retryRunning) return;
+    const due = failures.due().map((e) => e.id);
+    if (!due.length) return;
     retryRunning = true;
     try {
-      for (const entry of failures.due()) {
-        if (!isSoulseekOnline(await getSoulseekState())) break;
-        await retryFailure(entry.id);
-      }
+      if (isSoulseekOnline(await getSoulseekState())) await runRetryPool(due);
     } catch (err) {
       log(`⚠️ Relance automatique des échecs : ${err.message}`);
     } finally {
@@ -1267,18 +1306,26 @@ function startFailureRetries() {
   if (retryTimer.unref) retryTimer.unref();
 }
 
-let bulkRetryRunning = false;
-const isBulkRetryRunning = () => bulkRetryRunning;
+/** Relance demandée depuis la page (« Tout relancer » / cochées) : null, ou { ids, done, total } pendant qu'elle tourne. */
+let bulkRetry = null;
+const isBulkRetryRunning = () => Boolean(bulkRetry);
+/** État pour la page : avancement et place de chaque entrée encore en file. */
+function getBulkRetryState() {
+  if (!bulkRetry) return null;
+  const queued = bulkRetry.ids.filter((id) => !bulkRetry.finished.has(id) && failures.get(id)?.status === 'waiting');
+  return { total: bulkRetry.ids.length, done: bulkRetry.finished.size, concurrency: retryConcurrency(), queue: queued };
+}
 
 /**
- * Relance des échecs, UN À LA FOIS (pour ne pas saturer slskd), en tâche de fond.
+ * Relance des échecs en tâche de fond, plusieurs à la fois (réglage « Recherches en parallèle »).
  * Partage le verrou de la relance automatique : les deux ne tournent jamais en même temps.
  * @param {string[]|null} onlyIds  les entrées à relancer (cochées dans la page) ; null = toutes
  * @param {{ attempts?: number }} opts  attempts : « Relancer pour X essais » (voir failedStore.allowMoreAttempts)
  * @returns {Promise<{started: boolean, count?: number, message?: string}>}
  */
 async function retryFailures(onlyIds = null, { attempts = 0 } = {}) {
-  if (retryRunning || bulkRetryRunning) return { started: false, message: 'Des relances sont déjà en cours.' };
+  if (bulkRetry) return { started: false, message: 'Une relance est déjà en cours.' };
+  if (retryRunning) return { started: false, message: 'La relance automatique est en cours : réessaie dans une minute.' };
   if (!isSoulseekOnline(await getSoulseekState())) return { started: false, message: 'Soulseek n\'est pas connecté : réessaie quand il le sera.' };
   const wanted = onlyIds ? new Set(onlyIds) : null;
   const ids = failures.list().filter((f) => f.status === 'waiting' && (!wanted || wanted.has(f.id))).map((f) => f.id);
@@ -1286,23 +1333,23 @@ async function retryFailures(onlyIds = null, { attempts = 0 } = {}) {
   if (attempts) ids.forEach((id) => failures.allowMoreAttempts(id, attempts));
 
   retryRunning = true;
-  bulkRetryRunning = true;
+  bulkRetry = { ids, finished: new Set() };
   if (io) io.emit('failures_updated', { count: failures.count() });
-  log(`🔁 Relance ${onlyIds ? 'des échecs cochés' : 'de tous les échecs'} (${ids.length}${attempts ? `, pour ${attempts} essai${attempts > 1 ? 's' : ''} chacun` : ''}), un par un.`);
+  log(`🔁 Relance ${onlyIds ? 'des échecs cochés' : 'de tous les échecs'} (${ids.length}${attempts ? `, pour ${attempts} essai${attempts > 1 ? 's' : ''} chacun` : ''}), ${retryConcurrency()} à la fois.`);
   (async () => {
     let found = 0;
     try {
-      for (const id of ids) {
-        if (!failures.get(id)) continue; // retiré entre-temps
-        if (!isSoulseekOnline(await getSoulseekState())) { log('⚠️ Soulseek déconnecté : relance interrompue.'); break; }
-        const result = await retryFailure(id);
-        if (result?.success) found++;
-      }
+      const out = await runRetryPool(ids, (id) => {
+        bulkRetry?.finished.add(id);
+        if (io) io.emit('failures_updated', { count: failures.count() });
+      });
+      found = out.found;
+      if (out.stoppedOffline) log('⚠️ Soulseek déconnecté : relance interrompue.');
     } catch (err) {
       log(`⚠️ Relance des échecs : ${err.message}`);
     } finally {
       retryRunning = false;
-      bulkRetryRunning = false;
+      bulkRetry = null;
       log(`✅ Relance terminée : ${found} source(s) trouvée(s) sur ${ids.length}.`);
       if (io) io.emit('failures_updated', { count: failures.count() });
     }
@@ -2166,6 +2213,7 @@ module.exports = {
   retryFailure,
   retryAllFailures,
   retryFailures,
+  getBulkRetryState,
   downloadEvents,
   isBulkRetryRunning,
   startFailureRetries,

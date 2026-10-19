@@ -18,7 +18,6 @@ const { sendTelegramMessage } = require('./telegramBot');
 
 const execFileAsync = promisify(execFile);
 
-const { DOWNLOADS_DIR } = config;
 const profiles = require('./libraryProfiles'); // bibliothèque Plex + dossier + config Beets du profil actif
 const AUDIO_FILE_REGEX = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg)$/i;
 const SINGLE_TRACK_DIRS = ['SingleTracks', 'Singles']; // noms « génériques », pas de vrai dossier d'album
@@ -135,7 +134,7 @@ async function findFileWithRetry(dir, targetFilename, attempts = 4, delayMs = 20
  */
 async function resolveImportTarget(tracked) {
   const { parentDir, mode, filename } = tracked;
-  const folder = parentDir ? path.join(DOWNLOADS_DIR, parentDir) : null;
+  const folder = parentDir ? path.join(config.DOWNLOADS_DIR, parentDir) : null;
   let target = '';
 
   // 1. Dossier de l'album/du morceau tel que slskd l'a créé
@@ -149,18 +148,18 @@ async function resolveImportTarget(tracked) {
       if (await fs.pathExists(folder)) {
         target = folder;
       } else {
-        const found = await findFileRecursively(DOWNLOADS_DIR, filename);
-        target = found ? path.dirname(found) : DOWNLOADS_DIR;
+        const found = await findFileRecursively(config.DOWNLOADS_DIR, filename);
+        target = found ? path.dirname(found) : config.DOWNLOADS_DIR;
       }
     } else {
-      const found = await findFileWithRetry(DOWNLOADS_DIR, filename);
-      target = found || path.join(DOWNLOADS_DIR, parentDir || '', filename);
+      const found = await findFileWithRetry(config.DOWNLOADS_DIR, filename);
+      target = found || path.join(config.DOWNLOADS_DIR, parentDir || '', filename);
     }
   }
 
   // 3. Dernier recours si le chemin n'existe toujours pas
   if (!(await fs.pathExists(target))) {
-    const found = await findFileRecursively(DOWNLOADS_DIR, filename);
+    const found = await findFileRecursively(config.DOWNLOADS_DIR, filename);
     if (found) target = mode === 'track' ? found : path.dirname(found);
   }
 
@@ -249,7 +248,7 @@ async function findBeetsDestination(tracked, { isFile, artist, album, title, imp
  * @returns {Promise<{moved: boolean, destination?: string, failed?: boolean}>}
  */
 async function moveManuallyIfBeetsLeftFiles(importTarget, { isFile, artist, album, musicDir }) {
-  if (!(await fs.pathExists(importTarget)) || importTarget === DOWNLOADS_DIR) return { moved: false };
+  if (!(await fs.pathExists(importTarget)) || importTarget === config.DOWNLOADS_DIR) return { moved: false };
 
   const hasAudioFiles = isFile || (await fs.readdir(importTarget)).some((f) => AUDIO_FILE_REGEX.test(f));
   if (!hasAudioFiles) return { moved: false };
@@ -354,7 +353,7 @@ async function processWithBeetsNow(tracked) {
 
       // 4. Nettoyage du dossier temporaire (jamais le dossier de téléchargements lui-même)
       const cleanupTarget = isFile ? path.dirname(importTarget) : importTarget;
-      if (await fs.pathExists(cleanupTarget) && cleanupTarget !== DOWNLOADS_DIR) {
+      if (await fs.pathExists(cleanupTarget) && cleanupTarget !== config.DOWNLOADS_DIR) {
         await fs.remove(cleanupTarget);
         log(`🧹 Dossier temporaire nettoyé : ${cleanupTarget}`);
       }

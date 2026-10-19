@@ -208,8 +208,8 @@ function rateLimit({ windowMs, max, skip }) {
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://cdn.tailwindcss.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
-  'font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com data:',
+  "style-src 'self' 'unsafe-inline'",           // polices et icônes sont hébergées sur le serveur (public/fonts, public/vendor)
+  "font-src 'self' data:",
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "connect-src 'self' ws: wss:",

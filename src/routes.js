@@ -720,7 +720,16 @@ async function slskdAutoDownloadRoute(req, res) {
 // =============================================================================
 
 function failuresListRoute(req, res) {
-  res.json({ success: true, failures: failures.list(), bulkRunning: downloader.isBulkRetryRunning() });
+  // Relance en cours depuis la page : avancement, et place de chaque demande encore dans la file
+  const bulk = downloader.getBulkRetryState();
+  const place = new Map((bulk?.queue || []).map((id, i) => [id, i + 1]));
+  const list = failures.list().map((f) => (place.has(f.id) ? { ...f, queuePos: place.get(f.id) } : f));
+  res.json({
+    success: true,
+    failures: list,
+    bulkRunning: Boolean(bulk),
+    bulk: bulk ? { total: bulk.total, done: bulk.done, concurrency: bulk.concurrency } : null
+  });
 }
 
 function failureIdOf(req, res) {

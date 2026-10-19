@@ -1,0 +1,13 @@
+# Données et fichiers personnels : jamais dans l'image (ils sont montés par le docker-compose)
+data/
+downloads/
+slskd/
+_old_versions/
+node_modules/
+.git/
+.env
+.env.*
+docker-compose.yml
+beets.db*
+beets.log*
+*.bak*

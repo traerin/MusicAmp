@@ -14,6 +14,7 @@
  *   telegramBot.js   bot Telegram
  *   settingsStore.js réglages modifiables depuis la page Réglages (sécurité, cache)
  *   settingsRoutes.js routes /api/settings/...
+ *   setupWizard.js   assistant d'installation (première ouverture, code dans les logs)
  *   routes.js        routes HTTP /api/...
  */
 const logger = require('./logger'); // doit rester le premier require (voir logger.js)
@@ -67,6 +68,8 @@ io.on('connection', (socket) => {
 app.disable('x-powered-by');
 if (config.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(config.TRUST_PROXY) ? Number(config.TRUST_PROXY) : config.TRUST_PROXY);
 app.use(security.securityHeaders);
+const setupWizard = require('./setupWizard');
+app.use(setupWizard.gate); // tant que l'installation n'est pas faite : tout renvoie vers l'assistant /setup (protégé par un code affiché dans les logs)
 app.use(security.authMiddleware);
 app.use(security.csrfGuard);
 
@@ -89,6 +92,7 @@ app.use('/vendor', express.static(path.join(config.PUBLIC_DIR, 'vendor'), { maxA
 app.use(express.static(config.PUBLIC_DIR, { etag: true, lastModified: true, maxAge: 0 }));
 
 logger.registerLogRoutes(app);
+setupWizard.registerSetupRoutes(app); // /api/setup/… (assistant d'installation)
 registerRoutes(app);
 require('./settingsRoutes').registerSettingsRoutes(app); // page Réglages (roue crantée)
 
@@ -219,6 +223,7 @@ async function startDownloadFromTelegram({ artist, title, album, type, qualityMo
 server.listen(config.PORT, () => {
   log(`🚀 Serveur Music Automation à l'écoute sur le port ${config.PORT}`);
   security.logSecurityStatus();
+  setupWizard.start(); // nouvelle installation : affiche le code d'installation dans les logs
   downloader.checkSlskdConnection();
   downloader.startDownloadWatcher();
   require('./failureDigest').start(); // résumé périodique des échecs par mail (Réglages > Téléchargements)

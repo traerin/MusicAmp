@@ -16,8 +16,8 @@ const config = require('./config');
 const { log } = require('./logger');
 const { processWithBeets } = require('./postProcess');
 
-const { DOWNLOADS_DIR } = config;
-const STAGING_ROOT = path.join(DOWNLOADS_DIR, '_uploads');
+// Lu à chaque usage : le dossier des téléchargements peut changer à chaud (assistant d'installation)
+const stagingRoot = () => path.join(config.DOWNLOADS_DIR, '_uploads');
 
 const AUDIO_RE = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg|opus|wma)$/i; // formats acceptés
 const COVER_RE = /\.(jpe?g|png)$/i;                                 // pochettes d'un dossier d'album (facultatif)
@@ -121,10 +121,10 @@ async function receiveFile(id, rawName, req) {
   const declared = Number(req.headers['content-length']);
   if (declared > MAX_FILE_BYTES) return { ok: false, status: 413, error: `Fichier trop gros (maximum ${Math.round(MAX_FILE_BYTES / 1048576)} Mo).` };
 
-  const groupDir = path.join(STAGING_ROOT, id, parsed.group);
+  const groupDir = path.join(stagingRoot(), id, parsed.group);
   const target = await freePath(path.join(groupDir, ...parsed.rel));
   // Garde-fou : on reste forcément dans le dossier de la session
-  if (!path.resolve(target).startsWith(path.resolve(STAGING_ROOT, id) + path.sep)) return { ok: false, status: 400, error: 'Chemin refusé.' };
+  if (!path.resolve(target).startsWith(path.resolve(stagingRoot(), id) + path.sep)) return { ok: false, status: 400, error: 'Chemin refusé.' };
   await fs.ensureDir(path.dirname(target));
   const partial = `${target}.part`;
 
@@ -167,7 +167,7 @@ function finish(id) {
   if (s.status !== 'receiving') return { ok: true, session: publicView(s) }; // déjà lancé
   if (!s.files) {
     s.status = 'error';
-    fs.remove(path.join(STAGING_ROOT, id)).catch(() => {});
+    fs.remove(path.join(stagingRoot(), id)).catch(() => {});
     return { ok: false, status: 400, error: 'Aucun fichier reçu.' };
   }
   s.status = 'queued';
@@ -179,7 +179,7 @@ async function runImport(s) {
   s.status = 'importing';
   let failures = 0;
   for (const g of s.groups.values()) {
-    const dir = path.join(STAGING_ROOT, s.id, g.name);
+    const dir = path.join(stagingRoot(), s.id, g.name);
     g.status = 'importing';
     if (!(await fs.pathExists(dir))) { g.status = 'error'; g.message = 'Dossier introuvable.'; failures++; continue; }
     // Seuls des fichiers de pochette, sans audio : rien à importer
@@ -204,7 +204,7 @@ async function runImport(s) {
   }
   s.status = failures ? 'error' : 'done';
   // Plus rien d'audio dans la session (tout est importé) : on retire le dossier
-  const root = path.join(STAGING_ROOT, s.id);
+  const root = path.join(stagingRoot(), s.id);
   if (!(await hasAudio(root))) await fs.remove(root).catch(() => {});
 }
 
@@ -221,9 +221,9 @@ async function hasAudio(dir) {
 /** Au démarrage : efface les envois abandonnés ou restés là après un redémarrage (plus de 24 h). */
 async function cleanupStale() {
   try {
-    if (!(await fs.pathExists(STAGING_ROOT))) return;
-    for (const name of await fs.readdir(STAGING_ROOT)) {
-      const full = path.join(STAGING_ROOT, name);
+    if (!(await fs.pathExists(stagingRoot()))) return;
+    for (const name of await fs.readdir(stagingRoot())) {
+      const full = path.join(stagingRoot(), name);
       const st = await fs.stat(full).catch(() => null);
       if (st && Date.now() - st.mtimeMs > STALE_MS) {
         await fs.remove(full);
@@ -235,4 +235,4 @@ async function cleanupStale() {
   }
 }
 
-module.exports = { start, receiveFile, finish, state, cleanupStale, _internals: { parseName, cleanSegment, STAGING_ROOT } };
+module.exports = { start, receiveFile, finish, state, cleanupStale, _internals: { parseName, cleanSegment, get STAGING_ROOT() { return stagingRoot(); } } };

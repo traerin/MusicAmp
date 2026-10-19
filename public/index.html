@@ -26,10 +26,8 @@
   <!-- Couleur d'accentuation (Réglages > Apparence) : appliquée AVANT l'affichage, comme le thème -->
   <script src="/js/accent.js"></script>
 
-  <!-- Polices : IBM Plex (texte + chiffres). Sans accès à Internet, le navigateur retombe sur la police du système. -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+  <!-- Polices : IBM Plex (texte + chiffres), hébergées sur le serveur (public/fonts, déclarées dans css/fonts.css) -->
+  <link rel="stylesheet" href="/css/fonts.css">
 
   <!-- Styles : Tailwind (CDN) + thème + feuilles du projet + icônes Font Awesome -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -84,7 +82,7 @@
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/download-toast.css">
   <link rel="stylesheet" href="/css/preview-player.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+  <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <!-- Mobile uniquement (< 640 px) : l'en-tête passe en barre fixe EN BAS, sous le lecteur et le bouton des téléchargements,
        et les liens se rangent dans un menu « sandwich ». Au-delà, rien ne change. -->
   <style>
@@ -140,7 +138,7 @@
         <span id="app-name" style="min-width:0; overflow:hidden; text-overflow:ellipsis;">Music App</span>
       </a>
         <!-- Version (texte simple, non cliquable) -->
-        <span class="mb-[7px] sm:mb-[5px] text-[10px] sm:text-xs font-medium leading-none text-zinc-400 select-none">v1.9</span>
+        <span class="mb-[7px] sm:mb-[5px] text-[10px] sm:text-xs font-medium leading-none text-zinc-400 select-none">v1.5</span>
       </div>
       
       <nav class="nav-desktop flex items-center gap-2 sm:gap-4" style="flex-shrink:0">

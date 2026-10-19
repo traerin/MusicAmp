@@ -49,6 +49,92 @@ function load() {
 }
 
 let data = load();
+
+// =============================================================================
+// RÉGLAGES DE BASE (assistant d'installation) : slskd, dossiers, Plex, Telegram, Beatport
+// =============================================================================
+// Enregistrés dans data.core ; un champ vide reprend la valeur du docker-compose (.env). Ils sont recopiés dans `config`
+// (et dans process.env pour les modules qui lisent l'environnement), ce qui les applique à chaud, sans redémarrage.
+
+/** champ de data.core -> [nom de la variable, où l'appliquer] */
+const CORE_FIELDS = {
+  slskdUrl: ['SLSKD_URL', 'config'],
+  slskdApiKey: ['SLSKD_API_KEY', 'config'],
+  downloadsDir: ['DOWNLOADS_DIR', 'config'],
+  musicDir: ['MUSIC_DIR', 'config'],
+  plexUrl: ['PLEX_URL', 'config'],
+  plexToken: ['PLEX_TOKEN', 'config'],
+  plexSectionId: ['PLEX_SECTION_ID', 'config'],
+  telegramToken: ['TELEGRAM_TOKEN', 'env'],
+  beatportUsername: ['BEATPORT_USERNAME', 'env'],
+  beatportPassword: ['BEATPORT_PASSWORD', 'env']
+};
+const CORE_SECRETS = new Set(['slskdApiKey', 'plexToken', 'telegramToken', 'beatportPassword']);
+// Valeurs d'origine (docker-compose / valeurs par défaut), avant tout réglage de l'interface
+const ORIGINAL = Object.fromEntries(Object.entries(CORE_FIELDS).map(([field, [name, where]]) =>
+  [field, where === 'config' ? String(config[name] ?? '') : String(process.env[name] || (name === 'TELEGRAM_TOKEN' ? process.env.TELEGRAM_BOT_TOKEN || '' : ''))]));
+// Installation déjà en service avant l'assistant : clé slskd dans le docker-compose, ou un historique de téléchargements existe
+// (sauf installation « gérée » par installer.sh : la clé slskd y est fournie dès le départ, l'assistant reste nécessaire)
+const MANAGED_INSTALL = process.env.MUSIC_APP_MANAGED === '1';
+const LEGACY_INSTALL = !MANAGED_INSTALL && (Boolean(String(process.env.SLSKD_API_KEY || '').trim())
+  || fs.existsSync(process.env.DOWNLOAD_HISTORY_FILE || path.join(path.dirname(SETTINGS_FILE), 'download-history.json')));
+
+const coreStored = () => (data.core && typeof data.core === 'object' ? data.core : {});
+
+/** Recopie les réglages de base dans config / process.env. */
+function applyCore() {
+  const stored = coreStored();
+  for (const [field, [name, where]] of Object.entries(CORE_FIELDS)) {
+    const value = typeof stored[field] === 'string' && stored[field] !== '' ? stored[field] : ORIGINAL[field];
+    if (where === 'config') config[name] = value;
+    else if (value) process.env[name] = value;
+    else delete process.env[name];
+  }
+}
+applyCore();
+
+/** Réglages de base pour l'interface : jamais les secrets eux-mêmes, seulement s'ils sont renseignés. */
+function getCoreView() {
+  const stored = coreStored();
+  const out = {};
+  for (const field of Object.keys(CORE_FIELDS)) {
+    const fromUi = typeof stored[field] === 'string' && stored[field] !== '';
+    const effective = fromUi ? stored[field] : ORIGINAL[field];
+    out[field] = CORE_SECRETS.has(field) ? { set: Boolean(effective), source: fromUi ? 'interface' : (effective ? 'environnement' : '') }
+      : { value: effective, source: fromUi ? 'interface' : (effective ? 'environnement' : '') };
+  }
+  return out;
+}
+
+/**
+ * Enregistre des réglages de base (déjà validés par l'appelant) et les applique tout de suite.
+ * Un champ absent ne change pas ; une chaîne vide revient à la valeur du docker-compose.
+ */
+function setCore(patch) {
+  const next = { ...coreStored() };
+  for (const [field, value] of Object.entries(patch || {})) {
+    if (!(field in CORE_FIELDS) || value === undefined) continue;
+    const text = String(value ?? '').trim();
+    if (text.length > 500 || /[\r\n\0]/.test(text)) throw new SettingsError(`Valeur invalide (${field}).`);
+    if (text) next[field] = text; else delete next[field];
+  }
+  const previous = data;
+  data = { ...data, core: next };
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer les réglages (${err.message}).`); }
+  applyCore();
+}
+
+/**
+ * Installation terminée ? Oui si l'assistant a été mené à son terme, ou pour une installation existante configurée par le
+ * docker-compose (clé d'API slskd présente) : l'assistant ne s'impose qu'aux nouvelles installations.
+ */
+const isSetupDone = () => (data.setup && typeof data.setup === 'object' ? data.setup.done === true : LEGACY_INSTALL);
+
+function markSetupDone() {
+  const previous = data;
+  data = { ...data, setup: { done: true, at: new Date().toISOString() } };
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer les réglages (${err.message}).`); }
+}
 let authCache = null; // objet « authentification » calculé une fois par changement (évite de recréer des fonctions à chaque requête)
 
 function save() {
@@ -778,6 +864,10 @@ module.exports = {
   getSoulseekSettings,
   getBatchSettings,
   getDigestSettings,
+  getCoreView,
+  setCore,
+  isSetupDone,
+  markSetupDone,
   getBraveSearchKey,
   getSmtpStored,
   digestIntervalMs,

@@ -1271,6 +1271,7 @@
     // =========================================================================
     let failureItems = [];
     let failuresBulkRunning = false;
+    let failuresBulk = null; // { total, done, concurrency } pendant une relance lancée depuis la page
     /** Textes en cours de modification (conservés d'un rafraîchissement à l'autre). */
     const failureDrafts = new Map();
     const failureBusy = new Set();
@@ -1310,7 +1311,15 @@
       if (item.status === 'retrying') return '<i class="fa-solid fa-spinner fa-spin text-teal-400"></i> Essai en cours…';
       if (item.status === 'downloading') return '<i class="fa-solid fa-download text-teal-400"></i> Téléchargement en cours : la demande sortira de la liste quand il sera terminé (s\'il échoue, elle reste ici).';
       if (item.exhausted) return `<i class="fa-solid fa-ban text-slate-400"></i> Abandonné après ${item.attempts} essai${item.attempts > 1 ? 's' : ''} ${item.customLimit ? '(le nombre choisi)' : '(le maximum réglé)'}. « Relancer maintenant » reste possible.`;
+      if (item.queuePos) {
+        const conc = failuresBulk?.concurrency || 1;
+        return `<i class="fa-solid fa-list-ol text-teal-400"></i> Dans la file de la relance en cours : <strong>n° ${item.queuePos}</strong> <span class="text-slate-400">(${conc} essai${conc > 1 ? 's' : ''} à la fois)</span>`;
+      }
       if (!item.nextAttemptAt) return '<i class="fa-solid fa-pause text-slate-400"></i> Relance automatique désactivée (Réglages › Téléchargements).';
+      if (item.nextAttemptAt <= Date.now()) {
+        // Heure déjà passée (ex. essais ajoutés à une demande abandonnée depuis longtemps) : on n'affiche pas une date ancienne
+        return `<i class="fa-regular fa-clock text-teal-400"></i> Prochain essai : <strong>dès que possible</strong> <span class="text-slate-400">(${failuresBulkRunning ? 'après la relance en cours' : 'dans la minute'})</span>`;
+      }
       return `<i class="fa-regular fa-clock text-teal-400"></i> Prochain essai : <strong>${escapeHtml(formatClock(item.nextAttemptAt))}</strong> <span class="text-slate-400" data-next="${item.nextAttemptAt}">(${formatIn(item.nextAttemptAt - Date.now())})</span>`;
     }
 
@@ -1388,7 +1397,7 @@
       button.disabled = running;
       updateFailuresSelectionUi(running);
       document.getElementById('failures-retry-all-label').textContent = failuresBulkRunning
-        ? 'Relance en cours…'
+        ? `Relance en cours… ${failuresBulk ? `${failuresBulk.done}/${failuresBulk.total}` : ''}`.trim()
         : `Tout relancer (${failureItems.length})`;
       button.querySelector('i').className = `fa-solid ${failuresBulkRunning ? 'fa-spinner fa-spin' : 'fa-rotate-right'} mr-1`;
     }
@@ -1436,6 +1445,7 @@
         const data = await res.json();
         failureItems = Array.isArray(data.failures) ? data.failures : [];
         failuresBulkRunning = Boolean(data.bulkRunning);
+        failuresBulk = data.bulk || null;
         renderFailures();
       } catch (err) {
         const listEl = document.getElementById('failures-list');

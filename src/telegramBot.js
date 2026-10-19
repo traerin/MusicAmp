@@ -220,7 +220,10 @@ const QUALITY_LABELS = { greater: '> 320 kbps (FLAC)', exact: '320 kbps', lower:
  * @param {(query: string, hint?: object) => Promise<Array>} deps.performInternalSearch recherche unifiée (voir index.js)
  * @param {(payload: object) => Promise<void>} deps.triggerDownload lance le téléchargement Soulseek
  */
+let lastDeps = null; // dépendances du dernier démarrage (pour redémarrer le bot après un changement de jeton)
+
 function initTelegramBot({ performInternalSearch, triggerDownload }) {
+  lastDeps = { performInternalSearch, triggerDownload };
   const token = process.env.TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
     log('⚠️ TELEGRAM_BOT_TOKEN non défini. Bot Telegram désactivé.');
@@ -405,8 +408,20 @@ function sendTelegramMessage(chatId, text) {
   return Promise.resolve();
 }
 
+/** Arrête le bot en cours (s'il tourne) et le relance avec le jeton actuel (assistant d'installation). */
+async function restartTelegramBot() {
+  if (botInstance) {
+    try { await botInstance.stopPolling(); } catch (e) { /* déjà arrêté */ }
+    botInstance.removeAllListeners();
+    botInstance = null;
+  }
+  if (lastDeps) return initTelegramBot(lastDeps);
+  return null;
+}
+
 module.exports = {
   initTelegramBot,
+  restartTelegramBot,
   sendTelegramMessage,
   getRecentChats,
   isBotActive,

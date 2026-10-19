@@ -7,13 +7,21 @@ slskd.yml
 
 # --- Données de l'application (réglages, mots de passe, jetons, historique) ---
 data/
+downloads/
+slskd/
 src/telegram_sessions.json
 *.illisible-*
 
 # --- Beets (base et journal personnels) ---
-beets.db
-beets.log
+beets.db*
+beets.log*
 beets-config.yaml
+
+# --- Anciennes versions et sauvegardes ---
+_old_versions/
+*.backup*
+*.bak
+*.old
 
 # --- Cache et fichiers temporaires ---
 src/cache/
@@ -25,12 +33,3 @@ npm-debug.log*
 # --- Systèmes ---
 .DS_Store
 Thumbs.db
-
-# --- Anciennes versions et sauvegardes ---
-_old_versions/
-beets.db*
-beets.blb
-beets.log*
-*.backup*
-*.bak
-*.old

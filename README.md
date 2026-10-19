@@ -92,19 +92,19 @@ Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et rées
 
 ## Installation rapide
 
-Prérequis : un serveur avec **Docker** et **Docker Compose**, un compte **Soulseek**, un dossier de musique (NAS ou disque local). Plex, Telegram et le reste sont facultatifs.
+Prérequis : un serveur Linux avec **Docker** et **Docker Compose**. Plex, Telegram et le reste sont facultatifs.
 
 ```bash
 git clone https://github.com/TON_PSEUDO/music-automation.git
 cd music-automation
-cp .env.example .env                       # puis remplis-le (voir la doc)
-cp docker-compose.example.yml docker-compose.yml
-docker compose up -d --build
+./installer.sh
 ```
 
-Le site est ensuite sur `http://IP-DU-SERVEUR:3000`.
+Le script pose **deux questions** (port du site, dossier de ta bibliothèque musicale), lance Music App et slskd, puis affiche l'adresse du site et un **code d'installation**. Ouvre l'adresse : un assistant te demande le code, puis ton compte, ton compte Soulseek, Plex, Telegram… et teste chaque réglage. Aucun fichier à modifier.
 
-👉 Guide complet, explication de **toutes les variables**, configuration de slskd, Beets, Plex et Telegram : **[docs/INSTALLATION.md](docs/INSTALLATION.md)**
+Le script n'écrit que dans ce dossier et refuse de remplacer quoi que ce soit d'existant (docker-compose, conteneur du même nom, port déjà pris).
+
+👉 Détails, installation manuelle et **toutes les variables** : **[docs/INSTALLATION.md](docs/INSTALLATION.md)**
 
 ---
 
@@ -115,7 +115,6 @@ Le site est ensuite sur `http://IP-DU-SERVEUR:3000`.
 | [docs/INSTALLATION.md](docs/INSTALLATION.md) | Installation pas à pas, toutes les variables d'environnement, mise à jour, dépannage |
 | [SECURITE.md](SECURITE.md) | Mise en route de la sécurité : connexion, HTTPS, Telegram, CSP |
 | [CHANGELOG.md](CHANGELOG.md) | Nouveautés de chaque version |
-| `installation/installation.html` | Petit générateur de `.env` / `docker-compose.yml` à ouvrir dans un navigateur (tout reste en local) |
 
 ---
 

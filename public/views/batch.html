@@ -120,6 +120,7 @@
       <button type="button" data-batch-action="resume" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 [@media(hover:hover)]:hover:bg-emerald-500/25 transition active:scale-95"><i class="fa-solid fa-play mr-1"></i>Reprendre</button>
       <button type="button" data-batch-action="cancel" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">Annuler les lignes en attente</button>
       <button type="button" data-batch-action="retry-errors" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Réessayer les erreurs</button>
+      <button type="button" id="batch-export" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95" title="Télécharge les lignes en attente, en cours, en erreur ou annulées avant d'être lancées, pour les recharger plus tard ici"><i class="fa-solid fa-file-export mr-1"></i>Exporter les lignes non lancées (.json)</button>
       <button type="button" data-batch-action="clear" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Vider les lignes terminées</button>
     </div>
     <div class="max-h-96 overflow-auto rounded-lg border border-slate-700/60 hidden" id="batch-queue-box">
@@ -335,7 +336,14 @@
           const f = fieldOf(key);
           if (f && rec[f] === undefined && (typeof value === 'string' || typeof value === 'number')) rec[f] = value;
         }
-        return recordToItem(rec, split, defaultMode);
+        const item = recordToItem(rec, split, defaultMode);
+        // Fichier exporté depuis la file : le résultat choisi dans les propositions est repris tel quel
+        const p = entry.pick;
+        if (item && p && typeof p === 'object' && (p.type === 'track' || p.type === 'album') && typeof p.title === 'string' && p.title) {
+          item.pick = p;
+          item.mode = p.type;
+        }
+        return item;
       }
       return null;
     });
@@ -807,6 +815,11 @@
       const old = before.get(lineKey(r));
       if (old && old.modeSet) { r.mode = old.mode; r.modeSet = true; }
       r.quality = r.quality || (old && old.quality) || defaultQuality;
+      if (r.pick && !sugCache.has(rowKey(r))) {
+        // Choix déjà fait (fichier exporté) : la carte choisie est présélectionnée, sans nouvelle recherche
+        const p = r.pick;
+        sugCache.set(rowKey(r), { sug: { status: 'done', cards: [{ kind: 'pick', type: p.type, title: p.title, shownArtist: p.artist || '', cover: getProxyCoverUrl(p.cover || PLACEHOLDER), pick: p }] }, sel: new Set([0]) });
+      }
       attachCached(r);
     }
     suggest = $('batch-auto').checked && rows.length > 0 && (suggest || rows.length <= AUTO_MAX);
@@ -845,7 +858,7 @@
       const list = suggest
         ? pickedList(quality)
         : rows.map((r) => ({
-          url: r.url, text: r.text, artist: r.artist, title: r.title, album: r.album,
+          url: r.url, text: r.text, artist: r.artist, title: r.title, album: r.album, pick: r.pick,
           mode: r.mode || defaultMode, qualityMode: r.quality || quality
         }));
       if (!list.length) { window.showToast?.('Aucun contenu sélectionné.', 'warning'); return; }
@@ -886,8 +899,18 @@
   let queueLimit = QUEUE_PAGE; // lignes demandées au serveur (filtrées par lui) ; augmente au défilement
   let lastQueueState = null;
 
+  // Qualité proposée : celle du profil actif (Réglages › Bibliothèque), tant que l'utilisateur n'a pas choisi lui-même
+  let qualityTouched = false;
+  $('batch-quality').addEventListener('change', () => { qualityTouched = true; });
+  function applyDefaultQuality(value) {
+    const el = $('batch-quality');
+    if (qualityTouched || !value || document.activeElement === el || el.value === value) return;
+    if ([...el.options].some((o) => o.value === value)) el.value = value;
+  }
+
   function renderQueue(state) {
     lastQueueState = state;
+    applyDefaultQuality(state.defaultQuality);
     const items = state.items || [];
     const conc = $('batch-concurrency');
     if (conc && state.concurrency && document.activeElement !== conc) {
@@ -909,6 +932,7 @@
     $('batch-paused-note').classList.toggle('hidden', !isPaused || total === 0);
     root.querySelector('[data-batch-action="retry-errors"]').classList.toggle('hidden', !c.error);
     root.querySelector('[data-batch-action="clear"]').classList.toggle('hidden', !finished);
+    $('batch-export').classList.toggle('hidden', !((c.pending || 0) + (c.working || 0) + (c.error || 0) + (c.cancelled || 0)));
     const bits = [];
     if (state.paused === true) bits.push('En pause');
     if (c.pending) bits.push(`${c.pending} en attente`);
@@ -1132,6 +1156,27 @@
       if (!ok) return;
     }
     resetSuggest(); rows = []; $('batch-text').value = ''; $('batch-file').value = ''; renderPreview();
+  });
+
+  $('batch-export').addEventListener('click', async () => {
+    try {
+      const data = await api('/api/batch/export');
+      if (!data.count) { window.showToast?.('Aucune ligne non lancée à exporter.', 'warning'); return; }
+      const d = new Date();
+      const two = (n) => String(n).padStart(2, '0');
+      const name = `import-non-lance_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}h${two(d.getMinutes())}.json`;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      window.showToast?.(`${data.count} ligne${data.count > 1 ? 's' : ''} exportée${data.count > 1 ? 's' : ''} : recharge ce fichier ici pour les relancer plus tard`, 'success');
+    } catch (err) {
+      window.showToast?.(err.message, 'error');
+    }
   });
 
   root.addEventListener('click', async (e) => {

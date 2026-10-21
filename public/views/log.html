@@ -39,7 +39,15 @@
     }
     .btn-actions {
       display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       gap: 8px;
+    }
+    /* Téléphone : le titre sur sa ligne, les boutons dessous (sur toute la largeur, 2 par ligne) */
+    @media (max-width: 640px) {
+      .logs-view .header { flex-wrap: wrap; gap: 10px; }
+      .logs-view .btn-actions { width: 100%; justify-content: flex-start; display: grid; grid-template-columns: 1fr 1fr; }
+      .logs-view .btn-action { text-align: center; padding: 8px 6px; }
     }
     .btn-action {
       background-color: rgb(var(--n-800));
@@ -61,7 +69,10 @@
   <div class="header">
     <h1>📜 Logs en temps réel</h1>
     <div class="btn-actions">
+      <button type="button" class="btn-action" id="logs-copy" title="Copier toutes les lignes affichées">📋 Copier</button>
+      <button type="button" class="btn-action" id="logs-export" title="Télécharger les lignes affichées dans un fichier .log">💾 Exporter (.log)</button>
       <button class="btn-action" onclick="clearLogs()">Effacer l'écran</button>
+      <a href="/" data-link class="btn-action">🏠 Recherche</a>
     </div>
   </div>
   <div class="status" id="status">Connexion en cours...</div>
@@ -115,6 +126,65 @@
         }
         logContainer.innerHTML = '';
       };
+
+      /** Texte de toutes les lignes affichées (l'historique du serveur, jusqu'à 1000 lignes, puis les nouvelles). */
+      function logsText() {
+        return Array.from(logContainer.querySelectorAll('.log-line'), (el) => el.textContent).join('\n');
+      }
+
+      /** Petit retour sur le bouton (« Copié ✓ »…) puis son texte d'origine. */
+      function flash(button, text) {
+        if (!button.dataset.label) button.dataset.label = button.textContent;
+        button.textContent = text;
+        clearTimeout(button._flashTimer);
+        button._flashTimer = setTimeout(() => { button.textContent = button.dataset.label; }, 2000);
+      }
+
+      /** Copie dans le presse-papiers. Sans HTTPS (accès par http://IP:port), l'API moderne est indisponible : ancienne méthode. */
+      async function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand('copy');
+        area.remove();
+        if (!ok) throw new Error('copie refusée par le navigateur');
+      }
+
+      document.getElementById('logs-copy').addEventListener('click', async (e) => {
+        const button = e.currentTarget;
+        const text = logsText();
+        if (!text) { flash(button, 'Rien à copier'); return; }
+        try {
+          await copyText(text);
+          flash(button, '✅ Copié');
+        } catch (err) {
+          flash(button, '❌ Copie impossible');
+        }
+      });
+
+      document.getElementById('logs-export').addEventListener('click', (e) => {
+        const text = logsText();
+        if (!text) { flash(e.currentTarget, 'Rien à exporter'); return; }
+        const d = new Date();
+        const two = (n) => String(n).padStart(2, '0');
+        const name = `music-app-logs_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}h${two(d.getMinutes())}.log`;
+        const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
 
       // Quand on quitte la vue, on coupe le flux (sinon il resterait ouvert en arrière-plan)
       function closeOnLeave() {

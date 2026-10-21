@@ -35,6 +35,14 @@ const MAX_PENDING_PER_KEY = 30;    // demandes en file / en cours par clé
 const QUALITIES = { flac: 'greater', 320: 'exact', mp3: 'lower' };
 const QUALITY_ORDER = ['flac', '320', 'mp3'];
 const QUALITY_NAMES = { greater: 'FLAC', exact: '320 kbps', lower: 'MP3 < 320 kbps' };
+const QUALITY_IDS = { greater: 'flac', exact: '320', lower: 'mp3' }; // qualité par défaut du profil -> identifiant de l'API
+
+/** Qualité par défaut du profil de la clé (Réglages › Bibliothèque › Réglages du profil), en identifiant de l'API. */
+function defaultQualityOf(key) {
+  const lp = libraryProfiles();
+  const p = (key.profileId && lp.byId(key.profileId)) || lp.current();
+  return QUALITY_IDS[p.options?.defaultQuality] || 'flac';
+}
 
 const loadDownloader = () => require('./downloader'); // chargé à la demande : évite une dépendance circulaire au démarrage
 const libraryProfiles = () => require('./libraryProfiles');
@@ -250,7 +258,8 @@ function createRouter() {
       key: { name: req.apiKey.name },
       profile: profileOf(req.apiKey),
       soulseek: { online },
-      qualities: QUALITY_ORDER.map((id) => ({ id, label: QUALITY_NAMES[QUALITIES[id]] }))
+      qualities: QUALITY_ORDER.map((id) => ({ id, label: QUALITY_NAMES[QUALITIES[id]] })),
+      defaultQuality: defaultQualityOf(req.apiKey) // utilisée quand une demande ne précise pas la qualité
     });
   }));
 
@@ -283,7 +292,7 @@ function createRouter() {
     const artist = text(b.artist);
     const title = text(b.title);
     if (!title) throw new ApiError(400, 'Titre manquant.');
-    const quality = String(b.quality || 'flac').toLowerCase();
+    const quality = String(b.quality || defaultQualityOf(req.apiKey)).toLowerCase();
     if (!QUALITIES[quality]) throw new ApiError(400, 'Qualité inconnue (flac, 320 ou mp3).');
     const mine = requests.filter((r) => r.keyId === req.apiKey.id);
     if (mine.filter((r) => ['queued', 'searching'].includes(r.status)).length >= MAX_PENDING_PER_KEY) throw new ApiError(429, 'Trop de demandes en attente : réessaie dans un moment.');

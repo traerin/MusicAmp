@@ -6,7 +6,7 @@
  *   Soulseek (slskd)      /api/slskd/status  /api/slskd/connection (veille)  /api/slskd/search  /api/slskd/download
  *                         /api/slskd/search/:id/auto-download
  *   Échecs (rien trouvé)  /api/failures  /api/failures/update  /api/failures/retry  /api/failures/remove  /api/failures/retry-selected  /api/failures/remove-many
- *   Import par lot        /api/batch  /api/batch/import  /api/batch/pause  /api/batch/resume  /api/batch/cancel  /api/batch/clear  /api/batch/retry-errors
+ *   Import par lot        /api/batch  /api/batch/import  /api/batch/export  /api/batch/pause  /api/batch/resume  /api/batch/cancel  /api/batch/clear  /api/batch/retry-errors
  */
 const path = require('path');
 const fs = require('fs-extra');
@@ -65,6 +65,11 @@ function batchConcurrencyRoute(req, res) {
 }
 
 /** POST /api/batch/pause et /api/batch/resume : plus aucune nouvelle ligne prise / reprise de la file. */
+/** GET /api/batch/export : lignes pas encore lancées (à enregistrer en .json et recharger plus tard dans la page). */
+const batchExportRoute = (req, res) => {
+  const list = batchImport.exportUnlaunched();
+  res.json({ format: 'music-app-import', version: 1, exportedAt: new Date().toISOString(), count: list.length, items: list });
+};
 const batchPauseRoute = (req, res) => res.json({ success: true, paused: batchImport.setPaused(true) });
 const batchResumeRoute = (req, res) => res.json({ success: true, paused: batchImport.setPaused(false) });
 const batchCancelRoute = (req, res) => res.json({ success: true, cancelled: batchImport.cancelPending() });
@@ -607,6 +612,8 @@ const profilesCreateRoute = profilesGuard((b) => libraryProfiles.create(b));
 const profilesUpdateRoute = profilesGuard((b) => libraryProfiles.update(String(b.id || ''), b));
 const profilesDeleteRoute = profilesGuard((b) => libraryProfiles.remove(String(b.id || '')));
 const profilesActivateRoute = profilesGuard((b) => libraryProfiles.setActive(String(b.id || '')));
+/** POST /api/library-profiles/options { id, lossless?, tagging?, defaultQuality? } : réglages propres à un profil. */
+const profilesOptionsRoute = profilesGuard((b) => libraryProfiles.setOptions(String(b.id || ''), { lossless: b.lossless, tagging: b.tagging, defaultQuality: b.defaultQuality }));
 
 /**
  * POST /api/plex/playlist/add { groupId | historyIds[] | historyItems[{id, files?}], playlistId | title }
@@ -860,6 +867,7 @@ function registerRoutes(app) {
   app.post('/api/library-profiles/update', profilesUpdateRoute);
   app.post('/api/library-profiles/delete', profilesDeleteRoute);
   app.post('/api/library-profiles/activate', profilesActivateRoute);
+  app.post('/api/library-profiles/options', profilesOptionsRoute);
   app.post('/api/library-profiles/scan', profilesScanRoute);
   app.post('/api/downloads/history/remove', historyRemoveRoute);
   app.post('/api/downloads/history/delete', historyDeleteRoute);
@@ -875,6 +883,7 @@ function registerRoutes(app) {
   app.get('/api/batch', batchStateRoute);
   app.post('/api/batch/import', batchImportRoute);
   app.post('/api/batch/concurrency', batchConcurrencyRoute);
+  app.get('/api/batch/export', batchExportRoute);
   app.post('/api/batch/pause', batchPauseRoute);
   app.post('/api/batch/resume', batchResumeRoute);
   app.post('/api/batch/cancel', batchCancelRoute);

@@ -1,5 +1,6 @@
 /**
- * Tags d'un morceau seul, juste avant son rangement par Beets (Réglages › Bibliothèque › « Tags des morceaux téléchargés »).
+ * Tags d'un morceau seul, juste avant son rangement par Beets (réglage du profil de la demande : Réglages › Bibliothèque ›
+ * « Réglages du profil » › Tags des morceaux).
  *
  * Beets est lancé en mode « tel quel » : il range d'après les tags du fichier. Un fichier sans tags est mal rangé
  * (« __/00 -.flac »), et un morceau pris dans une compilation part dans la compilation (ex. « Soundtrack Collection (2018) »
@@ -18,7 +19,7 @@
 const axios = require('axios');
 const path = require('path');
 const { log } = require('./logger');
-const settings = require('./settingsStore');
+const libraryProfiles = require('./libraryProfiles');
 
 const DEEZER_TIMEOUT_MS = 6000;
 /** Albums « factices » donnés par les catalogues quand l'album est inconnu : jamais écrits dans un fichier. */
@@ -86,8 +87,9 @@ async function requestInfo(tracked) {
   };
 }
 
-function mode() {
-  return settings.getTaggingSettings().mode;
+/** Réglage « tags » du profil de la demande (figé au moment de la demande), sinon du profil actif. */
+function mode(tracked) {
+  return libraryProfiles.optionsFor(tracked.profileId || tracked.albumMetadata?.profileId).tagging;
 }
 
 /**
@@ -97,7 +99,7 @@ function mode() {
  * @returns {Promise<{changed: string[]}>} tags modifiés (vide si rien)
  */
 async function prepareTrackTags(filePath, tracked) {
-  const m = mode();
+  const m = mode(tracked);
   if (m === 'off') return { changed: [] };
   let taglib;
   try { taglib = require('node-taglib-sharp'); } catch (e) { log(`⚠️ Tags : bibliothèque node-taglib-sharp absente (${e.message}).`); return { changed: [] }; }

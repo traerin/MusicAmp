@@ -4,6 +4,7 @@
     <i class="fa-solid fa-gear text-xl text-emerald-400"></i>
     <h1 class="text-xl sm:text-2xl font-bold text-white">Réglages</h1>
   </div>
+  <p id="settings-profile-note" class="hidden text-xs text-slate-400 -mt-3 mb-4"></p>
 
   <!-- ONGLETS -->
   <!-- Téléphone : menu déroulant (les onglets ci-dessous sont réservés aux écrans plus larges) -->
@@ -275,6 +276,53 @@
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-hourglass-half text-emerald-400 text-sm"></i>File d'attente des sources</h2>
+        <span id="queue-limit-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Chez une source qui a une file d'attente, le téléchargement ne démarre qu'après les fichiers des autres : parfois des heures plus tard. Dans tous les cas, les sources les moins chargées restent préférées ; ce réglage dit jusqu'où on accepte d'attendre quand il n'y a rien de mieux. S'applique au prochain téléchargement.</p>
+      <div class="grid gap-3">
+        <label class="flex items-start gap-3 cursor-pointer select-none">
+          <input type="radio" name="s-queue-mode" value="auto" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <span class="text-sm text-slate-200">Automatique (par défaut)<span class="block text-xs text-slate-500 mt-0.5">Les sources avec plus de 50 fichiers en attente sont évitées, mais acceptées jusqu'à 500 si personne d'autre n'a le morceau.</span></span>
+        </label>
+        <label class="flex items-start gap-3 cursor-pointer select-none">
+          <input type="radio" name="s-queue-mode" value="all" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <span class="text-sm text-slate-200">Accepter toutes les sources<span class="block text-xs text-slate-500 mt-0.5">Comme « Automatique », mais sans plafond : une source avec 5000 fichiers en attente est acceptée si c'est la seule. Le téléchargement peut ne démarrer que des heures ou des jours plus tard.</span></span>
+        </label>
+        <label class="flex items-start gap-3 cursor-pointer select-none">
+          <input type="radio" name="s-queue-mode" value="limit" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <span class="text-sm text-slate-200">Refuser les sources trop chargées<span class="block text-xs text-slate-500 mt-0.5">Une source dont la file dépasse le maximum ci-dessous n'est jamais utilisée. Si personne d'autre n'a le morceau, la demande va dans « Échecs » et sera réessayée plus tard.</span></span>
+        </label>
+      </div>
+      <div class="max-w-xs mt-3 ml-7">
+        <label for="s-queue-limit-max" class="block text-xs font-semibold text-slate-400 mb-1">Taille maximale de la file (fichiers en attente)</label>
+        <input type="number" id="s-queue-limit-max" min="0" max="100000" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition">
+        <p class="text-xs text-slate-500 mt-1">Par défaut : 50. 0 = seulement les sources sans file d'attente (les plus rapides à démarrer, mais moins de choix).</p>
+      </div>
+      <div class="mt-4 pt-4 border-t border-slate-700/60">
+        <label for="s-queue-wait" class="block text-xs font-semibold text-slate-400 mb-1">Patience dans la file d'une source</label>
+        <div class="flex gap-2 max-w-xs">
+          <input type="number" id="s-queue-wait" min="0" step="any" inputmode="decimal" class="min-w-0 flex-1 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition">
+          <select id="s-queue-wait-unit" aria-label="Unité" class="shrink-0 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition px-3">
+            <option value="1">secondes</option>
+            <option value="60">minutes</option>
+            <option value="3600">heures</option>
+          </select>
+        </div>
+        <p class="text-xs text-slate-500 mt-1">Par défaut : 90 secondes. Quand la source met le téléchargement en file d'attente, on patiente jusqu'à ce délai, puis on passe à la source suivante (ou dans « Échecs »). Une fois le téléchargement démarré, il échoue s'il reste 90 secondes sans progresser. De 10 secondes à 30 jours, ou <strong class="text-slate-300">0 = illimitée</strong> : on attend aussi longtemps qu'il faut.</p>
+        <p id="queue-wait-unlimited" class="hidden text-xs text-amber-400 mt-1">Patience illimitée : un téléchargement peut rester des jours en file d'attente (à 0 % dans les toasts et la page Téléchargements). Il n'échoue que si la source refuse le fichier ou si slskd abandonne le transfert (erreur, annulation). Un redémarrage de l'application fait perdre son suivi.</p>
+      </div>
+      <p id="queue-wait-warn" class="hidden text-xs text-amber-400 mt-3">« Accepter toutes les sources » avec une patience de 90 secondes ou moins : une source très chargée sera choisie puis abandonnée presque aussitôt, puisque son téléchargement ne démarrera pas tout de suite. Augmente la patience (par exemple 24 heures) pour lui laisser le temps.</p>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="queue-limit-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="queue-limit-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="queue-limit-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-moon text-indigo-400 text-sm"></i>Veille automatique de Slskd</h2>
         <span id="soulseek-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
@@ -515,6 +563,57 @@
       <div class="mt-4"><button type="button" id="lib-new" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-plus text-xs"></i>Nouveau profil</button></div>
     </section>
 
+    <section id="po-section" class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-sliders text-emerald-400 text-sm"></i>Réglages du profil</h2>
+        <select id="po-profile" aria-label="Profil à régler" class="hidden w-full sm:w-auto rounded-xl border border-slate-700/60 bg-slate-900/80 text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500"></select>
+      </div>
+      <div class="mb-3" data-profile-pill-row id="po-pill-row"><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
+      <p class="text-sm text-slate-400 mb-4">Ces réglages décident de la façon dont la musique arrive dans la bibliothèque de ce profil. Une demande garde le profil actif au moment où elle est faite : ses réglages la suivent jusqu'au rangement, même si tu changes de profil entre-temps. S'applique aux prochaines demandes.</p>
+
+      <div class="grid gap-5">
+        <div>
+          <label for="po-quality" class="block text-sm font-semibold text-slate-200 mb-1">Qualité proposée par défaut</label>
+          <select id="po-quality" class="rounded-xl border border-slate-700/60 bg-slate-900/80 text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 w-full max-w-xs">
+            <option value="greater">Sans perte (FLAC…)</option>
+            <option value="exact">MP3 320 kbps</option>
+            <option value="lower">MP3 &lt; 320 kbps</option>
+          </select>
+          <p class="text-xs text-slate-500 mt-1">Présélectionnée dans l'import par lot, et utilisée par les applications externes (ex. fadarr) quand elles ne précisent pas la qualité.</p>
+        </div>
+
+        <div>
+          <p class="text-sm font-semibold text-slate-200 mb-1">Formats sans perte acceptés</p>
+          <p class="text-xs text-slate-500 mb-2">Quand la qualité « sans perte » est demandée, seuls ces formats sont téléchargés. Certaines platines ou applications lisent mal le FLAC, par exemple : décoche-le pour ce profil. Au moins un format.</p>
+          <div id="po-lossless" class="flex flex-wrap gap-x-5 gap-y-2"></div>
+        </div>
+
+        <div>
+          <p class="text-sm font-semibold text-slate-200 mb-1">Tags des morceaux téléchargés</p>
+          <p class="text-xs text-slate-500 mb-2">Beets range chaque fichier d'après ses tags (artiste, album, titre…), tels que la source Soulseek les a écrits. Un fichier sans tags est mal rangé, et un morceau qui vient d'une compilation part dans la compilation. Concerne les morceaux demandés un par un (pas les albums complets).</p>
+          <div class="grid gap-3">
+<label class="flex items-start gap-3 cursor-pointer select-none">
+            <input type="radio" name="po-tagging" value="missing" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <span class="text-sm text-slate-200">Compléter les tags manquants<span class="block text-xs text-slate-500 mt-0.5">Les tags vides (titre, artiste, album, artiste de l'album, année) sont remplis avec ceux de ta demande. Les tags déjà présents ne sont jamais modifiés. Fichier sans aucun tag et recherche en texte libre : titre et artiste devinés d'après le nom du fichier, puis cherchés sur MusicBrainz.</span></span>
+          </label>
+<label class="flex items-start gap-3 cursor-pointer select-none">
+            <input type="radio" name="po-tagging" value="request" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <span class="text-sm text-slate-200">Ranger dans l'album demandé<span class="block text-xs text-slate-500 mt-0.5">En plus, l'album, l'artiste de l'album, l'année et le numéro de piste sont remplacés par ceux de ta demande (détails lus sur Deezer pour un morceau Deezer). Les morceaux d'un même album demandés un par un arrivent ainsi dans le même dossier, même si les sources les tenaient de compilations différentes. À l'inverse, un morceau demandé depuis une compilation va dans cette compilation.</span></span>
+          </label>
+<label class="flex items-start gap-3 cursor-pointer select-none">
+            <input type="radio" name="po-tagging" value="off" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <span class="text-sm text-slate-200">Ne rien modifier<span class="block text-xs text-slate-500 mt-0.5">Les fichiers sont rangés avec les tags de la source (comportement d'avant).</span></span>
+          </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mt-5">
+        <button type="button" id="po-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <span id="po-msg" class="text-sm"></span>
+      </div>
+    </section>
+
     <section id="lib-form" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <h2 id="lib-form-title" class="text-base font-semibold text-white mb-3">Nouveau profil</h2>
       <div class="grid gap-3 max-w-2xl">
@@ -551,32 +650,6 @@
       <p class="text-xs text-slate-500 mt-3 mb-0">À l'enregistrement, la configuration Beets du profil est créée automatiquement (dans le dossier <code>data/beets</code>, d'après ton <code>beets-config.yaml</code> : le dossier, la base de données et les formats de nommage ci-dessus changent ; le reste est repris tel quel). La couleur et le nom de l'application se règlent dans l'onglet Apparence, pour le profil actif. Le profil « Par défaut » utilise directement ton <code>beets-config.yaml</code>, qui n'est jamais modifié.</p>
     </section>
 
-    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
-      <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-tags text-emerald-400 text-sm"></i>Tags des morceaux téléchargés</h2>
-        <span id="tagging-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
-      </div>
-      <p class="text-sm text-slate-400 mb-4">Beets range chaque fichier d'après ses tags (artiste, album, titre…), tels que la source Soulseek les a écrits. Un fichier sans tags est mal rangé, et un morceau qui vient d'une compilation part dans la compilation. Ce réglage concerne les morceaux demandés un par un (pas les albums complets) et s'applique aux prochains téléchargements.</p>
-      <div class="grid gap-3">
-        <label class="flex items-start gap-3 cursor-pointer select-none">
-          <input type="radio" name="s-tagging-mode" value="missing" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-          <span class="text-sm text-slate-200">Compléter les tags manquants<span class="block text-xs text-slate-500 mt-0.5">Les tags vides (titre, artiste, album, artiste de l'album, année) sont remplis avec ceux de ta demande. Les tags déjà présents ne sont jamais modifiés. Fichier sans aucun tag et recherche en texte libre : titre et artiste devinés d'après le nom du fichier, puis cherchés sur MusicBrainz.</span></span>
-        </label>
-        <label class="flex items-start gap-3 cursor-pointer select-none">
-          <input type="radio" name="s-tagging-mode" value="request" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-          <span class="text-sm text-slate-200">Ranger dans l'album demandé<span class="block text-xs text-slate-500 mt-0.5">En plus, l'album, l'artiste de l'album, l'année et le numéro de piste sont remplacés par ceux de ta demande (détails lus sur Deezer pour un morceau Deezer). Les morceaux d'un même album demandés un par un arrivent ainsi dans le même dossier, même si les sources les tenaient de compilations différentes. À l'inverse, un morceau demandé depuis une compilation va dans cette compilation.</span></span>
-        </label>
-        <label class="flex items-start gap-3 cursor-pointer select-none">
-          <input type="radio" name="s-tagging-mode" value="off" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-          <span class="text-sm text-slate-200">Ne rien modifier<span class="block text-xs text-slate-500 mt-0.5">Les fichiers sont rangés avec les tags de la source (comportement d'avant).</span></span>
-        </label>
-      </div>
-      <div class="flex flex-wrap items-center gap-2 mt-4">
-        <button type="button" id="tagging-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
-        <button type="button" id="tagging-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
-        <span id="tagging-msg" class="text-sm"></span>
-      </div>
-    </section>
   </div>
 
   <div id="tab-appearance" style="display:none" class="flex-col gap-5">
@@ -586,6 +659,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-signature text-emerald-400 text-sm"></i>Nom de l'application</h2>
         <span id="appname-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
+      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
       <p class="text-sm text-slate-400 mb-4">Le nom affiché dans l'en-tête et dans l'onglet du navigateur. Il est enregistré sur le serveur, donc le même sur tous tes appareils. Sur un petit écran, un nom long est coupé par « … » dans l'en-tête (le nom complet s'affiche au survol).</p>
 
       <div class="max-w-sm">
@@ -606,6 +680,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-droplet text-emerald-400 text-sm"></i>Couleur d'accentuation</h2>
         <span id="accent-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
+      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
       <p class="text-sm text-slate-400 mb-4">La couleur vive de l'application (boutons, liens, anneaux de progression). L'aperçu est immédiat ; « Enregistrer » la garde sur le serveur, donc la même sur tous tes appareils. Les nuances claires, foncées et la couleur du texte posé dessus sont calculées automatiquement pour les thèmes sombre et clair.</p>
 
       <div class="flex flex-wrap items-end gap-3">
@@ -984,6 +1059,45 @@
       setBadge('peers-badge', peers.source === 'interface' ? 'réglé ici' : 'valeurs par défaut', peers.source === 'interface' ? 'ok' : 'off');
       show($('peers-revert'), peers.source === 'interface', 'inline-block');
       renderPeersExample();
+      renderQueueLimit();
+    }
+
+    /** Patience saisie, en secondes (nombre × unité). */
+    function queueWaitSeconds() {
+      return Math.round(Number($('s-queue-wait').value || 0) * Number($('s-queue-wait-unit').value || 1));
+    }
+    /** 90 -> « 90 secondes » ; 86400 -> « 24 heures » ; 5400 -> « 1 h 30 min ». */
+    function humanWait(sec) {
+      if (sec === 0) return 'illimitée';
+      if (sec % 3600 === 0) return `${sec / 3600} heure${sec > 3600 ? 's' : ''}`;
+      if (sec < 120) return `${sec} secondes`;
+      if (sec % 60 === 0 && sec < 3600) return `${sec / 60} minutes`;
+      const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const r = sec % 60;
+      return [h ? `${h} h` : '', m ? `${m} min` : '', r ? `${r} s` : ''].filter(Boolean).join(' ');
+    }
+
+    function renderQueueWaitWarn() {
+      const mode = document.querySelector('input[name="s-queue-mode"]:checked')?.value;
+      const sec = queueWaitSeconds();
+      $('queue-wait-warn').classList.toggle('hidden', !(mode === 'all' && sec > 0 && sec <= 90));
+      $('queue-wait-unlimited').classList.toggle('hidden', !($('s-queue-wait').value !== '' && sec === 0));
+    }
+
+    function renderQueueLimit() {
+      const q = state.queueLimit;
+      if (!q) return;
+      document.querySelectorAll('input[name="s-queue-mode"]').forEach((r) => { r.checked = r.value === q.mode; });
+      $('s-queue-limit-max').value = q.max;
+      $('s-queue-limit-max').disabled = q.mode !== 'limit';
+      // Affiché dans la plus grande unité « ronde » : 86400 s -> 24 heures ; 5400 s -> 90 minutes ; 90 s -> 90 secondes
+      const sec = q.maxWaitSeconds ?? 90;
+      const unit = sec === 0 ? Number($('s-queue-wait-unit').value || 3600) : (sec % 3600 === 0 ? 3600 : (sec % 60 === 0 && sec >= 600 ? 60 : 1));
+      $('s-queue-wait').value = sec / unit;
+      $('s-queue-wait-unit').value = String(unit);
+      renderQueueWaitWarn();
+      const label = { auto: 'automatique', all: 'toutes acceptées', limit: `max ${q.max} en attente` }[q.mode] || q.mode;
+      setBadge('queue-limit-badge', label, q.mode === 'auto' ? 'off' : 'ok');
+      show($('queue-limit-revert'), q.source === 'interface', 'inline-block');
     }
 
     // ---------- Relance des échecs ----------
@@ -1044,13 +1158,6 @@
       $('s-soulseek-autosleep').checked = soulseek.autoSleep;
       setBadge('soulseek-badge', soulseek.autoSleep ? 'Activée' : (soulseek.source === 'interface' ? 'désactivée' : 'valeurs par défaut'), soulseek.autoSleep ? 'ok' : 'off');
       show($('soulseek-revert'), soulseek.source === 'interface', 'inline-block');
-      const tagging = state.tagging;
-      if (tagging) {
-        document.querySelectorAll('input[name="s-tagging-mode"]').forEach((r) => { r.checked = r.value === tagging.mode; });
-        const TAGGING_LABELS = { missing: 'Compléter', request: 'Album demandé', off: 'Désactivé' };
-        setBadge('tagging-badge', TAGGING_LABELS[tagging.mode] || tagging.mode, tagging.mode === 'off' ? 'off' : 'ok');
-        show($('tagging-revert'), tagging.source === 'interface', 'inline-block');
-      }
       const youtube = state.youtube;
       $('s-youtube-videos').checked = youtube.videos;
       setBadge('youtube-badge', youtube.videos ? 'Vidéos incluses' : (youtube.source === 'interface' ? 'morceaux seuls' : 'valeurs par défaut'), youtube.videos ? 'ok' : 'off');
@@ -1282,7 +1389,25 @@
       return 'Nom d\'origine rétabli.';
     }));
 
+    /**
+     * Ce qui dépend du profil : la note en haut de la page, et une pastille « Propre au profil … » sur chaque section concernée
+     * (nom et couleur de l'application, réglages du profil). Le reste de la page vaut pour tous les profils.
+     */
+    function renderProfileScope() {
+      const p = state.appearance && state.appearance.profile;
+      if (!p) return;
+      const note = $('settings-profile-note');
+      note.innerHTML = `Les réglages marqués <span class="inline-flex items-center gap-1 font-semibold px-1.5 rounded border border-teal-500/30 bg-teal-500/10 text-teal-400 text-[11px]"><i class="fa-solid fa-folder-tree text-[10px]"></i>Propre au profil</span> ne concernent que le profil actif, <strong class="text-slate-200"></strong>. Tous les autres valent pour tous les profils.`;
+      note.querySelector('strong').textContent = `« ${p.name} »`;
+      note.classList.remove('hidden');
+      document.querySelectorAll('[data-profile-pill-name]').forEach((el) => {
+        if (el.closest('#po-pill-row')) return; // « Réglages du profil » : nom du profil réglé, voir renderProfileOptions
+        el.textContent = `Propre au profil « ${p.name} »`;
+      });
+    }
+
     function render() {
+      renderProfileScope();
       renderAuth();
       renderAccent();
       renderAppName();
@@ -1468,6 +1593,36 @@
       await postPeers({ peers: { queueBasePenalty: $('s-peer-base').value, queuePerPlacePenalty: $('s-peer-place').value, speedCapMBs: $('s-peer-speed').value } });
       return 'Enregistré. Appliqué au prochain téléchargement.';
     }));
+    async function postQueueLimit(body) {
+      const data = await api('POST', '/api/settings/queue-limit', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    document.querySelectorAll('input[name="s-queue-mode"]').forEach((r) => r.addEventListener('change', () => {
+      $('s-queue-limit-max').disabled = document.querySelector('input[name="s-queue-mode"]:checked')?.value !== 'limit';
+      renderQueueWaitWarn();
+    }));
+    $('s-queue-wait').addEventListener('input', renderQueueWaitWarn);
+    $('s-queue-wait-unit').addEventListener('change', renderQueueWaitWarn);
+    $('queue-limit-save').addEventListener('click', () => save($('queue-limit-save'), 'queue-limit-msg', async () => {
+      const picked = document.querySelector('input[name="s-queue-mode"]:checked');
+      if (!picked) throw new Error('Choisis une option.');
+      const raw = Number($('s-queue-wait').value);
+      if ($('s-queue-wait').value === '' || !Number.isFinite(raw) || raw < 0) throw new Error('Patience dans la file d\'une source : saisis un nombre (0 = illimitée).');
+      const waitSec = queueWaitSeconds();
+      if (waitSec !== 0 && (waitSec < 10 || waitSec > 30 * 24 * 3600)) throw new Error('Patience dans la file d\'une source : 0 (illimitée), ou entre 10 secondes et 30 jours.');
+      await postQueueLimit({ queueLimit: { mode: picked.value, max: $('s-queue-limit-max').value, maxWaitSeconds: queueWaitSeconds() } });
+      const q = state.queueLimit;
+      const wait = ` Patience dans la file d'une source : ${humanWait(q.maxWaitSeconds)}.`;
+      if (q.mode === 'limit') return `Enregistré. Les sources avec plus de ${q.max} fichier(s) en attente ne seront plus utilisées.${wait}`;
+      if (q.mode === 'all') return `Enregistré. Toutes les sources sont acceptées quand personne d'autre n'a le morceau, quelle que soit leur file.${wait}`;
+      return `Enregistré. Réglage automatique (jusqu'à 500 en attente si personne d'autre n'a le morceau).${wait}`;
+    }));
+    $('queue-limit-revert').addEventListener('click', () => save($('queue-limit-revert'), 'queue-limit-msg', async () => {
+      await postQueueLimit({ queueLimit: null });
+      return 'Valeurs par défaut rétablies.';
+    }));
     async function postRetry(body) {
       const data = await api('POST', '/api/settings/retry', body);
       state = data.settings;
@@ -1582,22 +1737,6 @@
     }));
     $('soulseek-revert').addEventListener('click', () => save($('soulseek-revert'), 'soulseek-msg', async () => {
       await postSoulseek({ soulseek: null });
-      return 'Valeurs par défaut rétablies.';
-    }));
-    async function postTagging(body) {
-      const data = await api('POST', '/api/settings/tagging', body);
-      state = data.settings;
-      render();
-      return data.message;
-    }
-    $('tagging-save').addEventListener('click', () => save($('tagging-save'), 'tagging-msg', async () => {
-      const picked = document.querySelector('input[name="s-tagging-mode"]:checked');
-      if (!picked) throw new Error('Choisis une option.');
-      await postTagging({ tagging: { mode: picked.value } });
-      return 'Enregistré. S\'applique aux prochains téléchargements.';
-    }));
-    $('tagging-revert').addEventListener('click', () => save($('tagging-revert'), 'tagging-msg', async () => {
-      await postTagging({ tagging: null });
       return 'Valeurs par défaut rétablies.';
     }));
     async function postYoutube(body) {
@@ -1811,8 +1950,51 @@
       }
     }
 
+    // ---------- Réglages du profil (qualité par défaut, formats sans perte, tags) ----------
+    let poProfileId = null; // profil affiché dans « Réglages du profil » (par défaut : l'actif)
+    let poDirty = false;    // modifications pas encore enregistrées : on ne les écrase pas en relisant
+    function renderProfileOptions(force = false) {
+      if (!lib || !lib.profiles) return;
+      const select = $('po-profile');
+      if (!poProfileId || !lib.profiles.some((p) => p.id === poProfileId)) poProfileId = (lib.profiles.find((p) => p.active) || lib.profiles[0]).id;
+      if (document.activeElement !== select) {
+        select.innerHTML = lib.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.active ? ' (actif)' : ''}</option>`).join('');
+        select.value = poProfileId;
+      }
+      // Un seul profil : pas de choix à faire, juste la pastille avec son nom ; plusieurs : la liste déroulante
+      const single = lib.profiles.length < 2;
+      select.classList.toggle('hidden', single);
+      $('po-pill-row').classList.toggle('hidden', !single);
+      $('po-pill-row').querySelector('[data-profile-pill-name]').textContent = `Propre au profil « ${(lib.profiles.find((p) => p.id === poProfileId) || {}).name || ''} »`;
+      if (poDirty && !force) return;
+      const profile = lib.profiles.find((p) => p.id === poProfileId);
+      const o = profile.options || lib.optionDefaults || {};
+      $('po-quality').value = o.defaultQuality || 'greater';
+      const choices = (lib.optionChoices && lib.optionChoices.lossless) || [];
+      $('po-lossless').innerHTML = choices.map((c) => `
+        <label class="flex items-center gap-2 cursor-pointer select-none text-sm text-slate-200">
+          <input type="checkbox" class="w-4 h-4 shrink-0" data-po-lossless="${esc(c.id)}" ${(o.lossless || []).includes(c.id) ? 'checked' : ''} style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          ${esc(c.label)}
+        </label>`).join('');
+      document.querySelectorAll('input[name="po-tagging"]').forEach((r) => { r.checked = r.value === (o.tagging || 'missing'); });
+      poDirty = false;
+    }
+    $('po-profile').addEventListener('change', (e) => { poProfileId = e.target.value; poDirty = false; setMessage('po-msg', '', 'info'); renderProfileOptions(true); });
+    $('po-section').addEventListener('input', (e) => { if (e.target.id !== 'po-profile') poDirty = true; });
+    $('po-save').addEventListener('click', () => save($('po-save'), 'po-msg', async () => {
+      const lossless = [...document.querySelectorAll('[data-po-lossless]')].filter((c) => c.checked).map((c) => c.dataset.poLossless);
+      if (!lossless.length) throw new Error('Coche au moins un format sans perte.');
+      const tagging = document.querySelector('input[name="po-tagging"]:checked')?.value || 'missing';
+      lib = await api('POST', '/api/library-profiles/options', { id: poProfileId, lossless, tagging, defaultQuality: $('po-quality').value });
+      poDirty = false;
+      renderLibrary();
+      const name = lib.profiles.find((p) => p.id === poProfileId)?.name || '';
+      return `Enregistré pour « ${name} ». S'applique aux prochaines demandes.`;
+    }));
+
     function renderLibrary() {
       if (!lib) return;
+      renderProfileOptions();
       const active = lib.profiles.find((p) => p.active);
       setBadge('lib-badge', active ? `Actif : ${active.name}` : '', 'ok');
       $('lib-list').innerHTML = lib.profiles.map((p) => {
@@ -1942,7 +2124,11 @@
           } finally { btn.disabled = false; }
           return;
         }
-        if (act === 'activate') { lib = await api('POST', '/api/library-profiles/activate', { id }); restoreLook(); }
+        if (act === 'activate') {
+          lib = await api('POST', '/api/library-profiles/activate', { id });
+          restoreLook();
+          try { state = await api('GET', '/api/settings'); render(); } catch (e) { /* la note se mettra à jour au prochain chargement */ }
+        }
         if (act === 'delete') {
           if (libDeleteArmed !== id) { libDeleteArmed = id; setTimeout(() => { if (libDeleteArmed === id) { libDeleteArmed = null; renderLibrary(); } }, 4000); return renderLibrary(); }
           libDeleteArmed = null;

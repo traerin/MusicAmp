@@ -497,9 +497,10 @@ async function recheckWhileSearching(searchId, responses, pick) {
  * Vérifie qu'un fichier correspond à la qualité demandée.
  *   greater : lossless (FLAC)   exact : MP3 320 kbps   lower : lossy < 320 kbps
  */
-function checkQualityMatch(qualityMode, isLossless, rawBitrate) {
+function checkQualityMatch(qualityMode, isLossless, rawBitrate, codec = '', formats = null) {
   const bitrate = rawBitrate > 2000 ? Math.round(rawBitrate / 1000) : rawBitrate; // certains peers donnent des bits/s
-  if (qualityMode === 'greater') return isLossless;
+  // Sans perte : seulement les formats acceptés par le profil (Réglages › Bibliothèque › formats sans perte)
+  if (qualityMode === 'greater') return isLossless && (!formats || formats.includes(String(codec).toLowerCase()));
   if (qualityMode === 'exact') return !isLossless && bitrate === 320;
   if (qualityMode === 'lower') return !isLossless && bitrate < 320;
   return true;
@@ -605,15 +606,28 @@ function selectBestTrack(responses, options) {
 }
 
 /**
- * Deux passes : d'abord les sources dont la file d'attente est raisonnable (MAX_PEER_QUEUE), puis, SEULEMENT si rien n'a été trouvé,
- * celles dont la file est plus longue (FALLBACK_PEER_QUEUE) : mieux vaut un téléchargement lent qu'aucun téléchargement.
+ * Files d'attente acceptées (Réglages › Peers › « File d'attente des sources »).
+ *   auto (défaut) : deux passes, d'abord les sources dont la file est raisonnable (MAX_PEER_QUEUE), puis, SEULEMENT si rien n'a été
+ *                   trouvé, celles dont la file est plus longue (FALLBACK_PEER_QUEUE) : mieux vaut un téléchargement lent qu'aucun.
+ *   all           : pareil, mais la seconde passe accepte n'importe quelle file.
+ *   limit         : une seule passe, jamais de source dont la file dépasse le maximum réglé.
  */
+function queueLimits() {
+  const q = settings.getQueueLimitSettings();
+  if (q.mode === 'limit') return { strict: q.max, relaxed: null, hardLimit: q.max };
+  if (q.mode === 'all') return { strict: config.MAX_PEER_QUEUE, relaxed: Infinity, hardLimit: Infinity };
+  return { strict: config.MAX_PEER_QUEUE, relaxed: config.FALLBACK_PEER_QUEUE, hardLimit: config.FALLBACK_PEER_QUEUE };
+}
+
 function withQueueFallback(label, run) {
-  const strict = run(config.MAX_PEER_QUEUE);
+  const limits = queueLimits();
+  const strict = run(limits.strict);
   if (strict.best) return strict;
-  const relaxed = run(config.FALLBACK_PEER_QUEUE);
+  if (limits.relaxed === null) return strict; // limite réglée : pas de source plus chargée
+  const relaxed = run(limits.relaxed);
   if (relaxed.best) {
-    log(`⚠️ Aucune source avec moins de ${config.MAX_PEER_QUEUE} fichiers en attente pour ce ${label} : choix parmi les sources plus chargées (jusqu'à ${config.FALLBACK_PEER_QUEUE}), le début peut être long.`);
+    const upTo = limits.relaxed === Infinity ? 'sans limite' : `jusqu'à ${limits.relaxed}`;
+    log(`⚠️ Aucune source avec moins de ${config.MAX_PEER_QUEUE} fichiers en attente pour ce ${label} : choix parmi les sources plus chargées (${upTo}${Number.isFinite(relaxed.best.queueLength) ? `, file de ${relaxed.best.queueLength}` : ''}), le début peut être long.`);
     return relaxed;
   }
   return strict;
@@ -647,24 +661,30 @@ function trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versi
  * Pourquoi aucun morceau n'a été retenu, quand des fichiers au bon nom existent : mauvaise qualité, ou files d'attente trop longues.
  * @returns {string|null} un message précis, ou null s'il n'y a aucun fichier au bon nom
  */
-function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null }) {
-  const formats = new Set();
+function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, formats = null }) {
+  const found = new Set();
   let named = 0;
   let rightQuality = 0;
   for (const f of iterateAudioFiles(responses, Infinity)) {
     if (!trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords })) continue;
     named++;
     const bitrate = f.bitrate > 2000 ? Math.round(f.bitrate / 1000) : f.bitrate;
-    formats.add(f.isLossless ? 'FLAC / sans perte' : bitrate === 320 ? 'MP3 320k' : 'MP3 < 320k');
-    if (checkQualityMatch(qualityMode, f.isLossless, f.bitrate)) rightQuality++;
+    found.add(f.isLossless ? f.codec : bitrate === 320 ? 'MP3 320k' : 'MP3 < 320k');
+    if (checkQualityMatch(qualityMode, f.isLossless, f.bitrate, f.codec, formats)) rightQuality++;
   }
   if (named === 0) return null;
-  if (rightQuality > 0) return `Le morceau existe dans la qualité demandée mais seulement chez des sources dont la file d'attente dépasse ${config.FALLBACK_PEER_QUEUE}.`;
-  const wanted = { greater: 'FLAC', exact: '320k', lower: '< 320k' }[qualityMode] || qualityMode;
-  return `Le morceau existe mais pas en ${wanted} : disponible en ${[...formats].join(', ')}. Essaie l'autre bouton de qualité.`;
+  if (rightQuality > 0) {
+    const { hardLimit, relaxed } = queueLimits();
+    return `Le morceau existe dans la qualité demandée mais seulement chez des sources dont la file d'attente dépasse ${hardLimit}${relaxed === null ? ' (limite réglée dans Réglages › Peers)' : ''}.`;
+  }
+  const lossless = formats ? formats.map((f) => f.toUpperCase()).join(' / ') : 'FLAC';
+  const wanted = { greater: lossless, exact: '320k', lower: '< 320k' }[qualityMode] || qualityMode;
+  const note = qualityMode === 'greater' && formats && [...found].some((c) => /^(FLAC|ALAC|WAV|AIFF)$/.test(c))
+    ? ' (formats sans perte acceptés : Réglages › Bibliothèque)' : '';
+  return `Le morceau existe mais pas en ${wanted}${note} : disponible en ${[...found].join(', ')}. Essaie l'autre bouton de qualité.`;
 }
 
-function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, maxQueue }) {
+function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, maxQueue, formats = null }) {
   const candidates = [];
 
   for (const f of iterateAudioFiles(responses, maxQueue)) {
@@ -679,7 +699,7 @@ function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWo
     if (matchWords) {
       if (!hasAllWords(matchWords, f.normalizedPath)) continue;
     } else if (cleanTargetTitle && !titlesMatch(cleanTargetTitle, cleanFileTitle)) continue;
-    if (!checkQualityMatch(qualityMode, f.isLossless, f.bitrate)) continue;
+    if (!checkQualityMatch(qualityMode, f.isLossless, f.bitrate, f.codec, formats)) continue;
 
     const lenDiff = Math.abs(cleanFileTitle.length - cleanTargetTitle.length);
 
@@ -784,11 +804,11 @@ function matchAlbumFiles(officialTracks, remoteFiles) {
 }
 
 /** Regroupe les fichiers audio de la bonne qualité par (peer, dossier distant). */
-function groupAlbumFolders(responses, qualityMode, maxQueue) {
+function groupAlbumFolders(responses, qualityMode, maxQueue, formats = null) {
   const groups = new Map();
 
   for (const f of iterateAudioFiles(responses, maxQueue)) {
-    if (!checkQualityMatch(qualityMode, f.isLossless, f.bitrate)) continue;
+    if (!checkQualityMatch(qualityMode, f.isLossless, f.bitrate, f.codec, formats)) continue;
 
     const parentDir = path.dirname(f.normalizedPath);
     const groupKey = `${f.peer.username}::${parentDir}`;
@@ -815,8 +835,8 @@ function selectBestAlbumByWords(responses, options) {
   return withQueueFallback('album', (maxQueue) => selectBestAlbumByWordsPass(responses, { ...options, maxQueue }));
 }
 
-function selectBestAlbumByWordsPass(responses, { qualityMode, words, maxQueue }) {
-  const groups = groupAlbumFolders(responses, qualityMode, maxQueue);
+function selectBestAlbumByWordsPass(responses, { qualityMode, words, maxQueue, formats = null }) {
+  const groups = groupAlbumFolders(responses, qualityMode, maxQueue, formats);
   if (groups.size === 0) return { code: 'NO_ALBUM_FOLDER' };
   if (!words?.length) return { code: 'NO_ALBUM_MATCH' };
 
@@ -870,8 +890,8 @@ function selectBestAlbum(responses, options) {
   return withQueueFallback('album', (maxQueue) => selectBestAlbumPass(responses, { ...options, maxQueue }));
 }
 
-function selectBestAlbumPass(responses, { qualityMode, officialTracks, onMismatch, maxQueue }) {
-  const groups = groupAlbumFolders(responses, qualityMode, maxQueue);
+function selectBestAlbumPass(responses, { qualityMode, officialTracks, onMismatch, maxQueue, formats = null }) {
+  const groups = groupAlbumFolders(responses, qualityMode, maxQueue, formats);
 
   if (groups.size === 0) return { code: 'NO_ALBUM_FOLDER' };
 
@@ -1107,6 +1127,7 @@ async function performAutoDownload(searchId, payload = {}) {
   }
 
   const artist = meta.artist || payload.artist || '';
+  const losslessFormats = libraryProfiles.losslessFormatsFor(payload.profileId); // formats sans perte acceptés par le profil de la demande
   const typedQuery = payload.searchText || payload.query || payload.searchQuery || payload.searchTerm || payload.term || '';
 
   // --- MORCEAU -----------------------------------------------------------------
@@ -1136,7 +1157,7 @@ async function performAutoDownload(searchId, payload = {}) {
     }
 
     const versionWords = versionWordsOf(payload.matchTitle || title);
-    const trackOptions = { cleanTargetTitle, qualityMode, matchWords: searchWords.length ? searchWords : null, requireWords, versionWords };
+    const trackOptions = { cleanTargetTitle, qualityMode, matchWords: searchWords.length ? searchWords : null, requireWords, versionWords, formats: losslessFormats };
     const checked = await recheckWhileSearching(searchId, responses, (r) => selectBestTrack(r, trackOptions).best);
     responses = checked.responses;
     const best = checked.found;
@@ -1170,8 +1191,8 @@ async function performAutoDownload(searchId, payload = {}) {
 
   // --- ALBUM -------------------------------------------------------------------
   const pickAlbum = (r) => (rawAlbum
-    ? selectBestAlbumByWords(r, { qualityMode, words: wordsOf(typedQuery) })
-    : selectBestAlbum(r, { qualityMode, officialTracks }));
+    ? selectBestAlbumByWords(r, { qualityMode, words: wordsOf(typedQuery), formats: losslessFormats })
+    : selectBestAlbum(r, { qualityMode, officialTracks, formats: losslessFormats }));
   const checkedAlbum = await recheckWhileSearching(searchId, responses, (r) => pickAlbum(r).best);
   responses = checkedAlbum.responses;
   const selection = pickAlbum(responses);
@@ -1524,6 +1545,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
   }
 
   const { mode = 'track', qualityMode = 'greater' } = albumMetadata;
+  const losslessFormats = libraryProfiles.losslessFormatsFor(albumMetadata.profileId); // formats sans perte acceptés par le profil de la demande
   const rawAlbum = mode === 'album' && Boolean(albumMetadata.rawAlbum); // texte libre : pas de liste officielle des pistes
   const officialTracks = rawAlbum ? [] : await resolveOfficialTracks(albumMetadata, meta, mode);
 
@@ -1559,7 +1581,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
       const matchWords = Array.isArray(albumMetadata.matchWords) && albumMetadata.matchWords.length ? albumMetadata.matchWords : null;
       const requireWords = artist ? wordsOf(simplifyArtist(artist) || artist) : null; // l'artiste doit être dans le chemin du fichier
       const versionWords = Array.isArray(albumMetadata.versionWords) ? albumMetadata.versionWords : versionWordsOf(title);
-      const { best } = selectBestTrack(responses, { cleanTargetTitle, qualityMode, matchWords, requireWords, versionWords });
+      const { best } = selectBestTrack(responses, { cleanTargetTitle, qualityMode, matchWords, requireWords, versionWords, formats: losslessFormats });
       if (!best) return retryLater(`❌ Aucun fichier audio compatible pour "${searchText}".`);
 
       // NB : lors d'une relance, on mémorise aussi le dossier distant du morceau (`parentDir`).
@@ -1573,10 +1595,11 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
     // --- ALBUM ---
     if (mode === 'album') {
       const selection = rawAlbum
-        ? selectBestAlbumByWords(responses, { qualityMode, words: wordsOf(searchText) })
+        ? selectBestAlbumByWords(responses, { qualityMode, words: wordsOf(searchText), formats: losslessFormats })
         : selectBestAlbum(responses, {
           qualityMode,
           officialTracks,
+          formats: losslessFormats,
           // Un dossier qui ne correspond pas aux pistes ne sera pas retenu aux prochains essais
           onMismatch: (candidate) => blacklistPeer(candidate.username, 'Matching 3 étapes / nombre de pistes échoué')
         });
@@ -1728,9 +1751,13 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
 // SURVEILLANCE DES TRANSFERTS (boucle de 5 s)
 // =============================================================================
 
-/** Un fichier progresse : on « rafraîchit » aussi les fichiers frères (même peer et même dossier). */
+/**
+ * Un fichier progresse : on « rafraîchit » aussi les fichiers frères (même peer et même dossier). Leur attente en file chez la source
+ * repart aussi de zéro : un album téléchargé piste par piste chez la même personne n'est pas abandonné tant qu'il avance.
+ */
 function updateGroupProgressTime(tracked, now) {
   tracked.lastProgressTime = now;
+  tracked.queuedSince = 0;
   for (const sibling of activeDownloadsTracker.values()) {
     if (
       sibling.username?.toLowerCase() === tracked.username?.toLowerCase() &&
@@ -1739,8 +1766,19 @@ function updateGroupProgressTime(tracked, now) {
        tracked.mode === 'track')
     ) {
       sibling.lastProgressTime = now;
+      sibling.queuedSince = 0;
     }
   }
+}
+
+/** 90 -> « 90 s » ; 300 -> « 5 min » ; 86400 -> « 24 h » ; 5400 -> « 1 h 30 min ». */
+function formatWait(seconds) {
+  const s = Math.round(seconds);
+  if (s < 120 && s % 60) return `${s} s`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rest = s % 60;
+  return [h ? `${h} h` : '', m ? `${m} min` : '', rest ? `${rest} s` : ''].filter(Boolean).join(' ') || `${s} s`;
 }
 
 /**
@@ -1795,6 +1833,27 @@ function scanTransfers(downloads, now) {
     // Avancement en octets pour l'affichage (la vitesse est calculée par groupe : voir sampleGroupSpeeds)
     if (Number(fileTransfer.size) > 0) tracked.totalBytes = Number(fileTransfer.size);
     tracked.bytes = state.startsWith('Completed, Succeeded') ? (tracked.totalBytes || bytesTransferred) : bytesTransferred;
+
+    // En file d'attente chez la source (« Queued ») : on patiente jusqu'au délai réglé (Réglages › Téléchargements, 90 s par défaut,
+    // comme avant), puis source suivante. Les 90 s sans progression ne comptent qu'une fois le téléchargement démarré.
+    if (state.startsWith('Queued')) {
+      const waitMs = settings.getQueueLimitSettings().maxWaitSeconds * 1000; // 0 = illimitée
+      const patience = formatWait(waitMs / 1000);
+      if (!tracked.queuedSince) {
+        tracked.queuedSince = tracked.lastProgressTime || now; // depuis le lancement, ou la dernière progression (du fichier ou d'un frère)
+        if ((waitMs === 0 || waitMs > config.DOWNLOAD_TIMEOUT_MS) && !tracked.queueLogged) {
+          tracked.queueLogged = true;
+          log(`⏳ ${tracked.filename} : en file d'attente chez ${tracked.username}${Number.isFinite(fileTransfer.placeInQueue) ? ` (place ${fileTransfer.placeInQueue})` : ''}, ${waitMs ? `patience jusqu'à ${patience}` : 'patience illimitée'}.`);
+        }
+      }
+      if (waitMs === 0 || now - tracked.queuedSince < waitMs) {
+        tracked.lastProgressTime = now;
+        continue;
+      }
+      log(`⏱️ ${tracked.filename} toujours en file d'attente chez ${tracked.username} après ${patience} : abandon de cette source.`);
+      fail(`Toujours en file d'attente chez la source après ${patience}`);
+      continue;
+    }
 
     if (state === 'Completed, Succeeded' || fileTransfer.isSucceeded) {
       log(`🎉 Téléchargement Slskd réussi : ${tracked.filename}`);

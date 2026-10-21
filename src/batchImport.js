@@ -453,6 +453,7 @@ function state({ filter = 'all', limit = STATE_PAGE } = {}) {
   return {
     running: activeWorkers > 0,
     paused: paused(),
+    defaultQuality: require('./libraryProfiles').current().options.defaultQuality, // qualité proposée par défaut (profil actif)
     concurrency: concurrency(),
     counts: summary(),
     total: items.length,
@@ -468,6 +469,25 @@ function state({ filter = 'all', limit = STATE_PAGE } = {}) {
       query: i.resolvedQuery || ''
     }))
   };
+}
+
+/**
+ * Lignes pas encore lancées, au format de la page « Import par lot » (fichier .json à recharger plus tard) :
+ * en attente, en cours de recherche, en erreur, et annulées avant d'avoir été lancées. Les lignes « Sans source » n'y sont pas :
+ * elles sont déjà dans « Échecs », qui les réessaie. Un résultat choisi dans les propositions garde son choix (`pick`).
+ */
+function exportUnlaunched() {
+  const unlaunched = items.filter((i) => ['pending', 'working', 'error'].includes(i.status) || (i.status === 'cancelled' && !i.downloadKey));
+  return unlaunched.map((i) => {
+    const out = { mode: i.mode, quality: i.qualityMode };
+    if (i.kind === 'url') return { url: i.url, ...out };
+    if (i.kind === 'pick') {
+      const p = i.pick;
+      return { artist: p.artist, ...(p.type === 'album' ? { album: p.album || p.title } : { title: p.title, album: p.album || '' }), ...out, mode: p.type, pick: p };
+    }
+    if (i.artist) return { artist: i.artist, ...(i.title ? { title: i.title } : {}), ...(i.album ? { album: i.album } : {}), ...out };
+    return { text: i.text, ...out };
+  });
 }
 
 /** Annule les lignes pas encore traitées (celle en cours se termine). */
@@ -511,4 +531,4 @@ function resume() {
   }
 }
 
-module.exports = { enqueue, state, setConcurrency, setPaused, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest, describeError } };
+module.exports = { enqueue, state, setConcurrency, setPaused, exportUnlaunched, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest, describeError } };

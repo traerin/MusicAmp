@@ -15,7 +15,14 @@
  *   - sa couleur d'accentuation et le nom de l'application (vide = ceux de Réglages > Apparence) : ils s'appliquent à toute
  *     l'interface tant que ce profil est actif ;
  *   - ses formats de nommage Beets (paths : default / singleton / comp) : écrits dans sa configuration Beets générée
- *     (vide = ceux de beets-config.yaml). Le profil « Par défaut (.env) » utilise directement ton beets-config.yaml : jamais modifié.
+ *     (vide = ceux de beets-config.yaml). Le profil « Par défaut (.env) » utilise directement ton beets-config.yaml : jamais modifié ;
+ *   - ses options de téléchargement (options, Réglages › Bibliothèque › « Réglages du profil ») :
+ *       lossless       formats sans perte acceptés (flac / alac / wav / aiff ; tous par défaut) : un fichier sans perte dans un
+ *                      autre format n'est jamais téléchargé pour ce profil (certaines platines lisent mal le FLAC, par exemple) ;
+ *       tagging        tags des morceaux avant Beets : missing (compléter, défaut) / request (album de la demande) / off ;
+ *       defaultQuality qualité proposée par défaut (import par lot, applications externes) : greater (FLAC…, défaut) / exact (320) / lower.
+ *     Pour le profil « Par défaut (.env) », elles sont gardées dans envOptions. Une demande garde le profil actif au moment où elle
+ *     est faite : ses options la suivent jusqu'au rangement, même si le profil actif change entre-temps.
  *
  * Stockage : data/library-profiles.json (à côté de settings.json). Relu à chaque changement, jamais besoin de redémarrer.
  */
@@ -41,6 +48,24 @@ const BEETS_BUILTIN_PATHS = Object.freeze({
   comp: 'Compilations/$album%aunique{}/$track $title'
 });
 
+/** Formats sans perte reconnus (voir downloader.iterateAudioFiles : FLAC, ALAC dans un .m4a, WAV, AIFF). */
+const LOSSLESS_FORMATS = Object.freeze(['flac', 'alac', 'wav', 'aiff']);
+const LOSSLESS_LABELS = Object.freeze({ flac: 'FLAC (.flac)', alac: 'ALAC (.m4a)', wav: 'WAV (.wav)', aiff: 'AIFF (.aiff, .aif)' });
+const TAGGING_MODES = Object.freeze(['missing', 'request', 'off']);
+const QUALITY_MODES = Object.freeze(['greater', 'exact', 'lower']);
+const OPTION_DEFAULTS = Object.freeze({ lossless: LOSSLESS_FORMATS, tagging: 'missing', defaultQuality: 'greater' });
+
+/** Options d'un profil, complétées par les valeurs par défaut (ce qui est enregistré peut être partiel ou ancien). */
+function readOptions(stored) {
+  const o = stored && typeof stored === 'object' ? stored : {};
+  const lossless = Array.isArray(o.lossless) ? LOSSLESS_FORMATS.filter((f) => o.lossless.includes(f)) : [];
+  return {
+    lossless: lossless.length ? lossless : [...OPTION_DEFAULTS.lossless],
+    tagging: TAGGING_MODES.includes(o.tagging) ? o.tagging : OPTION_DEFAULTS.tagging,
+    defaultQuality: QUALITY_MODES.includes(o.defaultQuality) ? o.defaultQuality : OPTION_DEFAULTS.defaultQuality
+  };
+}
+
 /** Erreur de saisie : le message est affiché tel quel. */
 class ProfileError extends Error {}
 
@@ -52,7 +77,9 @@ function readFile() {
   try {
     const parsed = JSON.parse(fs.readFileSync(PROFILES_FILE, 'utf8'));
     const items = Array.isArray(parsed.items) ? parsed.items.filter((p) => p && typeof p.id === 'string' && p.musicDir) : [];
-    return { active: typeof parsed.active === 'string' ? parsed.active : ENV_ID, items };
+    const out = { active: typeof parsed.active === 'string' ? parsed.active : ENV_ID, items };
+    if (parsed.envOptions && typeof parsed.envOptions === 'object') out.envOptions = parsed.envOptions;
+    return out;
   } catch (err) {
     if (err.code !== 'ENOENT') log(`⚠️ Profils de bibliothèque ignorés (${PROFILES_FILE} illisible : ${err.message})`);
     return { active: ENV_ID, items: [] };
@@ -87,12 +114,13 @@ function envProfile() {
     accent: '',
     appName: '',
     paths: {},
+    options: readOptions(store.envOptions),
     builtin: true
   };
 }
 
 function withBeets(p) {
-  return { ...p, accent: p.accent || '', appName: p.appName || '', paths: p.paths || {}, beetsConfig: beetsConfigPath(p.id), builtin: false };
+  return { ...p, accent: p.accent || '', appName: p.appName || '', paths: p.paths || {}, options: readOptions(p.options), beetsConfig: beetsConfigPath(p.id), builtin: false };
 }
 
 /** Tous les profils (le profil .env en premier). */
@@ -137,8 +165,10 @@ function view() {
     pathDefaults: basePaths(),
     profiles: list().map((p) => ({
       id: p.id, name: p.name, sectionId: p.sectionId, sectionTitle: p.sectionTitle || '', musicDir: p.musicDir, builtin: p.builtin, active: p.id === active,
-      accent: p.accent || '', appName: p.appName || '', paths: p.paths || {}
-    }))
+      accent: p.accent || '', appName: p.appName || '', paths: p.paths || {}, options: p.options
+    })),
+    optionChoices: { lossless: LOSSLESS_FORMATS.map((id) => ({ id, label: LOSSLESS_LABELS[id] })), tagging: [...TAGGING_MODES], defaultQuality: [...QUALITY_MODES] },
+    optionDefaults: { ...OPTION_DEFAULTS, lossless: [...OPTION_DEFAULTS.lossless] }
   };
 }
 
@@ -336,7 +366,9 @@ function create(input) {
 function update(id, input) {
   const idx = store.items.findIndex((p) => p.id === id);
   if (idx < 0) throw new ProfileError(id === ENV_ID ? 'Le profil par défaut vient du .env : crée un profil pour changer de bibliothèque.' : 'Profil introuvable.');
-  const profile = { id, ...clean(input, id), accent: store.items[idx].accent || '', appName: store.items[idx].appName || '' }; // couleur et nom : réglés dans Apparence
+  const old = store.items[idx];
+  // couleur et nom : réglés dans Apparence ; options : « Réglages du profil » (voir setOptions)
+  const profile = { id, ...clean(input, id), accent: old.accent || '', appName: old.appName || '', ...(old.options ? { options: old.options } : {}) };
   writeBeetsConfig(profile);
   const items = store.items.slice();
   items[idx] = profile;
@@ -381,11 +413,60 @@ function remove(id) {
   if (id === ENV_ID) throw new ProfileError('Le profil par défaut ne peut pas être supprimé.');
   const target = store.items.find((p) => p.id === id);
   if (!target) throw new ProfileError('Profil introuvable.');
-  store = { active: store.active === id ? ENV_ID : store.active, items: store.items.filter((p) => p.id !== id) };
+  store = { ...store, active: store.active === id ? ENV_ID : store.active, items: store.items.filter((p) => p.id !== id) };
   writeFile();
   try { fs.rmSync(path.join(BEETS_DIR, id), { recursive: true, force: true }); } catch (err) { /* sans importance */ }
   log(`📚 Profil de bibliothèque supprimé : « ${target.name} » (les fichiers de la bibliothèque ne sont pas touchés)`);
   return view();
+}
+
+const OPTION_LABELS = { missing: 'compléter les tags manquants', request: 'ranger dans l\'album demandé', off: 'tags inchangés', greater: 'sans perte', exact: 'MP3 320', lower: 'MP3 < 320' };
+
+/**
+ * Options d'un profil (formats sans perte, tags, qualité par défaut). Chaque champ est facultatif : les autres sont gardés.
+ * @param {string} id profil (ENV_ID compris)
+ * @param {{lossless?: string[], tagging?: string, defaultQuality?: string}} patch
+ */
+function setOptions(id, patch) {
+  if (!patch || typeof patch !== 'object') throw new ProfileError('Demande invalide.');
+  const profile = byId(id);
+  if (!profile) throw new ProfileError('Profil introuvable.');
+  const next = { ...profile.options };
+  if (patch.lossless !== undefined) {
+    if (!Array.isArray(patch.lossless)) throw new ProfileError('Demande invalide.');
+    const picked = LOSSLESS_FORMATS.filter((f) => patch.lossless.includes(f));
+    if (!picked.length) throw new ProfileError('Coche au moins un format sans perte (sinon, choisis plutôt la qualité MP3 par défaut).');
+    next.lossless = picked;
+  }
+  if (patch.tagging !== undefined) {
+    if (!TAGGING_MODES.includes(patch.tagging)) throw new ProfileError('Demande invalide.');
+    next.tagging = patch.tagging;
+  }
+  if (patch.defaultQuality !== undefined) {
+    if (!QUALITY_MODES.includes(patch.defaultQuality)) throw new ProfileError('Demande invalide.');
+    next.defaultQuality = patch.defaultQuality;
+  }
+  if (id === ENV_ID) {
+    store = { ...store, envOptions: next };
+  } else {
+    const idx = store.items.findIndex((p) => p.id === id);
+    const items = store.items.slice();
+    items[idx] = { ...items[idx], options: next };
+    store = { ...store, items };
+  }
+  writeFile();
+  log(`📚 Profil « ${profile.name} » : formats sans perte ${next.lossless.map((f) => f.toUpperCase()).join(', ')} · tags : ${OPTION_LABELS[next.tagging]} · qualité par défaut : ${OPTION_LABELS[next.defaultQuality]}`);
+  return view();
+}
+
+/** Options d'une demande : celles de son profil (figé à la demande), sinon du profil actif. */
+function optionsFor(profileId) {
+  return (byId(profileId) || current()).options;
+}
+
+/** Formats sans perte acceptés pour une demande. */
+function losslessFormatsFor(profileId) {
+  return optionsFor(profileId).lossless;
 }
 
 function setActive(id) {
@@ -396,4 +477,4 @@ function setActive(id) {
   return view();
 }
 
-module.exports = { ProfileError, ENV_ID, list, byId, current, ownerOf, inPlaceConfig, allMusicDirs, forPath, view, appearanceOverride, setLook, create, update, remove, setActive, _internals: { writeBeetsConfig, BEETS_DIR, setPaths, basePaths, cleanPaths } };
+module.exports = { ProfileError, ENV_ID, LOSSLESS_FORMATS, list, byId, current, ownerOf, inPlaceConfig, allMusicDirs, forPath, view, appearanceOverride, setLook, setOptions, optionsFor, losslessFormatsFor, create, update, remove, setActive, _internals: { writeBeetsConfig, BEETS_DIR, setPaths, basePaths, cleanPaths } };

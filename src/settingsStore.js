@@ -326,6 +326,38 @@ function getPeerSettings() {
 }
 
 /**
+ * File d'attente des sources acceptée : { mode, max }.
+ *   auto (défaut) : les sources avec plus de 50 fichiers en attente sont évitées, mais acceptées (jusqu'à 500) si personne d'autre
+ *                   n'a le morceau ;
+ *   limit : une source dont la file dépasse `max` (0 = file vide exigée) n'est jamais utilisée ; sans autre source, la demande va dans
+ *           « Échecs » et sera réessayée plus tard ;
+ *   all   : toutes les sources sont acceptées, quelle que soit leur file (les moins chargées restent préférées).
+ * { maxWaitSeconds } : un téléchargement en file d'attente chez la source (« Queued » dans slskd) patiente jusqu'à ce délai, puis
+ *   passe à la source suivante (ou dans « Échecs »). Par défaut 90 s, comme avant ; 0 = illimitée (on attend aussi longtemps qu'il
+ *   faut). Une fois démarré, il échoue après 90 s sans progression.
+ *   (Ancien champ maxWaitHours, éphémère : converti ; 0 h = 90 s.)
+ */
+const QUEUE_LIMIT_MODES = ['auto', 'limit', 'all'];
+const QUEUE_LIMIT_DEFAULTS = Object.freeze({ mode: 'auto', max: 50, maxWaitSeconds: 90 });
+const QUEUE_LIMIT_MAX = 100000;
+const QUEUE_WAIT_MIN_SECONDS = 10;            // plus court : slskd met parfois un transfert « en file » quelques secondes avant de le démarrer
+const QUEUE_WAIT_MAX_SECONDS = 30 * 24 * 3600; // 30 jours
+function queueWaitSeconds(st) {
+  if (st.maxWaitSeconds === 0) return 0; // illimitée
+  if (Number.isInteger(st.maxWaitSeconds) && st.maxWaitSeconds >= QUEUE_WAIT_MIN_SECONDS && st.maxWaitSeconds <= QUEUE_WAIT_MAX_SECONDS) return st.maxWaitSeconds;
+  if (Number.isInteger(st.maxWaitHours) && st.maxWaitHours > 0 && st.maxWaitHours <= 720) return st.maxWaitHours * 3600;
+  return QUEUE_LIMIT_DEFAULTS.maxWaitSeconds;
+}
+function getQueueLimitSettings() {
+  const st = data.queueLimit && typeof data.queueLimit === 'object' ? data.queueLimit : {};
+  return {
+    mode: QUEUE_LIMIT_MODES.includes(st.mode) ? st.mode : (st.enabled === true ? 'limit' : QUEUE_LIMIT_DEFAULTS.mode),
+    max: Number.isInteger(st.max) && st.max >= 0 && st.max <= QUEUE_LIMIT_MAX ? st.max : QUEUE_LIMIT_DEFAULTS.max,
+    maxWaitSeconds: queueWaitSeconds(st)
+  };
+}
+
+/**
  * Relance automatique des recherches sans résultat (page Téléchargements > Échecs) :
  * { enabled, intervalMinutes (délai entre deux essais), maxAttempts (nombre total d'essais, le premier compris) }.
  */
@@ -338,17 +370,6 @@ function getRetrySettings() {
     intervalMinutes: Number.isFinite(stored.intervalMinutes) && stored.intervalMinutes >= 1 ? stored.intervalMinutes : RETRY_DEFAULTS.intervalMinutes,
     maxAttempts: Number.isFinite(stored.maxAttempts) && stored.maxAttempts >= 1 ? stored.maxAttempts : RETRY_DEFAULTS.maxAttempts
   };
-}
-
-/**
- * Tags des morceaux téléchargés, avant leur rangement par Beets : { mode }
- *   missing (défaut) = compléter les tags vides avec ceux de la demande · request = imposer l'album de la demande · off = ne rien toucher.
- */
-const TAGGING_MODES = ['missing', 'request', 'off'];
-const TAGGING_DEFAULTS = Object.freeze({ mode: 'missing' });
-function getTaggingSettings() {
-  const st = data.tagging && typeof data.tagging === 'object' ? data.tagging : {};
-  return { mode: TAGGING_MODES.includes(st.mode) ? st.mode : TAGGING_DEFAULTS.mode };
 }
 
 /** YouTube Music : { videos } = inclure aussi les vidéos (clips, lives, remixes) dans la recherche. Désactivé par défaut. */
@@ -555,7 +576,7 @@ function parseAuthChange(change) {
 /**
  * Applique un ensemble de changements. Une valeur `null` retire le réglage de l'interface (retour au docker-compose).
  * Tout est validé AVANT d'écrire : une saisie invalide ne modifie rien.
- * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, retry?, tagging?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
+ * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, queueLimit?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
  * @returns {string[]} noms des réglages modifiés
  */
 function update(patch) {
@@ -631,13 +652,21 @@ function update(patch) {
     changed.push('relance des échecs');
   }
 
-  if (patch.tagging !== undefined) {
-    if (patch.tagging === null) delete next.tagging;
+  if (patch.queueLimit !== undefined) {
+    if (patch.queueLimit === null) delete next.queueLimit;
     else {
-      if (!patch.tagging || typeof patch.tagging !== 'object' || !TAGGING_MODES.includes(patch.tagging.mode)) throw new SettingsError('Demande invalide.');
-      next.tagging = { mode: patch.tagging.mode };
+      if (!patch.queueLimit || typeof patch.queueLimit !== 'object' || !QUEUE_LIMIT_MODES.includes(patch.queueLimit.mode)) throw new SettingsError('Demande invalide.');
+      next.queueLimit = {
+        mode: patch.queueLimit.mode,
+        max: parseWholeNumber(patch.queueLimit.max, 'Taille maximale de la file', 0, QUEUE_LIMIT_MAX),
+        maxWaitSeconds: patch.queueLimit.maxWaitSeconds === undefined ? QUEUE_LIMIT_DEFAULTS.maxWaitSeconds : (() => {
+          const value = parseWholeNumber(patch.queueLimit.maxWaitSeconds, 'Patience dans la file d\'une source', 0, QUEUE_WAIT_MAX_SECONDS);
+          if (value > 0 && value < QUEUE_WAIT_MIN_SECONDS) throw new SettingsError('Patience dans la file d\'une source : 0 (illimitée) ou au moins 10 secondes.');
+          return value;
+        })()
+      };
     }
-    changed.push('tags des morceaux');
+    changed.push('limite de file d\'attente');
   }
 
   if (patch.youtube !== undefined) {
@@ -864,10 +893,11 @@ function describe() {
       defaults: { ...RETRY_DEFAULTS },
       source: data.retry !== undefined ? 'interface' : 'défaut'
     },
-    tagging: {
-      ...getTaggingSettings(),
-      defaults: { ...TAGGING_DEFAULTS },
-      source: data.tagging !== undefined ? 'interface' : 'défaut'
+    queueLimit: {
+      ...getQueueLimitSettings(),
+      defaults: { ...QUEUE_LIMIT_DEFAULTS },
+      limits: { max: QUEUE_LIMIT_MAX, minWaitSeconds: QUEUE_WAIT_MIN_SECONDS, maxWaitSeconds: QUEUE_WAIT_MAX_SECONDS },
+      source: data.queueLimit !== undefined ? 'interface' : 'défaut'
     },
     youtube: {
       ...getYoutubeSettings(),
@@ -997,7 +1027,7 @@ module.exports = {
   getPeerSettings,
   getRetrySettings,
   getYoutubeSettings,
-  getTaggingSettings,
+  getQueueLimitSettings,
   getSoulseekSettings,
   getBatchSettings,
   getDigestSettings,

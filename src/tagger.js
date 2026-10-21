@@ -2,9 +2,7 @@
  * Écriture des tags audio (titre, artiste, album, année, piste) directement dans
  * le fichier, pour tous les formats (MP3, FLAC, M4A, WAV…), via node-taglib-sharp.
  *
- * NOTE : ce module n'est utilisé que par metadataEnricher.js, lui-même actuellement
- * inutilisé (le tagging est confié à Beets, voir postProcess.js). Il est conservé
- * au cas où l'on voudrait taguer sans passer par Beets.
+ * Utilisé par metadataEnricher.js (voir trackTags.js) et pour les sets SoundCloud.
  */
 const taglib = require('node-taglib-sharp');
 const path = require('path');
@@ -38,7 +36,10 @@ function applyAudioTags(filePath, { title, artist, album, year, albumArtist, tra
 
     // « Album artist » : nécessaire à Beets et Plex pour regrouper les albums
     const targetAlbumArtist = albumArtist || artist;
-    if (targetAlbumArtist && 'albumArtist' in file.tag) file.tag.albumArtist = targetAlbumArtist;
+    if (targetAlbumArtist) {
+      if ('albumArtists' in file.tag) file.tag.albumArtists = [targetAlbumArtist]; // node-taglib-sharp : liste
+      else if ('albumArtist' in file.tag) file.tag.albumArtist = targetAlbumArtist;
+    }
 
     if (toNumber(year)) file.tag.year = toNumber(year);
     if (toNumber(track)) file.tag.track = toNumber(track);

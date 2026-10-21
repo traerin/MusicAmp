@@ -1,5 +1,5 @@
 /**
- * Import par lot : une liste de recherches (texte ou lien), traitées plusieurs à la fois (réglable : 1 à 10, défaut 3).
+ * Import par lot : une liste de recherches (texte ou lien), traitées plusieurs à la fois (réglable : 1 à 5, défaut 3).
  *
  * Chaque ligne suit le même chemin qu'une demande faite depuis la page d'accueil :
  *   recherche Soulseek -> sélection (recherche + replis) -> téléchargement.
@@ -10,6 +10,8 @@
  *   La file continue même si la page est fermée.
  * - La file est enregistrée (data/batch-import.json) : un redémarrage de l'application la reprend où elle en était.
  * - Soulseek déconnecté : la file attend la reconnexion (aucune ligne n'est perdue).
+ * - Pause (bouton de la page) : aucune nouvelle ligne n'est prise ; les recherches déjà en cours se terminent, les téléchargements
+ *   lancés continuent. La pause est gardée après un redémarrage ; « Reprendre » repart où la file en était.
  *
  * États d'une ligne : pending (en attente) · working (recherche en cours) · started (lancé : téléchargement en cours) · done (ajouté à la bibliothèque) ·
  *                     failed (aucune source : dans « Échecs ») · error (erreur) · cancelled (annulée).
@@ -22,8 +24,9 @@ const { HttpError, sleep, plainSearchText } = require('./helpers');
 const settings = require('./settingsStore');
 
 const BATCH_FILE = process.env.BATCH_FILE || path.join(__dirname, '..', 'data', 'batch-import.json');
-const MAX_ITEMS_PER_IMPORT = 1000;
-const MAX_ITEMS_TOTAL = 3000;
+const MAX_ITEMS_PER_REQUEST = 1000; // par envoi (la page envoie les longues listes par paquets de 200) : pas de limite sur la liste elle-même
+const LARGE_QUEUE = 1000;           // au-delà, l'enregistrement de la file est regroupé (au plus une écriture par seconde)
+const STATE_PAGE = 300;             // lignes renvoyées à la page par défaut (la suite se charge au défilement)
 const MAX_TEXT = 200;
 const MAX_URL = 500;
 const QUALITIES = ['greater', 'exact', 'lower'];
@@ -37,6 +40,7 @@ let activeWorkers = 0; // lignes traitées en ce moment (une « tâche » par li
 let stopRequested = false;
 let lastOfflineLog = 0;
 const concurrency = () => settings.getBatchSettings().concurrency;
+const paused = () => settings.getBatchSettings().paused;
 
 // -----------------------------------------------------------------------------
 // Enregistrement
@@ -55,7 +59,18 @@ function load() {
   }
 }
 
+let persistTimer = null;
+
+/**
+ * Enregistre la file. Petite file : tout de suite. Grande file (plusieurs Mo de JSON) : regroupé, au plus une écriture par
+ * seconde, pour ne pas réécrire le fichier à chaque changement d'état d'une ligne.
+ */
 function persist() {
+  if (items.length <= LARGE_QUEUE) { clearTimeout(persistTimer); persistTimer = null; return writeNow(); }
+  if (!persistTimer) persistTimer = setTimeout(() => { persistTimer = null; writeNow(); }, 1000);
+}
+
+function writeNow() {
   try {
     fs.mkdirSync(path.dirname(BATCH_FILE), { recursive: true });
     const tmp = `${BATCH_FILE}.${process.pid}.tmp`;
@@ -327,8 +342,9 @@ async function worker(n) {
   try {
     await sleep(n * 1500); // départs décalés : les recherches n'arrivent pas toutes à la même seconde sur slskd
     for (;;) {
-      if (stopRequested || activeWorkers > concurrency()) break;
+      if (stopRequested || paused() || activeWorkers > concurrency()) break;
       if (!(await waitForSoulseek())) break;
+      if (paused()) break; // mise en pause pendant l'attente de Soulseek
       const item = items.find((i) => i.status === 'pending'); // pris et marqué sans pause : deux tâches ne prennent jamais la même ligne
       if (!item) break;
       item.status = 'working';
@@ -350,7 +366,8 @@ async function worker(n) {
     activeWorkers -= 1;
     if (activeWorkers === 0) {
       const counts = summary();
-      if (counts.pending === 0) log(`✅ Import par lot : recherches terminées : ${counts.started + counts.done} téléchargement(s) lancé(s), ${counts.failed} sans source (dans « Échecs »), ${counts.error} erreur(s).`);
+      if (paused()) log(`⏸️ Import par lot en pause : ${counts.pending} ligne(s) en attente.`);
+      else if (counts.pending === 0) log(`✅ Import par lot : recherches terminées : ${counts.started + counts.done} téléchargement(s) lancé(s), ${counts.failed} sans source (dans « Échecs »), ${counts.error} erreur(s).`);
     }
   }
 }
@@ -359,10 +376,21 @@ async function worker(n) {
 function runQueue() {
   listenToDownloads();
   stopRequested = false;
+  if (paused()) return Promise.resolve(); // en pause : les lignes ajoutées attendent « Reprendre »
   const pending = items.filter((i) => i.status === 'pending').length;
   const missing = Math.min(concurrency() - activeWorkers, pending); // les tâches en cours ont déjà leur ligne : chaque ligne en attente peut en occuper une de plus
   for (let k = 0; k < missing; k += 1) worker(k).catch((err) => log(`⚠️ Import par lot : ${err.message}`));
   return Promise.resolve();
+}
+
+/** Met la file en pause (true) ou la reprend (false). Les lignes déjà en recherche se terminent. */
+function setPaused(value) {
+  const want = Boolean(value);
+  if (want === paused()) return want;
+  settings.update({ batch: { paused: want } });
+  log(want ? `⏸️ Import par lot mis en pause (${summary().pending} ligne(s) en attente) : les recherches en cours se terminent.` : '▶️ Import par lot : reprise de la file.');
+  if (!want) runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+  return want;
 }
 
 /** Change le nombre de lignes traitées en même temps ; une hausse démarre aussitôt les tâches en plus. */
@@ -382,12 +410,11 @@ function setConcurrency(value) {
  */
 function enqueue(rawItems, { mode = 'track', qualityMode = 'greater' } = {}) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) throw new HttpError(400, 'Aucune ligne à importer.');
-  if (rawItems.length > MAX_ITEMS_PER_IMPORT) throw new HttpError(400, `Trop de lignes (${MAX_ITEMS_PER_IMPORT} au maximum par import).`);
+  if (rawItems.length > MAX_ITEMS_PER_REQUEST) throw new HttpError(400, `Trop de lignes dans un seul envoi (${MAX_ITEMS_PER_REQUEST} au maximum) : envoie-les par paquets.`);
   const defaults = {
     mode: MODES.includes(mode) ? mode : 'track',
     qualityMode: QUALITIES.includes(qualityMode) ? qualityMode : 'greater'
   };
-  if (items.length >= MAX_ITEMS_TOTAL) throw new HttpError(409, 'File pleine : vide d\'abord les lignes terminées.');
 
   const waiting = new Set(items.filter((i) => i.status === 'pending' || i.status === 'working').map(keyOf));
   let added = 0;
@@ -416,12 +443,21 @@ function summary() {
   return counts;
 }
 
-function state() {
+/**
+ * État pour la page. Une longue file n'est pas renvoyée en entier : seulement les `limit` premières lignes (de l'état `filter`
+ * s'il y en a un) ; `total` / `matching` disent combien il y en a en tout, pour afficher la suite au défilement.
+ */
+function state({ filter = 'all', limit = STATE_PAGE } = {}) {
+  const wanted = filter && filter !== 'all' ? items.filter((i) => i.status === filter) : items;
+  const n = Math.max(1, Math.min(Number.parseInt(limit, 10) || STATE_PAGE, 100000));
   return {
     running: activeWorkers > 0,
+    paused: paused(),
     concurrency: concurrency(),
     counts: summary(),
-    items: items.map((i) => ({
+    total: items.length,
+    matching: wanted.length,
+    items: wanted.slice(0, n).map((i) => ({
       id: i.id,
       label: labelOf(i),
       kind: i.kind,
@@ -469,9 +505,10 @@ function retryErrors() {
 function resume() {
   listenToDownloads(); // des lignes « En téléchargement » d'avant le redémarrage peuvent encore se terminer
   if (items.some((i) => i.status === 'pending')) {
+    if (paused()) { log(`⏸️ Import par lot en pause (${summary().pending} ligne(s) en attente) : « Reprendre » sur la page Import par lot.`); return; }
     log(`📥 Import par lot : reprise de la file (${summary().pending} ligne(s) en attente).`);
     runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
   }
 }
 
-module.exports = { enqueue, state, setConcurrency, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest, describeError } };
+module.exports = { enqueue, state, setConcurrency, setPaused, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest, describeError } };

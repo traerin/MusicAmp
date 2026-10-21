@@ -1,9 +1,8 @@
 /**
  * Enrichissement de métadonnées via MusicBrainz, puis écriture des tags dans le fichier.
  *
- * NOTE : ce module n'est actuellement appelé nulle part (le tagging est confié à
- * Beets, voir postProcess.js). Il est conservé tel quel au cas où l'on voudrait
- * taguer directement les fichiers téléchargés.
+ * Utilisé par trackTags.js en dernier recours : morceau téléchargé sans aucun tag et demandé
+ * en texte libre (ni artiste ni titre connus).
  */
 const { MusicBrainzApi } = require('musicbrainz-api');
 const path = require('path');

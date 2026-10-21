@@ -1,6 +1,6 @@
 /**
  * Post-traitement d'un téléchargement terminé :
- *   1. repérer le fichier / dossier téléchargé,
+ *   1. repérer le fichier / dossier téléchargé (morceau seul : isolé dans son propre dossier, tags préparés),
  *   2. l'importer dans la bibliothèque avec Beets,
  *   3. (secours) le déplacer à la main si Beets ne l'a pas fait,
  *   4. nettoyer le dossier temporaire,
@@ -8,6 +8,7 @@
  */
 const axios = require('axios');
 const path = require('path');
+const crypto = require('crypto');
 const fs = require('fs-extra');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
@@ -127,6 +128,46 @@ async function findFileWithRetry(dir, targetFilename, attempts = 4, delayMs = 20
 // =============================================================================
 // ÉTAPES DU TRAITEMENT
 // =============================================================================
+
+/**
+ * Morceau seul : on le sort de son dossier de téléchargement et on le met seul dans un dossier à lui
+ * (DOWNLOADS_DIR/_import/<id>/), avant Beets.
+ *
+ * Pourquoi : plusieurs morceaux d'un même album téléchargés un par un (import par lot, par exemple) arrivent dans le même
+ * dossier. Avant, Beets était lancé sur tout ce dossier puis le dossier était supprimé : le premier import emportait les
+ * autres morceaux déjà arrivés (rangés avec lui, mais leur propre import ne les trouvait plus : « Non rangé »), et
+ * supprimait ceux arrivés pendant l'import (perdus).
+ * @returns {Promise<{file: string, dir: string, sourceDir: string} | null>} null si le fichier est introuvable
+ */
+const STAGING_DIR = '_import';
+async function isolateTrack(target, filename) {
+  let file = null;
+  if ((await fs.stat(target)).isFile()) file = target;
+  else if (filename) file = await findFileRecursively(target, filename);
+  if (!file && filename) file = await findFileWithRetry(config.DOWNLOADS_DIR, filename, 2, 1000); // rangé ailleurs par slskd
+  if (!file) return null;
+  const dir = path.join(config.DOWNLOADS_DIR, STAGING_DIR, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`);
+  await fs.ensureDir(dir);
+  const staged = path.join(dir, path.basename(file));
+  await fs.move(file, staged);
+  return { file: staged, dir, sourceDir: path.dirname(file) };
+}
+
+/**
+ * Après l'import d'un morceau isolé : supprime son ancien dossier de téléchargement s'il ne contient plus de musique
+ * (pochette, .nfo… restants). Un dossier où d'autres morceaux attendent encore leur import est laissé tel quel.
+ */
+async function removeIfNoAudioLeft(dir) {
+  const root = path.resolve(config.DOWNLOADS_DIR);
+  const target = path.resolve(dir);
+  if (target === root || !target.startsWith(root + path.sep) || path.basename(target) === STAGING_DIR) return;
+  try {
+    const entries = await fs.readdir(target, { withFileTypes: true });
+    if (entries.some((e) => e.isDirectory() || AUDIO_FILE_REGEX.test(e.name))) return;
+    await fs.remove(target);
+    log(`🧹 Dossier de téléchargement vide nettoyé : ${target}`);
+  } catch (e) { /* déjà supprimé ou illisible : rien à faire */ }
+}
 
 /**
  * Détermine ce qu'il faut importer : le dossier téléchargé, ou le fichier seul.
@@ -307,11 +348,25 @@ async function processWithBeetsNow(tracked) {
   // Profil de bibliothèque : celui mémorisé avec la demande (figé au moment où elle a été faite), sinon le profil actif
   const profile = profiles.byId(tracked.profileId || tracked.albumMetadata?.profileId) || profiles.current();
   try {
-    const importTarget = await resolveImportTarget(tracked);
+    let importTarget = await resolveImportTarget(tracked);
 
     if (!(await fs.pathExists(importTarget))) {
       log(`❌ Erreur : Fichier ou dossier introuvable à l'emplacement "${importTarget}"`);
       return;
+    }
+
+    // Morceau seul : importé seul, depuis un dossier à lui (jamais les autres fichiers de son dossier de téléchargement)
+    let sourceDir = null;
+    if (tracked.mode === 'track') {
+      const isolated = await isolateTrack(importTarget, tracked.filename);
+      if (!isolated) {
+        log(`❌ Erreur : morceau « ${tracked.filename || '?'} » introuvable dans "${importTarget}"`);
+        return;
+      }
+      importTarget = isolated.file;
+      sourceDir = isolated.sourceDir;
+      // Tags complétés (ou album de la demande imposé) avant Beets : voir trackTags.js et Réglages › Bibliothèque
+      try { await require('./trackTags').prepareTrackTags(importTarget, tracked); } catch (err) { log(`⚠️ Tags : ${err.message}`); }
     }
 
     const stats = await fs.stat(importTarget);
@@ -357,6 +412,7 @@ async function processWithBeetsNow(tracked) {
         await fs.remove(cleanupTarget);
         log(`🧹 Dossier temporaire nettoyé : ${cleanupTarget}`);
       }
+      if (sourceDir) await removeIfNoAudioLeft(sourceDir);
 
       // 5. Plex + Telegram
       await triggerPlexScan(profile);

@@ -109,12 +109,15 @@
       <label for="batch-concurrency">Recherches en parallèle</label>
       <select id="batch-concurrency" class="rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-2 py-1">
         <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
-        <option value="5">5</option><option value="6">6</option><option value="8">8</option><option value="10">10</option>
+        <option value="5">5</option>
       </select>
-      <span class="text-slate-500">Plus = plus rapide, mais plus de recherches simultanées envoyées à Soulseek. 3 à 5 est un bon compromis. S'applique tout de suite.</span>
+      <span class="text-slate-500">5 au maximum : slskd ne fait tourner que quelques recherches à la fois et fait patienter les autres, donc plus de lignes en parallèle n'irait pas plus vite et solliciterait trop le réseau Soulseek. 3 est un bon réglage. S'applique tout de suite.</span>
     </div>
     <div id="batch-queue-empty" class="text-sm text-slate-500">Aucune ligne dans la file.</div>
+    <div id="batch-paused-note" class="hidden mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"><i class="fa-solid fa-pause mr-1"></i>File en pause : aucune nouvelle recherche n'est lancée. Les recherches déjà en cours se terminent et les téléchargements lancés continuent.</div>
     <div id="batch-queue-actions" class="hidden flex flex-wrap gap-2 mb-3">
+      <button type="button" data-batch-action="pause" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-300 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95"><i class="fa-solid fa-pause mr-1"></i>Pause</button>
+      <button type="button" data-batch-action="resume" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 [@media(hover:hover)]:hover:bg-emerald-500/25 transition active:scale-95"><i class="fa-solid fa-play mr-1"></i>Reprendre</button>
       <button type="button" data-batch-action="cancel" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">Annuler les lignes en attente</button>
       <button type="button" data-batch-action="retry-errors" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Réessayer les erreurs</button>
       <button type="button" data-batch-action="clear" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Vider les lignes terminées</button>
@@ -185,7 +188,9 @@
   if (!root) return;
 
   const $ = (id) => document.getElementById(id);
-  const MAX_ROWS = 1000;
+  const PREVIEW_PAGE = 200; // lignes de l'aperçu affichées à la fois : la suite s'ajoute au défilement (aucune limite sur la liste)
+  const QUEUE_PAGE = 300;   // lignes de la file demandées au serveur à la fois (idem)
+  let previewShown = PREVIEW_PAGE;
   const CHUNK = 200; // lignes par envoi (la requête reste petite)
 
   let rows = [];      // lignes de l'aperçu : { kind, text, url, artist, title, album, mode, quality }
@@ -413,19 +418,36 @@
     const box = $('batch-preview');
     box.classList.toggle('hidden', rows.length === 0);
     if (!rows.length) return;
-    $('batch-preview-rows').innerHTML = rows.map(rowHtml).join('');
+    previewShown = Math.max(PREVIEW_PAGE, Math.min(previewShown, rows.length));
+    $('batch-preview-rows').innerHTML = rows.slice(0, previewShown).map(rowHtml).join('') + moreRowHtml();
     updateSummary();
     syncSugBar();
-    const warn = $('batch-preview-warn');
-    if (rows.length > MAX_ROWS) {
-      warn.textContent = `Seules les ${MAX_ROWS} premières lignes seront importées : coupe ta liste en plusieurs fichiers.`;
-      warn.classList.remove('hidden');
-    } else warn.classList.add('hidden');
+    $('batch-preview-warn').classList.add('hidden');
+  }
+
+  /** Ligne « afficher la suite » au bas de l'aperçu (la suite s'ajoute aussi toute seule en faisant défiler). */
+  function moreRowHtml() {
+    const left = rows.length - previewShown;
+    if (left <= 0) return '';
+    return `<tr data-preview-more><td colspan="4" class="px-3 py-3 text-center"><button type="button" data-preview-more-btn class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700">Afficher ${Math.min(PREVIEW_PAGE, left)} lignes de plus (${left} restantes)</button></td></tr>`;
+  }
+
+  /** Ajoute le paquet de lignes suivant à la fin de l'aperçu, sans redessiner le reste. */
+  function showMorePreview() {
+    if (previewShown >= rows.length) return;
+    const from = previewShown;
+    previewShown = Math.min(rows.length, previewShown + PREVIEW_PAGE);
+    const tbody = $('batch-preview-rows');
+    tbody.querySelector('[data-preview-more]')?.remove();
+    tbody.insertAdjacentHTML('beforeend', rows.slice(from, previewShown).map((r, k) => rowHtml(r, from + k)).join('') + moreRowHtml());
+    if (suggest) { rows.slice(from, previewShown).forEach((r) => { if (!r.sug) attachCached(r); }); pump(); } // propositions des lignes qui apparaissent
+    updateSummary();
   }
 
   function updateSummary() {
     const urls = rows.filter((r) => r.kind === 'url').length;
     const parts = [`${rows.length} ligne${rows.length > 1 ? 's' : ''}`];
+    if (rows.length > previewShown) parts.push(`${previewShown} affichée${previewShown > 1 ? 's' : ''}`);
     if (urls) parts.push(`${urls} lien${urls > 1 ? 's' : ''}`);
     if (ignored) parts.push(`${ignored} ignorée${ignored > 1 ? 's' : ''} (doublon ou vide)`);
     if (suggest) { const n = selectedCount(); parts.push(`${n} sélectionné${n > 1 ? 's' : ''}`); }
@@ -564,7 +586,7 @@
   function pump() {
     if (!suggest) return;
     while (active < SUG_CONCURRENCY) {
-      const row = rows.slice(0, MAX_ROWS).find((r) => !r.sug);
+      const row = rows.slice(0, previewShown).find((r) => !r.sug); // seulement les lignes affichées : la suite au défilement
       if (!row) break;
       active++;
       fetchSuggestions(row).finally(() => { active--; pump(); });
@@ -722,7 +744,7 @@
   function syncLaunch() {
     const button = $('batch-launch');
     if (suggest) {
-      const n = Math.min(selectedCount(), MAX_ROWS);
+      const n = selectedCount();
       $('batch-launch-label').textContent = `Lancer l'import (${n} sélectionné${n > 1 ? 's' : ''})`;
       button.disabled = n === 0;
     } else {
@@ -734,7 +756,7 @@
   function syncSugBar() {
     // Bouton de recherche : seulement pour une longue liste (pas de recherche automatique au-delà de AUTO_MAX lignes)
     $('batch-suggest').classList.toggle('hidden', suggest || !$('batch-auto').checked || !rows.length);
-    $('batch-suggest-label').textContent = `Chercher les propositions (${Math.min(rows.length, MAX_ROWS)} lignes)`;
+    $('batch-suggest-label').textContent = `Chercher les propositions (${rows.length} ligne${rows.length > 1 ? 's' : ''}, au fil de l'affichage)`;
     $('batch-sug-first').classList.toggle('hidden', !suggest);
     $('batch-sug-refresh').classList.toggle('hidden', !suggest);
     $('batch-sug-help').classList.toggle('hidden', !suggest);
@@ -770,6 +792,7 @@
 
   function analyse(text, filename) {
     const before = new Map(rows.map((r) => [lineKey(r), r]));
+    if (filename) previewShown = PREVIEW_PAGE; // nouveau fichier : on repart du premier paquet
     try {
       rows = parseInput(text, filename);
       if (!rows.length) window.showToast?.('Aucune ligne exploitable dans cette liste.', 'warning');
@@ -814,20 +837,21 @@
   async function launch() {
     const button = $('batch-launch');
     if (button.disabled || !rows.length) return;
-    if (suggest && rows.some(isLoading)) { window.showToast?.('Les recherches ne sont pas terminées : patiente un instant.', 'warning'); return; }
+    if (suggest && rows.slice(0, previewShown).some(isLoading)) { window.showToast?.('Les recherches ne sont pas terminées : patiente un instant.', 'warning'); return; }
     button.disabled = true;
     try {
       const defaultMode = $('batch-mode').value;
       const quality = $('batch-quality').value;
       const list = suggest
-        ? pickedList(quality).slice(0, MAX_ROWS)
-        : rows.slice(0, MAX_ROWS).map((r) => ({
+        ? pickedList(quality)
+        : rows.map((r) => ({
           url: r.url, text: r.text, artist: r.artist, title: r.title, album: r.album,
           mode: r.mode || defaultMode, qualityMode: r.quality || quality
         }));
       if (!list.length) { window.showToast?.('Aucun contenu sélectionné.', 'warning'); return; }
       let added = 0; let skipped = 0; let invalid = 0;
       for (let i = 0; i < list.length; i += CHUNK) {
+        if (list.length > CHUNK) $('batch-launch-label').textContent = `Envoi… ${Math.min(i + CHUNK, list.length)} / ${list.length}`;
         const r = await api('/api/batch/import', { items: list.slice(i, i + CHUNK), mode: defaultMode, qualityMode: quality });
         added += r.added; skipped += r.skipped; invalid += r.invalid;
       }
@@ -859,6 +883,7 @@
 
   const FILTER_ORDER = ['pending', 'working', 'started', 'done', 'failed', 'error', 'cancelled'];
   let queueFilter = 'all';
+  let queueLimit = QUEUE_PAGE; // lignes demandées au serveur (filtrées par lui) ; augmente au défilement
   let lastQueueState = null;
 
   function renderQueue(state) {
@@ -870,14 +895,22 @@
       conc.value = String(state.concurrency);
     }
     const c = state.counts || {};
-    $('batch-queue-empty').classList.toggle('hidden', items.length > 0);
-    $('batch-queue-box').classList.toggle('hidden', items.length === 0);
+    const total = Number.isFinite(state.total) ? state.total : items.length;      // lignes de la file
+    const matching = Number.isFinite(state.matching) ? state.matching : items.length; // lignes de l'état filtré
+    $('batch-queue-empty').classList.toggle('hidden', total > 0);
+    $('batch-queue-box').classList.toggle('hidden', total === 0);
     const finished = (c.started || 0) + (c.done || 0) + (c.failed || 0) + (c.error || 0) + (c.cancelled || 0);
-    $('batch-queue-actions').classList.toggle('hidden', items.length === 0);
+    $('batch-queue-actions').classList.toggle('hidden', total === 0);
     root.querySelector('[data-batch-action="cancel"]').classList.toggle('hidden', !c.pending);
+    // Pause / Reprendre : Pause tant qu'il reste des lignes à traiter ; Reprendre dès que la file est en pause
+    const isPaused = state.paused === true;
+    root.querySelector('[data-batch-action="pause"]').classList.toggle('hidden', isPaused || !(c.pending || c.working));
+    root.querySelector('[data-batch-action="resume"]').classList.toggle('hidden', !isPaused);
+    $('batch-paused-note').classList.toggle('hidden', !isPaused || total === 0);
     root.querySelector('[data-batch-action="retry-errors"]').classList.toggle('hidden', !c.error);
     root.querySelector('[data-batch-action="clear"]').classList.toggle('hidden', !finished);
     const bits = [];
+    if (state.paused === true) bits.push('En pause');
     if (c.pending) bits.push(`${c.pending} en attente`);
     if (c.working) bits.push(`${c.working} en cours`);
     if (c.started) bits.push(`${c.started} lancé${c.started > 1 ? 's' : ''}`);
@@ -889,13 +922,15 @@
     const filterEl = $('batch-filter');
     // Tous les états sont toujours proposés (avec leur nombre, même 0) : le choix reste stable pendant que la file avance
     if (document.activeElement !== filterEl) {
-      filterEl.innerHTML = [`<option value="all">Tout (${items.length})</option>`,
+      filterEl.innerHTML = [`<option value="all">Tout (${total})</option>`,
         ...FILTER_ORDER.map((st) => `<option value="${st}">${STATUS[st][0]} (${c[st] || 0})</option>`)].join('');
       filterEl.value = queueFilter;
     }
-    filterEl.classList.toggle('hidden', items.length === 0);
-    const shown = queueFilter === 'all' ? items : items.filter((i) => i.status === queueFilter);
-    $('batch-queue-rows').innerHTML = (shown.length === 0 && items.length > 0)
+    filterEl.classList.toggle('hidden', total === 0);
+    const shown = items; // déjà filtrées et limitées par le serveur
+    const left = matching - shown.length;
+    const more = left > 0 ? `<tr data-queue-more><td colspan="2" class="px-3 py-3 text-center"><button type="button" data-queue-more-btn class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700">Afficher ${Math.min(QUEUE_PAGE, left)} lignes de plus (${left} restantes)</button></td></tr>` : '';
+    $('batch-queue-rows').innerHTML = (shown.length === 0 && total > 0)
       ? `<tr><td class="px-3 py-3 text-sm text-slate-500">Aucune ligne « ${escapeHtml(STATUS[queueFilter]?.[0] || '')} » pour l'instant.</td></tr>`
       : shown.map((i) => {
       const [label, cls, icon] = STATUS[i.status] || STATUS.pending;
@@ -904,12 +939,21 @@
         <td class="px-3 py-2 break-words" style="overflow-wrap:anywhere">${escapeHtml(i.label)}<span class="text-[10px] text-slate-500 ml-1">${i.mode === 'album' ? 'album' : ''}</span>${note}</td>
         <td class="pl-1 pr-3 py-2 w-32 align-top text-right whitespace-nowrap"><span class="inline-block text-[11px] font-semibold border rounded px-1.5 py-0.5 ${cls}">${icon}${label}</span></td>
       </tr>`;
-    }).join('');
+    }).join('') + more;
+  }
+
+  /** Lignes suivantes de la file (bouton ou défilement près du bas). */
+  let queueMoreBusy = false;
+  async function showMoreQueue() {
+    if (queueMoreBusy || !lastQueueState || (lastQueueState.matching || 0) <= queueLimit) return;
+    queueMoreBusy = true;
+    queueLimit += QUEUE_PAGE;
+    try { await refreshQueue(); } finally { queueMoreBusy = false; }
   }
 
   async function refreshQueue() {
     if (!document.getElementById('batch-view')) return;
-    try { renderQueue(await api('/api/batch')); } catch (err) { /* serveur indisponible : on réessaie au prochain tour */ }
+    try { renderQueue(await api(`/api/batch?filter=${encodeURIComponent(queueFilter)}&limit=${queueLimit}`)); } catch (err) { /* serveur indisponible : on réessaie au prochain tour */ }
   }
 
   // ===========================================================================
@@ -918,7 +962,7 @@
 
   function readFile(file) {
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) { window.showToast?.('Fichier trop gros (5 Mo maximum).', 'error'); return; }
+    if (file.size > 50 * 1024 * 1024) { window.showToast?.('Fichier trop gros (50 Mo maximum).', 'error'); return; } // garde-fou contre un mauvais fichier (vidéo…), pas une limite de lignes
     const reader = new FileReader();
     reader.onload = () => { $('batch-text').value = String(reader.result || ''); analyse(String(reader.result || ''), file.name); };
     reader.onerror = () => window.showToast?.('Lecture du fichier impossible.', 'error');
@@ -928,9 +972,15 @@
   let currentFileName = '';
   $('batch-filter').addEventListener('change', (e) => {
     queueFilter = e.target.value;
+    queueLimit = QUEUE_PAGE;
     e.target.blur();
-    if (lastQueueState) renderQueue(lastQueueState);
+    refreshQueue(); // le filtre est appliqué par le serveur
   });
+  $('batch-queue-rows').addEventListener('click', (e) => { if (e.target.closest('[data-queue-more-btn]')) showMoreQueue(); });
+  $('batch-queue-box').addEventListener('scroll', (e) => {
+    const box = e.currentTarget;
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < 200) showMoreQueue();
+  }, { passive: true });
   $('batch-concurrency').addEventListener('change', async (e) => {
     const n = Number(e.target.value);
     try {
@@ -991,11 +1041,17 @@
     }
     const retry = e.target.closest('[data-sug-retry]');
     if (retry) { const row = rows[Number(retry.dataset.sugRetry)]; if (row) fetchSuggestions(row); return; }
+    if (e.target.closest('[data-preview-more-btn]')) { showMorePreview(); return; }
     const btn = e.target.closest('[data-row-remove]');
     if (!btn) return;
     rows.splice(Number(btn.dataset.rowRemove), 1);
     renderPreview();
   });
+  // Défilement de l'aperçu : près du bas, le paquet suivant s'ajoute tout seul
+  $('batch-preview-box').addEventListener('scroll', (e) => {
+    const box = e.currentTarget;
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < 300) showMorePreview();
+  }, { passive: true });
   $('batch-suggest').addEventListener('click', startSuggest);
   // « Actualiser » : seul moyen de relancer les recherches déjà faites (2 clics : les choix faits seraient perdus)
   $('batch-sug-refresh').addEventListener('click', () => {
@@ -1084,6 +1140,8 @@
     try {
       const a = btn.dataset.batchAction;
       const r = await api(`/api/batch/${a}`, {});
+      if (a === 'pause') window.showToast?.('File en pause : les recherches en cours se terminent', 'success');
+      if (a === 'resume') window.showToast?.('Reprise de la file', 'success');
       if (a === 'cancel') window.showToast?.(`${r.cancelled} ligne(s) annulée(s)`, 'success');
       if (a === 'clear') window.showToast?.(`${r.removed} ligne(s) retirée(s)`, 'success');
       if (a === 'retry-errors') window.showToast?.(`${r.retried} ligne(s) remise(s) en file`, 'success');

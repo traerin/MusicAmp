@@ -6,7 +6,7 @@
  *   Soulseek (slskd)      /api/slskd/status  /api/slskd/connection (veille)  /api/slskd/search  /api/slskd/download
  *                         /api/slskd/search/:id/auto-download
  *   Échecs (rien trouvé)  /api/failures  /api/failures/update  /api/failures/retry  /api/failures/remove  /api/failures/retry-selected  /api/failures/remove-many
- *   Import par lot        /api/batch  /api/batch/import  /api/batch/cancel  /api/batch/clear  /api/batch/retry-errors
+ *   Import par lot        /api/batch  /api/batch/import  /api/batch/pause  /api/batch/resume  /api/batch/cancel  /api/batch/clear  /api/batch/retry-errors
  */
 const path = require('path');
 const fs = require('fs-extra');
@@ -41,7 +41,7 @@ fs.ensureDirSync(config.COVER_CACHE_DIR);
 // =============================================================================
 
 function batchStateRoute(req, res) {
-  res.json({ success: true, ...batchImport.state() });
+  res.json({ success: true, ...batchImport.state({ filter: String(req.query.filter || 'all'), limit: req.query.limit }) });
 }
 
 function batchImportRoute(req, res) {
@@ -55,7 +55,7 @@ function batchImportRoute(req, res) {
   }
 }
 
-/** POST /api/batch/concurrency { concurrency } : nombre de lignes traitées en même temps (1 à 10). */
+/** POST /api/batch/concurrency { concurrency } : nombre de lignes traitées en même temps (1 à 5). */
 function batchConcurrencyRoute(req, res) {
   try {
     res.json({ success: true, concurrency: batchImport.setConcurrency(req.body?.concurrency) });
@@ -64,6 +64,9 @@ function batchConcurrencyRoute(req, res) {
   }
 }
 
+/** POST /api/batch/pause et /api/batch/resume : plus aucune nouvelle ligne prise / reprise de la file. */
+const batchPauseRoute = (req, res) => res.json({ success: true, paused: batchImport.setPaused(true) });
+const batchResumeRoute = (req, res) => res.json({ success: true, paused: batchImport.setPaused(false) });
 const batchCancelRoute = (req, res) => res.json({ success: true, cancelled: batchImport.cancelPending() });
 const batchClearRoute = (req, res) => res.json({ success: true, removed: batchImport.clearFinished() });
 // --- Envoi de fichiers depuis l'ordinateur (voir src/localUpload.js) ---
@@ -872,6 +875,8 @@ function registerRoutes(app) {
   app.get('/api/batch', batchStateRoute);
   app.post('/api/batch/import', batchImportRoute);
   app.post('/api/batch/concurrency', batchConcurrencyRoute);
+  app.post('/api/batch/pause', batchPauseRoute);
+  app.post('/api/batch/resume', batchResumeRoute);
   app.post('/api/batch/cancel', batchCancelRoute);
   app.post('/api/batch/clear', batchClearRoute);
   app.post('/api/batch/retry-errors', batchRetryErrorsRoute);

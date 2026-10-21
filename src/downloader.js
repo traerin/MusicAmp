@@ -391,15 +391,55 @@ async function fetchSearchResponses(searchId) {
   }
 }
 
+const SEARCH_QUEUE_MAX_WAIT_MS = 30 * 60 * 1000; // attente maximale d'une recherche encore en file dans slskd
+const SEARCH_QUEUE_LOG_MS = 60 * 1000;
+
 /**
- * Attend (jusqu'à ~75 s) que la recherche ait assez de réponses.
+ * État d'une recherche dans slskd : « started » (en cours ou finie), « done » (finie : plus aucune réponse n'arrivera),
+ * ou null si l'état est illisible (on fait alors comme avant : on compte le temps d'attente normalement).
+ * slskd ne fait tourner que quelques recherches à la fois : les autres attendent leur tour (« Requested », « Queued »…),
+ * sans aucun résultat. Il ne faut pas les compter comme « aucune source ».
+ */
+async function searchProgress(searchId) {
+  try {
+    const { data } = await slskdApi.get(`/api/v0/searches/${searchId}`, { timeout: 8000 });
+    const state = typeof data?.state === 'string' ? data.state : null;
+    if (state === null) return null;
+    const done = data.isComplete === true || /Completed|TimedOut|Cancelled|Errored|LimitReached/i.test(state);
+    return { started: done || /InProgress/i.test(state), done, state };
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Attend que la recherche ait assez de réponses : au plus ~75 s de recherche EFFECTIVE (le temps passé en file d'attente dans
+ * slskd ne compte pas, jusqu'à 30 min), et pas plus longtemps que la recherche elle-même (finie dans slskd = on s'arrête).
  * @param {{minPeers: number, minFiles: number}} enough seuils pour s'arrêter avant le délai max
  */
 async function pollSearchResponses(searchId, { minPeers, minFiles, attempts = SEARCH_POLL_ATTEMPTS }) {
   let responses = [];
+  const queuedSince = Date.now();
+  let lastQueueLog = 0;
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     await sleep(SEARCH_POLL_DELAY_MS);
+
+    const progress = await searchProgress(searchId);
+    if (progress && !progress.started) {
+      // Pas encore démarrée par slskd : ce tour ne compte pas
+      const waited = Date.now() - queuedSince;
+      if (waited > SEARCH_QUEUE_MAX_WAIT_MS) {
+        log(`⚠️ Recherche toujours en attente dans slskd après ${Math.round(waited / 60000)} min (état : ${progress.state}) : abandon de cet essai.`);
+        break;
+      }
+      if (Date.now() - lastQueueLog >= SEARCH_QUEUE_LOG_MS) {
+        lastQueueLog = Date.now();
+        log(`⏳ Recherche en file d'attente dans slskd (pas encore démarrée, état : ${progress.state}) : on attend son tour.`);
+      }
+      attempt--;
+      continue;
+    }
 
     try {
       responses = await fetchSearchResponses(searchId);
@@ -408,9 +448,10 @@ async function pollSearchResponses(searchId, { minPeers, minFiles, attempts = SE
     }
 
     const totalFiles = responses.reduce((sum, r) => sum + getFiles(r).length, 0);
-    log(`🔎 [Essai ${attempt}/${attempts}] ${totalFiles} fichier(s) trouvé(s) chez ${responses.length} pair(s)`);
+    log(`🔎 [Essai ${attempt}/${attempts}] ${totalFiles} fichier(s) trouvé(s) chez ${responses.length} pair(s)${progress?.done ? ' — recherche terminée dans slskd' : ''}`);
 
     if (responses.length >= minPeers || totalFiles >= minFiles) break;
+    if (progress?.done) break; // slskd a fini : plus aucune réponse n'arrivera, inutile d'attendre
   }
   return responses;
 }
@@ -670,7 +711,26 @@ function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWo
     File: c.cleanFilename
   })));
 
-  return { best: candidates[0] };
+  return { best: candidates[0], alternatives: nextSources(candidates) };
+}
+
+const MAX_ALTERNATIVES = 5; // sources de secours gardées au moment du choix (une par personne)
+
+/**
+ * Sources de secours : les suivantes du classement, une seule par personne (si la première échoue chez quelqu'un, une autre de
+ * ses copies a peu de chances de mieux marcher), sans celle déjà choisie.
+ */
+function nextSources(ranked, max = MAX_ALTERNATIVES) {
+  const seen = new Set([String(ranked[0]?.username || '').toLowerCase()]);
+  const out = [];
+  for (const c of ranked.slice(1)) {
+    const user = String(c.username || '').toLowerCase();
+    if (!user || seen.has(user)) continue;
+    seen.add(user);
+    out.push(c);
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 /** Titre nettoyé pour la comparaison piste officielle <-> fichier : sans accents, « - » et « _ » traités comme des espaces des deux côtés. */
@@ -791,10 +851,13 @@ function selectBestAlbumByWordsPass(responses, { qualityMode, words, maxQueue })
     Score: score
   })));
 
-  const { candidate, score } = valid[0];
-  const folderName = path.basename(candidate.parentDir);
-  const matchedFiles = candidate.files.slice().sort((a, b) => a.cleanName.localeCompare(b.cleanName, undefined, { numeric: true }));
-  return { best: { username: candidate.username, folderName, albumId: `${candidate.username}_${folderName}`, matchedFiles, score } };
+  const asBest = ({ candidate, score }) => {
+    const folderName = path.basename(candidate.parentDir);
+    const matchedFiles = candidate.files.slice().sort((a, b) => a.cleanName.localeCompare(b.cleanName, undefined, { numeric: true }));
+    return { username: candidate.username, folderName, albumId: `${candidate.username}_${folderName}`, matchedFiles, score, isLossless: candidate.isLossless, codec: candidate.codec, bitrate: candidate.bitrate };
+  };
+  const ranked = valid.map(asBest);
+  return { best: ranked[0], alternatives: nextSources(ranked) };
 }
 
 /**
@@ -838,12 +901,11 @@ function selectBestAlbumPass(responses, { qualityMode, officialTracks, onMismatc
     Score: score
   })));
 
-  const { candidate, matchedFiles, score } = valid[0];
-  const folderName = path.basename(candidate.parentDir);
-
-  return {
-    best: { username: candidate.username, folderName, albumId: `${candidate.username}_${folderName}`, matchedFiles, score }
-  };
+  const ranked = valid.map(({ candidate, matchedFiles, score }) => {
+    const folderName = path.basename(candidate.parentDir);
+    return { username: candidate.username, folderName, albumId: `${candidate.username}_${folderName}`, matchedFiles, score, isLossless: candidate.isLossless, codec: candidate.codec, bitrate: candidate.bitrate };
+  });
+  return { best: ranked[0], alternatives: nextSources(ranked) };
 }
 
 // =============================================================================
@@ -915,6 +977,72 @@ async function startAlbumDownload(best, base) {
       ...base
     }))
   );
+}
+
+/**
+ * Lance le téléchargement chez `first`, ou, si slskd / la source le refuse tout de suite, chez la source de secours suivante
+ * (albumMetadata.alternatives). Les sources de secours restantes sont mémorisées dans albumMetadata (pour un échec plus tard).
+ * @param {'track'|'album'} kind
+ * @returns {Promise<object>} la source réellement utilisée
+ */
+async function launchWithAlternatives(kind, first, base) {
+  const albumMetadata = base.albumMetadata;
+  const queue = [first, ...(albumMetadata.alternatives || [])];
+  let lastError = null;
+  while (queue.length) {
+    const candidate = queue.shift();
+    if (isPeerBlacklisted(candidate.username)) continue;
+    albumMetadata.alternatives = queue.slice(); // ce qui reste si celle-ci échoue plus tard
+    albumMetadata.sourcesTried = (albumMetadata.sourcesTried || 0) + 1;
+    if (kind === 'album') { albumMetadata.parentDir = candidate.folderName; albumMetadata.albumId = candidate.albumId; }
+    try {
+      if (kind === 'album') await startAlbumDownload(candidate, base);
+      else await startTrackDownload(candidate, base);
+      return candidate;
+    } catch (err) {
+      if (!err.response) throw err; // slskd injoignable (pas un refus de la source) : inutile d'essayer les autres, ni de bannir qui que ce soit
+      lastError = err;
+      const why = err.response?.data?.message || err.response?.statusText || err.message;
+      blacklistPeer(candidate.username, `refus au lancement du téléchargement (${why})`);
+      if (queue.length) log(`↪️ Lancement refusé chez ${candidate.username} : essai avec la source suivante (${queue.length} restante${queue.length > 1 ? 's' : ''}).`);
+    }
+  }
+  throw lastError || new Error('Aucune source disponible (toutes en liste noire).');
+}
+
+/**
+ * Après l'échec d'un transfert (90 s sans progression, refus, source partie…) : on passe tout de suite à la source de secours
+ * suivante gardée au moment du choix, SANS nouvelle recherche. Renvoie true si un nouveau téléchargement a démarré.
+ */
+async function switchToNextSource(failedUser, albumMetadata, reason) {
+  const remaining = (albumMetadata.alternatives || []).filter((c) => !isPeerBlacklisted(c.username)
+    && String(c.username).toLowerCase() !== String(failedUser).toLowerCase());
+  if (!remaining.length) return false;
+
+  const kind = albumMetadata.mode === 'album' ? 'album' : 'track';
+  // Nouvel objet : les entrées de l'ancien transfert (déjà retirées du suivi) ne le partagent pas
+  const next = { ...albumMetadata, alternatives: remaining.slice(1) };
+  const base = { meta: next.meta || {}, qualityMode: next.qualityMode || 'greater', searchQuery: next.searchQuery || next.query || '', albumMetadata: next };
+  let used;
+  try {
+    used = await launchWithAlternatives(kind, remaining[0], base);
+  } catch (err) {
+    log(`⚠️ Aucune source de secours n'a accepté le téléchargement : ${err.message}`);
+    return false;
+  }
+  const left = next.alternatives.length;
+  log(`↪️ Source ${failedUser} en échec (${reason}) : téléchargement relancé chez ${used.username}, sans nouvelle recherche (${left} source${left > 1 ? 's' : ''} de secours restante${left > 1 ? 's' : ''}).`);
+  const meta = next.meta || {};
+  if (io) {
+    io.emit('download_source_switch', {
+      query: next.searchQuery || next.query || '',
+      meta: { ...meta, artist: meta.artist || '', title: meta.title || '' },
+      from: failedUser,
+      to: used.username,
+      left
+    });
+  }
+  return true;
 }
 
 /** Téléchargement de fichiers choisis à la main par le client (route /api/slskd/download). */
@@ -1026,13 +1154,18 @@ async function performAutoDownload(searchId, payload = {}) {
     };
     const searchQuery = inputQuery || (artist && title ? `${artist} ${title}` : title);
     // matchWords / requireWords : mémorisés pour qu'une nouvelle recherche après un échec de transfert applique les mêmes exigences
-    const albumMetadata = { mode: 'track', meta: trackMeta, qualityMode, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId };
+    // alternatives : sources de secours (mêmes réponses, même classement), utilisées tout de suite si celle-ci échoue
+    const { alternatives = [] } = selectBestTrack(responses, trackOptions);
+    const albumMetadata = {
+      mode: 'track', meta: trackMeta, qualityMode, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId,
+      alternatives: alternatives.filter((c) => String(c.username).toLowerCase() !== String(best.username).toLowerCase())
+    };
     setSearchQuery(albumMetadata, searchQuery);
 
-    await startTrackDownload(best, { meta: trackMeta, qualityMode, searchQuery, albumMetadata });
+    const used = await launchWithAlternatives('track', best, { meta: trackMeta, qualityMode, searchQuery, albumMetadata });
 
-    log(`🚀 Téléchargement démarré pour : ${best.cleanFilename}`);
-    return { success: true, message: `Téléchargement lancé : ${best.cleanFilename}` };
+    log(`🚀 Téléchargement démarré pour : ${used.cleanFilename}${albumMetadata.alternatives.length ? ` (${albumMetadata.alternatives.length} source(s) de secours en réserve)` : ''}`);
+    return { success: true, message: `Téléchargement lancé : ${used.cleanFilename}` };
   }
 
   // --- ALBUM -------------------------------------------------------------------
@@ -1070,14 +1203,15 @@ async function performAutoDownload(searchId, payload = {}) {
     albumId: best.albumId,
     failureKey: payload.failureKey,
     profileId: payload.profileId,
+    alternatives: selection.alternatives || [],
     ...(rawAlbum ? { rawAlbum: true } : {})
   };
   setSearchQuery(albumMetadata, searchQuery);
 
-  await startAlbumDownload(best, { meta: albumMeta, qualityMode, searchQuery, albumMetadata });
+  const used = await launchWithAlternatives('album', best, { meta: albumMeta, qualityMode, searchQuery, albumMetadata });
 
-  log(`🚀 Téléchargement de l'album démarré (${best.matchedFiles.length} pistes).`);
-  return { success: true, message: `Album en cours de téléchargement chez ${best.username}` };
+  log(`🚀 Téléchargement de l'album démarré (${used.matchedFiles.length} pistes)${albumMetadata.alternatives.length ? ` (${albumMetadata.alternatives.length} source(s) de secours en réserve)` : ''}.`);
+  return { success: true, message: `Album en cours de téléchargement chez ${used.username}` };
 }
 
 // =============================================================================
@@ -1255,7 +1389,7 @@ let retryTimer = null;
 let retryRunning = false;
 
 /** Nombre de relances menées en même temps : le réglage « Recherches en parallèle » de l'import par lot (3 par défaut). */
-const retryConcurrency = () => Math.max(1, Math.min(10, settings.getBatchSettings().concurrency || 1));
+const retryConcurrency = () => Math.max(1, Math.min(5, settings.getBatchSettings().concurrency || 1));
 
 /**
  * Réessaie les entrées `ids`, plusieurs à la fois (retryConcurrency), dans l'ordre de la liste.
@@ -1541,11 +1675,16 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
     }
   }
 
+  // Sources de secours gardées au moment du choix : on passe tout de suite à la suivante (pas de nouvelle recherche)
+  if (await switchToNextSource(username, albumMetadata, reason)) return;
+
+  const tried = albumMetadata.sourcesTried || 1;
+  const triedText = tried > 1 ? ` (${tried} sources essayées)` : '';
   const telegramChatId = albumMetadata.telegramChatId || meta.telegramChatId;
   if (telegramChatId) {
     await sendTelegramMessage(
       telegramChatId,
-      `❌ Échec du téléchargement pour *${exactQuery}* (source : ${username}). Motif : ${reason}\n📋 La demande est dans la liste des échecs (source ${username} écartée) : elle sera réessayée plus tard.`
+      `❌ Échec du téléchargement pour *${exactQuery}*${triedText} (dernière source : ${username}). Motif : ${reason}\n📋 La demande est dans la liste des échecs : elle sera réessayée plus tard.`
     );
   }
 
@@ -1577,7 +1716,7 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
   request.byWords = Array.isArray(albumMetadata.matchWords) && albumMetadata.matchWords.length > 0;
   const existing = failures.findByKey(albumMetadata.failureKey || failures.keyOf(request));
   const entry = failures.record(request, {
-    message: `Transfert échoué chez ${username} (${reason}).`,
+    message: `Transfert échoué chez ${username} (${reason})${tried > 1 ? ` — ${tried} sources essayées` : ''}.`,
     code: 'TRANSFER_FAILED',
     retryOf: existing ? existing.id : null // déjà dans la liste (relance) : l'essai compte en plus
   });
@@ -2210,6 +2349,7 @@ module.exports = {
   cancelDownloadGroup,
   performAutoDownload,
   autoDownloadWithFallback,
+  startSlskdSearch,
   retryFailure,
   retryAllFailures,
   retryFailures,

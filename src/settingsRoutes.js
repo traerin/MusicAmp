@@ -8,6 +8,7 @@
  *   POST /api/settings/cache/clear    vide tout le cache des pochettes
  *   GET  /api/appearance              couleur d'accentuation et nom de l'application effectifs (profil actif sinon réglages ; léger : appelé à chaque chargement de page)
  *   POST /api/settings/appearance     change ou réinitialise la couleur d'accentuation et / ou le nom de l'application (du profil de bibliothèque actif)
+ *   POST /api/settings/tagging        Tags des morceaux téléchargés avant Beets (compléter / imposer l'album / rien)
  *   POST /api/settings/youtube        YouTube Music : inclure ou non les vidéos dans la recherche
  *   POST /api/settings/brave-key      clé de l'API Brave Search (trouver les morceaux Bandcamp)
  *   POST /api/settings/search-sources Bandcamp / Beatport : interroger ou non ces sources de recherche
@@ -15,6 +16,7 @@
  *   POST /api/settings/digest         résumé des échecs par mail (fréquence, adresse) ; /digest/test envoie un mail d'essai
  *   POST /api/settings/soulseek       veille automatique de Slskd quand plus personne n'est sur le site
  *   POST /api/settings/peers          choix des peers Soulseek (pénalités de file d'attente, plafond de vitesse)
+ *   POST /api/settings/api-keys/create|profile|delete   clés d'API pour d'autres applications (ex. fadarr), voir extApi.js
  *
  * Ces routes passent comme toutes les autres par la connexion (authMiddleware) et la protection anti-CSRF (csrfGuard).
  * Changer ou retirer les identifiants de connexion exige en plus le mot de passe actuel.
@@ -69,12 +71,18 @@ async function describeAll() {
     peers: state.peers,
     retry: state.retry,
     youtube: state.youtube,
+    tagging: state.tagging,
     soulseek: state.soulseek,
     digest: { ...state.digest, smtp: { ...require('./mailer').publicInfo(), source: state.smtp.source, hasPass: state.smtp.hasPass, stored: { host: state.smtp.host, port: state.smtp.port, secure: state.smtp.secure, user: state.smtp.user, from: state.smtp.from } } },
     searchSources: state.searchSources,
     braveSearch: state.braveSearch,
     appearance: appearanceOfActiveProfile(state.appearance),
-    sessionSecret: settings.sessionSecretSource() // 'environnement' | 'automatique' | 'temporaire' | 'aucun'
+    sessionSecret: settings.sessionSecretSource(), // 'environnement' | 'automatique' | 'temporaire' | 'aucun'
+    apiKeys: {
+      keys: settings.listApiKeys(),
+      profiles: libraryProfiles.list().map((p) => ({ id: p.id, name: p.name })),
+      activeProfile: libraryProfiles.current().name
+    }
   };
 }
 
@@ -183,6 +191,16 @@ function registerSettingsRoutes(app) {
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
 
+  app.post('/api/settings/tagging', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.tagging === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+
+    const changed = settings.update({ tagging: body.tagging });
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
   app.post('/api/settings/youtube', limiter, guarded(async (req, res) => {
     const body = req.body || {};
     if (body.youtube === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
@@ -227,6 +245,29 @@ function registerSettingsRoutes(app) {
       res.status(400).json({ error: err.message });
     }
   });
+
+  // ---------- Clés d'API (accès d'autres applications à /api/ext/v1) ----------
+  app.post('/api/settings/api-keys/create', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    const { key, entry } = settings.createApiKey({ name: body.name, profileId: body.profileId || null });
+    log(`🔑 Clé d'API « ${entry.name} » créée depuis l'interface.`);
+    // La clé complète n'est renvoyée qu'ici, une seule fois
+    res.json({ ok: true, key, entry, message: 'Clé créée.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/api-keys/profile', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    settings.setApiKeyProfile(String(body.id || ''), body.profileId || null);
+    res.json({ ok: true, message: 'Profil de la clé enregistré.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/api-keys/delete', limiter, guarded(async (req, res) => {
+    const id = String((req.body || {}).id || '');
+    const name = settings.listApiKeys().find((k) => k.id === id)?.name;
+    settings.deleteApiKey(id);
+    log(`🔑 Clé d'API « ${name || id} » supprimée depuis l'interface.`);
+    res.json({ ok: true, message: 'Clé supprimée : l\'application qui l\'utilisait n\'a plus accès.', settings: await describeAll() });
+  }));
 
   app.post('/api/settings/soulseek', limiter, guarded(async (req, res) => {
     const body = req.body || {};

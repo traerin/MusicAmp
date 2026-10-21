@@ -1262,8 +1262,14 @@
       loadHistory();
     }
 
+    // Pendant un gros lot, le serveur signale un changement à chaque morceau : on recharge au plus une fois toutes les 2 s
+    let historyReloadTimer = null;
     function handleHistoryUpdated() {
-      if (!historyBusy) loadHistory(); // pendant une action, la liste est rechargée à la fin
+      if (historyReloadTimer) return;
+      historyReloadTimer = setTimeout(() => {
+        historyReloadTimer = null;
+        if (!historyBusy) loadHistory(); // pendant une action, la liste est rechargée à la fin
+      }, 2000);
     }
 
     // =========================================================================
@@ -1660,7 +1666,11 @@
       selectDownloadsTab(window.downloadsTab || 'downloads');
     }
 
-    function handleFailuresUpdated() { loadFailures(); }
+    let failuresReloadTimer = null;
+    function handleFailuresUpdated() {
+      if (failuresReloadTimer) return;
+      failuresReloadTimer = setTimeout(() => { failuresReloadTimer = null; loadFailures(); }, 2000);
+    }
 
     function handleSocketData(data) {
       if (!data) return;

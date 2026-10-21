@@ -15,6 +15,7 @@
  *   settingsStore.js réglages modifiables depuis la page Réglages (sécurité, cache)
  *   settingsRoutes.js routes /api/settings/...
  *   setupWizard.js   assistant d'installation (première ouverture, code dans les logs)
+ *   extApi.js        API externe protégée par clé (/api/ext/v1) : recherche et téléchargement depuis une autre application (ex. fadarr)
  *   routes.js        routes HTTP /api/...
  */
 const logger = require('./logger'); // doit rester le premier require (voir logger.js)
@@ -68,6 +69,10 @@ io.on('connection', (socket) => {
 app.disable('x-powered-by');
 if (config.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(config.TRUST_PROXY) ? Number(config.TRUST_PROXY) : config.TRUST_PROXY);
 app.use(security.securityHeaders);
+// API externe pour d'autres applications (ex. fadarr) : protégée par une clé d'API, donc AVANT la connexion du site et l'anti-CSRF
+// (appel de serveur à serveur, sans cookie). Voir src/extApi.js ; clés : Réglages › Sécurité.
+const extApi = require('./extApi');
+app.use('/api/ext/v1', extApi.createRouter());
 const setupWizard = require('./setupWizard');
 app.use(setupWizard.gate); // tant que l'installation n'est pas faite : tout renvoie vers l'assistant /setup (protégé par un code affiché dans les logs)
 app.use(security.authMiddleware);
@@ -226,6 +231,7 @@ server.listen(config.PORT, () => {
   setupWizard.start(); // nouvelle installation : affiche le code d'installation dans les logs
   downloader.checkSlskdConnection();
   downloader.startDownloadWatcher();
+  extApi.start(); // API externe : reprend les demandes restées en file
   require('./failureDigest').start(); // résumé périodique des échecs par mail (Réglages > Téléchargements)
   downloader.startFailureRetries(); // réessaie les recherches sans résultat (voir failedStore.js)
   require('./batchImport').resume(); // reprend la file d'import par lot si elle n'était pas terminée (voir batchImport.js)

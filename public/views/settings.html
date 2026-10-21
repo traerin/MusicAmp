@@ -149,6 +149,40 @@
       </div>
     </section>
 
+    <!-- Clés d'API -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-plug text-violet-400 text-sm"></i>Accès pour d'autres applications</h2>
+        <span id="apikeys-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Une clé permet à une autre application (par exemple <strong class="text-slate-200">fadarr</strong>) de chercher des morceaux et de les faire télécharger ici, sans ouvrir ce site. Elle ne donne accès à rien d'autre : ni aux réglages, ni à la suppression, ni à l'historique. Les morceaux sont rangés dans le profil de bibliothèque choisi pour la clé.</p>
+
+      <div id="apikeys-list" class="flex flex-col gap-2 mb-4"></div>
+
+      <div id="apikeys-new" style="display:none" class="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
+        <p class="text-sm text-emerald-300 font-semibold mb-2"><i class="fa-solid fa-key mr-1"></i>Clé « <span id="apikeys-new-name"></span> » créée : copie-la maintenant, elle ne sera plus jamais affichée.</p>
+        <div class="flex gap-2">
+          <input type="text" id="apikeys-new-value" readonly class="flex-1 min-w-0 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono text-xs">
+          <button type="button" id="apikeys-copy" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 px-4 rounded-xl text-sm font-semibold transition active:scale-95"><i class="fa-regular fa-copy mr-1"></i>Copier</button>
+        </div>
+        <p class="text-xs text-slate-400 mt-2">Dans l'autre application, indique aussi l'adresse de ce site vue depuis son conteneur : <span id="apikeys-url" class="font-mono text-slate-200"></span> (ou l'adresse IP du serveur avec le même port).</p>
+      </div>
+
+      <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] items-end">
+        <div>
+          <label for="s-apikey-name" class="block text-xs font-semibold text-slate-400 mb-1">Nom de la nouvelle clé</label>
+          <input type="text" id="s-apikey-name" maxlength="40" autocomplete="off" placeholder="fadarr" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+        </div>
+        <div>
+          <label for="s-apikey-profile" class="block text-xs font-semibold text-slate-400 mb-1">Ranger les morceaux dans</label>
+          <select id="s-apikey-profile" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm"></select>
+        </div>
+        <button type="button" id="apikeys-create" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Créer la clé</button>
+      </div>
+      <p class="text-xs text-slate-500 mt-2">Pour fadarr : son dossier musique doit être celui du profil choisi (même dossier du NAS), pour qu'il voie les morceaux arriver.</p>
+      <span id="apikeys-msg" class="text-sm block mt-3"></span>
+    </section>
+
     <!-- Lecture seule -->
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/40 p-5">
       <h2 class="text-sm font-semibold text-slate-300 mb-2"><i class="fa-solid fa-file-lines mr-2 text-slate-500"></i>Défini dans le docker-compose (non modifiable ici)</h2>
@@ -515,6 +549,33 @@
         <span id="lib-msg" class="text-sm"></span>
       </div>
       <p class="text-xs text-slate-500 mt-3 mb-0">À l'enregistrement, la configuration Beets du profil est créée automatiquement (dans le dossier <code>data/beets</code>, d'après ton <code>beets-config.yaml</code> : le dossier, la base de données et les formats de nommage ci-dessus changent ; le reste est repris tel quel). La couleur et le nom de l'application se règlent dans l'onglet Apparence, pour le profil actif. Le profil « Par défaut » utilise directement ton <code>beets-config.yaml</code>, qui n'est jamais modifié.</p>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-tags text-emerald-400 text-sm"></i>Tags des morceaux téléchargés</h2>
+        <span id="tagging-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Beets range chaque fichier d'après ses tags (artiste, album, titre…), tels que la source Soulseek les a écrits. Un fichier sans tags est mal rangé, et un morceau qui vient d'une compilation part dans la compilation. Ce réglage concerne les morceaux demandés un par un (pas les albums complets) et s'applique aux prochains téléchargements.</p>
+      <div class="grid gap-3">
+        <label class="flex items-start gap-3 cursor-pointer select-none">
+          <input type="radio" name="s-tagging-mode" value="missing" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <span class="text-sm text-slate-200">Compléter les tags manquants<span class="block text-xs text-slate-500 mt-0.5">Les tags vides (titre, artiste, album, artiste de l'album, année) sont remplis avec ceux de ta demande. Les tags déjà présents ne sont jamais modifiés. Fichier sans aucun tag et recherche en texte libre : titre et artiste devinés d'après le nom du fichier, puis cherchés sur MusicBrainz.</span></span>
+        </label>
+        <label class="flex items-start gap-3 cursor-pointer select-none">
+          <input type="radio" name="s-tagging-mode" value="request" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <span class="text-sm text-slate-200">Ranger dans l'album demandé<span class="block text-xs text-slate-500 mt-0.5">En plus, l'album, l'artiste de l'album, l'année et le numéro de piste sont remplacés par ceux de ta demande (détails lus sur Deezer pour un morceau Deezer). Les morceaux d'un même album demandés un par un arrivent ainsi dans le même dossier, même si les sources les tenaient de compilations différentes. À l'inverse, un morceau demandé depuis une compilation va dans cette compilation.</span></span>
+        </label>
+        <label class="flex items-start gap-3 cursor-pointer select-none">
+          <input type="radio" name="s-tagging-mode" value="off" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <span class="text-sm text-slate-200">Ne rien modifier<span class="block text-xs text-slate-500 mt-0.5">Les fichiers sont rangés avec les tags de la source (comportement d'avant).</span></span>
+        </label>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="tagging-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="tagging-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="tagging-msg" class="text-sm"></span>
+      </div>
     </section>
   </div>
 
@@ -983,6 +1044,13 @@
       $('s-soulseek-autosleep').checked = soulseek.autoSleep;
       setBadge('soulseek-badge', soulseek.autoSleep ? 'Activée' : (soulseek.source === 'interface' ? 'désactivée' : 'valeurs par défaut'), soulseek.autoSleep ? 'ok' : 'off');
       show($('soulseek-revert'), soulseek.source === 'interface', 'inline-block');
+      const tagging = state.tagging;
+      if (tagging) {
+        document.querySelectorAll('input[name="s-tagging-mode"]').forEach((r) => { r.checked = r.value === tagging.mode; });
+        const TAGGING_LABELS = { missing: 'Compléter', request: 'Album demandé', off: 'Désactivé' };
+        setBadge('tagging-badge', TAGGING_LABELS[tagging.mode] || tagging.mode, tagging.mode === 'off' ? 'off' : 'ok');
+        show($('tagging-revert'), tagging.source === 'interface', 'inline-block');
+      }
       const youtube = state.youtube;
       $('s-youtube-videos').checked = youtube.videos;
       setBadge('youtube-badge', youtube.videos ? 'Vidéos incluses' : (youtube.source === 'interface' ? 'morceaux seuls' : 'valeurs par défaut'), youtube.videos ? 'ok' : 'off');
@@ -1225,7 +1293,82 @@
       renderTelegram();
       renderAdvanced();
       renderCache();
+      renderApiKeys();
     }
+
+
+    // ---------- Clés d'API (autres applications) ----------
+    let apiKeyDeleteArmed = null;
+    function profileOptions(selected) {
+      const ak = state.apiKeys;
+      const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      return [`<option value="" ${selected ? '' : 'selected'}>Profil actif (actuellement : ${esc(ak.activeProfile)})</option>`]
+        .concat(ak.profiles.map((p) => `<option value="${esc(p.id)}" ${selected === p.id ? 'selected' : ''}>${esc(p.name)}</option>`)).join('');
+    }
+    function renderApiKeys() {
+      const ak = state.apiKeys;
+      if (!ak) return;
+      const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const when = (ms) => (ms ? new Date(ms).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'jamais');
+      setBadge('apikeys-badge', ak.keys.length ? `${ak.keys.length} clé${ak.keys.length > 1 ? 's' : ''}` : 'aucune', ak.keys.length ? 'ok' : 'off');
+      $('apikeys-list').innerHTML = ak.keys.length ? ak.keys.map((k) => `
+        <div class="rounded-xl border border-slate-700/60 bg-slate-900/40 px-4 py-3 flex flex-wrap items-center gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-semibold text-slate-100">${esc(k.name)} <span class="font-mono text-xs text-slate-500 font-normal">…${esc(k.hint)}</span></div>
+            <div class="text-xs text-slate-500">Créée le ${when(k.createdAt)} · dernière utilisation : ${when(k.lastUsedAt)}</div>
+          </div>
+          <select data-apikey-profile="${esc(k.id)}" aria-label="Profil de rangement de la clé ${esc(k.name)}" class="bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm max-w-full">${profileOptions(k.profileId)}</select>
+          <button type="button" data-apikey-delete="${esc(k.id)}" class="${apiKeyDeleteArmed === k.id ? 'bg-red-600 text-white border-red-500' : 'bg-slate-800 text-red-300 border-slate-700/60 hover:bg-slate-700'} border px-3 py-2 rounded-xl text-sm font-semibold transition">${apiKeyDeleteArmed === k.id ? 'Confirmer la suppression' : '<i class="fa-solid fa-trash"></i>'}</button>
+        </div>`).join('') : '<p class="text-sm text-slate-500">Aucune clé pour l\'instant.</p>';
+      const sel = $('s-apikey-profile');
+      const keep = sel.value;
+      sel.innerHTML = profileOptions(keep);
+      $('apikeys-url').textContent = window.location.origin;
+    }
+    $('apikeys-create').addEventListener('click', () => save($('apikeys-create'), 'apikeys-msg', async () => {
+      const data = await api('POST', '/api/settings/api-keys/create', { name: $('s-apikey-name').value, profileId: $('s-apikey-profile').value || null });
+      state = data.settings;
+      render();
+      $('s-apikey-name').value = '';
+      $('apikeys-new-name').textContent = data.entry.name;
+      $('apikeys-new-value').value = data.key;
+      show($('apikeys-new'), true);
+      return data.message;
+    }));
+    $('apikeys-copy').addEventListener('click', async () => {
+      const input = $('apikeys-new-value');
+      try { await navigator.clipboard.writeText(input.value); setMessage('apikeys-msg', 'Clé copiée.', 'ok'); }
+      catch (e) { input.select(); setMessage('apikeys-msg', 'Copie automatique impossible : la clé est sélectionnée, fais Ctrl+C.', 'info'); }
+    });
+    $('apikeys-list').addEventListener('change', async (event) => {
+      const id = event.target?.dataset?.apikeyProfile;
+      if (!id) return;
+      try {
+        const data = await api('POST', '/api/settings/api-keys/profile', { id, profileId: event.target.value || null });
+        state = data.settings;
+        render();
+        setMessage('apikeys-msg', data.message, 'ok');
+      } catch (err) { setMessage('apikeys-msg', err.message, 'error'); }
+    });
+    $('apikeys-list').addEventListener('click', async (event) => {
+      const button = event.target.closest?.('[data-apikey-delete]');
+      if (!button) return;
+      const id = button.dataset.apikeyDelete;
+      if (apiKeyDeleteArmed !== id) {
+        apiKeyDeleteArmed = id;
+        renderApiKeys();
+        setTimeout(() => { if (apiKeyDeleteArmed === id) { apiKeyDeleteArmed = null; renderApiKeys(); } }, 4000);
+        return;
+      }
+      apiKeyDeleteArmed = null;
+      try {
+        const data = await api('POST', '/api/settings/api-keys/delete', { id });
+        state = data.settings;
+        render();
+        show($('apikeys-new'), false);
+        setMessage('apikeys-msg', data.message, 'ok');
+      } catch (err) { setMessage('apikeys-msg', err.message, 'error'); }
+    });
 
     // ---------- Enregistrements ----------
     async function save(button, messageId, work) {
@@ -1439,6 +1582,22 @@
     }));
     $('soulseek-revert').addEventListener('click', () => save($('soulseek-revert'), 'soulseek-msg', async () => {
       await postSoulseek({ soulseek: null });
+      return 'Valeurs par défaut rétablies.';
+    }));
+    async function postTagging(body) {
+      const data = await api('POST', '/api/settings/tagging', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    $('tagging-save').addEventListener('click', () => save($('tagging-save'), 'tagging-msg', async () => {
+      const picked = document.querySelector('input[name="s-tagging-mode"]:checked');
+      if (!picked) throw new Error('Choisis une option.');
+      await postTagging({ tagging: { mode: picked.value } });
+      return 'Enregistré. S\'applique aux prochains téléchargements.';
+    }));
+    $('tagging-revert').addEventListener('click', () => save($('tagging-revert'), 'tagging-msg', async () => {
+      await postTagging({ tagging: null });
       return 'Valeurs par défaut rétablies.';
     }));
     async function postYoutube(body) {

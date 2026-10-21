@@ -78,25 +78,45 @@
     return map;
   })();
 
-  function markDismissed(id) {
-    if (!id) return;
-    dismissedToasts.set(String(id).toLowerCase(), Date.now());
+  /**
+   * Écritures regroupées : pendant un gros lot, le serveur envoie l'état de centaines de téléchargements toutes les 1,5 s.
+   * Écrire localStorage pour chacun (et réveiller ainsi tous les autres onglets à chaque écriture) faisait ramer le navigateur.
+   * On écrit donc au plus une fois toutes les 400 ms, et seulement si quelque chose a changé.
+   */
+  const pendingWrites = new Map(); // clé de stockage -> fonction qui produit la valeur
+  let writeTimer = null;
+  function scheduleWrite(key, produce) {
+    pendingWrites.set(key, produce);
+    if (writeTimer) return;
+    writeTimer = setTimeout(() => {
+      writeTimer = null;
+      pendingWrites.forEach((fn, k) => writeStorage(k, fn()));
+      pendingWrites.clear();
+    }, 400);
+  }
+  window.addEventListener('beforeunload', () => { pendingWrites.forEach((fn, k) => writeStorage(k, fn())); pendingWrites.clear(); });
 
+  function dismissedSnapshot() {
     const now = Date.now();
     const obj = {};
     dismissedToasts.forEach((ts, key) => { if (now - ts < DISMISSED_TTL_MS) obj[key] = ts; });
-    writeStorage(DISMISSED_KEY, obj);
+    return obj;
+  }
+
+  function markDismissed(id) {
+    if (!id) return;
+    const key = String(id).toLowerCase();
+    const previous = dismissedToasts.get(key);
+    if (previous !== undefined && Date.now() - previous < 60 * 1000) return; // déjà noté il y a moins d'une minute : rien à écrire
+    dismissedToasts.set(key, Date.now());
+    scheduleWrite(DISMISSED_KEY, dismissedSnapshot);
   }
 
   /** Oublie un « déjà terminé » : un nouveau téléchargement du même titre doit pouvoir afficher son toast. */
   function unmarkDismissed(id) {
     if (!id) return;
     if (!dismissedToasts.delete(String(id).toLowerCase())) return;
-
-    const now = Date.now();
-    const obj = {};
-    dismissedToasts.forEach((ts, key) => { if (now - ts < DISMISSED_TTL_MS) obj[key] = ts; });
-    writeStorage(DISMISSED_KEY, obj);
+    scheduleWrite(DISMISSED_KEY, dismissedSnapshot);
   }
 
   /** Relit la liste enregistrée par les autres onglets (marque ou retrait d'un « déjà terminé »). */
@@ -120,16 +140,22 @@
     return true;
   }
 
+  // États des toasts en cours : gardés en mémoire (relus seulement quand un AUTRE onglet les change)
+  let toastStates = readStorage(STATE_STORAGE_KEY);
+
   function saveToastState(id, data) {
-    const states = readStorage(STATE_STORAGE_KEY);
-    states[id] = { ...(states[id] || {}), ...data, timestamp: Date.now() };
-    writeStorage(STATE_STORAGE_KEY, states);
+    const old = toastStates[id] || {};
+    const changed = Object.keys(data).some((k) => old[k] !== data[k]);
+    // Inchangé et récent : pas d'écriture (l'horodatage n'est rafraîchi que toutes les 30 s)
+    if (!changed && old.timestamp && Date.now() - old.timestamp < 30 * 1000) return;
+    toastStates[id] = { ...old, ...data, timestamp: Date.now() };
+    scheduleWrite(STATE_STORAGE_KEY, () => toastStates);
   }
 
   function removeToastState(id) {
-    const states = readStorage(STATE_STORAGE_KEY);
-    delete states[id];
-    writeStorage(STATE_STORAGE_KEY, states);
+    if (!id || !(id in toastStates)) return; // rien à effacer : pas d'écriture
+    delete toastStates[id];
+    scheduleWrite(STATE_STORAGE_KEY, () => toastStates);
   }
 
   // ===========================================================================
@@ -392,16 +418,58 @@
   /** Passe un toast en « terminé » (coche verte, verrouillé : plus aucune mise à jour serveur ne l'écrase). */
   function showCompleted(toast, title, subtitle) {
     toast.dataset.completed = 'true';
+    toast.dataset.completedAt = String(Date.now());
     window.updateToast(toast, title, subtitle, 'success', false, ICONS.success);
+    // Fermeture garantie, quel que soit le chemin qui l'a passé en « terminé » (le minuteur de updateToasts peut viser un autre id)
+    setTimeout(() => closeToastElement(toast), AUTO_CLOSE_MS + 1000);
+  }
+
+  /**
+   * Tous les noms sous lesquels un toast est connu (id serveur « artiste + titre », id client « titre », libellé…) :
+   * le fermer doit tous les oublier, sinon l'état mémorisé sous un autre nom le fait réapparaître (retour sur l'onglet, autre onglet).
+   */
+  function toastKeys(toast, extra = []) {
+    return [...new Set([
+      toast?.dataset?.primaryId,
+      toast?.id ? toast.id.replace(/^toast-/, '') : '',
+      toast?.dataset?.serverKey,
+      cleanString(toast?.dataset?.displayLabel || ''),
+      ...extra
+    ].filter(Boolean))];
+  }
+
+  /** Oublie un toast sous tous ses noms (terminé / fermé) : il ne sera plus restauré. */
+  function forgetToast(toast, extra = []) {
+    toastKeys(toast, extra).forEach((key) => { markDismissed(key); removeToastState(key); });
+  }
+
+  /** Ferme un élément de toast, quel que soit son id actuel. */
+  function closeToastElement(toast) {
+    if (!toast || !toast.parentElement) return;
+    forgetToast(toast);
+    if (toast.dataset.timerId) clearTimeout(Number(toast.dataset.timerId));
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(10px)';
+    setTimeout(() => {
+      toast.remove();
+      activeToastsMap.forEach((val, key) => { if (val === toast) activeToastsMap.delete(key); });
+      updateMobileBadge();
+    }, 300);
   }
 
   /** Recrée les toasts en cours après un rechargement de page ou un changement d'onglet. */
   function restoreActiveToasts() {
     const now = Date.now();
 
-    Object.entries(readStorage(STATE_STORAGE_KEY)).forEach(([id, data]) => {
+    Object.entries({ ...toastStates }).forEach(([id, data]) => {
       // Déjà terminé / fermé : on ne le restaure pas
       if (isDismissed(id) || isDismissed(cleanString(data.displayLabel || ''))) return;
+      // Terminé (ou en train de l'être) : rien à restaurer — avant, il revenait avec sa coche et sans minuteur, et ne partait plus
+      if (data.status === 'completed' || data.mode === 'icon') {
+        removeToastState(id);
+        markDismissed(id);
+        return;
+      }
 
       if (data.timestamp && now - data.timestamp > STATE_TTL_MS) {
         removeToastState(id);
@@ -410,9 +478,7 @@
 
       const toast = getOrCreateToastForAlbum(id, data.displayLabel);
 
-      if (data.status === 'completed') {
-        showCompleted(toast, data.displayLabel, data.subtitle);
-      } else if (data.mode === 'progress') {
+      if (data.mode === 'progress') {
         setToastData(toast, data.displayLabel, data.subtitle, 'progress', data.progressPercent || 0);
         // Téléchargement suivi par le serveur : rattaché à sa clé, pour être fermé s'il n'existe plus (voir closeOrphanToasts)
         if (!toast.dataset.serverKey) toast.dataset.serverKey = cleanString(data.displayLabel);
@@ -595,6 +661,7 @@
 
       // Déjà terminé ou fermé : on supprime les restes et on ignore tout signal du serveur
       if (isDismissed(cleanIncomingTitle) || isDismissed(primaryId)) {
+        if (!activeToastsMap.has(primaryId) && !(primaryId in toastStates) && !document.getElementById(`toast-${primaryId}`)) return; // rien à nettoyer (cas de loin le plus courant pendant un lot)
         const existing = findExistingToastByTitle(cleanIncomingTitle) || activeToastsMap.get(primaryId);
         if (existing && (!existing.dataset.serverKey || existing.dataset.serverKey === cleanIncomingTitle)) {
           existing.remove();
@@ -676,6 +743,7 @@
       updateMobileBadge();
       return;
     }
+    forgetToast(toast, [id]); // sous tous ses noms : sinon l'état gardé sous un autre nom le fait revenir
 
     if (toast.dataset.timerId) clearTimeout(parseInt(toast.dataset.timerId, 10));
     toast.style.opacity = '0';
@@ -700,11 +768,30 @@
     if (toast.dataset.completed === 'true' || toast.dataset.postProcessTimer === 'true') return;
 
     window.updateToast(toast, displayLabel, 'Problème sur le téléchargement : la demande est dans la liste des échecs', 'error', false, ICONS.error);
-    removeToastState(primaryId);
+    toastKeys(toast, [primaryId]).forEach(removeToastState); // pas restauré à 0 % pendant les 6 s d'affichage
+    toast.dataset.failedAt = String(Date.now());
     // Fermé après quelques secondes (avant : il restait jusqu'à un clic sur la croix)
     if (toast.dataset.timerId) clearTimeout(Number(toast.dataset.timerId));
     const id = toast.dataset.primaryId || primaryId;
     toast.dataset.timerId = String(setTimeout(() => { window.dismissToast(id); if (toast.parentElement) toast.remove(); updateMobileBadge(); }, FAILED_CLOSE_MS));
+  });
+
+  // Le transfert a échoué chez une source : le serveur passe tout de suite à une source de secours (sans nouvelle recherche).
+  // Le toast reste ouvert et le dit ; la progression du nouveau transfert le remplace ensuite (même « artiste - titre »).
+  socket.on('download_source_switch', (data) => {
+    const meta = data.meta || {};
+    const displayLabel = window.formatDownloadLabel(data.query, meta);
+    const primaryId = getPrimaryId(meta, data.query);
+    if (isDismissed(primaryId) || isDismissed(cleanString(displayLabel))) return;
+    const toast = activeToastsMap.get(primaryId) || document.getElementById(`toast-${primaryId}`)
+      || findExistingToastByTitle(cleanString(displayLabel)) || findExistingToastByTitle(cleanString(displayLabel), { fuzzy: true });
+    if (!toast || toast.dataset.completed === 'true') return;
+    // Ni fermeture d'échec ni fermeture « orphelin » pendant la bascule (le nouveau transfert apparaît au message suivant)
+    if (toast.dataset.timerId) { clearTimeout(Number(toast.dataset.timerId)); delete toast.dataset.timerId; }
+    if (toast.dataset.orphanTimer) { clearTimeout(Number(toast.dataset.orphanTimer)); delete toast.dataset.orphanTimer; }
+    const message = `Source indisponible : essai avec une autre source${data.left ? ` (${data.left} de secours restante${data.left > 1 ? 's' : ''})` : ''}`;
+    setToastData(toast, displayLabel, message, 'spinner');
+    saveToastState(toast.dataset.primaryId || primaryId, { displayLabel, subtitle: message, mode: 'spinner' });
   });
 
   // Aucun résultat trouvé sur Slskd
@@ -766,18 +853,36 @@
   // SYNCHRONISATION ENTRE ONGLETS ET DÉMARRAGE
   // ===========================================================================
 
+  // Un autre onglet a changé les toasts : on se resynchronise, au plus une fois par seconde (avant : à chaque écriture,
+  // et les onglets se réveillaient mutuellement sans fin pendant un gros lot)
+  let syncTimer = null;
   window.addEventListener('storage', (e) => {
-    if (e.key === DISMISSED_KEY) {
+    if (e.key !== DISMISSED_KEY && e.key !== STATE_STORAGE_KEY) return;
+    if (syncTimer) return;
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
       reloadDismissed();
       activeToastsMap.forEach((toast, id) => { if (isDismissed(id)) window.dismissToast(id); });
-    } else if (e.key === STATE_STORAGE_KEY) {
+      toastStates = readStorage(STATE_STORAGE_KEY);
       restoreActiveToasts();
-    }
+    }, 1000);
   });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') restoreActiveToasts();
   });
+
+  // Filet de sécurité : un toast terminé (coche) ou en échec qui serait resté affiché malgré tout est retiré
+  setInterval(() => {
+    const container = document.getElementById('download-toasts-container');
+    if (!container) return;
+    const now = Date.now();
+    Array.from(container.children).forEach((toast) => {
+      const doneAt = Number(toast.dataset.completedAt || 0);
+      const failedAt = Number(toast.dataset.failedAt || 0);
+      if ((doneAt && now - doneAt > 15000) || (failedAt && now - failedAt > FAILED_CLOSE_MS + 9000)) closeToastElement(toast);
+    });
+  }, 5000);
 
   restoreActiveToasts();
   updateMobileBadge();

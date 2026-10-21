@@ -340,6 +340,17 @@ function getRetrySettings() {
   };
 }
 
+/**
+ * Tags des morceaux téléchargés, avant leur rangement par Beets : { mode }
+ *   missing (défaut) = compléter les tags vides avec ceux de la demande · request = imposer l'album de la demande · off = ne rien toucher.
+ */
+const TAGGING_MODES = ['missing', 'request', 'off'];
+const TAGGING_DEFAULTS = Object.freeze({ mode: 'missing' });
+function getTaggingSettings() {
+  const st = data.tagging && typeof data.tagging === 'object' ? data.tagging : {};
+  return { mode: TAGGING_MODES.includes(st.mode) ? st.mode : TAGGING_DEFAULTS.mode };
+}
+
 /** YouTube Music : { videos } = inclure aussi les vidéos (clips, lives, remixes) dans la recherche. Désactivé par défaut. */
 const YOUTUBE_DEFAULTS = Object.freeze({ videos: false });
 
@@ -406,11 +417,20 @@ function setDigestLastSent(ts) {
   try { save(); } catch (err) { data = previous; }
 }
 
-/** Import par lot : { concurrency } = nombre de lignes cherchées sur Soulseek en même temps (1 à 10, défaut 3). */
+/**
+ * Import par lot : { concurrency } = nombre de lignes cherchées sur Soulseek en même temps (1 à 5, défaut 3). Sert aussi aux relances
+ * des échecs. Au-delà de 5, rien n'est plus rapide (slskd fait attendre les recherches en trop) et le réseau Soulseek est plus sollicité.
+ * Une ancienne valeur plus haute (6 à 10) est ramenée à 5.
+ * { paused } = file mise en pause depuis la page (bouton Pause) : gardé après un redémarrage.
+ */
+const BATCH_MAX_CONCURRENCY = 5;
 const BATCH_DEFAULTS = Object.freeze({ concurrency: 3 });
 function getBatchSettings() {
   const st = data.batch && typeof data.batch === 'object' ? data.batch : {};
-  return { concurrency: Number.isInteger(st.concurrency) && st.concurrency >= 1 && st.concurrency <= 10 ? st.concurrency : BATCH_DEFAULTS.concurrency };
+  return {
+    concurrency: Number.isInteger(st.concurrency) && st.concurrency >= 1 ? Math.min(st.concurrency, BATCH_MAX_CONCURRENCY) : BATCH_DEFAULTS.concurrency,
+    paused: st.paused === true
+  };
 }
 
 /** Soulseek : { autoSleep } = déconnecter slskd du réseau Soulseek quand plus personne n'est sur le site (et le reconnecter au retour). Désactivé par défaut. */
@@ -535,7 +555,7 @@ function parseAuthChange(change) {
 /**
  * Applique un ensemble de changements. Une valeur `null` retire le réglage de l'interface (retour au docker-compose).
  * Tout est validé AVANT d'écrire : une saisie invalide ne modifie rien.
- * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
+ * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, retry?, tagging?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
  * @returns {string[]} noms des réglages modifiés
  */
 function update(patch) {
@@ -609,6 +629,15 @@ function update(patch) {
       };
     }
     changed.push('relance des échecs');
+  }
+
+  if (patch.tagging !== undefined) {
+    if (patch.tagging === null) delete next.tagging;
+    else {
+      if (!patch.tagging || typeof patch.tagging !== 'object' || !TAGGING_MODES.includes(patch.tagging.mode)) throw new SettingsError('Demande invalide.');
+      next.tagging = { mode: patch.tagging.mode };
+    }
+    changed.push('tags des morceaux');
   }
 
   if (patch.youtube !== undefined) {
@@ -686,7 +715,16 @@ function update(patch) {
     if (patch.batch === null) delete next.batch;
     else {
       if (!patch.batch || typeof patch.batch !== 'object') throw new SettingsError('Demande invalide.');
-      next.batch = { concurrency: parseWholeNumber(patch.batch.concurrency, 'Recherches en parallèle', 1, 10) };
+      // Chaque champ est facultatif : changer l'un garde l'autre
+      const current = next.batch && typeof next.batch === 'object' ? next.batch : {};
+      const batch = {};
+      if (patch.batch.concurrency !== undefined) batch.concurrency = parseWholeNumber(patch.batch.concurrency, 'Recherches en parallèle', 1, BATCH_MAX_CONCURRENCY);
+      else if (current.concurrency !== undefined) batch.concurrency = current.concurrency;
+      if (patch.batch.paused !== undefined) {
+        if (typeof patch.batch.paused !== 'boolean') throw new SettingsError('Demande invalide.');
+        if (patch.batch.paused) batch.paused = true;
+      } else if (current.paused === true) batch.paused = true;
+      next.batch = batch;
     }
     changed.push('import par lot');
   }
@@ -826,6 +864,11 @@ function describe() {
       defaults: { ...RETRY_DEFAULTS },
       source: data.retry !== undefined ? 'interface' : 'défaut'
     },
+    tagging: {
+      ...getTaggingSettings(),
+      defaults: { ...TAGGING_DEFAULTS },
+      source: data.tagging !== undefined ? 'interface' : 'défaut'
+    },
     youtube: {
       ...getYoutubeSettings(),
       defaults: { ...YOUTUBE_DEFAULTS },
@@ -861,8 +904,86 @@ function describe() {
   };
 }
 
+// =============================================================================
+// CLÉS D'API : accès d'autres applications (ex. fadarr) à l'API externe /api/ext/v1
+// =============================================================================
+
+/**
+ * Une clé = { id, name, hash (SHA-256 de la clé : la clé elle-même n'est jamais gardée), hint (4 derniers caractères),
+ * profileId (profil de bibliothèque où ranger ce qu'elle télécharge ; null = profil actif), createdAt, lastUsedAt }.
+ * La clé complète n'est montrée qu'une fois, à sa création.
+ */
+const API_KEYS_MAX = 10;
+const API_KEY_PREFIX = 'mak_';
+const apiKeysStored = () => (Array.isArray(data.apiKeys) ? data.apiKeys.filter((k) => k && typeof k.id === 'string' && typeof k.hash === 'string') : []);
+const apiKeyPublic = (k) => ({ id: k.id, name: k.name, hint: k.hint, profileId: k.profileId || null, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt || null });
+
+function listApiKeys() {
+  return apiKeysStored().map(apiKeyPublic);
+}
+
+/** Crée une clé. @returns {{ key: string, entry: object }} key : la clé complète, à montrer une seule fois */
+function createApiKey({ name, profileId } = {}) {
+  const clean = String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!clean) throw new SettingsError('Donne un nom à la clé (ex. « fadarr »).');
+  const keys = apiKeysStored();
+  if (keys.length >= API_KEYS_MAX) throw new SettingsError(`${API_KEYS_MAX} clés au maximum : supprimes-en une.`);
+  if (keys.some((k) => k.name.toLowerCase() === clean.toLowerCase())) throw new SettingsError('Une clé porte déjà ce nom.');
+  const pid = profileId ? String(profileId) : null;
+  if (pid && !require('./libraryProfiles').byId(pid)) throw new SettingsError('Profil de bibliothèque inconnu.');
+  const key = API_KEY_PREFIX + crypto.randomBytes(24).toString('base64url');
+  const entry = { id: crypto.randomBytes(6).toString('hex'), name: clean, hash: crypto.createHash('sha256').update(key).digest('hex'), hint: key.slice(-4), profileId: pid, createdAt: Date.now(), lastUsedAt: null };
+  const previous = data;
+  data = { ...data, apiKeys: [...keys, entry] };
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer la clé (${err.message}).`); }
+  return { key, entry: apiKeyPublic(entry) };
+}
+
+/** Change le profil d'une clé existante. */
+function setApiKeyProfile(id, profileId) {
+  const keys = apiKeysStored();
+  const k = keys.find((x) => x.id === id);
+  if (!k) throw new SettingsError('Clé introuvable.');
+  const pid = profileId ? String(profileId) : null;
+  if (pid && !require('./libraryProfiles').byId(pid)) throw new SettingsError('Profil de bibliothèque inconnu.');
+  const previous = data;
+  data = { ...data, apiKeys: keys.map((x) => (x.id === id ? { ...x, profileId: pid } : x)) };
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer (${err.message}).`); }
+}
+
+function deleteApiKey(id) {
+  const keys = apiKeysStored();
+  if (!keys.some((k) => k.id === id)) throw new SettingsError('Clé introuvable.');
+  const previous = data;
+  data = { ...data, apiKeys: keys.filter((k) => k.id !== id) };
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer (${err.message}).`); }
+}
+
+/** Retrouve la clé présentée (comparaison à temps constant), ou null. Note la date d'utilisation (au plus toutes les 5 min). */
+function findApiKey(raw) {
+  const value = String(raw || '');
+  if (!value.startsWith(API_KEY_PREFIX) || value.length > 200) return null;
+  const digest = crypto.createHash('sha256').update(value).digest();
+  const match = apiKeysStored().find((k) => {
+    const stored = Buffer.from(k.hash, 'hex');
+    return stored.length === digest.length && crypto.timingSafeEqual(stored, digest);
+  });
+  if (!match) return null;
+  if (!match.lastUsedAt || Date.now() - match.lastUsedAt > 5 * 60 * 1000) {
+    const previous = data;
+    data = { ...data, apiKeys: apiKeysStored().map((k) => (k.id === match.id ? { ...k, lastUsedAt: Date.now() } : k)) };
+    try { save(); } catch (err) { data = previous; }
+  }
+  return apiKeyPublic(match);
+}
+
 module.exports = {
   SettingsError,
+  listApiKeys,
+  createApiKey,
+  setApiKeyProfile,
+  deleteApiKey,
+  findApiKey,
   SETTINGS_FILE,
   getAuth,
   getSessionSecret,
@@ -876,6 +997,7 @@ module.exports = {
   getPeerSettings,
   getRetrySettings,
   getYoutubeSettings,
+  getTaggingSettings,
   getSoulseekSettings,
   getBatchSettings,
   getDigestSettings,

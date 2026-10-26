@@ -1,6 +1,37 @@
 # Changelog
 
-## Version 1.9.3 — 20 octobre 2026
+## Version 1.9.6 — 26 octobre 2026
+
+### Page Téléchargements : « Recherches en cours », étape par étape
+- Nouveau bloc en haut de l'onglet Téléchargements : chaque demande **avant** que son téléchargement démarre, ce qui comprend la recherche Soulseek, le choix de la source et les recherches de repli.
+  - Chaque demande est une carte comme celles des téléchargements : titre, origine (Recherche, Relance, Import par lot, Telegram, Application externe, Piste d'album), durée, étape en cours et pastille d'état (Recherche, Lancé, Dans les échecs, Arrêté).
+  - Touche une carte pour voir **ses étapes** sous forme de frise : heure, icône colorée, phrase claire, précision en gris et petites pastilles (format, file d'attente de la source, vitesse, sources de secours).
+  - Étapes affichées : recherche lancée, attente de slskd, résultats reçus (mis à jour en direct sur la même ligne), aucun fichier qui convient (avec la raison), source qui refuse, sources toutes chargées, nouvelle recherche de repli, source choisie, album réuni à partir de plusieurs sources, piste d'album reprise ailleurs, puis le résultat.
+  - Une demande ajoutée aux échecs indique l'heure du prochain essai automatique.
+  - Dès que son téléchargement démarre, la demande quitte ce bloc : elle n'apparaît plus que dans Téléchargements (pas de doublon), puis dans Historique.
+  - Une demande sans source reste affichée 3 minutes avec la raison, puis n'est plus que dans Échecs.
+  - Le bloc est toujours affiché, comme Téléchargements et Historique : « Aucune recherche en cours. » quand il n'y a rien.
+- Ce ne sont plus des lignes de log recopiées : les étapes sont écrites exprès pour cette page. Le détail technique complet reste dans la page Logs (lien dans le texte du bloc).
+- Les étapes sont rattachées à leur demande, même quand plusieurs tournent en même temps (import par lot, relances).
+- Chaque demande écrit aussi une première ligne « 🔎 Morceau demandé : « … » (qualité) » dans les logs.
+- Responsive : sur téléphone, la pastille d'état passe sous le titre ; aucun débordement à 360 px ni à 1000 px.
+- Gardé en mémoire seulement (perdu au redémarrage). Mises à jour envoyées au navigateur au plus toutes les 0,8 s ; les étapes ne sont chargées que pour les cartes ouvertes.
+- Fichiers : `src/activity.js` (nouveau), `src/downloader.js`, `src/routes.js`, `public/views/downloads.html` (`src/logger.js` n'y participe plus).
+
+### Échecs : filtrer et trier la liste
+- Au-dessus de la liste des échecs, un menu « Afficher » propose : Tous, Essais épuisés, Relance prévue, En cours, Albums, Morceaux, et selon les cas Albums incomplets et Pistes manquantes d'un album. Chaque filtre affiche son nombre.
+- Un menu « Trier par » propose : Dernier essai, Prochain essai, Nombre d'essais, Artiste (A → Z) ou Date d'ajout.
+- « Tout cocher » ne coche que les échecs affichés. Par exemple : « Essais épuisés », puis Tout cocher, puis « Relancer pour 3 essais » redonne des essais à ceux-là seulement.
+- Le filtre et le tri choisis sont gardés pour la prochaine visite, sur cet appareil.
+- Fichiers : `public/views/downloads.html`, `src/failedStore.js` (le code de l'échec est envoyé à la page).
+
+### File d'attente des sources : un réglage pour la recherche, un autre pour les relances et l'import par lot
+- Le réglage « File d'attente des sources » (choix des sources chargées et patience) existe maintenant en deux exemplaires. On passe de l'un à l'autre avec deux boutons en haut de la section.
+  - **Recherche (premier essai)** : demandes faites à la main (recherche par texte ou par lien, pages d'artiste et d'album, Telegram, applications externes).
+  - **Relances et import par lot** : relances de la liste « Échecs » (automatiques ou à la main) et lignes de l'import par lot. Personne n'attend devant l'écran, on peut y être plus patient, par exemple accepter toutes les sources avec une patience illimitée.
+- Chaque téléchargement garde le réglage de sa demande jusqu'au bout, y compris pour la patience dans la file d'une source et le remplacement d'une piste d'album.
+- Valeurs de départ identiques pour les deux (automatique, 90 secondes) : rien ne change tant qu'on ne les modifie pas. Le badge de la section résume les deux.
+- Fichiers : `src/downloader.js`, `src/batchImport.js`, `src/settingsStore.js`, `src/settingsRoutes.js`, `public/views/settings.html`.
 
 ### Logs : date sur chaque ligne, bouton « Recherche » retiré
 - Chaque ligne des logs porte maintenant la date et l'heure (« [26/10/2026 14:32:05] » au lieu de « [14:32:05] »), dans la page Logs, les fichiers exportés et `docker logs`.

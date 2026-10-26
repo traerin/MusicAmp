@@ -6,7 +6,7 @@
 
 Application web auto-hébergée (Docker) qui pilote [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) et [Plex](https://www.plex.tv).
 
-![Version](https://img.shields.io/badge/version-1.9-orange)
+![Version](https://img.shields.io/badge/version-1.9.6-orange)
 ![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
 ![Node.js](https://img.shields.io/badge/node.js-server-339933?logo=nodedotjs&logoColor=white)
 ![Langue](https://img.shields.io/badge/interface-fran%C3%A7ais-blue)
@@ -67,8 +67,9 @@ Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et rées
 - Suivi en temps réel (progression, vitesse), notifications à l'écran.
 - **Historique** : retrouver ses téléchargements, les ajouter à une **playlist Plex**, les changer de bibliothèque, les supprimer.
 - **Échecs** : relance automatique (délai et nombre d'essais réglables), relance manuelle, « relancer pour X essais », sélection multiple, modification du texte de recherche ou de la qualité.
-- **Résumé par mail** des échecs (téléchargés, en attente, abandonnés), à la fréquence voulue, en HTML ou texte brut.
-- **Import par lot** : une liste de recherches (CSV, JSON ou texte) traitée une par une, même page fermée.
+- **Résumé des échecs** par mail et/ou Telegram (téléchargés, en attente, abandonnés), à la fréquence voulue, regroupé par profil.
+- **Import par lot** : une liste de recherches (CSV, JSON ou texte) traitée plusieurs à la fois, même page fermée.
+- **API pour d'autres applications** : avec une clé (Réglages › Sécurité), une autre appli du serveur peut chercher et faire télécharger des morceaux — par exemple [fadarr](https://github.com/mauvestudio/fadarr) et son bouton « Trouver en ligne ».
 - **Envoi de fichiers** depuis l'ordinateur : ils passent par Beets et arrivent dans la bibliothèque comme un téléchargement.
 
 ### 📚 Bibliothèque

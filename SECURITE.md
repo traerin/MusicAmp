@@ -68,3 +68,12 @@ supplémentaires autorisés. Onglet **Cache** : durée de conservation des poche
 - Restent dans le docker-compose (non modifiables depuis la page) : `TRUST_PROXY`, `AUTH_SECRET`, `TELEGRAM_TOKEN`.
 - Sans connexion activée, **n'importe qui pouvant joindre le site peut modifier ces réglages** : active-la avant d'exposer le site.
 
+
+## 8. Clés d'API (accès d'autres applications)
+
+Réglages › Sécurité › « Accès pour d'autres applications » crée des clés pour l'API `/api/ext/v1` (ex. fadarr) :
+
+- une clé ne permet que de **chercher** et de **demander des téléchargements** (rangés dans le profil choisi) : pas de réglages, pas de suppression, pas d'historique ;
+- elle est envoyée dans l'en-tête `Authorization: Bearer …`, jamais dans l'adresse ; le serveur n'en garde que l'empreinte (SHA-256) et ne l'affiche qu'une fois ;
+- elle est faite pour un appel **de serveur à serveur** sur le réseau local : ne la mets jamais dans une page web ou un script public ;
+- supprimer la clé coupe l'accès immédiatement ; la date de dernière utilisation est affichée.

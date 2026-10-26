@@ -73,6 +73,7 @@ async function describeAll() {
     retry: state.retry,
     youtube: state.youtube,
     queueLimit: state.queueLimit,
+    queueLimitRetry: state.queueLimitRetry,
     albums: state.albums,
     blacklist: state.blacklist,
     soulseek: state.soulseek,
@@ -207,9 +208,9 @@ function registerSettingsRoutes(app) {
 
   app.post('/api/settings/queue-limit', limiter, guarded(async (req, res) => {
     const body = req.body || {};
+    // kind : 'direct' (recherche, premier essai) ou 'retry' (relances des échecs et import par lot)
     if (body.queueLimit === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
-
-    const changed = settings.update({ queueLimit: body.queueLimit });
+    const changed = settings.update(body.kind === 'retry' ? { queueLimitRetry: body.queueLimit } : { queueLimit: body.queueLimit });
     log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });

@@ -317,6 +317,7 @@ function list() {
       maxAttempts: limitOf(e, retry),
       customLimit: Number.isInteger(e.attemptLimit) && e.attemptLimit > 0,
       lastMessage: e.lastMessage,
+      code: e.code || '',
       status: e.status,
       exhausted: e.attempts >= limitOf(e, retry),
       nextAttemptAt: nextAttemptAt(e, retry)

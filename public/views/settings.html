@@ -280,6 +280,12 @@
         <span id="queue-limit-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
       <p class="text-sm text-slate-400 mb-4">Chez une source qui a une file d'attente, le téléchargement ne démarre qu'après les fichiers des autres : parfois des heures plus tard. Dans tous les cas, les sources les moins chargées restent préférées ; ce réglage dit jusqu'où on accepte d'attendre quand il n'y a rien de mieux. S'applique au prochain téléchargement.</p>
+      <p class="text-xs font-semibold text-slate-400 mb-2">Deux réglages, choisis celui à modifier :</p>
+      <div class="flex flex-wrap gap-2 mb-2" role="tablist" aria-label="Réglage de file d'attente">
+        <button type="button" role="tab" data-queue-kind="direct" class="flex-1 sm:flex-none px-3 py-2 rounded-lg text-xs font-semibold border transition">Recherche (premier essai)</button>
+        <button type="button" role="tab" data-queue-kind="retry" class="flex-1 sm:flex-none px-3 py-2 rounded-lg text-xs font-semibold border transition">Relances et import par lot</button>
+      </div>
+      <p id="queue-kind-hint" class="text-xs text-slate-500 mb-4"></p>
       <div class="grid grid-cols-1 gap-3">
         <label class="flex items-start gap-3 cursor-pointer select-none">
           <input type="radio" name="s-queue-mode" value="auto" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
@@ -1162,9 +1168,28 @@
       $('queue-wait-unlimited').classList.toggle('hidden', !($('s-queue-wait').value !== '' && sec === 0));
     }
 
+    // Deux réglages : « Recherche » (premier essai d'une demande faite à la main) et « Relances et import par lot »
+    let queueKind = 'direct';
+    const QUEUE_KIND_HINT = {
+      direct: 'S\'applique au premier essai d\'une demande faite à la main : recherche par texte ou par lien, pages d\'artiste et d\'album, Telegram, applications externes.',
+      retry: 'S\'applique aux relances de la liste « Échecs » (automatiques, « Relancer », « Tout relancer ») et aux lignes de l\'import par lot : personne n\'attend devant l\'écran, on peut être plus patient.'
+    };
+    const queueState = () => (queueKind === 'retry' ? state.queueLimitRetry : state.queueLimit);
+    document.querySelectorAll('[data-queue-kind]').forEach((b) => b.addEventListener('click', () => {
+      queueKind = b.dataset.queueKind;
+      setMessage('queue-limit-msg', '', 'info');
+      renderQueueLimit();
+    }));
+
     function renderQueueLimit() {
-      const q = state.queueLimit;
+      const q = queueState();
       if (!q) return;
+      document.querySelectorAll('[data-queue-kind]').forEach((b) => {
+        const on = b.dataset.queueKind === queueKind;
+        b.setAttribute('aria-selected', String(on));
+        b.className = `flex-1 sm:flex-none px-3 py-2 rounded-lg text-xs font-semibold border transition ${on ? 'border-teal-500 bg-teal-500/15 text-teal-400' : 'border-slate-700/60 bg-slate-800 text-slate-300 [@media(hover:hover)]:hover:bg-slate-700'}`;
+      });
+      $('queue-kind-hint').textContent = QUEUE_KIND_HINT[queueKind];
       document.querySelectorAll('input[name="s-queue-mode"]').forEach((r) => { r.checked = r.value === q.mode; });
       $('s-queue-limit-max').value = q.max;
       $('s-queue-limit-max').disabled = q.mode !== 'limit';
@@ -1174,8 +1199,10 @@
       $('s-queue-wait').value = sec / unit;
       $('s-queue-wait-unit').value = String(unit);
       renderQueueWaitWarn();
-      const label = { auto: 'automatique', all: 'toutes acceptées', limit: `max ${q.max} en attente` }[q.mode] || q.mode;
-      setBadge('queue-limit-badge', label, q.mode === 'auto' ? 'off' : 'ok');
+      // Badge : les deux réglages d'un coup d'œil
+      const short = (x) => ({ auto: 'auto', all: 'tout', limit: `max ${x.max}` }[x.mode] || x.mode);
+      const d = state.queueLimit; const r = state.queueLimitRetry || d;
+      setBadge('queue-limit-badge', `recherche : ${short(d)} · relances : ${short(r)}`, d.mode === 'auto' && r.mode === 'auto' ? 'off' : 'ok');
       show($('queue-limit-revert'), q.source === 'interface', 'inline-block');
     }
 
@@ -1712,16 +1739,17 @@
       if ($('s-queue-wait').value === '' || !Number.isFinite(raw) || raw < 0) throw new Error('Patience dans la file d\'une source : saisis un nombre (0 = illimitée).');
       const waitSec = queueWaitSeconds();
       if (waitSec !== 0 && (waitSec < 10 || waitSec > 30 * 24 * 3600)) throw new Error('Patience dans la file d\'une source : 0 (illimitée), ou entre 10 secondes et 30 jours.');
-      await postQueueLimit({ queueLimit: { mode: picked.value, max: $('s-queue-limit-max').value, maxWaitSeconds: queueWaitSeconds() } });
-      const q = state.queueLimit;
+      await postQueueLimit({ kind: queueKind, queueLimit: { mode: picked.value, max: $('s-queue-limit-max').value, maxWaitSeconds: queueWaitSeconds() } });
+      const q = queueState();
       const wait = ` Patience dans la file d'une source : ${humanWait(q.maxWaitSeconds)}.`;
-      if (q.mode === 'limit') return `Enregistré. Les sources avec plus de ${q.max} fichier(s) en attente ne seront plus utilisées.${wait}`;
-      if (q.mode === 'all') return `Enregistré. Toutes les sources sont acceptées quand personne d'autre n'a le morceau, quelle que soit leur file.${wait}`;
-      return `Enregistré. Réglage automatique (jusqu'à 500 en attente si personne d'autre n'a le morceau).${wait}`;
+      const who = queueKind === 'retry' ? 'Relances et import par lot' : 'Recherche';
+      if (q.mode === 'limit') return `${who} : enregistré. Les sources avec plus de ${q.max} fichier(s) en attente ne seront plus utilisées.${wait}`;
+      if (q.mode === 'all') return `${who} : enregistré. Toutes les sources sont acceptées quand personne d'autre n'a le morceau, quelle que soit leur file.${wait}`;
+      return `${who} : enregistré. Réglage automatique (jusqu'à 500 en attente si personne d'autre n'a le morceau).${wait}`;
     }));
     $('queue-limit-revert').addEventListener('click', () => save($('queue-limit-revert'), 'queue-limit-msg', async () => {
-      await postQueueLimit({ queueLimit: null });
-      return 'Valeurs par défaut rétablies.';
+      await postQueueLimit({ kind: queueKind, queueLimit: null });
+      return `${queueKind === 'retry' ? 'Relances et import par lot' : 'Recherche'} : valeurs par défaut rétablies.`;
     }));
     async function postRetry(body) {
       const data = await api('POST', '/api/settings/retry', body);

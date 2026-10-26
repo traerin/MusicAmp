@@ -107,6 +107,114 @@
     .status-downloading { background: rgb(var(--blue-500) / 0.15); color: rgb(var(--blue-400)); }
     .status-failed { background: rgb(var(--red-500) / 0.15); color: rgb(var(--red-400)); }
 
+    /* --- RECHERCHES EN COURS : étapes d'une demande --- */
+    .act-steps {
+      list-style: none;
+      margin: 0;
+      padding: 4px 0 0 0;
+    }
+
+    .act-step {
+      display: grid;
+      grid-template-columns: 58px 24px minmax(0, 1fr);
+      column-gap: 10px;
+      position: relative;
+      padding-bottom: 14px;
+    }
+
+    .act-step:last-child {
+      padding-bottom: 0;
+    }
+
+    /* Trait vertical qui relie les étapes */
+    .act-step:not(:last-child)::before {
+      content: '';
+      position: absolute;
+      left: calc(58px + 10px + 11px);
+      top: 24px;
+      bottom: 0;
+      width: 2px;
+      background: rgb(var(--n-800));
+    }
+
+    .act-time {
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 11px;
+      color: rgb(var(--n-500));
+      padding-top: 4px;
+      text-align: right;
+    }
+
+    .act-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      background: rgb(var(--n-800));
+      border: 1px solid rgb(var(--n-700));
+      position: relative;
+      z-index: 1;
+    }
+
+    .act-text {
+      font-size: 14px;
+      color: rgb(var(--n-200));
+      padding-top: 2px;
+      overflow-wrap: anywhere;
+    }
+
+    .act-detail {
+      font-size: 12px;
+      color: rgb(var(--n-400));
+      margin-top: 2px;
+      overflow-wrap: anywhere;
+    }
+
+    .act-facts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 6px;
+    }
+
+    .act-fact {
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 4px;
+      background: rgb(var(--n-800));
+      border: 1px solid rgb(var(--n-700));
+      color: rgb(var(--n-300));
+      white-space: nowrap;
+    }
+
+    .act-summary {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-size: 13px;
+      color: rgb(var(--n-300));
+      min-width: 0;
+    }
+
+    .act-summary span {
+      overflow-wrap: anywhere;
+      min-width: 0;
+    }
+
+    @media (max-width: 480px) {
+      .act-step { grid-template-columns: 44px 24px minmax(0, 1fr); column-gap: 8px; }
+      .act-step:not(:last-child)::before { left: calc(44px + 8px + 11px); }
+      .act-time { font-size: 10px; }
+      /* En-tête : la pastille et la flèche passent sous le titre, qui garde toute la largeur */
+      .act-head { flex-wrap: wrap; padding: 14px 16px; }
+      .act-head .album-info { flex: 1 1 100%; }
+      .act-side { width: 100%; justify-content: space-between; }
+    }
+
     /* --- TITRES DE SECTION --- */
     .section-title {
       display: flex;
@@ -376,6 +484,15 @@
       </div>
 
       <div id="tab-downloads" role="tabpanel" aria-labelledby="tab-btn-downloads">
+      <!-- Recherches en cours : chaque demande avant que son téléchargement démarre, étape par étape (voir src/activity.js) -->
+      <div id="activity-block" style="margin-bottom: 32px;">
+        <h2 class="section-title"><i class="fa-solid fa-magnifying-glass"></i> Recherches en cours <span class="section-count" id="activity-count"></span></h2>
+        <p class="text-xs text-slate-500 mb-3">Ce qui se passe pour chaque demande avant que son téléchargement démarre : recherche sur Soulseek, choix de la source, recherches de repli. Touche une demande pour voir ses étapes (le détail technique complet est dans la page <a href="/log" data-link class="underline [@media(hover:hover)]:hover:text-slate-300">Logs</a>). Dès que son téléchargement démarre, une demande passe dans Téléchargements. Une demande sans source reste affichée 3 minutes avec la raison, puis n'est plus que dans Échecs.</p>
+        <div id="activity-list">
+          <div class="empty-state" data-act-empty>Chargement des recherches...</div>
+        </div>
+      </div>
+
       <!-- Téléchargements en cours : un téléchargement terminé quitte ce bloc pour l'historique -->
       <h2 class="section-title"><i class="fa-solid fa-arrow-down"></i> Téléchargements <span class="section-count" id="active-count"></span> <span class="section-count" id="total-speed" style="text-transform: none;"></span></h2>
       <div id="downloads-list">
@@ -450,6 +567,21 @@
               <i class="fa-solid fa-rotate-right mr-1"></i> <span id="failures-retry-all-label">Tout relancer</span>
             </button>
           </div>
+        </div>
+        <div id="failures-filters" class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3" style="display: none;">
+          <label class="inline-flex items-center gap-2 text-xs text-slate-400">Afficher
+            <select id="failures-filter" class="failure-quality" style="padding:5px 6px"></select>
+          </label>
+          <label class="inline-flex items-center gap-2 text-xs text-slate-400">Trier par
+            <select id="failures-sort" class="failure-quality" style="padding:5px 6px">
+              <option value="recent">Dernier essai (récent d'abord)</option>
+              <option value="next">Prochain essai</option>
+              <option value="attempts">Nombre d'essais</option>
+              <option value="artist">Artiste (A → Z)</option>
+              <option value="added">Date d'ajout</option>
+            </select>
+          </label>
+          <span id="failures-shown" class="text-xs text-slate-500"></span>
         </div>
         <div id="failures-list">
           <div class="empty-state">Chargement...</div>
@@ -1298,6 +1430,55 @@
     let failuresPendingRender = false;
     /** Cases cochées dans la liste des échecs, et nombre d'essais choisi pour « Relancer pour X essais ». */
     const failSel = new Set();
+
+    // Filtre et tri de la liste des échecs (gardés pour la prochaine visite, sur cet appareil)
+    const FAILURE_FILTERS = [
+      ['all', 'Tous', () => true],
+      ['exhausted', 'Essais épuisés', (i) => i.exhausted && i.status === 'waiting'],
+      ['scheduled', 'Relance prévue', (i) => !i.exhausted && i.status === 'waiting'],
+      ['running', 'En cours (relance ou téléchargement)', (i) => i.status === 'retrying' || i.status === 'downloading'],
+      ['albums', 'Albums', (i) => i.mode === 'album'],
+      ['tracks', 'Morceaux', (i) => i.mode !== 'album'],
+      ['incomplete', 'Albums incomplets', (i) => i.code === 'ALBUM_INCOMPLETE', true],
+      ['missingTrack', 'Pistes manquantes d\'un album', (i) => i.code === 'ALBUM_TRACK_MISSING', true]
+    ];
+    const FAILURE_SORTS = {
+      recent: (a, b) => (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0),
+      next: (a, b) => (a.nextAttemptAt || Infinity) - (b.nextAttemptAt || Infinity) || (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0),
+      attempts: (a, b) => (b.attempts || 0) - (a.attempts || 0) || (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0),
+      artist: (a, b) => `${a.artist || ''} ${a.title || a.album || ''}`.localeCompare(`${b.artist || ''} ${b.title || b.album || ''}`, 'fr', { sensitivity: 'base' }),
+      added: (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+    };
+    let failureFilter = 'all';
+    let failureSort = 'recent';
+    try {
+      failureFilter = localStorage.getItem('failures_filter') || 'all';
+      failureSort = localStorage.getItem('failures_sort') || 'recent';
+    } catch (e) { /* stockage indisponible : valeurs par défaut */ }
+    if (!FAILURE_FILTERS.some(([k]) => k === failureFilter)) failureFilter = 'all';
+    if (!FAILURE_SORTS[failureSort]) failureSort = 'recent';
+    /** Échecs affichés : ceux du filtre choisi, dans l'ordre choisi. */
+    function visibleFailures() {
+      const test = (FAILURE_FILTERS.find(([k]) => k === failureFilter) || FAILURE_FILTERS[0])[2];
+      return failureItems.filter(test).sort(FAILURE_SORTS[failureSort]);
+    }
+    /** Menu « Afficher » : chaque filtre avec son nombre (les filtres rares n'apparaissent que s'ils servent). */
+    function renderFailureFilters() {
+      const box = document.getElementById('failures-filters');
+      const sel = document.getElementById('failures-filter');
+      if (!box || !sel) return;
+      box.style.display = failureItems.length ? '' : 'none';
+      if (document.activeElement !== sel) {
+        sel.innerHTML = FAILURE_FILTERS
+          .map(([k, label, test, rare]) => [k, label, failureItems.filter(test).length, rare])
+          .filter(([k, , n, rare]) => !rare || n > 0 || k === failureFilter)
+          .map(([k, label, n]) => `<option value="${k}" ${k === failureFilter ? 'selected' : ''}>${escapeHtml(label)} (${n})</option>`).join('');
+      }
+      const sortSel = document.getElementById('failures-sort');
+      if (sortSel && document.activeElement !== sortSel) sortSel.value = failureSort;
+      const shown = visibleFailures().length;
+      document.getElementById('failures-shown').textContent = failureFilter === 'all' ? '' : `${shown} affiché${shown > 1 ? 's' : ''} sur ${failureItems.length}`;
+    }
     const ATTEMPT_CHOICES = [1, 2, 3, 5, 10, 20];
     let attemptsChoice = 3;
     const attemptsOptionsHtml = () => ATTEMPT_CHOICES.map((n) => `<option value="${n}" ${n === attemptsChoice ? 'selected' : ''}>${n}</option>`).join('');
@@ -1426,10 +1607,11 @@
     function updateFailuresSelectionUi(running = failuresBulkRunning) {
       const all = document.getElementById('failures-select-all');
       if (!all) return;
-      for (const id of Array.from(failSel)) if (!failureItems.some((i) => i.id === id)) failSel.delete(id); // entrée disparue
+      const visible = visibleFailures();
+      for (const id of Array.from(failSel)) if (!visible.some((i) => i.id === id)) failSel.delete(id); // entrée disparue ou masquée par le filtre
       const n = failSel.size;
-      all.checked = failureItems.length > 0 && n === failureItems.length;
-      all.indeterminate = n > 0 && n < failureItems.length;
+      all.checked = visible.length > 0 && n === visible.length;
+      all.indeterminate = n > 0 && n < visible.length;
       document.getElementById('failures-selected').textContent = n ? `${n} ${n > 1 ? 'sélectionnées' : 'sélectionnée'}` : '';
       document.getElementById('failures-retry-selected').disabled = running || n === 0;
       document.getElementById('failures-remove-selected').disabled = n === 0;
@@ -1452,9 +1634,12 @@
       for (const id of Array.from(failureDrafts.keys())) {
         if (!failureItems.some((i) => i.id === id)) failureDrafts.delete(id); // entrée disparue entre-temps
       }
+      renderFailureFilters();
+      const visible = visibleFailures();
       listEl.innerHTML = failureItems.length === 0
         ? '<div class="empty-state">Aucun échec : toutes les recherches ont trouvé une source.</div>'
-        : failureItems.map(failureCardHtml).join('');
+        : (visible.length ? visible.map(failureCardHtml).join('') : '<div class="empty-state">Aucun échec ne correspond à ce filtre.</div>');
+      updateFailuresSelectionUi();
     }
 
     async function loadFailures() {
@@ -1601,9 +1786,21 @@
 
       document.getElementById('failures-select-all')?.addEventListener('change', () => {
         // à moitié ou complètement coché → tout décocher ; décoché → tout cocher
-        if (failSel.size === 0) failureItems.forEach((i) => failSel.add(i.id)); else failSel.clear();
+        if (failSel.size === 0) visibleFailures().forEach((i) => failSel.add(i.id)); else failSel.clear(); // seulement les échecs affichés
         listEl.querySelectorAll('input[data-action="f-select"]').forEach((box) => { box.checked = failSel.has(box.dataset.id); });
         updateFailuresSelectionUi();
+      });
+      document.getElementById('failures-filter')?.addEventListener('change', (event) => {
+        failureFilter = event.target.value;
+        try { localStorage.setItem('failures_filter', failureFilter); } catch (e) { /* sans importance */ }
+        event.target.blur();
+        renderFailures();
+      });
+      document.getElementById('failures-sort')?.addEventListener('change', (event) => {
+        failureSort = event.target.value;
+        try { localStorage.setItem('failures_sort', failureSort); } catch (e) { /* sans importance */ }
+        event.target.blur();
+        renderFailures();
       });
       document.getElementById('failures-attempts')?.addEventListener('change', (event) => {
         attemptsChoice = Number(event.target.value) || 3;
@@ -1692,8 +1889,200 @@
       renderDownloadsPage((Array.isArray(data) ? data : Object.values(data)).filter((g) => !g.archived));
     }
 
+    // =========================================================================
+    // RECHERCHES EN COURS : chaque demande avant que son téléchargement démarre (src/activity.js)
+    // =========================================================================
+    let activityItems = [];
+    const activityOpen = new Set();      // demandes dont les étapes sont affichées
+    const activityRevs = new Map();      // id -> version des étapes déjà affichée
+    // État d'une demande : pastille comme celles des téléchargements (BADGE_BASE)
+    const ACT_STATUS = {
+      searching: { classes: 'bg-teal-500/20 text-teal-400 border-teal-500/30', icon: 'fa-spinner fa-spin', text: 'Recherche' },
+      started: { classes: 'bg-green-500/20 text-green-400 border-green-500/30', icon: 'fa-check', text: 'Lancé' },
+      failed: { classes: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: 'fa-clock-rotate-left', text: 'Dans les échecs' },
+      error: { classes: 'bg-red-500/20 text-red-400 border-red-500/30', icon: 'fa-xmark', text: 'Arrêté' }
+    };
+    // Type d'étape : icône et couleur
+    const ACT_TONES = {
+      search: ['fa-magnifying-glass', 'text-teal-400'],
+      wait: ['fa-hourglass-half', 'text-slate-400'],
+      info: ['fa-arrow-right', 'text-blue-400'],
+      ok: ['fa-check', 'text-green-400'],
+      warn: ['fa-triangle-exclamation', 'text-amber-400'],
+      fail: ['fa-xmark', 'text-red-400']
+    };
+
+    /** « 45 s », « 2 min 05 », « 1 h 03 ». */
+    function shortDuration(ms) {
+      const t = Math.max(0, Math.round(ms / 1000));
+      if (t < 60) return `${t} s`;
+      const m = Math.floor(t / 60);
+      if (m < 60) return `${m} min ${String(t % 60).padStart(2, '0')}`;
+      return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+    }
+    const activityTime = (a) => (a.endedAt ? `il y a ${shortDuration(Date.now() - a.endedAt)}` : `depuis ${shortDuration(Date.now() - a.startedAt)}`);
+    const clockTime = (ms) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    /** « à 15:32 » aujourd'hui, sinon « le 27/10 à 15:32 ». */
+    function nextAttemptText(ms) {
+      const d = new Date(ms);
+      const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      return d.toDateString() === new Date().toDateString() ? `à ${hm}` : `le ${d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} à ${hm}`;
+    }
+
+    function activityCardHtml(a) {
+      return `
+        <div class="album-accordion" data-act="${escapeHtml(a.id)}">
+          <div class="accordion-header act-head" role="button" tabindex="0" aria-expanded="false" data-act-toggle="${escapeHtml(a.id)}" style="gap: 12px;">
+            <div class="album-info" style="min-width: 0;">
+              <div class="album-title" style="overflow-wrap: anywhere;" data-act-label></div>
+              <div class="album-meta" data-act-meta></div>
+              <div class="act-summary"><i class="fa-solid text-xs" data-act-summary-icon></i><span data-act-summary></span></div>
+            </div>
+            <div class="act-side flex items-center gap-3 shrink-0">
+              <span data-act-badge></span>
+              <span class="accordion-toggle-icon" data-act-arrow>▼</span>
+            </div>
+          </div>
+          <div class="accordion-content" data-act-body>
+            <ol class="act-steps" data-act-steps><li class="text-xs text-slate-500">Chargement…</li></ol>
+          </div>
+        </div>`;
+    }
+
+    function stepHtml(step, isCurrent) {
+      const [icon, color] = ACT_TONES[step.tone] || ACT_TONES.info;
+      const facts = (step.facts || []).map((f) => `<span class="act-fact">${escapeHtml(f)}</span>`).join('');
+      return `
+        <li class="act-step">
+          <span class="act-time">${clockTime(step.at)}</span>
+          <span class="act-dot"><i class="fa-solid ${icon} ${color} ${isCurrent ? 'fa-fade' : ''}"></i></span>
+          <div style="min-width: 0;">
+            <div class="act-text">${escapeHtml(step.text)}</div>
+            ${step.detail ? `<div class="act-detail">${escapeHtml(step.detail)}</div>` : ''}
+            ${facts ? `<div class="act-facts">${facts}</div>` : ''}
+          </div>
+        </li>`;
+    }
+
+    /** Met à jour une carte sans la recréer (une carte ouverte reste ouverte, à sa place). */
+    function fillActivityCard(card, a) {
+      const status = ACT_STATUS[a.status] || ACT_STATUS.searching;
+      card.querySelector('[data-act-label]').textContent = a.label;
+      card.querySelector('[data-act-meta]').textContent = `${a.kind} · ${activityTime(a)}`;
+      card.querySelector('[data-act-badge]').innerHTML = `<span class="${BADGE_BASE} ${status.classes}"><i class="fa-solid ${status.icon}"></i> ${status.text}</span>`;
+      // Résumé : l'étape en cours, ou le résultat
+      let summary = a.endedAt ? a.result : (a.step || 'Démarrage…');
+      if (a.status === 'failed' && a.nextAttemptAt) summary += ` Nouvel essai automatique ${nextAttemptText(a.nextAttemptAt)}.`;
+      const tone = a.endedAt ? (a.status === 'started' ? 'ok' : 'fail') : 'search';
+      const [icon, color] = ACT_TONES[a.endedAt && a.status === 'failed' ? 'warn' : tone];
+      card.querySelector('[data-act-summary-icon]').className = `fa-solid ${a.endedAt ? icon : 'fa-circle-notch fa-spin'} ${a.endedAt ? color : 'text-teal-400'} text-xs`;
+      card.querySelector('[data-act-summary]').textContent = summary;
+      card.style.opacity = a.endedAt ? '0.8' : '';
+      const open = activityOpen.has(a.id);
+      card.querySelector('[data-act-body]').classList.toggle('open', open);
+      card.querySelector('[data-act-arrow]').textContent = open ? '▲' : '▼';
+      card.querySelector('[data-act-toggle]').setAttribute('aria-expanded', String(open));
+    }
+
+    /** Étapes d'une demande ouverte : relues seulement si elles ont changé. */
+    async function loadActivitySteps(id, force = false) {
+      const a = activityItems.find((x) => x.id === id);
+      if (!a || (!force && activityRevs.get(id) === a.rev)) return;
+      try {
+        const res = await fetch(`/api/activity/${encodeURIComponent(id)}`);
+        if (!res.ok) return;
+        const { item } = await res.json();
+        const ol = document.querySelector(`[data-act="${CSS.escape(id)}"] [data-act-steps]`);
+        if (!ol || !item) return;
+        const steps = item.steps || [];
+        ol.innerHTML = steps.length
+          ? steps.map((st, i) => stepHtml(st, !item.endedAt && i === steps.length - 1)).join('')
+          : '<li class="text-xs text-slate-500">Démarrage…</li>';
+        activityRevs.set(id, item.rev);
+      } catch (e) { /* réseau : au prochain tour */ }
+    }
+
+    function renderActivity(items) {
+      const block = document.getElementById('activity-block');
+      const list = document.getElementById('activity-list');
+      if (!block || !list) return; // on a quitté la vue
+      activityItems = Array.isArray(items) ? items : [];
+      // Bloc toujours affiché, comme Téléchargements et Historique : message quand il n'y a rien
+      let empty = list.querySelector('[data-act-empty]');
+      if (!activityItems.length && !empty) {
+        list.insertAdjacentHTML('afterbegin', '<div class="empty-state" data-act-empty></div>');
+        empty = list.querySelector('[data-act-empty]');
+      }
+      if (empty) {
+        if (activityItems.length) empty.remove();
+        else empty.textContent = 'Aucune recherche en cours.';
+      }
+      const running = activityItems.filter((a) => !a.endedAt).length;
+      document.getElementById('activity-count').textContent = activityItems.length ? `${running} en cours${activityItems.length > running ? ` · ${activityItems.length - running} terminée${activityItems.length - running > 1 ? 's' : ''}` : ''}` : '';
+      const ids = new Set(activityItems.map((a) => a.id));
+      list.querySelectorAll('[data-act]').forEach((card) => { if (!ids.has(card.dataset.act)) { card.remove(); activityOpen.delete(card.dataset.act); activityRevs.delete(card.dataset.act); } });
+      let previous = null;
+      for (const a of activityItems) {
+        let card = list.querySelector(`[data-act="${CSS.escape(a.id)}"]`);
+        if (!card) {
+          const holder = document.createElement('div');
+          holder.innerHTML = activityCardHtml(a).trim();
+          card = holder.firstChild;
+        }
+        // ordre du serveur : en cours d'abord, puis terminées
+        if (previous ? previous.nextSibling !== card : list.firstChild !== card) {
+          if (previous) previous.after(card); else list.prepend(card);
+        }
+        fillActivityCard(card, a);
+        if (activityOpen.has(a.id)) loadActivitySteps(a.id);
+        previous = card;
+      }
+    }
+
+    async function loadActivity() {
+      try {
+        const res = await fetch('/api/activity');
+        if (!res.ok) return;
+        renderActivity((await res.json()).items);
+      } catch (e) { /* réseau : au prochain tour */ }
+    }
+
+    function toggleActivity(header) {
+      const id = header.dataset.actToggle;
+      if (activityOpen.has(id)) activityOpen.delete(id); else activityOpen.add(id);
+      const a = activityItems.find((x) => x.id === id);
+      const card = header.closest('[data-act]');
+      if (a && card) fillActivityCard(card, a);
+      if (activityOpen.has(id)) loadActivitySteps(id, true);
+    }
+    document.getElementById('activity-list')?.addEventListener('click', (event) => {
+      const header = event.target.closest('[data-act-toggle]');
+      if (header) toggleActivity(header);
+    });
+    document.getElementById('activity-list')?.addEventListener('keydown', (event) => {
+      const header = event.target.closest('[data-act-toggle]');
+      if (!header || (event.key !== 'Enter' && event.key !== ' ')) return;
+      event.preventDefault();
+      toggleActivity(header);
+    });
+    // Durées affichées (« depuis 1 min 05 ») mises à jour chaque seconde, sans appel au serveur ; liste relue toutes les 15 s par sécurité
+    if (window.activityTimer) clearInterval(window.activityTimer);
+    let activityTick = 0;
+    window.activityTimer = setInterval(() => {
+      if (!document.getElementById('activity-list')) { clearInterval(window.activityTimer); window.activityTimer = null; return; }
+      activityItems.forEach((a) => {
+        const el = document.querySelector(`[data-act="${CSS.escape(a.id)}"] [data-act-meta]`);
+        if (el) el.textContent = `${a.kind} · ${activityTime(a)}`;
+      });
+      if (++activityTick % 15 === 0 && !document.hidden) loadActivity();
+    }, 1000);
+    const handleActivityUpdate = (data) => renderActivity(data && data.items);
+
     if (socket) {
       // Ce script est ré-exécuté à chaque visite de la vue : on retire l'écouteur de la visite précédente
+      if (window.activityViewHandler) socket.off('activity_update', window.activityViewHandler);
+      window.activityViewHandler = handleActivityUpdate;
+      socket.on('activity_update', handleActivityUpdate);
       if (window.downloadsViewHandler) {
         socket.off('downloads_state', window.downloadsViewHandler);
         socket.off('download_progress', window.downloadsViewHandler);
@@ -1714,5 +2103,6 @@
     setupHistory();
     setupFailures();
     setupTabs();
+    loadActivity();
   })();
 </script>

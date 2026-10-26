@@ -34,6 +34,7 @@ const history = require('./downloadHistory');
 const { sendTelegramMessage } = require('./telegramBot');
 const settings = require('./settingsStore');
 const failures = require('./failedStore');
+const activity = require('./activity'); // « Recherches en cours » de la page Téléchargements
 const { soulseekVariants, norm } = require('./trackNames');
 
 const MB = 1024 * 1024;
@@ -79,6 +80,7 @@ let io = null; // serveur Socket.IO, injecté au démarrage
 /** Branche le serveur Socket.IO pour pouvoir prévenir les navigateurs. */
 function setSocketServer(server) {
   io = server;
+  activity.setSocketServer(server);
   // Historique modifié (nouveau téléchargement terminé, suppression…) : les pages ouvertes se remettent à jour
   history.onChange(() => { if (io) io.emit('history_updated'); });
   // Liste des échecs modifiée : la page Téléchargements (onglet « Échecs ») se remet à jour
@@ -434,12 +436,14 @@ async function pollSearchResponses(searchId, { minPeers, minFiles, attempts = SE
       const waited = Date.now() - queuedSince;
       if (waited > SEARCH_QUEUE_MAX_WAIT_MS) {
         log(`⚠️ Recherche toujours en attente dans slskd après ${Math.round(waited / 60000)} min (état : ${progress.state}) : abandon de cet essai.`);
+        activity.step({ key: `poll:${searchId}`, tone: 'warn', text: 'Recherche abandonnée', detail: `slskd ne l'a toujours pas lancée après ${Math.round(waited / 60000)} min.` });
         break;
       }
       if (Date.now() - lastQueueLog >= SEARCH_QUEUE_LOG_MS) {
         lastQueueLog = Date.now();
         log(`⏳ Recherche en file d'attente dans slskd (pas encore démarrée, état : ${progress.state}) : on attend son tour.`);
       }
+      activity.step({ key: `poll:${searchId}`, tone: 'wait', text: 'En attente de slskd', detail: 'D\'autres recherches passent avant : celle-ci démarrera à son tour.' });
       attempt--;
       continue;
     }
@@ -452,6 +456,12 @@ async function pollSearchResponses(searchId, { minPeers, minFiles, attempts = SE
 
     const totalFiles = responses.reduce((sum, r) => sum + getFiles(r).length, 0);
     log(`🔎 [Essai ${attempt}/${attempts}] ${totalFiles} fichier(s) trouvé(s) chez ${responses.length} pair(s)${progress?.done ? ' — recherche terminée dans slskd' : ''}`);
+    activity.step({
+      key: `poll:${searchId}`,
+      tone: 'search',
+      text: totalFiles ? `${totalFiles} fichier${totalFiles > 1 ? 's' : ''} trouvé${totalFiles > 1 ? 's' : ''} chez ${responses.length} source${responses.length > 1 ? 's' : ''}` : 'Aucun fichier pour l\'instant',
+      detail: progress?.done ? 'Recherche terminée.' : 'Les réponses arrivent encore…'
+    });
 
     if (responses.length >= minPeers || totalFiles >= minFiles) break;
     if (progress?.done) break; // slskd a fini : plus aucune réponse n'arrivera, inutile d'attendre
@@ -576,6 +586,20 @@ const formatSpeed = (bytesPerSec) => `${(bytesPerSec / MB).toFixed(2)} MB/s`;
 const formatQuality = ({ isLossless, bitrate, codec }) => (isLossless ? (codec || 'FLAC') : `${bitrate || '?'} kbps`);
 /** Qualité du fichier obtenu, pour le résumé par mail (certains peers donnent le débit en bits/s). */
 const obtainedQuality = (best) => formatQuality({ ...best, bitrate: best.bitrate > 2000 ? Math.round(best.bitrate / 1000) : best.bitrate });
+/** Pastilles d'une source pour « Recherches en cours » (page Téléchargements) : format, file d'attente, vitesse. */
+function sourceFacts(c) {
+  const facts = [obtainedQuality(c)];
+  if (c.queueLength != null) { // inconnu pour certaines sources d'album
+    const queue = Number(c.queueLength) || 0;
+    facts.push(queue > 0 ? `${queue} en attente chez elle` : (c.hasFreeSlot ? 'place libre' : 'pas d\'attente'));
+  }
+  if (c.uploadSpeed > 0) {
+    const mb = c.uploadSpeed / MB;
+    facts.push(mb >= 1 ? `${mb.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo/s` : `${Math.max(1, Math.round(c.uploadSpeed / 1024))} Ko/s`);
+  }
+  return facts;
+}
+const QUALITY_LABELS = { greater: 'sans perte', exact: 'MP3 320', lower: 'MP3 < 320' };
 
 /** Affiche le tableau des meilleurs candidats dans la console / les logs. */
 function reportCandidates(noun, total, rows) {
@@ -605,7 +629,7 @@ function hasAllWords(words, filePath) {
  * @returns {{best: object}|{code: 'NO_TRACK'}}
  */
 function selectBestTrack(responses, options) {
-  return withQueueFallback('morceau', (maxQueue) => selectBestTrackPass(responses, { ...options, maxQueue }));
+  return withQueueFallback('morceau', (maxQueue) => selectBestTrackPass(responses, { ...options, maxQueue }), options.queueKind);
 }
 
 /**
@@ -614,16 +638,21 @@ function selectBestTrack(responses, options) {
  *                   trouvé, celles dont la file est plus longue (FALLBACK_PEER_QUEUE) : mieux vaut un téléchargement lent qu'aucun.
  *   all           : pareil, mais la seconde passe accepte n'importe quelle file.
  *   limit         : une seule passe, jamais de source dont la file dépasse le maximum réglé.
+ * Deux réglages (`kind`) : 'direct' = premier essai d'une demande faite à la main ; 'retry' = relances des échecs et import par lot
+ * (voir queueKindOf).
  */
-function queueLimits() {
-  const q = settings.getQueueLimitSettings();
+function queueLimits(kind = 'direct') {
+  const q = settings.getQueueLimitSettings(kind);
   if (q.mode === 'limit') return { strict: q.max, relaxed: null, hardLimit: q.max };
   if (q.mode === 'all') return { strict: config.MAX_PEER_QUEUE, relaxed: Infinity, hardLimit: Infinity };
   return { strict: config.MAX_PEER_QUEUE, relaxed: config.FALLBACK_PEER_QUEUE, hardLimit: config.FALLBACK_PEER_QUEUE };
 }
 
-function withQueueFallback(label, run) {
-  const limits = queueLimits();
+/** Réglage de file d'attente d'une demande : relance d'un échec ou import par lot -> 'retry', sinon 'direct'. */
+const queueKindOf = (payload = {}) => (payload.queueKind === 'retry' || payload.retryOf ? 'retry' : 'direct');
+
+function withQueueFallback(label, run, kind = 'direct') {
+  const limits = queueLimits(kind);
   const strict = run(limits.strict);
   if (strict.best) return strict;
   if (limits.relaxed === null) return strict; // limite réglée : pas de source plus chargée
@@ -631,6 +660,7 @@ function withQueueFallback(label, run) {
   if (relaxed.best) {
     const upTo = limits.relaxed === Infinity ? 'sans limite' : `jusqu'à ${limits.relaxed}`;
     log(`⚠️ Aucune source avec moins de ${config.MAX_PEER_QUEUE} fichiers en attente pour ce ${label} : choix parmi les sources plus chargées (${upTo}${Number.isFinite(relaxed.best.queueLength) ? `, file de ${relaxed.best.queueLength}` : ''}), le début peut être long.`);
+    activity.step({ tone: 'warn', text: 'Toutes les sources ont une longue file d\'attente', detail: `Aucune n'a moins de ${config.MAX_PEER_QUEUE} fichiers en attente : choix parmi les plus chargées (${upTo}), le début peut être long.` });
     return relaxed;
   }
   return strict;
@@ -664,7 +694,7 @@ function trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versi
  * Pourquoi aucun morceau n'a été retenu, quand des fichiers au bon nom existent : mauvaise qualité, ou files d'attente trop longues.
  * @returns {string|null} un message précis, ou null s'il n'y a aucun fichier au bon nom
  */
-function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, formats = null }) {
+function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, formats = null, queueKind = 'direct' }) {
   const found = new Set();
   let named = 0;
   let rightQuality = 0;
@@ -677,8 +707,8 @@ function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords =
   }
   if (named === 0) return null;
   if (rightQuality > 0) {
-    const { hardLimit, relaxed } = queueLimits();
-    return `Le morceau existe dans la qualité demandée mais seulement chez des sources dont la file d'attente dépasse ${hardLimit}${relaxed === null ? ' (limite réglée dans Réglages › Peers)' : ''}.`;
+    const { hardLimit, relaxed } = queueLimits(queueKind);
+    return `Le morceau existe dans la qualité demandée mais seulement chez des sources dont la file d'attente dépasse ${hardLimit}${relaxed === null ? ` (limite réglée dans Réglages › Téléchargements › File d'attente des sources, « ${queueKind === 'retry' ? 'Relances et import par lot' : 'Recherche'} »)` : ''}.`;
   }
   const lossless = formats ? formats.map((f) => f.toUpperCase()).join(' / ') : 'FLAC';
   const wanted = { greater: lossless, exact: '320k', lower: '< 320k' }[qualityMode] || qualityMode;
@@ -835,7 +865,7 @@ function groupAlbumFolders(responses, qualityMode, maxQueue, formats = null) {
  * courant chez les autres sources (probablement l'album complet), puis le meilleur taux de mots, puis le meilleur peer.
  */
 function selectBestAlbumByWords(responses, options) {
-  return withQueueFallback('album', (maxQueue) => selectBestAlbumByWordsPass(responses, { ...options, maxQueue }));
+  return withQueueFallback('album', (maxQueue) => selectBestAlbumByWordsPass(responses, { ...options, maxQueue }), options.queueKind);
 }
 
 function selectBestAlbumByWordsPass(responses, { qualityMode, words, maxQueue, formats = null }) {
@@ -890,7 +920,7 @@ function selectBestAlbumByWordsPass(responses, { qualityMode, words, maxQueue, f
  * @returns {{best: object}|{code: 'NO_ALBUM_FOLDER'|'NO_ALBUM_MATCH'}}
  */
 function selectBestAlbum(responses, options) {
-  return withQueueFallback('album', (maxQueue) => selectBestAlbumPass(responses, { ...options, maxQueue }));
+  return withQueueFallback('album', (maxQueue) => selectBestAlbumPass(responses, { ...options, maxQueue }), options.queueKind);
 }
 
 function selectBestAlbumPass(responses, { qualityMode, officialTracks, onMismatch, maxQueue, formats = null }) {
@@ -1028,6 +1058,7 @@ async function launchWithAlternatives(kind, first, base) {
       const why = err.response?.data?.message || err.response?.statusText || err.message;
       blacklistPeer(candidate.username, `refus au lancement du téléchargement (${why})`);
       if (queue.length) log(`↪️ Lancement refusé chez ${candidate.username} : essai avec la source suivante (${queue.length} restante${queue.length > 1 ? 's' : ''}).`);
+      activity.step({ tone: 'warn', text: `${candidate.username} a refusé le téléchargement`, detail: queue.length ? `Essai avec la source suivante (${queue.length} restante${queue.length > 1 ? 's' : ''}).` : 'Plus aucune source de secours.' });
     }
   }
   throw lastError || new Error('Aucune source disponible (toutes en liste noire).');
@@ -1246,7 +1277,7 @@ function planAlbumPass(responses, { qualityMode, officialTracks, maxQueue, forma
 }
 
 function planAlbum(responses, options) {
-  return withQueueFallback('album', (maxQueue) => planAlbumPass(responses, { ...options, maxQueue }));
+  return withQueueFallback('album', (maxQueue) => planAlbumPass(responses, { ...options, maxQueue }), options.queueKind);
 }
 
 // --- Le job ---
@@ -1306,6 +1337,7 @@ async function startAlbumJob({ plan, pool, officialTracks, meta, qualityMode, se
     qualityMode,
     failureKey: payload.failureKey,
     profileId: payload.profileId,
+    queueKind: queueKindOf(payload),
     telegramChatId: meta.telegramChatId || payload.telegramChatId,
     origin: payload.origin,
     pool,
@@ -1322,6 +1354,12 @@ async function startAlbumJob({ plan, pool, officialTracks, meta, qualityMode, se
   for (const part of plan.parts) if (await launchPart(job, part)) launched++;
   const sources = plan.parts.map((p) => p.username).join(', ');
   if (plan.parts.length) log(`🚀 Album « ${jobLabel(job)} » : ${officialTracks.length - have.size} piste(s) demandée(s) chez ${sources}${have.size ? ` (${have.size} déjà reçue(s) lors d'un essai précédent)` : ''}${plan.parts.length > 1 ? ` — album réuni à partir de ${plan.parts.length} sources` : ''}.`);
+  if (plan.parts.length) {
+    const plural = (n) => `${n} piste${n > 1 ? 's' : ''}`;
+    activity.step(plan.parts.length > 1
+      ? { tone: 'info', text: `Album réuni à partir de ${plan.parts.length} sources`, detail: plan.parts.map((p) => `${p.username} : ${plural(p.tracks.length)}`).join(' · '), facts: [obtainedQuality(plan.parts[0])] }
+      : { tone: 'info', text: `Source choisie : ${plan.parts[0].username}`, detail: plan.parts[0].folderName, facts: [...sourceFacts(plan.parts[0]), plural(plan.parts[0].tracks.length)] });
+  }
   if (plan.parts.length && !launched && !job.slots.some((s) => s.status === 'replacing')) throw new Error('Aucune source n\'a accepté le téléchargement.');
   emitProgress();
   return job;
@@ -1333,7 +1371,8 @@ function scheduleReplacement(job, i, reason) {
   job.multiSource = true;
   setPlaceholder(job, i);
   const chain = (jobChains.get(job) || Promise.resolve())
-    .then(() => replaceSlot(job, i, reason))
+    .then(() => activity.run({ label: `${jobLabel(job)} — piste ${slot.index} (${slot.title})`, labelFixed: true, kind: 'Piste d\'album', mode: 'track' },
+      () => replaceSlot(job, i, reason)))
     .catch((err) => { log(`⚠️ Remplacement de la piste ${slot.index} impossible : ${err.message}`); markMissing(job, i); });
   jobChains.set(job, chain);
 }
@@ -1367,10 +1406,11 @@ function replacementFormats(job) {
 }
 
 async function replaceSlot(job, i, reason) {
-  if (job.cancelled || job.finished) return;
+  if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
   const slot = job.slots[i];
   const tried = new Set(slot.tried);
   const formats = replacementFormats(job);
+  activity.step({ tone: 'warn', text: `Piste ${slot.index} à reprendre ailleurs`, detail: reason ? `Motif : ${reason}.` : '' });
 
   // 1. Une autre des 5 meilleures sources de l'album a cette piste : sans nouvelle recherche
   const fromPool = (job.pool || [])
@@ -1378,10 +1418,11 @@ async function replaceSlot(job, i, reason) {
       && (job.qualityMode !== 'greater' || !job.codec || String(c.codec).toUpperCase() === String(job.codec).toUpperCase()))
     .sort((a, b) => b.score - a.score);
   for (const c of fromPool) {
-    if (job.cancelled || job.finished) return;
+    if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
     const part = { username: c.username, folderName: c.folderName, codec: c.codec, isLossless: c.isLossless, bitrate: c.bitrate, tracks: [{ slot: i, file: c.files[i] }] };
     log(`↪️ Piste ${slot.index} (« ${slot.title} ») : essai chez ${c.username}, sans nouvelle recherche.`);
-    if (await launchPart(job, part)) return;
+    activity.step({ tone: 'info', text: `Essai chez ${c.username}`, detail: 'Une autre source de l\'album a cette piste : pas besoin de nouvelle recherche.', facts: [obtainedQuality(c)] });
+    if (await launchPart(job, part)) return { success: true, message: `Piste ${slot.index} relancée chez ${c.username}, sans nouvelle recherche.` };
     tried.add(String(c.username).toLowerCase());
   }
 
@@ -1389,25 +1430,28 @@ async function replaceSlot(job, i, reason) {
   const artist = job.meta?.artist || '';
   const query = `${/^(various|divers|va)\b/i.test(artist) ? '' : artist} ${slot.title}`.trim();
   log(`🔎 Piste ${slot.index} (« ${slot.title} ») de « ${jobLabel(job)} » : recherche de cette seule piste (« ${query} »).`);
+  activity.step({ tone: 'search', text: 'Recherche de cette seule piste', detail: `« ${query} »` });
   setPlaceholder(job, i, `${String(slot.index).padStart(2, '0')} - ${slot.title} (recherche d'une autre source…)`);
   emitProgress();
   const searchId = await startSlskdSearch(query);
   const responses = (await pollSearchResponses(searchId, { minPeers: 3, minFiles: 5 }))
     .filter(notBlacklisted).filter((r) => !tried.has(String(r.username || '').toLowerCase()));
-  if (job.cancelled || job.finished) return;
+  if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
   const artistWords = artist && !/^(various|divers|va)\b/i.test(artist) ? wordsOf(simplifyArtist(artist) || artist) : null;
   const { best, alternatives = [] } = selectBestTrack(responses, {
-    cleanTargetTitle: sanitizeTitleForMatching(slot.title), qualityMode: job.qualityMode, requireWords: artistWords, versionWords: versionWordsOf(slot.title), formats
+    cleanTargetTitle: sanitizeTitleForMatching(slot.title), qualityMode: job.qualityMode, requireWords: artistWords, versionWords: versionWordsOf(slot.title), formats, queueKind: job.queueKind
   });
   for (const c of best ? [best, ...alternatives] : []) {
-    if (job.cancelled || job.finished) return;
+    if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
     const part = { username: c.username, folderName: c.parentDir, codec: c.codec, isLossless: c.isLossless, bitrate: c.bitrate,
       tracks: [{ slot: i, file: { filename: c.rawFilename, cleanName: c.cleanFilename, size: c.size } }] };
     log(`↪️ Piste ${slot.index} (« ${slot.title} ») trouvée chez ${c.username} : téléchargement.`);
-    if (await launchPart(job, part)) return;
+    activity.step({ tone: 'info', text: `Source choisie : ${c.username}`, detail: c.cleanFilename, facts: sourceFacts(c) });
+    if (await launchPart(job, part)) return { success: true, message: `Piste ${slot.index} trouvée chez ${c.username} : téléchargement lancé.` };
   }
   log(`❌ Piste ${slot.index} (« ${slot.title} ») de « ${jobLabel(job)} » introuvable ailleurs.`);
   markMissing(job, i);
+  return { success: false, message: `Piste ${slot.index} introuvable ailleurs.`, finalText: 'Piste introuvable' };
 }
 
 function markMissing(job, i) {
@@ -1606,12 +1650,14 @@ async function performAutoDownload(searchId, payload = {}) {
 
   if (responses.length === 0) {
     log('⚠️ Aucun résultat disponible pour cette recherche.');
+    activity.step({ key: `poll:${searchId}`, tone: 'warn', text: 'Aucun résultat sur Soulseek' });
     if (io && !payload.silent) io.emit('download_no_results', { query: payload.query, meta });
     return { success: false, code: 'NO_RESULTS', message: 'Aucun résultat disponible pour cette recherche.' };
   }
 
   const artist = meta.artist || payload.artist || '';
   const losslessFormats = libraryProfiles.losslessFormatsFor(payload.profileId); // formats sans perte acceptés par le profil de la demande
+  const queueKind = queueKindOf(payload); // réglage de file d'attente : recherche (premier essai) ou relances / import par lot
   const typedQuery = payload.searchText || payload.query || payload.searchQuery || payload.searchTerm || payload.term || '';
 
   // --- MORCEAU -----------------------------------------------------------------
@@ -1641,13 +1687,14 @@ async function performAutoDownload(searchId, payload = {}) {
     }
 
     const versionWords = versionWordsOf(payload.matchTitle || title);
-    const trackOptions = { cleanTargetTitle, qualityMode, matchWords: searchWords.length ? searchWords : null, requireWords, versionWords, formats: losslessFormats };
+    const trackOptions = { cleanTargetTitle, qualityMode, matchWords: searchWords.length ? searchWords : null, requireWords, versionWords, formats: losslessFormats, queueKind };
     const checked = await recheckWhileSearching(searchId, responses, (r) => selectBestTrack(r, trackOptions).best);
     responses = checked.responses;
     const best = checked.found;
     if (!best) {
       const why = explainNoTrack(responses, trackOptions);
       log(`❌ Aucun fichier ne contient "${title}"${requireWords.length ? ` de « ${artist} »` : ''} dans son nom avec la qualité "${qualityMode}".${why ? ` ${why}` : ''}`);
+      activity.step({ tone: 'warn', text: 'Aucun fichier ne convient', detail: why || `Aucun nom de fichier ne contient « ${title} »${requireWords.length ? ` de « ${artist} »` : ''} en ${QUALITY_LABELS[qualityMode] || qualityMode}.` });
       return { success: false, code: 'NO_MATCH', message: why || `Aucun morceau correspondant à "${title}" trouvé.`, explained: Boolean(why) };
     }
 
@@ -1663,7 +1710,7 @@ async function performAutoDownload(searchId, payload = {}) {
     // alternatives : sources de secours (mêmes réponses, même classement), utilisées tout de suite si celle-ci échoue
     const { alternatives = [] } = selectBestTrack(responses, trackOptions);
     const albumMetadata = {
-      mode: 'track', meta: trackMeta, qualityMode, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId,
+      mode: 'track', meta: trackMeta, qualityMode, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId, queueKind,
       alternatives: alternatives.filter((c) => String(c.username).toLowerCase() !== String(best.username).toLowerCase())
     };
     setSearchQuery(albumMetadata, searchQuery);
@@ -1671,6 +1718,8 @@ async function performAutoDownload(searchId, payload = {}) {
     const used = await launchWithAlternatives('track', best, { meta: trackMeta, qualityMode, searchQuery, albumMetadata });
 
     log(`🚀 Téléchargement démarré pour : ${used.cleanFilename}${albumMetadata.alternatives.length ? ` (${albumMetadata.alternatives.length} source(s) de secours en réserve)` : ''}`);
+    const spare = albumMetadata.alternatives.length;
+    activity.step({ tone: 'info', text: `Source choisie : ${used.username}`, detail: used.cleanFilename, facts: [...sourceFacts(used), spare ? `${spare} de secours` : ''] });
     return { success: true, message: `Téléchargement lancé : ${used.cleanFilename}` };
   }
 
@@ -1684,12 +1733,14 @@ async function performAutoDownload(searchId, payload = {}) {
       return { success: true, message: 'Album complet avec les pistes déjà reçues : rangement.', albumId: job.jobId };
     }
     if (have.size) log(`♻️ ${have.size} piste(s) de cet album déjà reçue(s) lors d'un essai précédent : seules les ${officialTracks.length - have.size} autre(s) seront cherchées.`);
-    const planOptions = { qualityMode, officialTracks, formats: losslessFormats, have: new Set(have.keys()), maxSources: settings.getAlbumSettings().maxSources, codec: keptCodec };
+    if (have.size) activity.step({ tone: 'info', text: `${have.size} piste${have.size > 1 ? 's' : ''} déjà reçue${have.size > 1 ? 's' : ''} lors d'un essai précédent`, detail: `Seules les ${officialTracks.length - have.size} autres sont cherchées.` });
+    const planOptions = { qualityMode, officialTracks, formats: losslessFormats, have: new Set(have.keys()), maxSources: settings.getAlbumSettings().maxSources, codec: keptCodec, queueKind };
     const checkedPlan = await recheckWhileSearching(searchId, responses, (r) => planAlbum(r, planOptions).best);
     responses = checkedPlan.responses;
     const planned = planAlbum(responses, planOptions);
     if (planned.code === 'NO_ALBUM_FOLDER') {
       log('❌ Aucun dossier d\'album ne correspond aux critères de qualité.');
+      activity.step({ tone: 'warn', text: 'Aucun dossier d\'album dans la qualité demandée', detail: QUALITY_LABELS[qualityMode] || qualityMode });
       return { success: false, code: 'NO_MATCH', message: 'Aucun album disponible respectant la qualité.' };
     }
     if (!planned.best) {
@@ -1697,6 +1748,7 @@ async function performAutoDownload(searchId, payload = {}) {
       log(maxSources > 1
         ? `⚠️ Album introuvable en entier, même en réunissant jusqu'à ${maxSources} sources.`
         : '⚠️ Aucun dossier d\'album ne concorde à 100% avec les pistes demandées.');
+      activity.step({ tone: 'warn', text: 'Album incomplet chez toutes les sources', detail: maxSources > 1 ? `Même en réunissant jusqu'à ${maxSources} sources, il manque des pistes.` : 'Aucun dossier n\'a toutes les pistes attendues.' });
       return { success: false, code: 'NO_MATCH', explained: true, message: maxSources > 1
         ? `Album introuvable en entier, même en réunissant jusqu'à ${maxSources} sources.`
         : 'Aucun album ne correspond exactement à toutes les pistes attendues.' };
@@ -1710,20 +1762,22 @@ async function performAutoDownload(searchId, payload = {}) {
 
   // --- ALBUM (texte libre, ou liste officielle absente) : tout ou rien, comme avant ---
   const pickAlbum = (r) => (rawAlbum
-    ? selectBestAlbumByWords(r, { qualityMode, words: wordsOf(typedQuery), formats: losslessFormats })
-    : selectBestAlbum(r, { qualityMode, officialTracks, formats: losslessFormats }));
+    ? selectBestAlbumByWords(r, { qualityMode, words: wordsOf(typedQuery), formats: losslessFormats, queueKind })
+    : selectBestAlbum(r, { qualityMode, officialTracks, formats: losslessFormats, queueKind }));
   const checkedAlbum = await recheckWhileSearching(searchId, responses, (r) => pickAlbum(r).best);
   responses = checkedAlbum.responses;
   const selection = pickAlbum(responses);
 
   if (selection.code === 'NO_ALBUM_FOLDER') {
     log('❌ Aucun dossier d\'album ne correspond aux critères de qualité.');
+    activity.step({ tone: 'warn', text: 'Aucun dossier d\'album dans la qualité demandée', detail: QUALITY_LABELS[qualityMode] || qualityMode });
     return { success: false, code: 'NO_MATCH', message: 'Aucun album disponible respectant la qualité.' };
   }
   if (selection.code === 'NO_ALBUM_MATCH') {
     log(rawAlbum
       ? '⚠️ Aucun dossier d\'album ne contient les mots recherchés.'
       : '⚠️ Aucun dossier d\'album ne concorde à 100% avec les pistes demandées.');
+    activity.step({ tone: 'warn', text: 'Aucun dossier d\'album ne convient', detail: rawAlbum ? 'Aucun ne contient les mots recherchés.' : 'Aucun n\'a toutes les pistes attendues.' });
     return { success: false, code: 'NO_MATCH', message: rawAlbum
       ? 'Aucun dossier d\'album ne correspond au texte recherché.'
       : 'Aucun album ne correspond exactement à toutes les pistes attendues.' };
@@ -1743,6 +1797,7 @@ async function performAutoDownload(searchId, payload = {}) {
     albumId: best.albumId,
     failureKey: payload.failureKey,
     profileId: payload.profileId,
+    queueKind,
     alternatives: selection.alternatives || [],
     ...(rawAlbum ? { rawAlbum: true } : {})
   };
@@ -1751,6 +1806,8 @@ async function performAutoDownload(searchId, payload = {}) {
   const used = await launchWithAlternatives('album', best, { meta: albumMeta, qualityMode, searchQuery, albumMetadata });
 
   log(`🚀 Téléchargement de l'album démarré (${used.matchedFiles.length} pistes)${albumMetadata.alternatives.length ? ` (${albumMetadata.alternatives.length} source(s) de secours en réserve)` : ''}.`);
+  const spareAlbums = albumMetadata.alternatives.length;
+  activity.step({ tone: 'info', text: `Source choisie : ${used.username}`, detail: used.folderName, facts: [...sourceFacts(used), `${used.matchedFiles.length} pistes`, spareAlbums ? `${spareAlbums} de secours` : ''] });
   return { success: true, message: `Album en cours de téléchargement chez ${used.username}` };
 }
 
@@ -1800,7 +1857,28 @@ async function startSlskdSearch(searchText) {
  * Une relance depuis « Échecs » fait exactement la même chose (texte enregistré, puis les mêmes recherches de repli).
  * `payload.onRetry(texte)` (optionnel) est appelé quand une variante est lancée.
  */
-async function autoDownloadWithFallback(searchId, rawPayload = {}) {
+/**
+ * Chaque demande est suivie dans « Recherches en cours » (page Téléchargements) avec ses lignes de log, jusqu'au lancement du
+ * téléchargement ou jusqu'à « Échecs » : voir activity.js.
+ */
+function activityKindOf(payload = {}) {
+  if (payload.retryOf) return 'Relance';
+  if (payload.queueKind === 'retry') return 'Import par lot';
+  if (payload.origin === 'telegram') return 'Telegram';
+  if (payload.origin === 'api') return 'Application externe';
+  return 'Recherche';
+}
+function activityLabelOf(payload = {}) {
+  const m = payload.meta || {};
+  const name = payload.mode === 'album' ? (m.title || m.album) : (m.title || '');
+  return (m.artist && name ? `${m.artist} – ${name}` : '') || payload.searchText || payload.query || payload.searchQuery || name || 'Demande';
+}
+function autoDownloadWithFallback(searchId, rawPayload = {}) {
+  return activity.run({ label: activityLabelOf(rawPayload), kind: activityKindOf(rawPayload), mode: rawPayload.mode },
+    () => autoDownloadWithFallbackNow(searchId, rawPayload));
+}
+
+async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
   // Indications du navigateur (voir home.html) : textes de repli et « fiche SoundCloud seule » ; elles ne vont pas dans les métadonnées
   const { fallbackQueries, scOnly, rawAlbum: rawAlbumHint, ...cleanMeta } = rawPayload.meta || {};
   const payload = { ...rawPayload, meta: cleanMeta, rawAlbum: Boolean(rawAlbumHint || rawPayload.rawAlbum) };
@@ -1813,6 +1891,9 @@ async function autoDownloadWithFallback(searchId, rawPayload = {}) {
   if (!original) {
     try { original = (await slskdApi.get(`/api/v0/searches/${searchId}`)).data?.searchText || ''; } catch (e) { /* le texte sera déduit plus loin */ }
   }
+  if (activityLabelOf(rawPayload) === 'Demande' && original) activity.setLabel(original);
+  log(`🔎 ${payload.mode === 'album' ? 'Album' : 'Morceau'} demandé : « ${original || activityLabelOf(rawPayload)} » (${{ greater: 'sans perte', exact: 'MP3 320', lower: 'MP3 < 320' }[payload.qualityMode] || payload.qualityMode || 'sans perte'}).`);
+  activity.step({ tone: 'search', text: 'Recherche sur Soulseek', detail: `« ${original || activityLabelOf(rawPayload)} »`, facts: [payload.mode === 'album' ? 'album' : 'morceau', QUALITY_LABELS[payload.qualityMode] || payload.qualityMode || 'sans perte'] });
   const base = { ...payload, silent: true, matchByWords: byWords };
   if (original) Object.assign(base, { searchText: original, query: original, searchQuery: original });
 
@@ -1843,6 +1924,7 @@ async function autoDownloadWithFallback(searchId, rawPayload = {}) {
     for (const variant of variants) {
       if (!isSoulseekOnline(await getSoulseekState())) break;
       log(`🔁 Nouvelle recherche Soulseek (${variant.why}) : « ${variant.text} »`);
+      activity.step({ tone: 'search', text: `Nouvelle recherche : ${variant.why}`, detail: `« ${variant.text} »` });
       if (io) io.emit('download_search_retry', { query: original, meta: request.meta, newQuery: variant.text });
       if (typeof payload.onRetry === 'function') {
         try { await payload.onRetry(variant.text); } catch (e) { /* un message Telegram raté ne doit pas arrêter la recherche */ }
@@ -1863,6 +1945,7 @@ async function autoDownloadWithFallback(searchId, rawPayload = {}) {
         if (last.success) break;
       } catch (err) {
         log(`⚠️ Recherche de repli impossible : ${err.response?.data?.message || err.message}`);
+        activity.step({ tone: 'warn', text: 'Nouvelle recherche impossible', detail: err.response?.data?.message || err.message });
         break;
       }
       if (!RETRYABLE_CODES.has(last.code)) break;
@@ -2100,7 +2183,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
       const matchWords = Array.isArray(albumMetadata.matchWords) && albumMetadata.matchWords.length ? albumMetadata.matchWords : null;
       const requireWords = artist ? wordsOf(simplifyArtist(artist) || artist) : null; // l'artiste doit être dans le chemin du fichier
       const versionWords = Array.isArray(albumMetadata.versionWords) ? albumMetadata.versionWords : versionWordsOf(title);
-      const { best } = selectBestTrack(responses, { cleanTargetTitle, qualityMode, matchWords, requireWords, versionWords, formats: losslessFormats });
+      const { best } = selectBestTrack(responses, { cleanTargetTitle, qualityMode, matchWords, requireWords, versionWords, formats: losslessFormats, queueKind: albumMetadata.queueKind });
       if (!best) return retryLater(`❌ Aucun fichier audio compatible pour "${searchText}".`);
 
       // NB : lors d'une relance, on mémorise aussi le dossier distant du morceau (`parentDir`).
@@ -2114,11 +2197,12 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
     // --- ALBUM ---
     if (mode === 'album') {
       const selection = rawAlbum
-        ? selectBestAlbumByWords(responses, { qualityMode, words: wordsOf(searchText), formats: losslessFormats })
+        ? selectBestAlbumByWords(responses, { qualityMode, words: wordsOf(searchText), formats: losslessFormats, queueKind: albumMetadata.queueKind })
         : selectBestAlbum(responses, {
           qualityMode,
           officialTracks,
           formats: losslessFormats,
+          queueKind: albumMetadata.queueKind,
           // Un dossier qui ne correspond pas aux pistes ne sera pas retenu aux prochains essais
           onMismatch: (candidate) => blacklistPeer(candidate.username, 'Matching 3 étapes / nombre de pistes échoué')
         });
@@ -2356,7 +2440,7 @@ function scanTransfers(downloads, now) {
     // En file d'attente chez la source (« Queued ») : on patiente jusqu'au délai réglé (Réglages › Téléchargements, 90 s par défaut,
     // comme avant), puis source suivante. Les 90 s sans progression ne comptent qu'une fois le téléchargement démarré.
     if (state.startsWith('Queued')) {
-      const waitMs = settings.getQueueLimitSettings().maxWaitSeconds * 1000; // 0 = illimitée
+      const waitMs = settings.getQueueLimitSettings(tracked.albumMetadata?.queueKind || tracked.queueKind || 'direct').maxWaitSeconds * 1000; // 0 = illimitée
       const patience = formatWait(waitMs / 1000);
       if (!tracked.queuedSince) {
         tracked.queuedSince = tracked.lastProgressTime || now; // depuis le lancement, ou la dernière progression (du fichier ou d'un frère)

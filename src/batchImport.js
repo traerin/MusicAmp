@@ -242,6 +242,7 @@ async function processItem(item) {
   const { data: search } = await downloader.slskdApi.post('/api/v0/searches', { searchText: plainSearchText(request.query) });
   log(`📥 Import par lot : « ${request.query} » (${request.mode}, ${item.qualityMode})`);
   const result = await downloader.autoDownloadWithFallback(String(search.id), {
+    queueKind: 'retry', // import par lot : même réglage de file d'attente que les relances des échecs (Réglages › Téléchargements)
     mode: request.mode,
     qualityMode: item.qualityMode,
     meta: request.meta,

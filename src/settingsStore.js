@@ -348,8 +348,14 @@ function queueWaitSeconds(st) {
   if (Number.isInteger(st.maxWaitHours) && st.maxWaitHours > 0 && st.maxWaitHours <= 720) return st.maxWaitHours * 3600;
   return QUEUE_LIMIT_DEFAULTS.maxWaitSeconds;
 }
-function getQueueLimitSettings() {
-  const st = data.queueLimit && typeof data.queueLimit === 'object' ? data.queueLimit : {};
+/**
+ * Deux réglages : 'direct' (data.queueLimit) = premier essai d'une demande faite à la main (recherche texte / lien, pages d'album,
+ * Telegram, applications externes) ; 'retry' (data.queueLimitRetry) = relances de la liste « Échecs » et import par lot.
+ */
+const QUEUE_KINDS = { direct: 'queueLimit', retry: 'queueLimitRetry' };
+function getQueueLimitSettings(kind = 'direct') {
+  const field = QUEUE_KINDS[kind] || QUEUE_KINDS.direct;
+  const st = data[field] && typeof data[field] === 'object' ? data[field] : {};
   return {
     mode: QUEUE_LIMIT_MODES.includes(st.mode) ? st.mode : (st.enabled === true ? 'limit' : QUEUE_LIMIT_DEFAULTS.mode),
     max: Number.isInteger(st.max) && st.max >= 0 && st.max <= QUEUE_LIMIT_MAX ? st.max : QUEUE_LIMIT_DEFAULTS.max,
@@ -601,7 +607,7 @@ function parseAuthChange(change) {
 /**
  * Applique un ensemble de changements. Une valeur `null` retire le réglage de l'interface (retour au docker-compose).
  * Tout est validé AVANT d'écrire : une saisie invalide ne modifie rien.
- * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, queueLimit?, albums?, blacklist?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
+ * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, queueLimit?, queueLimitRetry?, albums?, blacklist?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
  * @returns {string[]} noms des réglages modifiés
  */
 function update(patch) {
@@ -695,21 +701,23 @@ function update(patch) {
     changed.push('liste noire');
   }
 
-  if (patch.queueLimit !== undefined) {
-    if (patch.queueLimit === null) delete next.queueLimit;
+  for (const field of Object.values(QUEUE_KINDS)) {
+    const q = patch[field];
+    if (q === undefined) continue;
+    if (q === null) delete next[field];
     else {
-      if (!patch.queueLimit || typeof patch.queueLimit !== 'object' || !QUEUE_LIMIT_MODES.includes(patch.queueLimit.mode)) throw new SettingsError('Demande invalide.');
-      next.queueLimit = {
-        mode: patch.queueLimit.mode,
-        max: parseWholeNumber(patch.queueLimit.max, 'Taille maximale de la file', 0, QUEUE_LIMIT_MAX),
-        maxWaitSeconds: patch.queueLimit.maxWaitSeconds === undefined ? QUEUE_LIMIT_DEFAULTS.maxWaitSeconds : (() => {
-          const value = parseWholeNumber(patch.queueLimit.maxWaitSeconds, 'Patience dans la file d\'une source', 0, QUEUE_WAIT_MAX_SECONDS);
+      if (!q || typeof q !== 'object' || !QUEUE_LIMIT_MODES.includes(q.mode)) throw new SettingsError('Demande invalide.');
+      next[field] = {
+        mode: q.mode,
+        max: parseWholeNumber(q.max, 'Taille maximale de la file', 0, QUEUE_LIMIT_MAX),
+        maxWaitSeconds: q.maxWaitSeconds === undefined ? QUEUE_LIMIT_DEFAULTS.maxWaitSeconds : (() => {
+          const value = parseWholeNumber(q.maxWaitSeconds, 'Patience dans la file d\'une source', 0, QUEUE_WAIT_MAX_SECONDS);
           if (value > 0 && value < QUEUE_WAIT_MIN_SECONDS) throw new SettingsError('Patience dans la file d\'une source : 0 (illimitée) ou au moins 10 secondes.');
           return value;
         })()
       };
     }
-    changed.push('limite de file d\'attente');
+    changed.push(field === 'queueLimit' ? 'file d\'attente des sources (recherche)' : 'file d\'attente des sources (relances et import par lot)');
   }
 
   if (patch.youtube !== undefined) {
@@ -948,10 +956,16 @@ function describe() {
       source: data.blacklist !== undefined ? 'interface' : 'défaut'
     },
     queueLimit: {
-      ...getQueueLimitSettings(),
+      ...getQueueLimitSettings('direct'),
       defaults: { ...QUEUE_LIMIT_DEFAULTS },
       limits: { max: QUEUE_LIMIT_MAX, minWaitSeconds: QUEUE_WAIT_MIN_SECONDS, maxWaitSeconds: QUEUE_WAIT_MAX_SECONDS },
       source: data.queueLimit !== undefined ? 'interface' : 'défaut'
+    },
+    queueLimitRetry: {
+      ...getQueueLimitSettings('retry'),
+      defaults: { ...QUEUE_LIMIT_DEFAULTS },
+      limits: { max: QUEUE_LIMIT_MAX, minWaitSeconds: QUEUE_WAIT_MIN_SECONDS, maxWaitSeconds: QUEUE_WAIT_MAX_SECONDS },
+      source: data.queueLimitRetry !== undefined ? 'interface' : 'défaut'
     },
     youtube: {
       ...getYoutubeSettings(),

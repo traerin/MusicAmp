@@ -884,6 +884,13 @@ function registerRoutes(app) {
   app.post('/api/batch/import', batchImportRoute);
   app.post('/api/batch/concurrency', batchConcurrencyRoute);
   app.get('/api/batch/export', batchExportRoute);
+  // Recherches en cours (avant le lancement du téléchargement) : liste, et lignes de log d'une demande
+  app.get('/api/activity', (req, res) => res.json({ success: true, items: require('./activity').list() }));
+  app.get('/api/activity/:id', (req, res) => {
+    const item = require('./activity').get(req.params.id);
+    if (!item) return res.status(404).json({ success: false, message: 'Demande introuvable (terminée depuis plus de 3 minutes ?).' });
+    return res.json({ success: true, item });
+  });
   app.post('/api/batch/pause', batchPauseRoute);
   app.post('/api/batch/resume', batchResumeRoute);
   app.post('/api/batch/cancel', batchCancelRoute);

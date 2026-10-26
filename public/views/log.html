@@ -48,6 +48,7 @@
       .logs-view .header { flex-wrap: wrap; gap: 10px; }
       .logs-view .btn-actions { width: 100%; justify-content: flex-start; display: grid; grid-template-columns: 1fr 1fr; }
       .logs-view .btn-action { text-align: center; padding: 8px 6px; }
+      .logs-view .btn-action:last-child:nth-child(odd) { grid-column: span 2; } /* bouton seul sur sa ligne : toute la largeur */
     }
     .btn-action {
       background-color: rgb(var(--n-800));
@@ -72,7 +73,6 @@
       <button type="button" class="btn-action" id="logs-copy" title="Copier toutes les lignes affichées">📋 Copier</button>
       <button type="button" class="btn-action" id="logs-export" title="Télécharger les lignes affichées dans un fichier .log">💾 Exporter (.log)</button>
       <button class="btn-action" onclick="clearLogs()">Effacer l'écran</button>
-      <a href="/" data-link class="btn-action">🏠 Recherche</a>
     </div>
   </div>
   <div class="status" id="status">Connexion en cours...</div>

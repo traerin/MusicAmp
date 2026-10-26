@@ -358,6 +358,31 @@ function getQueueLimitSettings() {
 }
 
 /**
+ * Albums (Réglages › Téléchargements) : { maxSources, incomplete }
+ *   maxSources : nombre maximum de sources pour réunir un album (1 = jamais d'assemblage, comme avant ; 5 au plus, parmi les
+ *                5 meilleures sources) ;
+ *   incomplete : une piste reste introuvable -> 'wait' (défaut) l'album va dans « Échecs », les pistes reçues sont gardées pour la
+ *                relance ; 'import' l'album est rangé sans elle, la piste va seule dans « Échecs ».
+ */
+const ALBUM_DEFAULTS = Object.freeze({ maxSources: 3, incomplete: 'wait' });
+const ALBUM_INCOMPLETE_MODES = ['wait', 'import'];
+function getAlbumSettings() {
+  const st = data.albums && typeof data.albums === 'object' ? data.albums : {};
+  return {
+    maxSources: Number.isInteger(st.maxSources) && st.maxSources >= 1 && st.maxSources <= 5 ? st.maxSources : ALBUM_DEFAULTS.maxSources,
+    incomplete: ALBUM_INCOMPLETE_MODES.includes(st.incomplete) ? st.incomplete : ALBUM_DEFAULTS.incomplete
+  };
+}
+
+/** Liste noire des sources en échec : { seconds } = durée pendant laquelle une source fautive n'est plus utilisée (0 = jamais de liste noire). */
+const BLACKLIST_DEFAULTS = Object.freeze({ seconds: 30 * 60 });
+const BLACKLIST_MAX_SECONDS = 30 * 24 * 3600;
+function getBlacklistSettings() {
+  const st = data.blacklist && typeof data.blacklist === 'object' ? data.blacklist : {};
+  return { seconds: Number.isInteger(st.seconds) && st.seconds >= 0 && st.seconds <= BLACKLIST_MAX_SECONDS ? st.seconds : BLACKLIST_DEFAULTS.seconds };
+}
+
+/**
  * Relance automatique des recherches sans résultat (page Téléchargements > Échecs) :
  * { enabled, intervalMinutes (délai entre deux essais), maxAttempts (nombre total d'essais, le premier compris) }.
  */
@@ -576,7 +601,7 @@ function parseAuthChange(change) {
 /**
  * Applique un ensemble de changements. Une valeur `null` retire le réglage de l'interface (retour au docker-compose).
  * Tout est validé AVANT d'écrire : une saisie invalide ne modifie rien.
- * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, queueLimit?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
+ * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, queueLimit?, albums?, blacklist?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
  * @returns {string[]} noms des réglages modifiés
  */
 function update(patch) {
@@ -650,6 +675,24 @@ function update(patch) {
       };
     }
     changed.push('relance des échecs');
+  }
+
+  if (patch.albums !== undefined) {
+    if (patch.albums === null) delete next.albums;
+    else {
+      if (!patch.albums || typeof patch.albums !== 'object' || !ALBUM_INCOMPLETE_MODES.includes(patch.albums.incomplete)) throw new SettingsError('Demande invalide.');
+      next.albums = { maxSources: parseWholeNumber(patch.albums.maxSources, 'Sources par album', 1, 5), incomplete: patch.albums.incomplete };
+    }
+    changed.push('albums');
+  }
+
+  if (patch.blacklist !== undefined) {
+    if (patch.blacklist === null) delete next.blacklist;
+    else {
+      if (!patch.blacklist || typeof patch.blacklist !== 'object') throw new SettingsError('Demande invalide.');
+      next.blacklist = { seconds: parseWholeNumber(patch.blacklist.seconds, 'Durée de la liste noire', 0, BLACKLIST_MAX_SECONDS) };
+    }
+    changed.push('liste noire');
   }
 
   if (patch.queueLimit !== undefined) {
@@ -893,6 +936,17 @@ function describe() {
       defaults: { ...RETRY_DEFAULTS },
       source: data.retry !== undefined ? 'interface' : 'défaut'
     },
+    albums: {
+      ...getAlbumSettings(),
+      defaults: { ...ALBUM_DEFAULTS },
+      source: data.albums !== undefined ? 'interface' : 'défaut'
+    },
+    blacklist: {
+      ...getBlacklistSettings(),
+      defaults: { ...BLACKLIST_DEFAULTS },
+      limits: { maxSeconds: BLACKLIST_MAX_SECONDS },
+      source: data.blacklist !== undefined ? 'interface' : 'défaut'
+    },
     queueLimit: {
       ...getQueueLimitSettings(),
       defaults: { ...QUEUE_LIMIT_DEFAULTS },
@@ -1028,6 +1082,8 @@ module.exports = {
   getRetrySettings,
   getYoutubeSettings,
   getQueueLimitSettings,
+  getAlbumSettings,
+  getBlacklistSettings,
   getSoulseekSettings,
   getBatchSettings,
   getDigestSettings,

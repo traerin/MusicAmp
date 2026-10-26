@@ -1,9 +1,149 @@
 # Changelog
 
-## Version 1.9 — 16 octobre 2026
+## Version 1.9.3 — 20 octobre 2026
+
+### Logs : date sur chaque ligne, bouton « Recherche » retiré
+- Chaque ligne des logs porte maintenant la date et l'heure (« [26/10/2026 14:32:05] » au lieu de « [14:32:05] »), dans la page Logs, les fichiers exportés et `docker logs`.
+- Page Logs : le bouton « 🏠 Recherche » est retiré (l'accueil reste accessible par le menu).
+- Fichiers : `src/logger.js`, `public/views/log.html`.
+
+### Albums : réunis à partir de plusieurs sources, pistes manquantes reprises une par une
+Concerne les albums dont on connaît la liste officielle des pistes (Deezer, MusicBrainz) ; un album cherché en texte libre garde le fonctionnement d'avant (tout ou rien).
+- **Album réuni à partir de plusieurs sources** : si personne n'a l'album en entier, il est réuni à partir des sources qui en ont chacune une partie.
+  - Les sources sont prises parmi les 5 meilleures pour cet album, au plus N (réglage, 3 par défaut ; 1 = jamais, comme avant).
+  - Toutes au même format : même qualité, et en sans perte le même format, par exemple tout en FLAC.
+  - Une piste prise dans un dossier incomplet doit avoir le bon titre, pas seulement le bon numéro.
+- **Une piste qui échoue est la seule retéléchargée.**
+  - Avant, tout le dossier était supprimé et l'album entier retéléchargé ailleurs.
+  - Maintenant, les pistes déjà reçues sont gardées, les autres continuent, et seule la piste en échec est redemandée : d'abord chez une autre des 5 meilleures sources (sans nouvelle recherche), sinon par une recherche de cette seule piste (« Artiste Titre »).
+  - La source fautive passe en liste noire.
+  - Pendant ce temps, la piste apparaît dans les téléchargements avec « (essai avec une autre source…) ».
+- **Tags d'album alignés** : dès qu'un album mélange plusieurs sources (ou reprend des pistes d'un essai précédent), ses fichiers sont réunis dans `downloads/_import/<id>/` avec l'album, l'artiste de l'album, l'année et le numéro de piste de la liste officielle (disque et marque « compilation » effacés), puis rangés par Beets en une fois. Un album venu d'une seule source sans incident est rangé exactement comme avant.
+- **Piste introuvable** (réglage) :
+  - **Attendre l'album complet** (défaut) : l'album va dans « Échecs » avec la liste des pistes manquantes. Les pistes déjà reçues restent dans le dossier de téléchargement (liste gardée dans `data/partial-albums.json`). La relance ne cherche que ce qui manque, puis range l'album en une fois.
+  - **Ranger tout de suite** : l'album est rangé sans la piste. Elle va seule dans « Échecs » et, une fois trouvée, rejoint directement le dossier de l'album (« 04 - Titre.flac », tags de l'album).
+- **Historique** : un album réuni affiche toutes ses sources avec leur nombre de pistes (« réuni à partir de 2 sources : alice (11 pistes), bob (1) »), y compris celles d'un essai précédent ; la source principale est celle qui a fourni le plus de pistes. Fichiers : `src/downloadHistory.js`, `public/views/downloads.html`.
+- **Durée de la liste noire réglable** : 30 minutes par défaut, en minutes, heures ou jours, jusqu'à 30 jours. 0 = pas de liste noire.
+- Réglages › Téléchargements › « Albums et sources en échec ».
+- Fichiers : `src/downloader.js`, `src/postProcess.js`, `src/trackTags.js`, `src/failedStore.js`, `src/settingsStore.js`, `src/settingsRoutes.js`, `public/views/settings.html`.
+
+### Import par lot : exporter les lignes non lancées (.json)
+- Nouveau bouton « Exporter les lignes non lancées (.json) » dans la file d'import. Il télécharge un fichier `import-non-lance_AAAA-MM-JJ_HHhMM.json` avec les lignes en attente, en cours de recherche, en erreur, et annulées avant d'avoir été lancées.
+- Pas exportées : les lignes « Sans source », déjà dans « Échecs » qui les réessaie ; les lignes lancées ou ajoutées ; les téléchargements annulés après leur lancement.
+- Le fichier se recharge tel quel dans la page « Import par lot ». Type et qualité de chaque ligne sont gardés. Un résultat choisi dans les propositions est repris et présélectionné, sans nouvelle recherche.
+- Usage : arrêter un lot (Pause ou « Annuler les lignes en attente »), exporter, puis recharger le fichier plus tard. Seul ce qui n'a pas encore été lancé repart, sans doublons et sans retoucher la liste à la main.
+- Fichiers : `src/batchImport.js`, `src/routes.js`, `public/views/batch.html`.
+
+### Réglages par profil de bibliothèque (Réglages › Bibliothèque › Réglages du profil)
+- Les réglages qui décident de la façon dont la musique arrive dans une bibliothèque se règlent maintenant **par profil**, y compris pour le profil « Par défaut (.env) » :
+  - **Qualité proposée par défaut** (sans perte, MP3 320, MP3 < 320) : présélectionnée dans l'import par lot, et utilisée par les applications externes (API, ex. fadarr) quand elles ne précisent pas la qualité (`/api/ext/v1/info` renvoie aussi `defaultQuality`).
+  - **Formats sans perte acceptés** (FLAC, ALAC en .m4a, WAV, AIFF) : quand le sans perte est demandé, seuls ces formats sont téléchargés, morceaux comme albums. Utile pour une platine ou une application qui lit mal le FLAC. Si le morceau n'existe que dans un format refusé, le message de l'échec le dit.
+  - **Tags des morceaux téléchargés** : compléter / ranger dans l'album demandé / ne rien modifier (voir plus bas).
+- Une demande garde le profil actif au moment où elle est faite : ses réglages la suivent jusqu'au rangement, relances comprises, même si le profil actif change entre-temps.
+- Restent communs à tous les profils : choix des sources Soulseek (notes, file d'attente, patience), veille de slskd, recherches en parallèle, relances et résumé des échecs, sécurité, clés d'accès, mail, Telegram, cache, sources de recherche.
+- Ce qui dépend du profil est signalé : une pastille « Propre au profil « … » » sur chaque section concernée (Réglages du profil, nom et couleur de l'application), et une phrase en haut de la page Réglages qui l'explique. Tout le reste vaut pour tous les profils.
+- Avec un seul profil, « Réglages du profil » n'affiche pas de liste déroulante : seulement la pastille avec le nom du profil.
+- Correctif : le rappel « Ces réglages s'appliquent au profil actif » de l'onglet Apparence (affiché quand il y a plusieurs profils) ne s'affichait plus.
+- Valeurs par défaut identiques au comportement d'avant : tous les formats sans perte, qualité sans perte, tags complétés.
+- Fichiers : `src/libraryProfiles.js`, `src/downloader.js`, `src/trackTags.js`, `src/routes.js`, `src/batchImport.js`, `src/extApi.js`, `src/settingsStore.js`, `src/settingsRoutes.js`, `public/views/settings.html`, `public/views/batch.html`.
+
+### Page Logs : boutons « Copier » et « Exporter (.log) »
+- **Copier** met dans le presse-papiers toutes les lignes affichées : l'historique du serveur, jusqu'à 1000 lignes, puis les nouvelles. Ça marche aussi sans HTTPS (accès par `http://IP:port`).
+- **Exporter** télécharge ces lignes dans un fichier `music-app-logs_AAAA-MM-JJ_HHhMM.log`.
+- Téléphone : le titre sur sa ligne, les 4 boutons dessous (2 par ligne).
+- Fichier : `public/views/log.html` (seul : rien à redémarrer, Ctrl+F5).
+
+### File d'attente des sources (Réglages › Peers)
+- Nouveau réglage « File d'attente des sources », avec trois choix. Dans tous les cas, les sources les moins chargées restent préférées.
+  - **Automatique** (défaut) : comme avant. Les sources avec plus de 50 fichiers en attente sont évitées, mais acceptées jusqu'à 500 si personne d'autre n'a le morceau.
+  - **Accepter toutes les sources** : pareil, mais sans plafond. Une source avec 5000 fichiers en attente est acceptée si c'est la seule.
+  - **Refuser les sources trop chargées** : une source au-delà de la taille maximale réglée (0 à 100000, défaut 50 ; 0 = seulement les sources sans file d'attente) n'est jamais utilisée. Si personne d'autre n'a le morceau, la demande va dans « Échecs » ; son message indique que le morceau n'existe que chez des sources trop chargées.
+- **Patience dans la file d'une source**, en secondes, minutes ou heures (de 10 secondes à 30 jours, défaut 90 secondes, comme avant ; **0 = illimitée** : on attend aussi longtemps qu'il faut, le téléchargement n'échoue que si la source refuse le fichier ou si slskd abandonne le transfert ; un avertissement le rappelle). Quand la source met le téléchargement en file d'attente (« Queued » dans slskd), on patiente jusqu'à ce délai, puis on passe à la source suivante ou dans « Échecs ». Une fois le téléchargement démarré, il échoue s'il reste 90 secondes sans progresser. Le délai repart de zéro dès qu'un autre fichier du même album avance chez la même source : un album téléchargé piste par piste n'est pas abandonné. Les logs indiquent la place dans la file.
+- Une alerte s'affiche si « Accepter toutes les sources » est choisi avec une patience de 90 secondes ou moins.
+- Fichiers : `src/downloader.js`, `src/settingsStore.js`, `src/settingsRoutes.js`, `public/views/settings.html`.
+
+### Tags des morceaux préparés avant Beets (réglage par profil)
+- Beets range d'après les tags du fichier tels que la source Soulseek les a écrits. Un fichier sans tags était mal rangé (« __ », « 00 -.flac »), et un morceau venu d'une compilation partait dans la compilation (ex. « Harry Potter – The John Williams Soundtrack Collection (2018) » au lieu de l'album demandé).
+- Nouveau réglage « Tags des morceaux téléchargés » (Réglages › Bibliothèque › Réglages du profil), pour les morceaux demandés un par un :
+  - **Compléter les tags manquants** (défaut) : titre, artiste, album, artiste de l'album et année vides sont remplis avec ceux de la demande ; rien d'existant n'est modifié.
+  - **Ranger dans l'album demandé** : album, artiste de l'album, année, numéros de piste et de disque remplacés par ceux de la demande, et marque « compilation » retirée. Les morceaux d'un même album demandés un par un arrivent dans le même dossier.
+  - **Ne rien modifier** : comportement d'avant.
+- Pour un morceau Deezer, les détails officiels (piste, disque, artiste de l'album, date) sont lus sur l'API publique de Deezer, avec une seule lecture par album.
+- Fichier sans aucun tag et recherche en texte libre : l'ancienne fonction `enrichAndTagFile` (nom du fichier + MusicBrainz) sert de dernier recours.
+- Albums complets : rien ne change.
+- Fichiers : `src/trackTags.js` (nouveau), `src/postProcess.js`, `src/libraryProfiles.js`, `public/views/settings.html`, `src/metadataEnricher.js` et `src/tagger.js` (commentaires).
+
+### Correctif : morceaux d'un même album « Non rangé » ou perdus (téléchargés un par un)
+- Cause : plusieurs morceaux d'un même album, demandés séparément (import par lot, par exemple), arrivent dans le même dossier de téléchargement. Beets était lancé sur tout ce dossier, puis le dossier était supprimé. Le premier import emportait les morceaux déjà arrivés : ils étaient rangés avec lui, mais leur propre import ne les trouvait plus, d'où « Non rangé ». Il supprimait aussi ceux arrivés pendant l'import, qui étaient perdus.
+- Désormais, un morceau seul est d'abord sorti de son dossier et placé seul dans `downloads/_import/<id>/`. Beets ne range que lui, et seul ce dossier est nettoyé. L'ancien dossier de téléchargement n'est supprimé que lorsqu'il n'y reste plus de musique.
+- Si Beets échoue, le morceau reste dans `downloads/_import/<id>/`.
+- Albums (téléchargés en entier) : rien ne change.
+- Fichier : `src/postProcess.js`.
+
+### Import par lot : bouton Pause / Reprendre
+- Bouton « Pause » dans la file d'import : plus aucune nouvelle ligne n'est cherchée. Les recherches déjà en cours se terminent et les téléchargements lancés continuent. Un bandeau l'indique, et « En pause » apparaît dans le résumé de la file.
+- « Reprendre » repart où la file en était, avec le réglage « Recherches en parallèle ».
+- La pause est gardée après un redémarrage de l'application. Les lignes ajoutées pendant la pause attendent « Reprendre ».
+- Les relances des échecs (page Téléchargements) ne sont pas concernées.
+- Fichiers : `src/batchImport.js`, `src/settingsStore.js`, `src/routes.js`, `public/views/batch.html`.
+
+### Navigateur qui rame pendant un gros lot (toasts)
+- Cause : le serveur envoie l'état de tous les téléchargements toutes les 1,5 s (y compris ceux terminés depuis moins d'une heure, des centaines pendant un lot). Pour chacun, la gestion des toasts relisait et réécrivait la mémoire du navigateur (localStorage), et chaque écriture réveillait tous les autres onglets du site, qui recalculaient leurs toasts : plusieurs onglets ouverts = travail démultiplié, ventilateur qui tourne.
+- Désormais : l'état des toasts est gardé en mémoire et écrit au plus une fois toutes les 400 ms, seulement s'il a changé ; les téléchargements déjà terminés et sans toast sont ignorés tout de suite ; un onglet ne se resynchronise sur les autres qu'une fois par seconde au plus. Mesuré sur 1000 téléchargements et 2 onglets : 1 écriture par onglet au lieu de 105, sur 21 mises à jour.
+- Page Téléchargements : historique et échecs rechargés au plus une fois toutes les 2 s (avant : à chaque morceau terminé ou échec modifié).
+- Fichiers : `public/js/download-toast.js` (seul : rien à redémarrer, Ctrl+F5), `public/views/downloads.html`.
 
 ### Import par lot : filtre de la file
 - Menu en haut à droite de « File d'import » : Tout, En attente, En cours, Lancé, Ajouté, Sans source, Erreur, Annulée, avec le nombre de lignes de chaque état. Le choix est gardé pendant que la file se met à jour. Fichier : `public/views/batch.html`.
+
+### Correctif : toasts terminés ou en échec qui ne se fermaient plus (gros lots)
+- Cause 1 : en revenant sur l'onglet, ou quand un autre onglet / appareil mettait à jour l'état, les toasts mémorisés étaient recréés — y compris ceux déjà terminés, avec leur coche et « 1 / 1 téléchargé(s) », mais sans minuteur de fermeture : ils ne partaient plus.
+- Cause 2 : un toast est connu sous deux noms (« artiste + titre » côté serveur, « titre » côté client) ; à la fermeture, un seul état mémorisé était effacé, l'autre (ex. « 0 % ») le faisait réapparaître pendant 5 min.
+- Désormais : un toast terminé n'est jamais restauré et se ferme toujours tout seul ; fermer un toast l'oublie sous tous ses noms ; filet de sécurité qui retire un toast terminé ou en échec resté affiché plus de 15 s.
+- Fichier : `public/js/download-toast.js` (seul : rien à redémarrer, Ctrl+F5).
+
+### Source suivante tout de suite quand un téléchargement échoue
+- Avant : seule la meilleure source était gardée ; si son transfert échouait (refus, 90 s sans progression, source partie…), la demande partait directement dans « Échecs » (prochain essai après le délai réglé, 6 h par défaut), même si la recherche avait trouvé le morceau chez beaucoup d'autres. Un refus dès le lancement finissait même en « Erreur ».
+- Désormais, les 5 meilleures sources suivantes (une par personne) sont gardées au moment du choix. Si le lancement est refusé ou si le transfert échoue, le téléchargement repart aussitôt chez la suivante, sans nouvelle recherche (la source fautive passe 30 min en liste noire, comme avant). « Échecs » seulement quand toutes ont échoué, compté comme un seul essai, avec « N sources essayées » dans le message. Morceaux et albums.
+- Toast : il reste ouvert et affiche « Source indisponible : essai avec une autre source (N de secours restantes) », puis reprend la progression du nouveau transfert ; il ne passe en échec qu'à la fin. Import par lot / API : la ligne reste « Lancé » pendant la bascule et passe à « Ajouté » si une source de secours réussit.
+- Fichiers : `src/downloader.js`, `public/js/download-toast.js`.
+
+### Import par lot : 5 recherches en parallèle au maximum
+- Menu « Recherches en parallèle » limité à 1–5 (3 par défaut), avec une phrase qui explique pourquoi : slskd fait patienter les recherches en trop, donc au-delà rien n'est plus rapide et le réseau Soulseek est plus sollicité. Une ancienne valeur plus haute (6 à 10) est ramenée à 5 ; les relances des échecs suivent le même réglage.
+- Fichiers : `public/views/batch.html`, `src/settingsStore.js`, `src/downloader.js`, `src/routes.js`, `src/batchImport.js` (commentaire).
+
+### Correctif : « aucune source » à tort quand beaucoup de recherches partent en même temps
+- slskd ne fait tourner que quelques recherches à la fois ; les autres attendent leur tour, sans résultat. L'outil comptait ses ~75 s d'attente dès la création de la recherche : une recherche encore en file dans slskd finissait en « aucune source » sans avoir tourné (import par lot avec beaucoup de lignes en parallèle, relances groupées…).
+- Désormais, le temps passé en file d'attente dans slskd ne compte pas (jusqu'à 30 min, message « Recherche en file d'attente dans slskd » dans les logs) ; et une recherche terminée dans slskd arrête l'attente tout de suite (plus de 75 s perdues quand slskd a déjà tout renvoyé).
+- Fichier : `src/downloader.js`.
+
+### Import par lot : plus de limite de lignes
+- Plus de plafond de 1000 lignes par import ni de 3000 dans la file : un fichier de plusieurs milliers de lignes se charge d'un coup.
+- Aperçu : 200 lignes affichées, les suivantes s'ajoutent en faisant défiler (ou bouton « Afficher 200 lignes de plus ») ; en mode « choisir le contenu », seules les lignes affichées sont cherchées dans le catalogue.
+- Envoi par paquets de 200 avec l'avancement sur le bouton (« Envoi… 1400 / 2500 »).
+- File d'import : le serveur ne renvoie que les lignes affichées (300, puis la suite au défilement) et applique lui-même le filtre par état ; une grande file (plus de 1000 lignes) est enregistrée au plus une fois par seconde.
+- Fichier jusqu'à 50 Mo (au lieu de 5).
+- Fichiers : `src/batchImport.js`, `src/routes.js`, `public/views/batch.html`.
+
+## Version 1.9 — 16 octobre 2026
+
+### Script : compléter les playlists Deezer importées dans Plex
+- `scripts/deezer-playlists.js` (à lancer à la main, rien ne change dans le site) : compare chaque playlist Deezer (toutes celles d'un profil, ou des liens) à la playlist Plex du même nom ; liste ce qui est déjà dedans, ce qui est dans la bibliothèque sans être dans la playlist, et ce qui manque. Écrit les manquants dans `data/deezer-playlists-manquants.json` pour la page « Import par lot ». Avec `--add`, ajoute aux playlists Plex tout ce qui est dans la bibliothèque (playlist créée si absente, jamais de doublon). Lecture seule sans `--add`.
+
+### API externe : chercher et télécharger depuis une autre application (ex. fadarr)
+- Nouvelle API `/api/ext/v1` protégée par une **clé d'API** (en-tête `Authorization: Bearer …`) : `GET /info`, `GET /search?q=` (catalogues : Deezer, MusicBrainz, Beatport…), `POST /requests` (artiste, titre, qualité FLAC / 320 / MP3), `GET /requests` et `/requests/:id` (suivi : en file, recherche, téléchargement, ajouté, sans source pour l'instant, échec). Chaque demande passe par la chaîne habituelle : recherche Soulseek avec repli, choix de la source, Beets, liste « Échecs » et relances automatiques si rien n'est trouvé.
+- Une clé ne donne accès qu'à ces routes (ni réglages, ni suppression, ni historique) ; elle contourne la connexion du site et l'anti-CSRF uniquement pour elles (appel de serveur à serveur). La clé n'est jamais gardée en clair (empreinte SHA-256) et n'est affichée qu'une fois.
+- Réglages › Sécurité › « Accès pour d'autres applications » : créer une clé (nom + profil de bibliothèque où ranger les morceaux), changer son profil, la supprimer (en deux clics). Date de dernière utilisation affichée.
+- Demandes gardées 30 jours dans `data/ext-requests.json` ; une demande sans source suit son entrée « Échecs » même si on y change la qualité ou le texte.
+- Fichiers : `src/extApi.js` (nouveau), `src/index.js`, `src/settingsStore.js`, `src/settingsRoutes.js`, `src/downloader.js` (export de `startSlskdSearch`), `public/views/settings.html`.
+
+### Résumé des échecs par Telegram
+- Réglages › Téléchargements › « Résumé des échecs » (anciennement « … par mail ») : deux blocs, « Par mail » et « Par Telegram », cochables séparément ; fréquence et « ne rien envoyer s'il n'y a aucun échec » communs.
+- Destinataires Telegram : cases à cocher parmi les comptes autorisés du bot (Réglages › Sécurité › Telegram), avec leur nom / @pseudo / groupe. Tous sont cochés à la première activation. Un compte retiré ensuite des autorisés ne reçoit plus rien.
+- Message Telegram, plus court que le mail : trois blocs (Téléchargés, En attente de relance, Abandonnés) et une ligne par demande, « Artiste – Titre · qualité » (qualité obtenue pour les téléchargés, demandée pour les autres). 30 lignes au plus par bloc, découpé en plusieurs messages si besoin. Telegram interdit à un bot d'écrire le premier : chaque destinataire doit avoir déjà écrit au bot (message d'erreur explicite sinon).
+- Plusieurs profils de bibliothèque : le résumé (mail et Telegram) est regroupé par profil, avec le nom du profil en titre puis les blocs habituels. Avec un seul profil, rien ne change. Les « Téléchargés » gardent désormais leur profil (ceux enregistrés avant cette version sont classés dans le profil actif) ; une demande sans profil choisi va dans le profil actif.
+- Si un moyen échoue (SMTP non configuré, destinataire injoignable…), l'autre part quand même ; le bouton d'essai indique ce qui est parti et ce qui a échoué.
+- Fichiers : `src/failureDigest.js`, `src/failedStore.js`, `src/settingsStore.js`, `src/telegramBot.js`, `src/settingsRoutes.js`, `public/views/settings.html`.
 
 ### Échecs : relances en parallèle, heure de prochain essai corrigée
 - « Prochain essai : 17/10 17:20 (dans un instant) » affiché deux jours plus tard : en ajoutant des essais à une demande abandonnée, l'heure du prochain essai était calculée à partir du dernier essai (ancien). Une demande en attente dans une relance affiche maintenant « Dans la file de la relance en cours : n° X », et une heure déjà passée s'affiche « dès que possible ».

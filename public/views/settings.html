@@ -280,7 +280,7 @@
         <span id="queue-limit-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
       <p class="text-sm text-slate-400 mb-4">Chez une source qui a une file d'attente, le téléchargement ne démarre qu'après les fichiers des autres : parfois des heures plus tard. Dans tous les cas, les sources les moins chargées restent préférées ; ce réglage dit jusqu'où on accepte d'attendre quand il n'y a rien de mieux. S'applique au prochain téléchargement.</p>
-      <div class="grid gap-3">
+      <div class="grid grid-cols-1 gap-3">
         <label class="flex items-start gap-3 cursor-pointer select-none">
           <input type="radio" name="s-queue-mode" value="auto" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
           <span class="text-sm text-slate-200">Automatique (par défaut)<span class="block text-xs text-slate-500 mt-0.5">Les sources avec plus de 50 fichiers en attente sont évitées, mais acceptées jusqu'à 500 si personne d'autre n'a le morceau.</span></span>
@@ -318,6 +318,61 @@
         <button type="button" id="queue-limit-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
         <button type="button" id="queue-limit-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
         <span id="queue-limit-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-compact-disc text-emerald-400 text-sm"></i>Albums et sources en échec</h2>
+        <span id="albums-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Pour un album dont on connaît la liste officielle des pistes : si personne ne l'a en entier, il peut être réuni à partir de plusieurs sources (parmi les 5 meilleures, même qualité, tags d'album alignés sur la liste officielle). Si une piste échoue en cours de route, seule cette piste est retéléchargée ailleurs : d'abord chez une autre des 5 meilleures sources, sinon par une recherche de cette seule piste. S'applique au prochain téléchargement.</p>
+
+      <div class="grid grid-cols-1 gap-5">
+        <div>
+          <label for="s-albums-sources" class="block text-xs font-semibold text-slate-400 mb-1">Nombre maximum de sources par album</label>
+          <select id="s-albums-sources" class="w-full max-w-xs bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition">
+            <option value="1">1 (pas d'assemblage, comme avant)</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+          </select>
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 3. Plus il y a de sources, plus le risque de mélanger des éditions différentes (remaster, deluxe) augmente.</p>
+        </div>
+
+        <div>
+          <p class="text-xs font-semibold text-slate-400 mb-2">Si une piste reste introuvable</p>
+          <div class="grid grid-cols-1 gap-3">
+          <label class="flex items-start gap-3 cursor-pointer select-none">
+            <input type="radio" name="s-albums-incomplete" value="wait" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <span class="text-sm text-slate-200">Attendre l'album complet (par défaut)<span class="block text-xs text-slate-500 mt-0.5">L'album va dans « Échecs », avec la ou les pistes manquantes. Les pistes déjà reçues sont gardées : la relance ne cherchera que ce qui manque, et l'album sera rangé en une fois.</span></span>
+          </label>
+          <label class="flex items-start gap-3 cursor-pointer select-none">
+            <input type="radio" name="s-albums-incomplete" value="import" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <span class="text-sm text-slate-200">Ranger tout de suite ce qui est arrivé<span class="block text-xs text-slate-500 mt-0.5">L'album est rangé sans la piste manquante ; elle va seule dans « Échecs » et rejoindra le dossier de l'album quand elle sera trouvée.</span></span>
+          </label>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-slate-700/60">
+          <label for="s-blacklist" class="block text-xs font-semibold text-slate-400 mb-1">Durée de la liste noire</label>
+          <div class="flex gap-2 max-w-xs">
+            <input type="number" id="s-blacklist" min="0" step="any" inputmode="decimal" class="min-w-0 flex-1 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition">
+            <select id="s-blacklist-unit" aria-label="Unité" class="shrink-0 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition px-3">
+              <option value="60">minutes</option>
+              <option value="3600">heures</option>
+              <option value="86400">jours</option>
+            </select>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 30 minutes. Une source qui fait échouer un téléchargement (refus, coupure, mauvais dossier…) n'est plus utilisée pendant ce temps. 0 = pas de liste noire. Jusqu'à 30 jours.</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 mt-4">
+        <button type="button" id="albums-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+        <button type="button" id="albums-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
+        <span id="albums-msg" class="text-sm"></span>
       </div>
     </section>
 
@@ -571,7 +626,7 @@
       <div class="mb-3" data-profile-pill-row id="po-pill-row"><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
       <p class="text-sm text-slate-400 mb-4">Ces réglages décident de la façon dont la musique arrive dans la bibliothèque de ce profil. Une demande garde le profil actif au moment où elle est faite : ses réglages la suivent jusqu'au rangement, même si tu changes de profil entre-temps. S'applique aux prochaines demandes.</p>
 
-      <div class="grid gap-5">
+      <div class="grid grid-cols-1 gap-5">
         <div>
           <label for="po-quality" class="block text-sm font-semibold text-slate-200 mb-1">Qualité proposée par défaut</label>
           <select id="po-quality" class="rounded-xl border border-slate-700/60 bg-slate-900/80 text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 w-full max-w-xs">
@@ -591,7 +646,7 @@
         <div>
           <p class="text-sm font-semibold text-slate-200 mb-1">Tags des morceaux téléchargés</p>
           <p class="text-xs text-slate-500 mb-2">Beets range chaque fichier d'après ses tags (artiste, album, titre…), tels que la source Soulseek les a écrits. Un fichier sans tags est mal rangé, et un morceau qui vient d'une compilation part dans la compilation. Concerne les morceaux demandés un par un (pas les albums complets).</p>
-          <div class="grid gap-3">
+          <div class="grid grid-cols-1 gap-3">
 <label class="flex items-start gap-3 cursor-pointer select-none">
             <input type="radio" name="po-tagging" value="missing" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
             <span class="text-sm text-slate-200">Compléter les tags manquants<span class="block text-xs text-slate-500 mt-0.5">Les tags vides (titre, artiste, album, artiste de l'album, année) sont remplis avec ceux de ta demande. Les tags déjà présents ne sont jamais modifiés. Fichier sans aucun tag et recherche en texte libre : titre et artiste devinés d'après le nom du fichier, puis cherchés sur MusicBrainz.</span></span>
@@ -1060,6 +1115,30 @@
       show($('peers-revert'), peers.source === 'interface', 'inline-block');
       renderPeersExample();
       renderQueueLimit();
+      renderAlbums();
+    }
+
+    /** 1800 -> « 30 minutes » ; 7200 -> « 2 heures » ; 0 -> « désactivée ». */
+    function humanDuration(sec) {
+      if (!sec) return 'désactivée';
+      if (sec % 86400 === 0) return `${sec / 86400} jour${sec > 86400 ? 's' : ''}`;
+      if (sec % 3600 === 0) return `${sec / 3600} heure${sec > 3600 ? 's' : ''}`;
+      if (sec % 60 === 0) return `${sec / 60} minute${sec > 60 ? 's' : ''}`;
+      return `${sec} secondes`;
+    }
+
+    function renderAlbums() {
+      const a = state.albums;
+      const bl = state.blacklist;
+      if (!a || !bl) return;
+      $('s-albums-sources').value = String(a.maxSources);
+      document.querySelectorAll('input[name="s-albums-incomplete"]').forEach((r) => { r.checked = r.value === a.incomplete; });
+      const sec = bl.seconds;
+      const unit = sec === 0 ? Number($('s-blacklist-unit').value || 60) : (sec % 86400 === 0 ? 86400 : (sec % 3600 === 0 ? 3600 : 60));
+      $('s-blacklist').value = Math.round((sec / unit) * 100) / 100;
+      $('s-blacklist-unit').value = String(unit);
+      setBadge('albums-badge', a.maxSources > 1 ? `jusqu'à ${a.maxSources} sources` : 'une seule source', a.maxSources > 1 ? 'ok' : 'off');
+      show($('albums-revert'), a.source === 'interface' || bl.source === 'interface', 'inline-block');
     }
 
     /** Patience saisie, en secondes (nombre × unité). */
@@ -1592,6 +1671,27 @@
     $('peers-save').addEventListener('click', () => save($('peers-save'), 'peers-msg', async () => {
       await postPeers({ peers: { queueBasePenalty: $('s-peer-base').value, queuePerPlacePenalty: $('s-peer-place').value, speedCapMBs: $('s-peer-speed').value } });
       return 'Enregistré. Appliqué au prochain téléchargement.';
+    }));
+    async function postAlbums(body) {
+      const data = await api('POST', '/api/settings/albums', body);
+      state = data.settings;
+      render();
+      return data.message;
+    }
+    $('albums-save').addEventListener('click', () => save($('albums-save'), 'albums-msg', async () => {
+      const incomplete = document.querySelector('input[name="s-albums-incomplete"]:checked')?.value || 'wait';
+      const raw = $('s-blacklist').value;
+      const value = Number(raw);
+      if (raw === '' || !Number.isFinite(value) || value < 0) throw new Error('Durée de la liste noire : saisis un nombre (0 = pas de liste noire).');
+      const seconds = Math.round(value * Number($('s-blacklist-unit').value || 60));
+      if (seconds > 30 * 86400) throw new Error('Durée de la liste noire : 30 jours au maximum.');
+      await postAlbums({ albums: { maxSources: Number($('s-albums-sources').value), incomplete }, blacklist: { seconds } });
+      const a = state.albums;
+      return `Enregistré. ${a.maxSources > 1 ? `Jusqu'à ${a.maxSources} sources par album` : 'Une seule source par album'} ; piste introuvable : ${a.incomplete === 'wait' ? 'attendre l\'album complet' : 'ranger tout de suite'} ; liste noire : ${humanDuration(state.blacklist.seconds)}.`;
+    }));
+    $('albums-revert').addEventListener('click', () => save($('albums-revert'), 'albums-msg', async () => {
+      await postAlbums({ albums: null, blacklist: null });
+      return 'Valeurs par défaut rétablies.';
     }));
     async function postQueueLimit(body) {
       const data = await api('POST', '/api/settings/queue-limit', body);

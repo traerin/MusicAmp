@@ -91,8 +91,17 @@ const keyOf = ({ mode, qualityMode, artist, title, album, query }) => {
 
 /** Informations utiles pour relancer (sans les listes de pistes, volumineuses : elles sont redemandées à Deezer au besoin). */
 function slimMeta(meta = {}) {
-  const { id, title, artist, album, year, cover } = meta;
-  return { id: id || null, title: title || '', artist: artist || '', album: album || '', year: year || null, cover: cover || null };
+  const { id, title, artist, album, year, cover, albumSlot } = meta;
+  const out = { id: id || null, title: title || '', artist: artist || '', album: album || '', year: year || null, cover: cover || null };
+  // Piste manquante d'un album déjà rangé : son album, sa place et le dossier où elle doit aller
+  if (albumSlot && typeof albumSlot === 'object') {
+    out.albumSlot = {
+      album: String(albumSlot.album || '').slice(0, 300), albumArtist: String(albumSlot.albumArtist || '').slice(0, 300),
+      year: Number(albumSlot.year) || null, track: Number(albumSlot.track) || null, trackCount: Number(albumSlot.trackCount) || null,
+      albumDir: String(albumSlot.albumDir || '').slice(0, 1000)
+    };
+  }
+  return out;
 }
 
 /**

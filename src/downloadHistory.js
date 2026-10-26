@@ -90,6 +90,10 @@ function add(entry) {
     trackCount: Number.isInteger(entry.trackCount) ? entry.trackCount : tracks.length,
     tracks,
     username: text(entry.username),
+    // Album réuni à partir de plusieurs sources : chacune avec son nombre de pistes ('' = pistes gardées d'un essai précédent)
+    ...(Array.isArray(entry.sources) && entry.sources.length > 1
+      ? { sources: entry.sources.map((s) => ({ username: text(s.username), tracks: Number.isInteger(s.tracks) ? s.tracks : 0 })).slice(0, 20) }
+      : {}),
     completedAt: entry.completedAt || new Date().toISOString(),
     destination: text(entry.destination) || null,
     libraryFiles: files,

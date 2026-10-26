@@ -8,6 +8,7 @@
  *   POST /api/settings/cache/clear    vide tout le cache des pochettes
  *   GET  /api/appearance              couleur d'accentuation et nom de l'application effectifs (profil actif sinon réglages ; léger : appelé à chaque chargement de page)
  *   POST /api/settings/appearance     change ou réinitialise la couleur d'accentuation et / ou le nom de l'application (du profil de bibliothèque actif)
+ *   POST /api/settings/albums         albums (sources par album, album incomplet) et durée de la liste noire des sources
  *   POST /api/settings/queue-limit    limite de file d'attente des sources (activée ou non, taille maximale)
  *   POST /api/settings/youtube        YouTube Music : inclure ou non les vidéos dans la recherche
  *   POST /api/settings/brave-key      clé de l'API Brave Search (trouver les morceaux Bandcamp)
@@ -72,6 +73,8 @@ async function describeAll() {
     retry: state.retry,
     youtube: state.youtube,
     queueLimit: state.queueLimit,
+    albums: state.albums,
+    blacklist: state.blacklist,
     soulseek: state.soulseek,
     digest: { ...state.digest, smtp: { ...require('./mailer').publicInfo(), source: state.smtp.source, hasPass: state.smtp.hasPass, stored: { host: state.smtp.host, port: state.smtp.port, secure: state.smtp.secure, user: state.smtp.user, from: state.smtp.from } } },
     searchSources: state.searchSources,
@@ -188,6 +191,17 @@ function registerSettingsRoutes(app) {
     const changed = settings.update({ retry: body.retry });
     log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
 
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  app.post('/api/settings/albums', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.albums === undefined && body.blacklist === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+    const patch = {};
+    if (body.albums !== undefined) patch.albums = body.albums;
+    if (body.blacklist !== undefined) patch.blacklist = body.blacklist;
+    const changed = settings.update(patch);
+    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
 

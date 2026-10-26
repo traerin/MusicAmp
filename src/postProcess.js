@@ -154,6 +154,41 @@ async function isolateTrack(target, filename) {
 }
 
 /**
+ * Où slskd a déposé un fichier terminé : downloads/<dossier distant>/<fichier>, sinon cherché dans tout le dossier de téléchargement.
+ * @param {string} rawFilename chemin distant (Soulseek, avec « \\ » ou « / »)
+ * @returns {Promise<string|null>}
+ */
+async function locateDownloaded(rawFilename) {
+  const parts = String(rawFilename || '').split(/[\\/]+/).filter(Boolean);
+  const name = parts[parts.length - 1];
+  const folder = parts[parts.length - 2];
+  if (!name) return null;
+  if (folder) {
+    const direct = path.join(config.DOWNLOADS_DIR, folder, name);
+    if (await fs.pathExists(direct)) return direct;
+  }
+  return findFileWithRetry(config.DOWNLOADS_DIR, name, 2, 1000);
+}
+
+/** « 07 - Titre.flac » : même nommage que les pistes rangées par Beets (format par défaut « $track - $title »). */
+async function placeInAlbumFolder(file, slot, title) {
+  try {
+    const safe = (s) => String(s || '').replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim();
+    const ext = path.extname(file);
+    const number = String(Number(slot.track) || 0).padStart(2, '0');
+    let dest = path.join(slot.albumDir, `${number} - ${safe(title) || path.basename(file, ext)}${ext}`);
+    let n = 2;
+    while (await fs.pathExists(dest)) dest = path.join(slot.albumDir, `${number} - ${safe(title)} (${n++})${ext}`);
+    await fs.move(file, dest);
+    log(`📦 Piste manquante rangée dans le dossier de son album : ${dest}`);
+    return dest;
+  } catch (err) {
+    log(`⚠️ Impossible de ranger la piste dans le dossier de l'album (${err.message}) : passage par Beets.`);
+    return null;
+  }
+}
+
+/**
  * Après l'import d'un morceau isolé : supprime son ancien dossier de téléchargement s'il ne contient plus de musique
  * (pochette, .nfo… restants). Un dossier où d'autres morceaux attendent encore leur import est laissé tel quel.
  */
@@ -367,6 +402,19 @@ async function processWithBeetsNow(tracked) {
       sourceDir = isolated.sourceDir;
       // Tags complétés (ou album de la demande imposé) avant Beets : voir trackTags.js et Réglages › Bibliothèque
       try { await require('./trackTags').prepareTrackTags(importTarget, tracked); } catch (err) { log(`⚠️ Tags : ${err.message}`); }
+
+      // Piste manquante d'un album déjà rangé (réglage « ranger tout de suite ») : elle rejoint directement le dossier de l'album
+      const slot = tracked.meta?.albumSlot;
+      if (slot && slot.albumDir && await fs.pathExists(slot.albumDir)) {
+        const placed = await placeInAlbumFolder(importTarget, slot, tracked.meta?.title);
+        if (placed) {
+          await fs.remove(path.dirname(importTarget)).catch(() => {});
+          if (sourceDir) await removeIfNoAudioLeft(sourceDir);
+          await triggerPlexScan(profile);
+          await notifyTelegram(tracked);
+          return { files: [placed], destination: placed, imported: true };
+        }
+      }
     }
 
     const stats = await fs.stat(importTarget);
@@ -443,4 +491,4 @@ function runBeetsExclusive(fn) {
   return run;
 }
 
-module.exports = { processWithBeets, triggerPlexScan, runBeetsExclusive };
+module.exports = { processWithBeets, triggerPlexScan, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, STAGING_DIR };

@@ -902,6 +902,20 @@
       return item.artist ? `${item.artist} - ${item.title}` : item.title;
     }
 
+    /** « · source x », ou pour un album réuni : « · réuni à partir de 3 sources : a (8 pistes), b (3), c (1) ». */
+    function sourcesHtml(item) {
+      const list = Array.isArray(item.sources) ? item.sources : [];
+      if (list.length > 1) {
+        const named = list.map((s, i) => {
+          const who = s.username ? `<code>${escapeHtml(s.username)}</code>` : 'essai précédent';
+          const n = Number(s.tracks) || 0;
+          return `${who} (${n}${i === 0 ? ` piste${n > 1 ? 's' : ''}` : ''})`;
+        });
+        return ` · réuni à partir de ${list.filter((s) => s.username).length} source${list.filter((s) => s.username).length > 1 ? 's' : ''} : ${named.join(', ')}`;
+      }
+      return item.username ? ` · source <code>${escapeHtml(item.username)}</code>` : '';
+    }
+
     function historyRowHtml(item) {
       const key = historyKey(item);
       const isOpen = openAccordions.has(key);
@@ -965,7 +979,7 @@
           </div>
           <div class="accordion-content ${isOpen ? 'open' : ''}" id="acc-${key}">
             <div class="history-detail">
-              <div>Téléchargé le <code>${escapeHtml(formatDateTime(item.completedAt) || '—')}</code>${item.username ? ` · source <code>${escapeHtml(item.username)}</code>` : ''}</div>
+              <div>Téléchargé le <code>${escapeHtml(formatDateTime(item.completedAt) || '—')}</code>${sourcesHtml(item)}</div>
               <div>Rangé dans : ${item.destination ? `<code>${escapeHtml(item.destination)}</code>` : '<em>inconnu</em>'}</div>
             </div>
             ${tracks}

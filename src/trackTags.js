@@ -99,6 +99,13 @@ function mode(tracked) {
  * @returns {Promise<{changed: string[]}>} tags modifiés (vide si rien)
  */
 async function prepareTrackTags(filePath, tracked) {
+  // Piste d'un album (manquante, rangée à part) : les tags de son album, toujours
+  const slot = tracked.meta?.albumSlot;
+  if (slot && slot.album) {
+    const ok = applyAlbumTags(filePath, { ...slot, title: tracked.meta?.title, artist: tracked.meta?.artist });
+    if (ok) log(`🏷️ Tags de l'album « ${slot.album} » écrits sur « ${path.basename(filePath)} » (piste ${slot.track}).`);
+    return { changed: ok ? ['album'] : [] };
+  }
   const m = mode(tracked);
   if (m === 'off') return { changed: [] };
   let taglib;
@@ -165,4 +172,36 @@ async function prepareTrackTags(filePath, tracked) {
   return { changed };
 }
 
-module.exports = { prepareTrackTags, _internals: { requestInfo, deezerDetails, FAKE_ALBUM } };
+/**
+ * Tags d'album imposés (album réuni depuis plusieurs sources, ou piste d'un album) : album, artiste de l'album, année, numéro de
+ * piste d'après la liste officielle ; disque et marque « compilation » effacés (sinon Beets range les pistes dans plusieurs dossiers).
+ * Le titre et l'artiste de la piste ne changent pas (sauf s'ils sont vides).
+ * @returns {boolean} true si le fichier a été écrit
+ */
+function applyAlbumTags(filePath, { album, albumArtist, year, track, trackCount, title, artist }) {
+  let taglib;
+  try { taglib = require('node-taglib-sharp'); } catch (e) { log(`⚠️ Tags : bibliothèque node-taglib-sharp absente (${e.message}).`); return false; }
+  let file = null;
+  try {
+    file = taglib.File.createFromPath(filePath);
+    const tag = file.tag;
+    if (album) tag.album = album;
+    if (albumArtist) tag.albumArtists = [albumArtist];
+    if (Number(year) > 0) tag.year = Number(year);
+    if (Number(track) > 0) { tag.track = Number(track); tag.trackCount = Number(trackCount) > 0 ? Number(trackCount) : 0; }
+    tag.disc = 0;
+    tag.discCount = 0;
+    if (tag.isCompilation) tag.isCompilation = false;
+    if (!text(tag.title) && title) tag.title = title;
+    if (!text((tag.performers || [])[0]) && artist) tag.performers = [artist];
+    file.save();
+    return true;
+  } catch (err) {
+    log(`⚠️ Tags d'album non écrits pour « ${path.basename(filePath)} » : ${err.message}`);
+    return false;
+  } finally {
+    if (file) { try { file.dispose(); } catch (e) { /* déjà libéré */ } }
+  }
+}
+
+module.exports = { prepareTrackTags, applyAlbumTags, _internals: { requestInfo, deezerDetails, FAKE_ALBUM } };

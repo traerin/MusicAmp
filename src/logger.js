@@ -19,9 +19,15 @@ function sendToClient(client, message) {
   client.write(`data: ${JSON.stringify({ message })}\n\n`);
 }
 
+/** Horodatage des lignes : date et heure (« 26/10/2026 14:32:05 »), pour s'y retrouver d'un jour à l'autre. */
+function stamp() {
+  const d = new Date();
+  return `${d.toLocaleDateString('fr-FR')} ${d.toLocaleTimeString('fr-FR')}`;
+}
+
 /** Journalise un message (console + historique + clients SSE connectés). */
 function log(message) {
-  const formatted = `[${new Date().toLocaleTimeString('fr-FR')}] ${message}`;
+  const formatted = `[${stamp()}] ${message}`;
 
   logHistory.push(formatted);
   if (logHistory.length > MAX_LOG_HISTORY) logHistory.shift();
@@ -64,7 +70,7 @@ function registerLogRoutes(app) {
 
     // Rejoue l'historique pour que la page affiche aussi ce qui s'est passé avant
     logHistory.forEach((line) => sendToClient(res, line));
-    sendToClient(res, `[${new Date().toLocaleTimeString('fr-FR')}] 🟢 Connecté au flux de logs en temps réel`);
+    sendToClient(res, `[${stamp()}] 🟢 Connecté au flux de logs en temps réel`);
 
     req.on('close', () => {
       logClients = logClients.filter((client) => client !== res);

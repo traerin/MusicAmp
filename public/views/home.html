@@ -25,7 +25,7 @@
       
       <!-- Toggle Mode de Recherche -->
       <div class="flex justify-center mb-2">
-        <div class="bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 inline-flex relative w-full max-w-sm">
+        <div class="seg bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 inline-flex relative w-full max-w-sm">
           <div id="toggle-slider" class="absolute top-1 bottom-1 left-1 bg-teal-600 rounded-lg transition-transform duration-300 w-[calc(50%-4px)]"></div>
           <button type="button" id="mode-text-btn" class="relative z-10 flex-1 py-2 rounded-lg text-sm font-semibold text-onacc transition-colors">
             <i class="fa-solid fa-keyboard mr-1"></i> Texte
@@ -690,7 +690,7 @@
       const hasList = !free;
 
       root.innerHTML = '';
-      root.className = 'relative flex flex-wrap items-center gap-1.5 min-h-[3rem] cursor-text bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2 focus-within:ring-2 focus-within:ring-teal-500 transition';
+      root.className = 'chips-field relative flex flex-wrap items-center gap-1.5 min-h-[3rem] cursor-text bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2 focus-within:ring-2 focus-within:ring-teal-500 transition';
 
       const input = document.createElement('input');
       input.type = 'text';
@@ -707,7 +707,7 @@
         panel = document.createElement('ul');
         panel.setAttribute('role', 'listbox');
         panel.dataset.comboPanel = ''; // ouvrir une liste en ferme une autre
-        panel.className = 'hidden absolute left-0 right-0 top-full mt-1 z-50 max-h-60 overflow-y-auto rounded-xl bg-slate-900 border border-slate-700/60 shadow-2xl p-2 text-sm font-normal';
+        panel.className = 'chips-panel hidden absolute left-0 right-0 top-full mt-1 z-50 max-h-60 overflow-y-auto rounded-xl bg-slate-900 border border-slate-700/60 shadow-2xl p-2 text-sm font-normal';
         root.appendChild(panel);
       }
 

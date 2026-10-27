@@ -12,7 +12,7 @@
  * avec sa propre base de données. Elle est régénérée si le dossier du profil change, et supprimée avec le profil.
  *
  * Un profil peut aussi avoir :
- *   - sa couleur d'accentuation et le nom de l'application (vide = ceux de Réglages > Apparence) : ils s'appliquent à toute
+ *   - sa couleur d'accentuation, le nom de l'application et le style de l'interface (vide = ceux de Réglages > Apparence) : ils s'appliquent à toute
  *     l'interface tant que ce profil est actif ;
  *   - ses formats de nommage Beets (paths : default / singleton / comp) : écrits dans sa configuration Beets générée
  *     (vide = ceux de beets-config.yaml). Le profil « Par défaut (.env) » utilise directement ton beets-config.yaml : jamais modifié ;
@@ -113,6 +113,7 @@ function envProfile() {
     beetsConfig: config.BEETS_CONFIG,
     accent: '',
     appName: '',
+    uiStyle: '',
     paths: {},
     options: readOptions(store.envOptions),
     builtin: true
@@ -120,7 +121,7 @@ function envProfile() {
 }
 
 function withBeets(p) {
-  return { ...p, accent: p.accent || '', appName: p.appName || '', paths: p.paths || {}, options: readOptions(p.options), beetsConfig: beetsConfigPath(p.id), builtin: false };
+  return { ...p, accent: p.accent || '', appName: p.appName || '', uiStyle: p.uiStyle || '', paths: p.paths || {}, options: readOptions(p.options), beetsConfig: beetsConfigPath(p.id), builtin: false };
 }
 
 /** Tous les profils (le profil .env en premier). */
@@ -165,17 +166,17 @@ function view() {
     pathDefaults: basePaths(),
     profiles: list().map((p) => ({
       id: p.id, name: p.name, sectionId: p.sectionId, sectionTitle: p.sectionTitle || '', musicDir: p.musicDir, builtin: p.builtin, active: p.id === active,
-      accent: p.accent || '', appName: p.appName || '', paths: p.paths || {}, options: p.options
+      accent: p.accent || '', appName: p.appName || '', uiStyle: p.uiStyle || '', paths: p.paths || {}, options: p.options
     })),
     optionChoices: { lossless: LOSSLESS_FORMATS.map((id) => ({ id, label: LOSSLESS_LABELS[id] })), tagging: [...TAGGING_MODES], defaultQuality: [...QUALITY_MODES] },
     optionDefaults: { ...OPTION_DEFAULTS, lossless: [...OPTION_DEFAULTS.lossless] }
   };
 }
 
-/** Couleur et nom propres au profil actif ('' = ceux de Réglages > Apparence) : servent à toute l'interface. */
+/** Couleur, nom et style propres au profil actif ('' = ceux de Réglages > Apparence) : servent à toute l'interface. */
 function appearanceOverride() {
   const p = current();
-  return { name: p.name, builtin: Boolean(p.builtin), accent: p.accent || '', appName: p.appName || '' };
+  return { name: p.name, builtin: Boolean(p.builtin), accent: p.accent || '', appName: p.appName || '', uiStyle: p.uiStyle || '' };
 }
 
 // ---------------------------------------------------------------------------
@@ -355,7 +356,7 @@ function create(input) {
   const data = clean(input, null);
   // Un nouveau profil démarre avec la couleur et le nom du profil par défaut (Réglages > Apparence) ; il les change ensuite une fois actif
   const general = require('./settingsStore');
-  const profile = { id: crypto.randomBytes(5).toString('hex'), ...data, accent: general.getAccent() || '', appName: general.getAppName() !== DEFAULT_APP_NAME ? general.getAppName() : '' };
+  const profile = { id: crypto.randomBytes(5).toString('hex'), ...data, accent: general.getAccent() || '', appName: general.getAppName() !== DEFAULT_APP_NAME ? general.getAppName() : '', uiStyle: general.getUiStyle() };
   writeBeetsConfig(profile); // d'abord : si la configuration Beets ne peut pas être créée, le profil n'existe pas
   store = { ...store, items: [...store.items, profile] };
   writeFile();
@@ -368,7 +369,7 @@ function update(id, input) {
   if (idx < 0) throw new ProfileError(id === ENV_ID ? 'Le profil par défaut vient du .env : crée un profil pour changer de bibliothèque.' : 'Profil introuvable.');
   const old = store.items[idx];
   // couleur et nom : réglés dans Apparence ; options : « Réglages du profil » (voir setOptions)
-  const profile = { id, ...clean(input, id), accent: old.accent || '', appName: old.appName || '', ...(old.options ? { options: old.options } : {}) };
+  const profile = { id, ...clean(input, id), accent: old.accent || '', appName: old.appName || '', ...(old.uiStyle ? { uiStyle: old.uiStyle } : {}), ...(old.options ? { options: old.options } : {}) };
   writeBeetsConfig(profile);
   const items = store.items.slice();
   items[idx] = profile;
@@ -379,8 +380,8 @@ function update(id, input) {
 }
 
 /**
- * Couleur et nom du PROFIL ACTIF (Réglages > Apparence quand un profil autre que « Par défaut » est actif).
- * `null` = rétablit l'orange d'origine / « Music App » pour ce profil ; `undefined` = inchangé.
+ * Couleur, nom et style de l'interface du PROFIL ACTIF (Réglages > Apparence quand un profil autre que « Par défaut » est actif).
+ * `null` = rétablit l'orange d'origine / « Music App » / le style par défaut pour ce profil ; `undefined` = inchangé.
  */
 function setLook(id, patch) {
   const idx = store.items.findIndex((p) => p.id === id);
@@ -400,6 +401,14 @@ function setLook(id, patch) {
       const name = cleanAppName(patch.appName);
       if (!name) throw new ProfileError(`Nom invalide : saisis entre 1 et ${APP_NAME_MAX} caractères.`);
       next.appName = name;
+    }
+  }
+  if (patch.uiStyle !== undefined) {
+    const { UI_STYLES, DEFAULT_UI_STYLE } = require('./settingsStore');
+    if (patch.uiStyle === null) next.uiStyle = DEFAULT_UI_STYLE;
+    else {
+      if (!UI_STYLES.some((s) => s.id === patch.uiStyle)) throw new ProfileError(`Style inconnu : choisis ${UI_STYLES.map((s) => s.label).join(' ou ')}.`);
+      next.uiStyle = patch.uiStyle;
     }
   }
   const items = store.items.slice();

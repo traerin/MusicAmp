@@ -2,6 +2,108 @@
 
 ## Version 1.9.6 — 26 octobre 2026
 
+### Lecteur sur téléphone : titre long coupé proprement, zone tactile rétablie
+- Un artiste ou un titre trop long est maintenant coupé à droite avec « … », au lieu d'être rogné des deux côtés (« ‹ More Time (Extended M »). Ça vaut pour les deux styles.
+- Style Apple sur téléphone : la barre de progression a retrouvé sa zone tactile de 28 px, que le style Apple avait réduite à 6 px, avec une pastille plus grosse au doigt. Le trait reste fin.
+- La croix est dans la gélule et ne touche jamais le texte, même avec un titre long.
+- Fichier : `public/css/apple.css`.
+
+### Onglets qui glissent ; croix du lecteur intégrée
+- **Onglets qui glissent** : en changeant d'onglet, le repère de l'onglet actif glisse jusqu'au nouveau (avec un léger rebond) au lieu de sauter. Concerne les sections des Réglages, Liste / Envoyer de l'Import par lot et Téléchargements / Échecs.
+  - Style Apple : la pastille claire glisse.
+  - Style Classique : le trait souligné (Réglages, Import) ou le fond gris (Téléchargements / Échecs) glisse.
+  - Les animations sont coupées si le système demande moins de mouvements.
+- **Accueil, Texte / URL** : le curseur glisse de nouveau en style Apple. Une règle d'animation du style Apple l'empêchait de bouger en douceur.
+- **Lecteur (style Apple)** : la croix est maintenant dans la gélule, à droite et centrée en hauteur, sur un petit rond discret, au lieu d'une pastille posée sur l'angle. Le titre garde sa place (curseur de volume un peu plus court).
+- Fichiers : `public/js/seg-slider.js` (nouveau), `public/index.html`, `public/css/apple.css`.
+
+### Style Apple : verre « liquide » sur tout le site
+- **Fond d'ambiance** : derrière le contenu, de grandes lueurs très floues (ta couleur d'accent, du bleu, du violet) restent fixes quand la page défile. En sombre comme en clair, c'est ce qu'on aperçoit à travers le verre.
+- **Cartes en verre** : cartes de résultats, carte de recherche, sections des Réglages et de l'Import, téléchargements, historique, échecs, onglets.
+  - Elles sont translucides, avec un liseré clair et une ombre douce.
+  - Elles n'ont pas de vrai flou : derrière elles, il n'y a que ce fond déjà flou, donc le rendu est le même sans ralentir les pages de résultats (une centaine de cartes).
+- **Menus de téléchargement** (cartes de résultats, lecteur sur téléphone) : vrai verre flouté, comme le lecteur et les notifications.
+- **Bouton « Veille » de l'accueil** : liseré clair pour mieux le détacher du fond.
+- Style Classique : rien ne change.
+- Fichier : `public/css/apple.css`.
+
+### Notifications : 5 au plus, les autres réunies dans une seule
+- Quand beaucoup de téléchargements tournent (relances d'échecs, import par lot), il n'y a plus une notification par téléchargement (il y en avait 50).
+  - **Tes téléchargements** : 5 notifications au plus.
+  - **Les autres** (relances d'échecs, automatiques ou à la main, lignes d'import par lot, et tes téléchargements au-delà de 5) sont réunis dans **une seule notification** : « 11 autres téléchargements · 3 en cours · 8 en file d'attente — voir la page Téléchargements ». Un clic ouvre la page Téléchargements.
+- La croix masque ce résumé, qui revient seulement si le nombre de téléchargements réunis augmente.
+- Le compteur du bouton des téléchargements (téléphone) compte tous les téléchargements, résumé compris.
+- Un téléchargement d'arrière-plan qui échoue n'ouvre plus de notification : il retourne dans « Échecs » et le résumé se met à jour.
+- Les notifications déjà ouvertes pour des relances ou un import par lot disparaissent au premier rafraîchissement.
+- Fichiers : `public/js/download-toast.js`, `src/downloader.js`.
+
+### Correctifs : mauvais morceau choisi, toutes les demandes chez la même source
+- **Mauvais morceau téléchargé** quand le titre contient « (Original Mix) », « (Extended Mix) », « (Radio Edit) »… Cette mention, présente des deux côtés, suffisait à faire passer un autre morceau pour le bon.
+  - Exemples vus dans les logs : « Rudolf C – 504 Open Space (Original Mix) » donnait « 04-rudolf_c-mind_user_(original_mix).flac », et « Thomas Schumacher – Integrate 2 (Original Mix) » donnait « 18-d-saw-nrgee_(original_mix).flac ».
+  - La mention de version générique est maintenant ignorée des deux côtés avant de comparer. Un remix nommé (« (Andy Bros Remix) ») reste exigé.
+- **Les chiffres au début d'un titre ne sont plus effacés** : « 9000 Tears » était cherché comme « Tears », « 21 gm » comme « gm ». Seul le numéro de piste des noms de fichiers est retiré.
+- **Demandes réparties entre les sources** : nos demandes pas encore reçues chez une source comptent maintenant comme des places dans sa file d'attente, et cette source n'a plus de « slot libre » pour nous.
+  - Avant, une source bien notée recevait toutes les demandes d'une série (relances, import par lot) et les mettait en file d'attente les unes derrière les autres. Dans les logs, plus de 30 morceaux étaient en attente chez « StatelessAfrikaner ».
+  - Maintenant, les autres sources sont préférées tant qu'elle a déjà des demandes en cours. Si elle est la seule à avoir le morceau, elle est quand même choisie.
+- Logs : le tableau des candidats n'est plus écrit deux fois par recherche.
+- Fichiers : `src/downloader.js`, `src/helpers.js`.
+
+### Style Apple : verre « liquide » sur les éléments flottants
+- Lecteur, notifications de téléchargement, bouton des téléchargements, menu et barre du bas sur téléphone, sélecteur de couleur : fond plus transparent, flou beaucoup plus fort et couleurs saturées. Ce qui passe dessous devient une lueur colorée, comme les barres flottantes d'Apple.
+- Liseré clair sur le bord (reflet du verre) et ombre douce.
+- Formes en gélule : lecteur et bouton des téléchargements entièrement arrondis, notifications très arrondies.
+- Navigateur sans flou d'arrière-plan (rare) : fond presque opaque, pour rester lisible.
+- Style Classique : rien ne change.
+- Fichier : `public/css/apple.css`.
+
+### Réglages › Apparence : « Style de l'interface » (Apple / Classique), par profil
+- Nouvelle liste déroulante **Style** : *Apple* (par défaut) ou *Classique*, le style d'origine (IBM Plex, angles nets, onglets soulignés, cases à cocher).
+- Le changement est immédiat et enregistré sur le serveur : même style sur tous les appareils. Il est **propre au profil de bibliothèque**, comme la couleur et le nom : chaque profil a le sien, et le style suit quand on change de profil. Un nouveau profil reprend le style du profil par défaut.
+- Plus besoin de toucher aux fichiers pour revenir à l'ancien style. En « Classique », l'app est identique à celle d'avant le style Apple (vérifié image par image), sauf le libellé « Lossless », qui n'est pas lié au style.
+- Prévu pour d'autres styles plus tard (une entrée dans `UI_STYLES` et ses règles CSS).
+- Fichiers : `public/css/apple.css`, `public/index.html`, `public/js/accent.js`, `public/views/settings.html`, `src/settingsStore.js`, `src/settingsRoutes.js`, `src/libraryProfiles.js`.
+
+### Telegram : « Lossless » ; « Recherches en cours » : demandes sans source retirées après 30 s
+- Bot Telegram : le bouton « 💎 DL > 320kbps (FLAC) » devient « 💎 DL Lossless », et les messages disent « en qualité Lossless ».
+- « Recherches en cours » : une demande sans source (passée dans « Échecs ») reste affichée 30 secondes avec la raison, au lieu de 3 minutes.
+- Lecteur sur ordinateur : le bouton « Lossless » étant plus large que « FLAC », le curseur de volume est un peu plus court pour que le titre garde toute sa place.
+- Lecteur : la barre de progression (6 px) et la barre de volume (8 px) gardent leur épaisseur d'avant ; seule la pastille devient blanche, façon Apple.
+- Fichiers : `src/telegramBot.js`, `src/activity.js`, `public/views/downloads.html`, `public/css/apple.css`.
+
+### « Lossless » au lieu de « FLAC » / « > 320k »
+- La qualité sans perte s'appelle maintenant **Lossless** partout où on la choisit :
+  - boutons de téléchargement de l'accueil (cartes, liste, menu du téléphone) et de la page artiste ;
+  - lecteur d'aperçu ;
+  - bouton « album entier » de la page album ;
+  - liste des échecs ;
+  - Import par lot ;
+  - Réglages › Bibliothèque › Qualité proposée par défaut ;
+  - pastilles de « Recherches en cours ».
+- Ne changent pas : les noms de formats réels (FLAC, ALAC, WAV, AIFF : formats acceptés du profil, format obtenu dans l'historique et dans la source choisie), les logs, les messages Telegram et le mail de résumé.
+- Fichiers : `public/js/common.js`, `public/js/preview-player.js`, `public/views/album.html` (ajoutés au pack), `public/views/downloads.html`, `public/views/batch.html`, `public/views/settings.html`, `src/downloader.js`.
+
+### Style « Apple » : flous, boutons, sélecteurs, curseurs et fondus
+- **Verre dépoli** (fond translucide qui floute ce qu'il y a derrière) : fenêtres de confirmation (le fond de la page est en plus assombri et flouté), notifications de téléchargement, bouton des téléchargements, lecteur d'aperçu, sélecteur de couleur des Réglages, barre collante des Réglages sur téléphone.
+- **Boutons** : trois styles comme chez Apple, plein (couleur d'accent, avec un léger relief), gris et teinté (fond coloré léger), tous sans bordure. Au clic, le bouton s'éclaircit au lieu de rétrécir. Pastilles d'état sans contour.
+- **Listes déroulantes** : petit chevron arrondi d'Apple au lieu de la flèche du navigateur.
+- **Curseurs** (teinte de la couleur d'accent, volume et progression du lecteur) : rail fin et arrondi, partie remplie de la couleur d'accent, pastille blanche avec ombre.
+- **Interrupteurs** aussi pour les options « oui / non » de l'Import par lot et de la recherche avancée. Les cases qui servent à sélectionner des éléments (Historique, Échecs) restent des cases. Correction : en thème clair, un interrupteur activé restait gris.
+- **Fondus** : changement de page en fondu ; fenêtres, menu du téléphone et sélecteur de couleur qui apparaissent en douceur ; notifications qui glissent vers le haut ; onglets segmentés et interrupteurs animés. Si le système demande moins d'animations, elles sont coupées.
+- Notifications : la couleur d'état devient un liseré intérieur qui suit l'arrondi. Cartes de la liste des échecs sans bordure.
+- Fichiers : `public/css/apple.css`, `public/index.html` (petit script pour la partie remplie des curseurs).
+
+### Style visuel « Apple »
+- **Couleurs** : gris d'Apple (fond noir et cartes #1C1C1E en sombre, fond #F2F2F7 et cartes blanches en clair) et couleurs d'état d'Apple (rouge, vert, bleu, orange). La couleur d'accent ne change pas : toujours celle de Réglages › Apparence.
+- **Police** : celle d'Apple (SF) sur Mac, iPhone et iPad, et Inter, très proche, sur Windows et Android (servie par l'app, ~50 Ko, licence libre SIL OFL). La police à chasse fixe reste pour le code (chemins, identifiants, logs) ; dates, compteurs et durées passent en police normale à chiffres alignés.
+- **Formes** : cartes sans bordure, angles plus arrondis, titres de page plus grands, titres de section en phrase (plus en majuscules), en-tête et menu mobile translucides.
+- **Composants** :
+  - onglets en « segmented control » (Téléchargements / Échecs, Réglages, Import par lot, Texte / URL de l'accueil) ;
+  - cases à cocher des Réglages en interrupteurs ;
+  - champs de saisie « remplis » avec un anneau de la couleur d'accent au focus ;
+  - filtres de l'accueil et boutons de téléchargement en pilule.
+- Tout tient dans `public/css/apple.css`, chargé en dernier. Pour revenir à l'ancien style : Réglages › Apparence › Style › Classique (voir plus haut).
+- Fichiers : `public/css/apple.css` (nouveau), `public/fonts/inter-latin-wght-normal.woff2`, `public/fonts/inter-latin-ext-wght-normal.woff2`, `public/fonts/LICENSE-Inter.txt` (nouveaux), `public/index.html`, `public/views/settings.html`, `public/views/home.html`, `public/views/batch.html`.
+
 ### Page Téléchargements : « Recherches en cours », étape par étape
 - Nouveau bloc en haut de l'onglet Téléchargements : chaque demande **avant** que son téléchargement démarre, ce qui comprend la recherche Soulseek, le choix de la source et les recherches de repli.
   - Chaque demande est une carte comme celles des téléchargements : titre, origine (Recherche, Relance, Import par lot, Telegram, Application externe, Piste d'album), durée, étape en cours et pastille d'état (Recherche, Lancé, Dans les échecs, Arrêté).

@@ -61,6 +61,7 @@ async function navigateTo(url, push = true) {
 
     const appContent = document.getElementById('app-content');
     appContent.innerHTML = html;
+    if (window.scrollY) window.scrollTo(0, 0); // téléphone : c'est la page qui défile, la nouvelle vue commence en haut
     runViewScripts(appContent);
 
     // Les vues (et les composants globaux) écoutent cet événement

@@ -19,7 +19,7 @@
       <option value="appearance">Apparence</option>
     </select>
   </div>
-  <div class="hidden sm:flex sm:flex-nowrap sm:gap-1 border-b border-slate-700/60 mb-6" role="tablist">
+  <div class="seg hidden sm:flex sm:flex-nowrap mb-6" role="tablist">
     <button type="button" id="tab-btn-security" data-tab="security" role="tab" class="px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2">
       <i class="fa-solid fa-shield-halved text-xs !hidden sm:!inline"></i><span>Sécurité</span>
     </button>
@@ -636,7 +636,7 @@
         <div>
           <label for="po-quality" class="block text-sm font-semibold text-slate-200 mb-1">Qualité proposée par défaut</label>
           <select id="po-quality" class="rounded-xl border border-slate-700/60 bg-slate-900/80 text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 w-full max-w-xs">
-            <option value="greater">Sans perte (FLAC…)</option>
+            <option value="greater">Lossless</option>
             <option value="exact">MP3 320 kbps</option>
             <option value="lower">MP3 &lt; 320 kbps</option>
           </select>
@@ -715,6 +715,22 @@
 
   <div id="tab-appearance" style="display:none" class="flex-col gap-5">
     <p id="appearance-profile-note" class="hidden text-sm rounded-xl border border-slate-700/60 bg-slate-900/60 text-slate-300 px-4 py-3"></p>
+    <!-- Style de l'interface : propre au profil actif, comme la couleur et le nom (voir css/apple.css) -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-swatchbook text-emerald-400 text-sm"></i>Style de l'interface</h2>
+        <span id="uistyle-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
+      <p class="text-sm text-slate-400 mb-4">L'allure de toute l'application : polices, arrondis, couleurs des gris, onglets, boutons. Le changement est immédiat et enregistré sur le serveur, donc le même sur tous tes appareils. Chaque profil de bibliothèque peut avoir le sien, comme la couleur et le nom. Le thème clair / sombre ne change pas.</p>
+      <div class="grid grid-cols-1 gap-1 max-w-sm">
+        <label for="s-uistyle" class="block text-xs font-semibold text-slate-400 mb-1">Style</label>
+        <select id="s-uistyle" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent"></select>
+        <p id="uistyle-desc" class="text-xs text-slate-500 mt-1"></p>
+      </div>
+      <p id="uistyle-msg" class="text-sm mt-3"></p>
+    </section>
+
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-signature text-emerald-400 text-sm"></i>Nom de l'application</h2>
@@ -841,8 +857,9 @@
     const parseIds = (text) => [...new Set(String(text).split(/[\s,;]+/).map((v) => v.trim()).filter(Boolean))];
 
     // ---------- Onglets ----------
-    const TAB_ON = 'px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2 text-white border-teal-500';
-    const TAB_OFF = 'px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2 text-slate-400 border-transparent hover:text-white';
+    // Onglets en « segmented control » (style Apple, voir css/apple.css : .seg / .seg-on)
+    const TAB_ON = 'seg-on flex-1 min-w-0 px-2 py-1.5 text-[13px] sm:text-sm whitespace-nowrap rounded-lg transition flex items-center justify-center gap-2';
+    const TAB_OFF = 'flex-1 min-w-0 px-2 py-1.5 text-[13px] sm:text-sm whitespace-nowrap font-medium rounded-lg transition flex items-center justify-center gap-2 text-slate-300 [@media(hover:hover)]:hover:text-white';
 
     function selectTab(name) {
       for (const tab of ['security', 'cache', 'peers', 'library', 'appearance']) {
@@ -1305,7 +1322,7 @@
       const visible = Boolean(p && p.count > 1);
       note.textContent = visible
         ? (p.builtin
-          ? `Ces réglages s'appliquent au profil actif « ${p.name} ». Chaque profil a sa propre couleur et son propre nom : change de profil (sur l'accueil ou dans l'onglet Bibliothèque) pour régler les autres.`
+          ? `Ces réglages s'appliquent au profil actif « ${p.name} ». Chaque profil a son propre style, sa propre couleur et son propre nom : change de profil (sur l'accueil ou dans l'onglet Bibliothèque) pour régler les autres.`
           : `Ces réglages s'appliquent au profil actif « ${p.name} » : ils ne changent pas les autres profils.`)
         : '';
       show(note, visible);
@@ -1474,6 +1491,49 @@
       return 'Orange d\'origine rétabli.';
     }));
 
+    // ---------- Apparence : style de l'interface (Apple, Classique…) ----------
+    // Appliqué tout de suite (window.UiStyle, script en tête de index.html) puis enregistré ; en cas d'erreur, retour au style d'avant.
+    const UI_STYLE_DESC = {
+      apple: 'Inspiré d\'Apple : police SF (Inter hors Mac / iPhone), angles arrondis, gris d\'Apple, onglets segmentés, interrupteurs, effets de verre dépoli et fondus.',
+      classic: 'Le style d\'origine de l\'application : police IBM Plex, angles plus nets, onglets soulignés, cases à cocher.'
+    };
+    function renderUiStyle() {
+      const a = state.appearance;
+      const select = $('s-uistyle');
+      const styles = Array.isArray(a.uiStyles) && a.uiStyles.length ? a.uiStyles : [{ id: 'apple', label: 'Apple' }, { id: 'classic', label: 'Classique' }];
+      select.replaceChildren(...styles.map((s) => {
+        const o = document.createElement('option');
+        o.value = s.id;
+        o.textContent = s.label + (s.id === a.defaultUiStyle ? ' (par défaut)' : '');
+        return o;
+      }));
+      select.value = a.uiStyle || a.defaultUiStyle || 'apple';
+      $('uistyle-desc').textContent = UI_STYLE_DESC[select.value] || '';
+      const custom = a.uiStyleSource === 'interface' && a.uiStyle !== a.defaultUiStyle;
+      setBadge('uistyle-badge', custom ? 'réglé ici' : 'style par défaut', custom ? 'ok' : 'off');
+    }
+
+    $('s-uistyle').addEventListener('change', async () => {
+      const select = $('s-uistyle');
+      const chosen = select.value;
+      const before = window.UiStyle ? UiStyle.current() : null;
+      $('uistyle-desc').textContent = UI_STYLE_DESC[chosen] || '';
+      if (window.UiStyle) { UiStyle.apply(chosen); UiStyle.store(chosen); }
+      select.disabled = true;
+      setMessage('uistyle-msg', 'Enregistrement…', 'info');
+      try {
+        await postAppearance({ style: chosen });
+        if (window.Accent) await Accent.syncFromServer(true); // style effectif du profil actif
+        setMessage('uistyle-msg', 'Enregistré. Appliqué à tous tes appareils.', 'ok');
+      } catch (err) {
+        if (window.UiStyle && before) { UiStyle.apply(before); UiStyle.store(before); }
+        renderUiStyle();
+        setMessage('uistyle-msg', err.message, 'error');
+      } finally {
+        select.disabled = false;
+      }
+    });
+
     // ---------- Apparence : nom de l'application ----------
     function renderAppName() {
       const appearance = state.appearance;
@@ -1517,6 +1577,7 @@
       renderAuth();
       renderAccent();
       renderAppName();
+      renderUiStyle();
       renderPeers();
       renderRetry();
       renderYoutube();

@@ -7,7 +7,7 @@
  * quand plusieurs demandes tournent en même temps. Le détail technique complet reste dans la page Logs.
  *
  * Gardé en mémoire seulement. Dès que son téléchargement démarre, une demande quitte ce bloc (elle est alors dans « Téléchargements »,
- * pas de doublon). Une demande sans source reste affichée 3 minutes avec la raison, puis disparaît (elle est dans « Échecs »).
+ * pas de doublon). Une demande sans source reste affichée 30 secondes avec la raison, puis disparaît (elle est dans « Échecs »).
  */
 const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
@@ -15,7 +15,7 @@ const { AsyncLocalStorage } = require('async_hooks');
 const als = new AsyncLocalStorage();
 const items = new Map();          // id -> activité
 const MAX_STEPS = 60;             // étapes gardées par demande
-const KEEP_FINISHED_MS = 3 * 60 * 1000;
+const KEEP_FINISHED_MS = 30 * 1000; // demande sans source : affichée 30 s (la raison), puis seulement dans « Échecs »
 const MAX_FINISHED = 40;
 const EMIT_DELAY_MS = 800;        // au plus une mise à jour envoyée aux navigateurs toutes les 0,8 s
 const TONES = new Set(['search', 'wait', 'info', 'ok', 'warn', 'fail']);
@@ -155,7 +155,7 @@ function finish(a, result) {
     // Téléchargement lancé : la demande est maintenant dans « Téléchargements », on la retire d'ici
     items.delete(a.id);
   } else {
-    // Retirée au bout de 3 minutes : les navigateurs sont prévenus à ce moment-là
+    // Retirée au bout de 30 secondes : les navigateurs sont prévenus à ce moment-là
     const t = setTimeout(scheduleEmit, KEEP_FINISHED_MS + 1000);
     if (t.unref) t.unref();
   }

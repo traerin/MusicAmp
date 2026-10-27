@@ -196,19 +196,19 @@ function buildPaginationKeyboard(chatId, offset = 0) {
 
 /**
  * Les 3 qualités, même ordre / mêmes libellés / mêmes icônes que les boutons de téléchargement du site
- * (gem = FLAC, download = 320k, bolt = < 320k). Un bouton par ligne, comme sur les cartes du site.
- * `style` (Bot API 9.4+) colore le bouton comme sur le site : bleu = FLAC (indigo), vert = 320k (emerald),
+ * (gem = Lossless, download = 320k, bolt = < 320k). Un bouton par ligne, comme sur les cartes du site.
+ * `style` (Bot API 9.4+) colore le bouton comme sur le site : bleu = Lossless (indigo), vert = 320k (emerald),
  * gris par défaut = < 320k (slate). Les clients Telegram trop anciens ignorent simplement la couleur.
  */
 const QUALITY_KEYBOARD = {
   inline_keyboard: [
-    [{ text: '💎 DL > 320kbps (FLAC)', callback_data: 'q:greater', style: 'primary' }],
+    [{ text: '💎 DL Lossless', callback_data: 'q:greater', style: 'primary' }],
     [{ text: '⬇️ DL 320kbps', callback_data: 'q:exact', style: 'success' }],
     [{ text: '⚡ DL < 320kbps', callback_data: 'q:lower' }]
   ]
 };
 
-const QUALITY_LABELS = { greater: '> 320 kbps (FLAC)', exact: '320 kbps', lower: '< 320 kbps' };
+const QUALITY_LABELS = { greater: 'Lossless', exact: '320 kbps', lower: '< 320 kbps' };
 
 // =============================================================================
 // BOT

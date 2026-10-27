@@ -129,6 +129,8 @@
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (data) {
         if (!data || data.ok !== true) return;
+        // Style de l'interface (Apple, Classique…) : même réponse, un seul appel
+        if (window.UiStyle && data.style && data.style !== UiStyle.stored()) { UiStyle.store(data.style); UiStyle.apply(data.style); }
         var serverHex = normalize(data.accent);
         if (!force && serverHex === stored()) return;
         store(serverHex);

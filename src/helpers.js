@@ -75,6 +75,31 @@ function sanitizeTitleForMatching(str) {
 }
 
 /**
+ * Mentions de version qui ne disent rien du morceau : « (Original Mix) », « (Extended Mix) », « (Radio Edit) », « [Original] »…
+ * Retirées des DEUX côtés avant de comparer, sinon elles suffisent à faire passer un autre morceau pour le bon :
+ * « 504 Open Space (Original Mix) » ressemblait assez à « 04-rudolf_c-mind_user_(original_mix) » (même « originalmix »).
+ * Un remix nommé (« (Roman Flügel Remix) ») n'est PAS retiré.
+ */
+const GENERIC_VERSION_GROUP = /[(\[]\s*(?:(?:original|extended|radio|club|album|single|main)(?:\s+(?:mix|edit|version))?|mix|edit|version)\s*[)\]]/gi;
+const stripGenericVersion = (str) => String(str || '').replace(/_/g, ' ').replace(GENERIC_VERSION_GROUP, ' ');
+
+/**
+ * Clé du TITRE VOULU (mode « morceau ») : sans mention de version générique, sans espace ni ponctuation.
+ * Les chiffres du début sont gardés : c'est le titre, pas un numéro de piste (« 9000 Tears » -> « 9000tears », plus « tears »).
+ */
+function titleMatchKey(str) {
+  if (!str) return '';
+  const key = (s) => stripAccents(String(s).toLowerCase()).replace(/[^\p{L}\p{N}]/gu, '');
+  return key(stripGenericVersion(str)) || key(str);
+}
+
+/** Clé d'un NOM DE FICHIER (mode « morceau ») : numéro de piste et mention de version générique retirés. */
+function fileMatchKey(name) {
+  if (!name) return '';
+  return sanitizeTitleForMatching(stripGenericVersion(name).trim()) || sanitizeTitleForMatching(name);
+}
+
+/**
  * Normalisation pour l'association piste officielle <-> fichier (mode « album ») :
  * enlève numéro de piste, extension et ponctuation mais garde les espaces
  * (pour que la comparaison floue par mots fonctionne).
@@ -136,6 +161,8 @@ function simplifyTitle(str) {
 }
 
 module.exports = {
+  titleMatchKey,
+  fileMatchKey,
   plainSearchText,
   simplifyArtist,
   simplifyTitle,

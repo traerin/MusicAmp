@@ -21,10 +21,25 @@
       }
       document.documentElement.setAttribute('data-theme', theme);
     })();
+    /* Style de l'interface (Réglages > Apparence : Apple, Classique…) : posé AVANT l'affichage, comme le thème.
+       Le choix est enregistré sur le serveur (style du profil actif, le même sur tous les appareils) et gardé en cache ici ;
+       js/accent.js le resynchronise (au chargement et quand on change de profil). */
+    (function () {
+      var STYLES = ['apple', 'classic'], DEFAULT = 'apple';
+      var valid = function (s) { return STYLES.indexOf(s) >= 0 ? s : DEFAULT; };
+      var apply = function (s) { s = valid(s); document.documentElement.setAttribute('data-style', s); return s; };
+      var stored = function () { try { return localStorage.getItem('uiStyle'); } catch (e) { return null; } };
+      var store = function (s) { try { localStorage.setItem('uiStyle', valid(s)); } catch (e) { /* stockage indisponible */ } };
+      window.UiStyle = { STYLES: STYLES, DEFAULT: DEFAULT, apply: apply, store: store, stored: stored,
+        current: function () { return document.documentElement.getAttribute('data-style') || DEFAULT; } };
+      apply(stored());
+    })();
   </script>
 
   <!-- Couleur d'accentuation (Réglages > Apparence) : appliquée AVANT l'affichage, comme le thème -->
   <script src="/js/accent.js"></script>
+  <!-- Onglets qui glissent (Réglages, Import, Téléchargements / Échecs) -->
+  <script src="/js/seg-slider.js" defer></script>
 
   <!-- Polices : IBM Plex (texte + chiffres), hébergées sur le serveur (public/fonts, déclarées dans css/fonts.css) -->
   <link rel="stylesheet" href="/css/fonts.css">
@@ -46,8 +61,9 @@
       theme: {
         extend: {
           fontFamily: {
-            sans: ['IBM Plex Sans', 'system-ui', 'sans-serif'],
-            mono: ['IBM Plex Mono', 'ui-monospace', 'monospace']
+            // Polices et arrondis : variables qui dépendent du style choisi (Réglages > Apparence ; valeurs dans css/apple.css)
+            sans: ['var(--font-sans)'],
+            mono: ['var(--font-mono)']
           },
           colors: {
             white: 'rgb(var(--fg) / <alpha-value>)',   // texte principal (clair en sombre, sombre en clair)
@@ -67,8 +83,7 @@
             green: scale('green', [300, 400, 500]),
             blue: scale('blue', [300, 400, 500, 600, 900])
           },
-          // Angles plus francs et ombres légères (au lieu des gros arrondis et des grosses ombres)
-          borderRadius: { md: '4px', lg: '6px', xl: '8px', '2xl': '10px', '3xl': '12px' },
+          borderRadius: { md: 'var(--r-md)', lg: 'var(--r-lg)', xl: 'var(--r-xl)', '2xl': 'var(--r-2xl)', '3xl': 'var(--r-3xl)' },
           boxShadow: {
             lg: '0 1px 2px rgb(0 0 0 / 0.18)',
             xl: 'var(--shadow)',
@@ -98,6 +113,12 @@
       .nav-desktop { display: none !important; }
       .mnav-only { display: flex; }
       body #app-content { padding-bottom: calc(var(--mbar-h) + 1.5rem) !important; }
+      /* La PAGE défile (et non une zone intérieure) : sur iPhone, toucher le haut de l'écran (heure, encoche) remonte tout en haut,
+         et la barre d'adresse du navigateur se replie en défilant */
+      html, body { height: auto !important; overflow: visible !important; }
+      body { min-height: 100vh; min-height: 100dvh; }
+      body #app-content { overflow: visible !important; flex: none !important; }
+      #settings-view > .sticky { top: 0 !important; }
       /* Le lecteur, le bouton des téléchargements et les toasts remontent au-dessus de la barre */
       #global-preview-player { bottom: calc(var(--mbar-h) + 0.75rem) !important; }
       #mobile-toast-toggle { bottom: calc(var(--mbar-h) + 0.75rem) !important; }
@@ -118,6 +139,21 @@
     #mnav-menu a:active, #mnav-menu button:active { background: rgb(var(--n-800)); }
     #mnav-menu i { width: 1.1rem; text-align: center; color: rgb(var(--acc-400)); }
   </style>
+  <!-- Styles de l'interface (Classique / Apple, au choix dans Réglages > Apparence) : en dernier, par-dessus tout le reste -->
+  <link rel="stylesheet" href="/css/apple.css">
+  <script>
+    /* Curseurs (sliders) du style Apple : la partie remplie suit la valeur (variable --fill, voir css/apple.css) */
+    (function () {
+      function fill(r) {
+        if (!r || r.type !== 'range') return;
+        var min = Number(r.min) || 0, max = r.max === '' ? 100 : Number(r.max), span = (max - min) || 1;
+        r.style.setProperty('--fill', Math.max(0, Math.min(100, ((Number(r.value) - min) / span) * 100)) + '%');
+      }
+      document.addEventListener('input', function (e) { fill(e.target); });
+      new MutationObserver(function () { document.querySelectorAll('input[type="range"]').forEach(fill); })
+        .observe(document.documentElement, { childList: true, subtree: true });
+    })();
+  </script>
 </head>
 <body class="bg-zinc-950 text-zinc-100 h-screen flex flex-col overflow-hidden">
 <!-- EN-TÊTE GLOBAL : logo et menu (les liens data-link naviguent sans recharger la page) -->

@@ -31,6 +31,10 @@
   const FINALIZE_DELAY_MS = 1000;                    // pause entre 100 % et « fichiers disponibles »
   const ORPHAN_GRACE_MS = 8000;                      // téléchargement disparu de l'état du serveur : son toast part après ce délai
   const FAILED_CLOSE_MS = 6000;                      // toast « problème sur le téléchargement » : fermé après ce délai
+  // Beaucoup de téléchargements à la fois (relances, import par lot) : au plus 5 notifications pour TES téléchargements ;
+  // les autres (relances d'échecs, import par lot, et tes téléchargements au-delà de 5) sont réunis dans UNE seule notification.
+  const MAX_DOWNLOAD_TOASTS = 5;
+  const SUMMARY_ID = 'toast-summary';
 
   const FINAL_MESSAGE = 'Fichiers déplacés et disponibles sur PlexAmp !';
   const SEARCHING_MESSAGE = 'Recherche de peer en cours...';
@@ -182,6 +186,64 @@
     return Array.from(container.children).filter((el) => el.dataset.notice !== 'true');
   }
 
+  /** Notifications d'un téléchargement précis (ni le résumé, ni les messages éphémères). */
+  function downloadToastsOf(container) {
+    return realToastsOf(container).filter((el) => el.id !== SUMMARY_ID && el.dataset.primaryId && !String(el.dataset.primaryId).startsWith('notice-'));
+  }
+
+  /** Nombre de téléchargements représentés (le résumé compte pour tous ceux qu'il réunit). */
+  function representedCount(container) {
+    return realToastsOf(container).reduce((n, el) => n + (el.id === SUMMARY_ID ? Number(el.dataset.count) || 0 : 1), 0);
+  }
+
+  // Résumé fermé : il ne revient que si le nombre de téléchargements réunis augmente
+  let summaryClosedAt = null;
+
+  /** Notification unique qui réunit les autres téléchargements en cours ; un clic ouvre la page Téléchargements. */
+  function renderSummary(container, grouped) {
+    let el = document.getElementById(SUMMARY_ID);
+    const count = grouped.length;
+    if (count === 0) summaryClosedAt = null;
+    if (count === 0 || (summaryClosedAt !== null && count <= summaryClosedAt)) {
+      if (el) el.remove();
+      return;
+    }
+    summaryClosedAt = null;
+    const queued = grouped.filter((a) => !(a.progress > 0) && !(a.speed > 0)).length;
+    const active = count - queued;
+    if (!el) {
+      el = document.createElement('div');
+      el.id = SUMMARY_ID;
+      el.className = 'download-toast toast-info';
+      el.style.cssText = 'opacity: 1; transform: translateY(0); pointer-events: auto; cursor: pointer;';
+      el.innerHTML = `
+        <div class="toast-left-wrapper toast-progress-ring flex items-center justify-center">
+          <svg class="w-7 h-7 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6.429 9.75L2.25 12l4.179 2.25m0-4.5l5.571 3 5.571-3m-11.142 0L2.25 7.5 12 2.25l9.75 5.25-4.179 2.25m0 0L21.75 12l-4.179 2.25m0 0l4.179 2.25L12 21.75 2.25 16.5l4.179-2.25m11.142 0l-5.571 3-5.571-3"></path>
+          </svg>
+        </div>
+        <a href="/download" data-link class="toast-info" style="text-decoration:none;color:inherit;min-width:0;flex:1">
+          <div class="toast-title"></div>
+          <div class="toast-sub"></div>
+        </a>
+        <button class="toast-close" type="button" aria-label="Masquer">&times;</button>
+      `;
+      el.querySelector('.toast-close').addEventListener('click', (e) => {
+        e.stopPropagation();
+        summaryClosedAt = Number(el.dataset.count) || 0;
+        el.remove();
+        updateMobileBadge();
+      });
+      container.appendChild(el);
+    }
+    el.dataset.count = String(count);
+    el.querySelector('.toast-title').textContent = `${count} autre${count > 1 ? 's' : ''} téléchargement${count > 1 ? 's' : ''}`;
+    const parts = [];
+    if (active) parts.push(`${active} en cours`);
+    if (queued) parts.push(`${queued} en file d'attente`);
+    el.querySelector('.toast-sub').textContent = `${parts.join(' · ')} — voir la page Téléchargements`;
+  }
+
   /** Sur mobile, les toasts sont masqués derrière un bouton rond avec un compteur. */
   function updateMobileBadge() {
     let btn = document.getElementById('mobile-toast-toggle');
@@ -203,7 +265,7 @@
     const container = document.getElementById('download-toasts-container');
     if (!badge) return;
 
-    const count = container ? realToastsOf(container).length : 0;
+    const count = container ? representedCount(container) : 0;
     if (count > 0) {
       badge.textContent = count;
       badge.style.display = 'flex';
@@ -639,6 +701,7 @@
     };
     const runningTitles = new Set(albums.filter(isRunning).map(titleOf));
     const payloadTitles = new Set(albums.map(titleOf)); // libellés de tous les téléchargements de ce message : chacun a son toast
+    const grouped = []; // téléchargements en cours réunis dans la notification résumé
 
     albums.forEach((album) => {
       const realName = album.metaTitle || album.parentDir || '';
@@ -672,9 +735,28 @@
       }
 
       const status = (album.status || '').toLowerCase();
+
+      // Lancé en arrière-plan (relance d'un échec, import par lot) : pas de notification à lui, il rejoint le résumé
+      if (album.background) {
+        const own = findExistingToastByTitle(cleanIncomingTitle) || activeToastsMap.get(primaryId);
+        if (own && own.dataset.completed !== 'true' && own.dataset.postProcessTimer !== 'true') {
+          own.remove();
+          activeToastsMap.delete(primaryId);
+          removeToastState(primaryId);
+        }
+        if (isRunning(album)) grouped.push(album);
+        return;
+      }
+
       let toast = findExistingToastByTitle(cleanIncomingTitle)
         || activeToastsMap.get(primaryId)
         || findExistingToastByTitle(cleanIncomingTitle, { fuzzy: true, claimed: payloadTitles });
+
+      // Déjà 5 notifications de téléchargement : celui-ci rejoint le résumé
+      if (!toast && isRunning(album) && downloadToastsOf(container).length >= MAX_DOWNLOAD_TOASTS) {
+        grouped.push(album);
+        return;
+      }
 
       // Toast déjà verrouillé en succès : aucune mise à jour ne peut l'écraser
       if (toast && toast.dataset.completed === 'true') return;
@@ -729,6 +811,7 @@
         }, FINALIZE_DELAY_MS);
       }
     });
+    if (Array.isArray(data)) renderSummary(container, grouped); // liste complète seulement : un message partiel ne dit pas tout
     updateMobileBadge();
   }
 
@@ -763,6 +846,8 @@
     const primaryId = getPrimaryId(meta, data.query);
 
     if (isDismissed(primaryId) || isDismissed(cleanString(displayLabel))) return;
+    // Téléchargement d'arrière-plan sans notification à lui : rien à afficher (il retourne dans « Échecs », le résumé se met à jour)
+    if (data.background && !activeToastsMap.get(primaryId) && !document.getElementById(`toast-${primaryId}`)) return;
 
     const toast = getOrCreateToastForAlbum(primaryId, displayLabel);
     if (toast.dataset.completed === 'true' || toast.dataset.postProcessTimer === 'true') return;

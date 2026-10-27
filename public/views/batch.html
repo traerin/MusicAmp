@@ -6,7 +6,7 @@
     <h1 class="text-xl sm:text-2xl font-bold text-white">Import par lot</h1>
   </div>
   <!-- Onglets -->
-  <div class="flex gap-1 border-b border-slate-700/60 mb-5" role="tablist">
+  <div class="seg flex mb-5 sm:max-w-md" role="tablist">
     <button type="button" role="tab" id="tabbtn-list" data-tab="list" aria-selected="true" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-list mr-1.5"></i>Liste de recherches</button>
     <button type="button" role="tab" id="tabbtn-upload" data-tab="upload" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-upload mr-1.5"></i>Envoyer des fichiers</button>
   </div>
@@ -43,7 +43,7 @@
       <div>
         <label for="batch-quality" class="block text-xs font-semibold text-slate-400 mb-1">Qualité</label>
         <select id="batch-quality" class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
-          <option value="greater">FLAC (sans perte)</option>
+          <option value="greater">Lossless</option>
           <option value="exact">MP3 320 kbps</option>
           <option value="lower">MP3 &lt; 320 kbps</option>
         </select>
@@ -397,7 +397,7 @@
   // ===========================================================================
 
   const MODE_OPTIONS = [['track', 'Morceau'], ['album', 'Album']];
-  const QUALITY_OPTIONS = [['greater', 'FLAC'], ['exact', 'MP3 320'], ['lower', 'MP3 <320']];
+  const QUALITY_OPTIONS = [['greater', 'Lossless'], ['exact', 'MP3 320'], ['lower', 'MP3 <320']];
 
   function rowHtml(item, index) {
     const icon = item.kind === 'url' ? 'fa-link' : (item.artist ? 'fa-music' : 'fa-magnifying-glass');
@@ -1205,7 +1205,8 @@
       $('tab-' + n).classList.toggle('hidden', n !== name);
       const b = $('tabbtn-' + n);
       b.setAttribute('aria-selected', String(n === name));
-      b.className = 'px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition ' + (n === name ? 'border-teal-500 text-white' : 'border-transparent text-slate-400 [@media(hover:hover)]:hover:text-slate-200');
+      // Onglets en « segmented control » (style Apple, voir css/apple.css : .seg / .seg-on)
+      b.className = 'flex-1 min-w-0 whitespace-nowrap px-3 py-1.5 text-sm rounded-lg transition ' + (n === name ? 'seg-on' : 'font-medium text-slate-300 [@media(hover:hover)]:hover:text-white');
     });
   }
   root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));

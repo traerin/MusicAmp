@@ -683,3 +683,73 @@ Historique (sources d'un album réuni) : src/downloadHistory.js, public/views/do
 
 === 1.9.3 : date sur chaque ligne des logs, bouton « Recherche » retiré de la page Logs ===
 Fichiers : src/logger.js (redémarrage nécessaire pour la date), public/views/log.html (Ctrl+F5 suffit pour le bouton).
+
+=== 1.9.3 : file d'attente des sources, un réglage « Recherche » et un réglage « Relances et import par lot » ===
+Fichiers : src/downloader.js, src/batchImport.js, src/settingsStore.js, src/settingsRoutes.js, public/views/settings.html.
+docker restart music-automation, puis Ctrl+F5. Réglages › Téléchargements › File d'attente des sources (deux boutons en haut de la section).
+
+=== 1.9.3 : « Recherches en cours » (journal par demande) et filtres / tri des échecs ===
+Fichiers : src/activity.js (nouveau), src/logger.js, src/downloader.js, src/routes.js, src/failedStore.js, public/views/downloads.html.
+docker restart music-automation, puis Ctrl+F5.
+
+=== 1.9.3 : « Recherches en cours » en étapes lisibles (remplace l'affichage du journal brut) ===
+Fichiers : src/activity.js, src/downloader.js, src/logger.js, public/views/downloads.html.
+Après les téléchargements en cours : docker restart music-automation, puis Ctrl+F5.
+
+=== 1.9.3 : bloc « Recherches en cours » toujours affiché (message « Aucune recherche en cours. ») ===
+Fichier : public/views/downloads.html (seul : pas de redémarrage, Ctrl+F5).
+
+=== 1.9.3 : une demande lancée quitte « Recherches en cours » (plus de doublon avec Téléchargements) ===
+Fichiers : src/activity.js, public/views/downloads.html. Après les téléchargements en cours : docker restart music-automation, puis Ctrl+F5.
+
+=== VERSION 1.9.6 ===
+Le numéro affiché en haut du site passe à v1.9.6 (public/index.html : Ctrl+F5 suffit).
+La section « Version 1.9.3 » du CHANGELOG devient « Version 1.9.6 — 26 octobre 2026 » (même contenu).
+
+=== 1.9.6 : style visuel « Apple » ===
+Fichiers : public/css/apple.css (nouveau), public/fonts/inter-latin-wght-normal.woff2, public/fonts/inter-latin-ext-wght-normal.woff2,
+public/fonts/LICENSE-Inter.txt (nouveaux), public/index.html, public/views/settings.html, public/views/home.html, public/views/batch.html.
+Pas de redémarrage : Ctrl+F5 suffit (fichiers du navigateur uniquement).
+Retour à l'ancien style : Réglages › Apparence › Style › Classique (voir la section « Style de l'interface » plus bas).
+
+=== 1.9.6 : style « Apple », 2e passe (flous, boutons, listes, curseurs, interrupteurs, fondus) ===
+Fichiers : public/css/apple.css, public/index.html. Pas de redémarrage : Ctrl+F5.
+
+=== 1.9.6 : « Lossless » au lieu de « FLAC » / « > 320k » ===
+Fichiers : public/js/common.js, public/js/preview-player.js, public/views/album.html (nouveaux dans ce pack : copies de la version
+du 07/10, seuls les libellés changent), public/views/downloads.html, public/views/batch.html, public/views/settings.html, src/downloader.js.
+docker restart music-automation (pour src/downloader.js, quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.6 : Telegram « Lossless » ; demande sans source retirée de « Recherches en cours » après 30 s ===
+Fichiers : src/telegramBot.js, src/activity.js, public/views/downloads.html, public/css/apple.css.
+docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.6 : lecteur, barres de progression et de volume à leur épaisseur d'origine (pastille blanche) ===
+Fichier : public/css/apple.css (seul : Ctrl+F5).
+
+=== 1.9.6 : Réglages › Apparence › « Style de l'interface » (Apple / Classique), par profil ===
+Fichiers : public/css/apple.css, public/index.html, public/js/accent.js, public/views/settings.html,
+src/settingsStore.js, src/settingsRoutes.js, src/libraryProfiles.js.
+docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Le style est enregistré dans data/settings.json (profil par défaut) et data/library-profiles.json (profils créés).
+
+=== 1.9.6 : style Apple, verre « liquide » (lecteur, notifications, barre du téléphone…) ===
+Fichier : public/css/apple.css (seul : Ctrl+F5).
+
+=== 1.9.6 : correctifs « mauvais morceau choisi » et « toutes les demandes chez la même source » ===
+Fichiers : src/downloader.js, src/helpers.js (deux fonctions ajoutées).
+docker restart music-automation : ATTENTION, les téléchargements en cours sont perdus du suivi ; ceux qui attendent chez une source
+reviendront en « Échecs » et seront relancés.
+
+=== 1.9.6 : notifications limitées à 5, les autres réunies dans une seule ===
+Fichiers : public/js/download-toast.js, src/downloader.js.
+docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.6 : style Apple, verre « liquide » sur tout le site (fond d'ambiance + cartes translucides) ===
+Fichier : public/css/apple.css (seul : Ctrl+F5).
+
+=== 1.9.6 : onglets qui glissent, croix du lecteur dans la gélule ===
+Fichiers : public/js/seg-slider.js (nouveau), public/index.html, public/css/apple.css. Pas de redémarrage : Ctrl+F5.
+
+=== 1.9.6 : lecteur sur téléphone, titre long coupé avec « … », zone tactile de la progression rétablie ===
+Fichier : public/css/apple.css (seul : Ctrl+F5).

@@ -45,11 +45,11 @@
   // INTERFACE DE LA BARRE
   // ===========================================================================
 
-  /** Boutons de téléchargement verticaux (PC) : FLAC / 320k / 128k. */
+  /** Boutons de téléchargement verticaux (PC) : Lossless / 320k / 128k. */
   const DESKTOP_BUTTONS = {
-    greater: { label: 'FLAC', title: 'DL > 320kbps (FLAC)', colors: 'bg-indigo-600 hover:bg-indigo-500 text-onink' },
+    greater: { label: 'Lossless', title: 'DL Lossless (sans perte)', colors: 'bg-indigo-600 hover:bg-indigo-500 text-onink' },
     exact: { label: '320k', title: 'DL 320kbps', colors: 'bg-emerald-600 hover:bg-emerald-500 text-onacc' },
-    lower: { label: '<320k', title: 'DL < 320kbps', colors: 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700' }
+    lower: { label: '128k', title: 'DL < 320kbps', colors: 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700' }
   };
 
   function desktopButtonsHtml() {
@@ -63,6 +63,16 @@
   function createPlayerUI() {
     const playerEl = document.getElementById('global-preview-player');
     if (!playerEl || playerEl.querySelector('#player-play-btn')) return;
+
+    // Le bouton des téléchargements (bas gauche) prend la hauteur de la barre quand elle est visible,
+    // pour être aligné dessus en haut comme en bas (variable lue par css/download-toast.css).
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => {
+        const h = playerEl.classList.contains('hidden') ? 0 : Math.round(playerEl.getBoundingClientRect().height);
+        if (h) document.documentElement.style.setProperty('--dock-h', h + 'px');
+        else document.documentElement.style.removeProperty('--dock-h');
+      }).observe(playerEl);
+    }
 
     playerEl.innerHTML = `
       <!-- Croix en haut à droite : ferme la barre et arrête la lecture -->
@@ -99,7 +109,9 @@
           <div id="player-desktop-downloads" class="hidden md:flex flex-col gap-0.5">${desktopButtonsHtml()}</div>
           <div class="hidden md:block h-8 w-[1px] bg-zinc-700"></div>
           <div class="hidden md:flex items-center gap-2">
-            <i class="fa-solid fa-volume-high text-slate-400 text-xs"></i>
+            <button type="button" id="player-volume-btn" class="player-btn text-slate-400 hover:text-white w-4 text-xs focus:outline-none cursor-pointer" title="Couper le son">
+              <i class="fa-solid fa-volume-high"></i>
+            </button>
             <input type="range" id="player-volume" class="player-volume-bar accent-emerald-500 cursor-pointer w-16 md:w-20" min="0" max="1" step="0.01" value="${audio.volume}" />
           </div>
         </div>
@@ -127,10 +139,35 @@
       if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration;
     });
 
-    playerEl.querySelector('#player-volume').addEventListener('input', (e) => {
+    const volumeSlider = playerEl.querySelector('#player-volume');
+    const volumeBtn = playerEl.querySelector('#player-volume-btn');
+    let volumeBeforeMute = audio.volume > 0 ? audio.volume : 0.8; // valeur rétablie au 2e clic sur l'icône
+
+    function refreshVolumeIcon() {
+      const icon = volumeBtn.querySelector('i');
+      icon.className = 'fa-solid ' + (audio.volume === 0 ? 'fa-volume-xmark' : (audio.volume < 0.5 ? 'fa-volume-low' : 'fa-volume-high'));
+      volumeBtn.title = audio.volume === 0 ? 'Rétablir le son' : 'Couper le son';
+    }
+
+    volumeSlider.addEventListener('input', (e) => {
       audio.volume = parseFloat(e.target.value);
+      if (audio.volume > 0) volumeBeforeMute = audio.volume;
+      refreshVolumeIcon();
       try { localStorage.setItem('preview_volume', audio.volume); } catch (err) { /* stockage indisponible */ }
     });
+
+    // Clic sur l'icône : coupe le son (volume 0), un second clic remet le volume d'avant
+    volumeBtn.addEventListener('click', () => {
+      if (audio.volume > 0) {
+        volumeBeforeMute = audio.volume;
+        audio.volume = 0;
+      } else {
+        audio.volume = volumeBeforeMute;
+      }
+      volumeSlider.value = audio.volume;
+      refreshVolumeIcon();
+    });
+    refreshVolumeIcon();
   }
 
   // ===========================================================================
@@ -279,6 +316,13 @@
       cover: data.cover,
       duration: data.duration
     };
+
+    // Un set (mix) ne se télécharge pas via Soulseek : on masque les boutons de qualité (le téléchargement direct est sur la carte)
+    const hideDownloads = data.isSet ? 'none' : '';
+    const desktopDownloads = document.getElementById('player-desktop-downloads');
+    const mobileDownloads = document.querySelector('#global-preview-player .track-dl-dropdown');
+    if (desktopDownloads) desktopDownloads.style.display = hideDownloads;
+    if (mobileDownloads) mobileDownloads.style.display = hideDownloads;
 
     document.querySelectorAll('#global-preview-player .btn-download').forEach((btn) => {
       btn.setAttribute('data-query', query);

@@ -6,8 +6,9 @@
  *   POST /api/settings/cache          nettoyage du cache des pochettes
  *   POST /api/settings/cache/clean    lance le nettoyage tout de suite
  *   POST /api/settings/cache/clear    vide tout le cache des pochettes
- *   GET  /api/appearance              couleur d'accentuation et nom de l'application effectifs (profil actif sinon réglages ; léger : appelé à chaque chargement de page)
- *   POST /api/settings/appearance     change ou réinitialise la couleur d'accentuation et / ou le nom de l'application (du profil de bibliothèque actif)
+ *   GET  /api/appearance              couleur d'accentuation, nom de l'application et style de l'interface effectifs (profil actif sinon réglages ; léger : appelé à chaque chargement de page)
+ *   POST /api/settings/appearance     change ou réinitialise la couleur d'accentuation et / ou le nom de l'application (du profil de bibliothèque actif),
+ *                                     et / ou le style de l'interface (style : « apple » / « classic »), du profil actif lui aussi
  *   POST /api/settings/albums         albums (sources par album, album incomplet) et durée de la liste noire des sources
  *   POST /api/settings/queue-limit    limite de file d'attente des sources (activée ou non, taille maximale)
  *   POST /api/settings/youtube        YouTube Music : inclure ou non les vidéos dans la recherche
@@ -44,7 +45,9 @@ function appearanceOfActiveProfile(general) {
     accent: p.accent || general.accent,
     source: p.accent ? 'interface' : general.source,
     appName: p.appName || general.appName,
-    appNameSource: p.appName ? 'interface' : general.appNameSource
+    appNameSource: p.appName ? 'interface' : general.appNameSource,
+    uiStyle: p.uiStyle || general.uiStyle,
+    uiStyleSource: p.uiStyle ? 'interface' : general.uiStyleSource
   };
 }
 
@@ -149,16 +152,17 @@ function registerSettingsRoutes(app) {
   app.get('/api/appearance', guarded(async (req, res) => {
     // Valeurs EFFECTIVES : celles du profil de bibliothèque actif s'il en a, sinon celles de Réglages > Apparence
     const profile = libraryProfiles.appearanceOverride();
-    res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), profile: profile.builtin ? null : profile.name });
+    res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), style: profile.uiStyle || settings.getUiStyle(), profile: profile.builtin ? null : profile.name });
   }));
 
   app.post('/api/settings/appearance', limiter, guarded(async (req, res) => {
     const body = req.body || {};
-    if (body.accent === undefined && body.appName === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+    if (body.accent === undefined && body.appName === undefined && body.style === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
 
     const patch = {};
     if (body.accent !== undefined) patch.accent = body.accent;
     if (body.appName !== undefined) patch.appName = body.appName;
+    if (body.style !== undefined) patch.uiStyle = body.style;
 
     const active = libraryProfiles.current();
     if (active.builtin) {

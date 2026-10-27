@@ -25,7 +25,7 @@ const fuzzball = require('fuzzball');
 const config = require('./config');
 const { log } = require('./logger');
 const {
-  plainSearchText, isUuid, sleep, normalizePath, escapeRegExp, sanitizeTitleForMatching, cleanTrackTitle, simplifyTitle, simplifyArtist, HttpError
+  plainSearchText, isUuid, sleep, normalizePath, escapeRegExp, sanitizeTitleForMatching, titleMatchKey, fileMatchKey, cleanTrackTitle, simplifyTitle, simplifyArtist, HttpError
 } = require('./helpers');
 const { fetchAlbumDetails } = require('./catalog');
 const { processWithBeets } = require('./postProcess');
@@ -528,16 +528,31 @@ function checkQualityMatch(qualityMode, isLossless, rawBitrate, codec = '', form
  *     qu'une fois le téléchargement démarré. Il ne doit donc passer devant un peer sans file que si
  *     celui-ci est vraiment très inférieur (ex. : file de 14 = -43000, plus que tout ce que la vitesse peut rattraper).
  *   + FLAC (+5000) ou débit en kbps, et (pour les morceaux) un titre proche du titre voulu.
+ * Nos propres demandes pas encore reçues chez ce peer (ownPending) comptent comme des places dans sa file, et il n'a plus de slot
+ * libre pour nous : sans ça, un peer bien noté recevait TOUTES les demandes d'une série (relances, import par lot) et les mettait
+ * en file d'attente les unes derrière les autres, au lieu de les répartir entre les sources.
  */
-function scorePeer({ hasFreeSlot, uploadSpeed, queueLength, isLossless }, { bitrate = 0, lenDiff = 0 } = {}) {
+function scorePeer({ hasFreeSlot, uploadSpeed, queueLength, isLossless, ownPending = 0 }, { bitrate = 0, lenDiff = 0 } = {}) {
   let score = 50000;
-  if (hasFreeSlot) score += 20000;
+  queueLength = (Number(queueLength) || 0) + ownPending;
+  if (hasFreeSlot && !ownPending) score += 20000;
   const { queueBasePenalty, queuePerPlacePenalty, speedCapMBs } = settings.getPeerSettings(); // réglables dans la page Réglages
   score += Math.round(Math.min(uploadSpeed / MB, speedCapMBs) * 1000);
   if (queueLength > 0) score -= queueBasePenalty + queueLength * queuePerPlacePenalty;
   if (isLossless) score += 5000;
   else if (bitrate) score += bitrate;
   return score - lenDiff * 10;
+}
+
+/** Nombre de nos téléchargements pas encore terminés chez ce peer (en file d'attente chez lui ou en cours). */
+function pendingAt(username) {
+  const user = String(username || '').toLowerCase();
+  if (!user) return 0;
+  let n = 0;
+  for (const t of activeDownloadsTracker.values()) {
+    if (!t.virtual && t.status === 'downloading' && String(t.username || '').toLowerCase() === user) n++;
+  }
+  return n;
 }
 
 /**
@@ -553,7 +568,8 @@ function* iterateAudioFiles(responses, maxQueue = config.MAX_PEER_QUEUE) {
       username: resp.username,
       queueLength,
       hasFreeSlot: resp.hasFreeUploadSlot || false,
-      uploadSpeed: resp.uploadSpeed || 0
+      uploadSpeed: resp.uploadSpeed || 0,
+      ownPending: pendingAt(resp.username) // nos demandes encore en cours chez lui (voir scorePeer)
     };
 
     for (const file of getFiles(resp)) {
@@ -599,7 +615,7 @@ function sourceFacts(c) {
   }
   return facts;
 }
-const QUALITY_LABELS = { greater: 'sans perte', exact: 'MP3 320', lower: 'MP3 < 320' };
+const QUALITY_LABELS = { greater: 'Lossless', exact: 'MP3 320', lower: 'MP3 < 320' };
 
 /** Affiche le tableau des meilleurs candidats dans la console / les logs. */
 function reportCandidates(noun, total, rows) {
@@ -683,7 +699,7 @@ function versionWordsOf(title) {
 
 /** Le fichier correspond-il au morceau voulu (nom, artiste imposé) ? Sans tenir compte de la qualité ni de la file d'attente. */
 function trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords }) {
-  const cleanFileTitle = sanitizeTitleForMatching(path.parse(path.basename(f.normalizedPath)).name);
+  const cleanFileTitle = fileMatchKey(path.parse(path.basename(f.normalizedPath)).name);
   if (requireWords?.length && !hasAllWords(requireWords, f.normalizedPath)) return false;
   if (versionWords?.length && !hasAllWords(versionWords, f.normalizedPath)) return false;
   if (matchWords) return hasAllWords(matchWords, f.normalizedPath);
@@ -722,7 +738,7 @@ function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWo
 
   for (const f of iterateAudioFiles(responses, maxQueue)) {
     const cleanFilename = path.basename(f.normalizedPath);
-    const cleanFileTitle = sanitizeTitleForMatching(path.parse(cleanFilename).name);
+    const cleanFileTitle = fileMatchKey(path.parse(cleanFilename).name);
 
     // Artiste imposé (recherche de repli sans l'artiste) : son nom doit être dans le chemin, sinon c'est un autre morceau du même titre
     if (requireWords?.length && !hasAllWords(requireWords, f.normalizedPath)) continue;
@@ -1439,7 +1455,7 @@ async function replaceSlot(job, i, reason) {
   if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
   const artistWords = artist && !/^(various|divers|va)\b/i.test(artist) ? wordsOf(simplifyArtist(artist) || artist) : null;
   const { best, alternatives = [] } = selectBestTrack(responses, {
-    cleanTargetTitle: sanitizeTitleForMatching(slot.title), qualityMode: job.qualityMode, requireWords: artistWords, versionWords: versionWordsOf(slot.title), formats, queueKind: job.queueKind
+    cleanTargetTitle: titleMatchKey(slot.title), qualityMode: job.qualityMode, requireWords: artistWords, versionWords: versionWordsOf(slot.title), formats, queueKind: job.queueKind
   });
   for (const c of best ? [best, ...alternatives] : []) {
     if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
@@ -1583,7 +1599,7 @@ async function failIncompleteJob(job, missing) {
     sendTelegramMessage(job.telegramChatId, `❌ Album incomplet : *${jobLabel(job)}*. ${message}\n📋 Il est dans la liste des échecs.`).catch(() => {});
   }
   if (io) {
-    io.emit('download_failed_researching', { albumId: job.jobId, title: meta.title || job.searchQuery, artist: meta.artist || '', meta, query: job.searchQuery || '', mode: 'album', qualityMode: job.qualityMode, officialTracks: job.officialTracks || [] });
+    io.emit('download_failed_researching', { albumId: job.jobId, title: meta.title || job.searchQuery, artist: meta.artist || '', meta, query: job.searchQuery || '', mode: 'album', qualityMode: job.qualityMode, officialTracks: job.officialTracks || [], background: isBackgroundDownload({ albumMetadata: job }) });
   }
   emitProgress();
 }
@@ -1677,7 +1693,7 @@ async function performAutoDownload(searchId, payload = {}) {
     // matchWordsText : texte d'origine quand une variante plus courte a été cherchée (les mots de la saisie restent exigés)
     const searchWords = payload.matchByWords ? wordsOf(payload.matchWordsText || inputQuery) : [];
     const requireWords = Array.isArray(payload.requireWords) ? payload.requireWords : [];
-    const cleanTargetTitle = sanitizeTitleForMatching(payload.matchTitle || title);
+    const cleanTargetTitle = titleMatchKey(payload.matchTitle || title);
 
     log(`🎯 Recherche de correspondance pour Artiste: "${artist}" | Titre: "${title}" (Clef Titre: "${cleanTargetTitle}")`);
 
@@ -1688,9 +1704,11 @@ async function performAutoDownload(searchId, payload = {}) {
 
     const versionWords = versionWordsOf(payload.matchTitle || title);
     const trackOptions = { cleanTargetTitle, qualityMode, matchWords: searchWords.length ? searchWords : null, requireWords, versionWords, formats: losslessFormats, queueKind };
-    const checked = await recheckWhileSearching(searchId, responses, (r) => selectBestTrack(r, trackOptions).best);
+    // Un seul classement (et un seul tableau des candidats dans les logs) : la source choisie ET ses sources de secours
+    const checked = await recheckWhileSearching(searchId, responses, (r) => { const sel = selectBestTrack(r, trackOptions); return sel.best ? sel : null; });
     responses = checked.responses;
-    const best = checked.found;
+    const selection = checked.found;
+    const best = selection && selection.best;
     if (!best) {
       const why = explainNoTrack(responses, trackOptions);
       log(`❌ Aucun fichier ne contient "${title}"${requireWords.length ? ` de « ${artist} »` : ''} dans son nom avec la qualité "${qualityMode}".${why ? ` ${why}` : ''}`);
@@ -1708,7 +1726,7 @@ async function performAutoDownload(searchId, payload = {}) {
     const searchQuery = inputQuery || (artist && title ? `${artist} ${title}` : title);
     // matchWords / requireWords : mémorisés pour qu'une nouvelle recherche après un échec de transfert applique les mêmes exigences
     // alternatives : sources de secours (mêmes réponses, même classement), utilisées tout de suite si celle-ci échoue
-    const { alternatives = [] } = selectBestTrack(responses, trackOptions);
+    const { alternatives = [] } = selection;
     const albumMetadata = {
       mode: 'track', meta: trackMeta, qualityMode, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId, queueKind,
       alternatives: alternatives.filter((c) => String(c.username).toLowerCase() !== String(best.username).toLowerCase())
@@ -2179,7 +2197,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
 
     // --- MORCEAU ---
     if (mode === 'track') {
-      const cleanTargetTitle = sanitizeTitleForMatching(title || deriveTitle(searchText, artist));
+      const cleanTargetTitle = titleMatchKey(title || deriveTitle(searchText, artist));
       const matchWords = Array.isArray(albumMetadata.matchWords) && albumMetadata.matchWords.length ? albumMetadata.matchWords : null;
       const requireWords = artist ? wordsOf(simplifyArtist(artist) || artist) : null; // l'artiste doit être dans le chemin du fichier
       const versionWords = Array.isArray(albumMetadata.versionWords) ? albumMetadata.versionWords : versionWordsOf(title);
@@ -2323,7 +2341,8 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
       query: exactQuery,
       mode: albumMetadata.mode || 'album',
       qualityMode: albumMetadata.qualityMode || 'greater',
-      officialTracks: albumMetadata.officialTracks || []
+      officialTracks: albumMetadata.officialTracks || [],
+      background: isBackgroundDownload({ albumMetadata })
     });
     emitProgress();
   }
@@ -2942,6 +2961,12 @@ function getLibraryFilesOfGroup(groupId) {
  * Regroupe les fichiers du tracker en « téléchargements » (un album = un groupe,
  * un morceau seul = un groupe) avec leur progression et leur statut global.
  */
+/** Téléchargement lancé en arrière-plan : relance d'un échec (automatique ou à la main) ou ligne d'un import par lot. */
+function isBackgroundDownload(tracked) {
+  const m = tracked && tracked.albumMetadata;
+  return Boolean(m && (m.queueKind === 'retry' || m.background));
+}
+
 function getFormattedDownloadsState() {
   const groups = new Map();
   const processingGroups = new Set(); // groupes dont l'import Beets est en cours
@@ -2960,9 +2985,12 @@ function getFormattedDownloadsState() {
         mode: track.mode,
         tracks: [],
         status: 'downloading',
-        progress: 0
+        progress: 0,
+        background: true
       });
     }
+    // Lancé en arrière-plan (relance d'un échec, import par lot) : les notifications le regroupent avec les autres (download-toast.js)
+    if (!isBackgroundDownload(track)) groups.get(groupId).background = false;
 
     groups.get(groupId).tracks.push({
       key,

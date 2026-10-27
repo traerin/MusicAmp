@@ -1,0 +1,771 @@
+/*
+ * STYLES DE L'INTERFACE, au choix dans Réglages › Apparence › « Style de l'interface » (par profil, même style sur tous les appareils).
+ * Chargé en DERNIER (voir index.html), par-dessus theme.css, style.css et les styles des pages.
+ * Le style choisi est posé sur <html data-style="…"> avant l'affichage (script en tête de index.html) :
+ *
+ *   classic : le style d'origine (IBM Plex, angles peu arrondis, onglets soulignés). Rien d'autre que les quelques règles
+ *             « CLASSIQUE » ci-dessous : tout le reste vient de theme.css, style.css et des pages, comme avant.
+ *   apple   : toutes les règles html[data-style="apple"] / :root[data-style="apple"] de ce fichier :
+ *     - couleurs : gris d'Apple (fond noir et panneaux #1C1C1E en sombre ; fond #F2F2F7 et panneaux blancs en clair),
+ *       couleurs d'état d'Apple (rouge, vert, bleu, orange). La couleur d'accent ne change pas (Réglages › Apparence) ;
+ *     - police : celle d'Apple (SF) sur Mac / iPhone / iPad ; Inter, très proche, ailleurs (fichier servi par l'app, fonts/).
+ *       La police à chasse fixe reste pour ce qui est du code (chemins, identifiants, logs) ;
+ *     - formes : cartes sans bordure, angles plus arrondis, onglets en « segmented control », interrupteurs, champs « remplis »,
+ *       titres de section en phrase, verre dépoli (en-tête, fenêtres, notifications, lecteur), curseurs et fondus d'Apple.
+ *
+ * Ajouter un style : ses règles html[data-style="nom"] ici, son nom dans UI_STYLES (src/settingsStore.js) et dans STYLES
+ * (script du style en tête de index.html).
+ */
+
+/* --- Polices et arrondis de Tailwind (config dans index.html) : valeurs du style choisi ----------------------------- */
+:root {
+  /* classique (valeurs d'origine) */
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --r-md: 4px; --r-lg: 6px; --r-xl: 8px; --r-2xl: 10px; --r-3xl: 12px;
+}
+:root[data-style="apple"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'IBM Plex Mono', monospace;
+  --r-md: 8px; --r-lg: 10px; --r-xl: 12px; --r-2xl: 16px; --r-3xl: 20px;
+}
+
+/* ============================================================================================================
+ * CLASSIQUE : onglets soulignés des Réglages et de l'Import par lot (comme avant ; le style Apple en fait des onglets segmentés)
+ * ============================================================================================================ */
+html:not([data-style="apple"]) [role="tablist"].seg {
+  gap: 0.25rem;
+  max-width: none;
+  border-bottom: 1px solid rgb(var(--n-700) / 0.6);
+}
+html:not([data-style="apple"]) [role="tablist"].seg > [role="tab"] {
+  flex: 0 1 auto;
+  white-space: normal;
+  justify-content: flex-start;
+  padding: 0.625rem 1rem;
+  margin-bottom: -1px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  font-weight: 600;
+  color: rgb(var(--n-400));
+  background: transparent;
+}
+html:not([data-style="apple"]) #batch-view [role="tablist"].seg > [role="tab"] { padding: 0.5rem 1rem; }  /* Import par lot : un peu moins haut, comme avant */
+html:not([data-style="apple"]) [role="tablist"].seg > [role="tab"]:hover { color: rgb(var(--fg)); }
+html:not([data-style="apple"]) [role="tablist"].seg > .seg-on { color: rgb(var(--fg)); border-bottom-color: rgb(var(--acc-500)); }
+
+/* --- Lecteur sur téléphone (tous les styles) : artiste et titre l'un sous l'autre ; un texte trop long est coupé à droite
+   avec « … » au lieu d'être rogné des deux côtés (« ‹ More Time (Extended M ») */
+@media (max-width: 768px) {
+  .player-text > .player-artist,
+  .player-text > .player-title { max-width: 100%; }
+}
+
+/* ============================================================================================================
+ * ONGLETS QUI GLISSENT (js/seg-slider.js) : le repère de l'onglet actif glisse jusqu'au nouvel onglet
+ * ============================================================================================================ */
+.seg-thumb {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: left 0.38s cubic-bezier(0.3, 0.75, 0.2, 1.06), width 0.38s cubic-bezier(0.3, 0.75, 0.2, 1.06), opacity 0.2s ease;
+}
+.seg-animated > :not(.seg-thumb) { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .seg-thumb { transition: none; } }
+/* Classique : un trait de la couleur d'accent sous l'onglet (Réglages, Import) ; un fond gris pour Téléchargements / Échecs */
+html:not([data-style="apple"]) [role="tablist"].seg > .seg-thumb { bottom: -1px; height: 2px; background: rgb(var(--acc-500)); }
+html:not([data-style="apple"]) [role="tablist"].seg.seg-animated > .seg-on { border-bottom-color: transparent; }
+html:not([data-style="apple"]) .dl-tabs > .seg-thumb { top: 4px; height: calc(100% - 8px); border-radius: 9px; background: rgb(var(--n-800)); }
+html:not([data-style="apple"]) .dl-tabs.seg-animated > .dl-tab[aria-selected="true"] { background: transparent; }
+
+/* ============================================================================================================
+ * APPLE
+ * ============================================================================================================ */
+
+/* --- Police Inter (licence SIL OFL, voir fonts/LICENSE-Inter.txt) : une seule police « variable » pour toutes les graisses --- */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(/fonts/inter-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(/fonts/inter-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* --- Couleurs ---------------------------------------------------------------------------------------------- */
+:root[data-style="apple"],
+:root[data-style="apple"][data-theme="dark"] {
+  --n-50: 255 255 255;
+  --n-100: 242 242 247;
+  --n-200: 229 229 234;
+  --n-300: 199 199 204;
+  --n-400: 152 152 157;  /* texte secondaire */
+  --n-500: 110 110 115;  /* texte tertiaire */
+  --n-600: 72 72 74;
+  --n-700: 58 58 60;     /* séparateurs */
+  --n-800: 44 44 46;     /* boutons, champs */
+  --n-900: 28 28 30;     /* cartes */
+  --n-950: 0 0 0;        /* fond de page */
+  --fg: 255 255 255;
+
+  --red-400: 255 69 58;   --red-500: 255 69 58;   --red-600: 255 59 48;
+  --green-400: 48 209 88; --green-500: 48 209 88;
+  --blue-400: 10 132 255; --blue-500: 10 132 255; --blue-600: 0 122 255;
+  --amber-400: 255 159 10; --amber-500: 255 159 10;
+
+  --shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  --sep: 84 84 88;        /* filets (avec transparence) */
+  --seg-thumb: 99 99 102; /* curseur des onglets segmentés */
+  --font-apple: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+}
+
+:root[data-style="apple"][data-theme="light"] {
+  --n-50: 0 0 0;
+  --n-100: 28 28 30;
+  --n-200: 44 44 46;
+  --n-300: 72 72 74;
+  --n-400: 110 110 115;
+  --n-500: 142 142 147;
+  --n-600: 199 199 204;
+  --n-700: 216 216 220;
+  --n-800: 233 233 238;
+  --n-900: 255 255 255;
+  --n-950: 242 242 247;
+  --fg: 0 0 0;
+
+  /* Texte coloré un peu plus foncé que les couleurs d'Apple, pour rester lisible sur fond clair */
+  --red-400: 215 0 21;    --red-500: 255 59 48;  --red-600: 215 0 21;
+  --green-400: 36 138 61; --green-500: 52 199 89;
+  --blue-400: 0 112 235;  --blue-500: 0 122 255; --blue-600: 0 112 235;
+  --amber-400: 178 80 0;  --amber-500: 255 149 0;
+
+  --shadow: 0 10px 30px rgb(0 0 0 / 0.08);
+  --sep: 60 60 67;
+  --seg-thumb: 255 255 255;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-style="apple"]:not([data-theme]) {
+    --n-50: 0 0 0; --n-100: 28 28 30; --n-200: 44 44 46; --n-300: 72 72 74; --n-400: 110 110 115; --n-500: 142 142 147;
+    --n-600: 199 199 204; --n-700: 216 216 220; --n-800: 233 233 238; --n-900: 255 255 255; --n-950: 242 242 247; --fg: 0 0 0;
+    --sep: 60 60 67; --seg-thumb: 255 255 255;
+  }
+}
+
+/* --- Texte -------------------------------------------------------------------------------------------------- */
+html[data-style="apple"] body,
+html[data-style="apple"] button, html[data-style="apple"] input, html[data-style="apple"] select, html[data-style="apple"] textarea,
+html[data-style="apple"] .font-sans {
+  font-family: var(--font-apple);
+}
+html[data-style="apple"] body {
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+html[data-style="apple"] h1, html[data-style="apple"] h2, html[data-style="apple"] h3 { letter-spacing: -0.02em; }
+/* Titres de page plus grands (« grand titre » d'Apple) */
+@media (min-width: 640px) {
+  html[data-style="apple"] #app-content h1 { font-size: 28px !important; line-height: 1.15 !important; font-weight: 700 !important; letter-spacing: -0.025em !important; }
+}
+
+/* Code (chemins, identifiants, logs) : police à chasse fixe d'Apple, sinon IBM Plex Mono */
+html[data-style="apple"] .font-mono, html[data-style="apple"] code, html[data-style="apple"] pre, html[data-style="apple"] kbd { font-family: 'SF Mono', ui-monospace, 'IBM Plex Mono', Menlo, monospace; letter-spacing: 0; }
+
+/* Nombres et petites infos (dates, compteurs, durées) : police normale à chiffres alignés, plus de chasse fixe */
+html[data-style="apple"] .album-meta, html[data-style="apple"] .section-count, html[data-style="apple"] .act-time, html[data-style="apple"] .act-fact, html[data-style="apple"] .failure-meta, html[data-style="apple"] .history-detail {
+  font-family: var(--font-apple) !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+/* Titres de section : en phrase, plus grands, sans icône (comme les titres de listes d'Apple) */
+html[data-style="apple"] .section-title {
+  text-transform: none !important;
+  letter-spacing: -0.02em !important;
+  font-size: 22px !important;
+  font-weight: 700 !important;
+  color: rgb(var(--fg)) !important;
+}
+html[data-style="apple"] .section-title > i { display: none; }
+html[data-style="apple"] .section-count { font-size: 13px !important; color: rgb(var(--n-400)) !important; }
+
+html[data-style="apple"] ::selection { background: rgb(var(--acc-500) / 0.35); color: inherit; }
+
+/* --- Cartes : aplat sans bordure, angles arrondis --------------------------------------------------------- */
+html[data-style="apple"] .glass,
+html[data-style="apple"] .album-accordion,
+html[data-style="apple"] .empty-state,
+html[data-style="apple"] .history-toolbar,
+html[data-style="apple"] section.rounded-2xl,
+html[data-style="apple"] .rounded-2xl.border,
+html[data-style="apple"] .rounded-3xl.border {
+  border-color: transparent !important;
+}
+html[data-style="apple"] .glass, html[data-style="apple"] .album-accordion, html[data-style="apple"] .empty-state, html[data-style="apple"] .history-toolbar { border-radius: 14px !important; }
+/* Cartes de la liste des échecs */
+html[data-style="apple"] #failures-list > div { border-color: transparent !important; border-radius: 14px !important; }
+html[data-style="apple"] .glass { background: rgb(var(--n-900)); }
+html[data-style="apple"] .glass-hover:hover { background: rgb(var(--n-800)); border-color: transparent; }
+html[data-style="apple"] .accordion-content { background: rgb(var(--n-900)) !important; border-top: 1px solid rgb(var(--sep) / 0.35) !important; }
+html[data-style="apple"] .track-row, html[data-style="apple"] .history-file-row { border-bottom-color: rgb(var(--sep) / 0.3) !important; }
+html[data-style="apple"] .album-title { font-weight: 600; letter-spacing: -0.015em; }
+html[data-style="apple"] .status-badge { border-radius: 9999px !important; text-transform: none !important; font-size: 12px !important; }
+html[data-style="apple"] .act-fact { border: 0 !important; border-radius: 6px !important; }
+html[data-style="apple"] .act-dot { border: 0 !important; }
+
+/* --- En-tête -----------------------------------------------------------------------------------------------------
+ * Ordinateur : l'en-tête est transparent et sans trait, le fond d'ambiance continue dessous sans coupure. Le contenu qui défile
+ * s'efface en douceur en remontant vers lui (fondu en haut de la zone de contenu), au lieu d'être coupé net. */
+@media (min-width: 640px) {
+  html[data-style="apple"] #app-header {
+    background: transparent !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom: 0 !important;
+  }
+  html[data-style="apple"] #app-content {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+  }
+}
+/* Téléphone : la barre du bas devient une gélule de verre qui flotte au-dessus du contenu (plus de bord droit d'un côté à l'autre).
+ * --mbar-h (index.html) = place réservée en bas : hauteur de la gélule + son écart avec le bord de l'écran. */
+@media (max-width: 639px) {
+  html[data-style="apple"] { --mbar-h: calc(3.5rem + 0.75rem + env(safe-area-inset-bottom, 0px)); }
+  html[data-style="apple"] #app-header {
+    left: 0.75rem !important;
+    right: 0.75rem !important;
+    bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)) !important;
+    height: 3.5rem !important;
+    padding-bottom: 0 !important;
+    border-radius: 9999px !important;
+    background: var(--material) !important;
+    -webkit-backdrop-filter: saturate(180%) blur(40px);
+    backdrop-filter: saturate(180%) blur(40px);
+    border: 0 !important;
+    box-shadow: var(--glass-edge), var(--glass-shadow) !important;
+  }
+  html[data-style="apple"] #app-header > div { padding-left: 0.9rem !important; padding-right: 0.5rem !important; }
+}
+html[data-style="apple"] #mnav-menu {
+  border: 0 !important;
+  border-radius: 18px !important;
+  background: var(--material) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  backdrop-filter: saturate(180%) blur(40px);
+  box-shadow: var(--glass-edge), var(--glass-shadow) !important;
+}
+html[data-style="apple"] #mnav-menu a, html[data-style="apple"] #mnav-menu button { border-radius: 12px !important; }
+
+/* --- Menu « sandwich » (téléphone) : verre qui JAILLIT du bouton et y retourne ---------------------------------------
+ * Ouverture : le menu grandit depuis le bouton ☰ avec un léger rebond, d'un seul bloc (lignes comprises).
+ * Fermeture : il se rétracte vers le bouton en fondu (avant : il disparaissait d'un coup). L'icône ☰ / ✕ pivote.
+ * Verre plus clair et plus transparent que les autres éléments : la page reste visible, floutée, à travers le menu. */
+@media (max-width: 639px) {
+  html[data-style="apple"] #mnav-menu,
+  html[data-style="apple"] #mnav-backdrop { display: block !important; }
+  html[data-style="apple"] #mnav-menu {
+    min-width: 15rem !important;
+    padding: 0.45rem !important;
+    border-radius: 22px !important;
+    background: rgb(44 44 48 / 0.42) !important;
+    transform-origin: calc(100% - 1.6rem) calc(100% + 2.25rem); /* le bouton ☰, sous le menu à droite */
+    visibility: hidden;
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0.35);
+    transition: transform 0.24s cubic-bezier(0.4, 0, 0.6, 1), opacity 0.2s ease, visibility 0s linear 0.24s;
+  }
+  html[data-style="apple"][data-theme="light"] #mnav-menu { background: rgb(255 255 255 / 0.45) !important; }
+  html[data-style="apple"] #mnav-menu.open {
+    visibility: visible;
+    pointer-events: auto;
+    opacity: 1;
+    transform: none;
+    transition: transform 0.46s cubic-bezier(0.3, 1.3, 0.45, 1), opacity 0.18s ease, visibility 0s;
+    animation: none;
+  }
+  /* Lignes : grandes au doigt ; elles suivent le menu (pas d'apparition séparée) */
+  html[data-style="apple"] #mnav-menu > * {
+    font-size: 1rem !important;
+    padding: 0.8rem 0.9rem !important;
+    transition: background-color 0.15s ease;
+  }
+  /* Ligne touchée : pastille de verre plus claire */
+  html[data-style="apple"] #mnav-menu a:active,
+  html[data-style="apple"] #mnav-menu button:active { background: rgb(255 255 255 / 0.12) !important; opacity: 1; }
+  html[data-style="apple"][data-theme="light"] #mnav-menu a:active,
+  html[data-style="apple"][data-theme="light"] #mnav-menu button:active { background: rgb(0 0 0 / 0.06) !important; }
+  html[data-style="apple"] #mnav-menu i { color: rgb(var(--fg)) !important; opacity: 0.85; }
+  /* Fond : léger voile qui apparaît et disparaît en fondu */
+  html[data-style="apple"] #mnav-backdrop {
+    bottom: 0 !important;
+    z-index: 10000 !important; /* sous la barre du bas (10001) et le menu */
+    background: rgb(0 0 0 / 0.08) !important;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.25s ease, visibility 0s linear 0.25s;
+  }
+  html[data-style="apple"][data-theme="light"] #mnav-backdrop { background: rgb(0 0 0 / 0.04) !important; }
+  html[data-style="apple"] #mnav-backdrop.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.25s ease, visibility 0s; }
+  /* Icône ☰ / ✕ : pivote en changeant */
+  html[data-style="apple"] #mnav-btn i { transition: transform 0.3s ease; }
+  html[data-style="apple"] #mnav-btn[aria-expanded="true"] i { animation: mnav-turn 0.35s cubic-bezier(0.3, 1.3, 0.45, 1); }
+}
+@keyframes mnav-turn { from { transform: rotate(-90deg) scale(0.6); opacity: 0.3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-style="apple"] #mnav-menu, html[data-style="apple"] #mnav-backdrop { transition: none !important; }
+  html[data-style="apple"] #mnav-btn i { animation: none !important; }
+}
+
+/* --- Onglets en « segmented control » (Téléchargements / Échecs, Réglages, Texte / URL) ------------------- */
+html[data-style="apple"] .seg,
+html[data-style="apple"] .dl-tabs {
+  background: rgb(var(--n-800) / 0.75) !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  padding: 3px !important;
+  gap: 2px !important;
+}
+html[data-style="apple"] .dl-tab { border-radius: 8px !important; color: rgb(var(--n-300)) !important; font-weight: 500 !important; }
+html[data-style="apple"] .dl-tab[aria-selected="true"], html[data-style="apple"] .seg-on {
+  background: rgb(var(--seg-thumb)) !important;
+  color: rgb(var(--fg)) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.08);
+}
+/* Onglets qui glissent (js/seg-slider.js) : le repère est la pastille claire ; l'onglet actif n'a plus son propre fond */
+html[data-style="apple"] .seg > .seg-thumb,
+html[data-style="apple"] .dl-tabs > .seg-thumb {
+  top: 3px;
+  height: calc(100% - 6px);
+  border-radius: 8px;
+  background: rgb(var(--seg-thumb));
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.08);
+}
+html[data-style="apple"] .seg-animated > .seg-on,
+html[data-style="apple"] .seg-animated > .dl-tab[aria-selected="true"] { background: transparent !important; box-shadow: none !important; }
+/* Accueil : choix Texte / URL (curseur qui glisse) */
+html[data-style="apple"] #toggle-slider { background: rgb(var(--seg-thumb)) !important; box-shadow: 0 3px 8px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.08); border-radius: 8px !important; }
+html[data-style="apple"] #toggle-slider + button, html[data-style="apple"] #toggle-slider ~ button { border-radius: 8px !important; }
+html[data-style="apple"] #toggle-slider ~ button.text-onacc { color: rgb(var(--fg)) !important; }
+html[data-style="apple"] #toggle-slider ~ button:not(.text-onacc) { color: rgb(var(--n-400)) !important; }
+
+/* Pastilles de filtre de l'accueil : en pilule */
+html[data-style="apple"] .filter-btn, html[data-style="apple"] .raw-mode-btn { border-radius: 9999px !important; border-color: transparent !important; }
+
+/* --- Boutons -------------------------------------------------------------------------------------------------- */
+:root[data-style="apple"] { --btn-radius: 9999px; }
+html[data-style="apple"] .btn-download { font-weight: 600; }
+html[data-style="apple"] .btn-download:hover { transform: none; }
+
+/* --- Champs de saisie « remplis » (sans bordure, fond gris), anneau de la couleur d'accent au focus ---------- */
+html[data-style="apple"] input[type="text"], html[data-style="apple"] input[type="search"], html[data-style="apple"] input[type="password"], html[data-style="apple"] input[type="number"], html[data-style="apple"] input[type="url"], html[data-style="apple"] input[type="email"],
+html[data-style="apple"] input:not([type]), html[data-style="apple"] select, html[data-style="apple"] textarea {
+  background-color: rgb(var(--n-800)) !important;
+  border-color: transparent !important;
+  border-radius: 10px !important;
+}
+html[data-style="apple"] input[type="text"]:focus, html[data-style="apple"] input[type="search"]:focus, html[data-style="apple"] input[type="password"]:focus, html[data-style="apple"] input[type="number"]:focus, html[data-style="apple"] input[type="url"]:focus,
+html[data-style="apple"] input[type="email"]:focus, html[data-style="apple"] input:not([type]):focus, html[data-style="apple"] select:focus, html[data-style="apple"] textarea:focus {
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgb(var(--acc-500) / 0.35) !important;
+}
+html[data-style="apple"] input[type="checkbox"], html[data-style="apple"] input[type="radio"] { accent-color: rgb(var(--acc-600)) !important; }
+/* Champ à étiquettes (mode électro : Label, Genre, Tonalité) : c'est le CADRE qui est le champ rempli ; le champ de saisie à
+   l'intérieur reste transparent (avant : une deuxième pastille grise dans la première) */
+html[data-style="apple"] input.bg-transparent,
+html[data-style="apple"] input.bg-transparent:focus { background-color: transparent !important; border-radius: 0 !important; box-shadow: none !important; }
+html[data-style="apple"] .chips-field { background: rgb(var(--n-800)) !important; border-color: transparent !important; border-radius: 10px !important; }
+html[data-style="apple"] .chips-field:focus-within { --tw-ring-color: rgb(var(--acc-500) / 0.35); --tw-ring-offset-width: 0px; box-shadow: 0 0 0 3px rgb(var(--acc-500) / 0.35) !important; }
+html[data-style="apple"] .chips-panel {
+  background: var(--material) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  backdrop-filter: saturate(180%) blur(40px);
+  border: 0 !important;
+  border-radius: 14px !important;
+  box-shadow: var(--glass-edge), var(--glass-shadow) !important;
+}
+
+/* --- Interrupteurs : cases « oui / non » des Réglages, de l'Import par lot et de la recherche avancée -------------
+   (les cases qui servent à SÉLECTIONNER des éléments, dans l'Historique ou les Échecs, restent des cases, comme chez Apple) */
+html[data-style="apple"] :is(#settings-view input[type="checkbox"], #batch-split, #batch-auto, #sf-official, #el-key-compat, #el-strict) {
+  -webkit-appearance: none;
+  appearance: none;
+  flex-shrink: 0;
+  width: 42px !important;
+  height: 26px !important;
+  border-radius: 9999px;
+  background: rgb(var(--n-600));
+  position: relative;
+  cursor: pointer;
+  transition: background 0.25s ease;
+  margin-top: 0 !important;
+  margin-bottom: 0;
+}
+:root[data-style="apple"][data-theme="light"] :is(#settings-view input[type="checkbox"], #batch-split, #batch-auto, #sf-official, #el-key-compat, #el-strict):not(:checked) { background: rgb(var(--n-700)); }
+html[data-style="apple"] :is(#settings-view input[type="checkbox"], #batch-split, #batch-auto, #sf-official, #el-key-compat, #el-strict)::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.15), 0 1px 1px rgb(0 0 0 / 0.16);
+  transition: transform 0.25s cubic-bezier(0.3, 0.7, 0.4, 1.2);
+}
+html[data-style="apple"] :is(#settings-view input[type="checkbox"], #batch-split, #batch-auto, #sf-official, #el-key-compat, #el-strict):checked { background: rgb(var(--green-500)); }
+html[data-style="apple"] :is(#settings-view input[type="checkbox"], #batch-split, #batch-auto, #sf-official, #el-key-compat, #el-strict):checked::after { transform: translateX(16px); }
+html[data-style="apple"] :is(#settings-view input[type="checkbox"], #batch-split, #batch-auto, #sf-official, #el-key-compat, #el-strict):disabled { opacity: 0.4; cursor: not-allowed; }
+html[data-style="apple"] :is(#settings-view input[type="checkbox"], #batch-split, #batch-auto, #sf-official, #el-key-compat, #el-strict):focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(var(--acc-500) / 0.35); }
+
+/* Barres de défilement discrètes */
+html[data-style="apple"] * { scrollbar-color: rgb(var(--n-600)) transparent; }
+
+/* ============================================================================================================
+ * MATÉRIAUX TRANSLUCIDES (flou d'arrière-plan), BOUTONS, LISTES, CURSEURS ET FONDUS
+ * ============================================================================================================ */
+
+/* --- Matériau « verre » d'Apple : fond semi-transparent + flou de ce qui est derrière ------------------------ */
+/* Verre « liquide » des éléments flottants (lecteur, notifications, bouton des téléchargements, barre du téléphone…) :
+   fond assez transparent + flou très fort et couleurs saturées : ce qui passe dessous devient une lueur colorée,
+   liseré clair sur le bord (reflet du verre) et ombre douce. */
+:root[data-style="apple"] {
+  --material: rgb(28 28 30 / 0.62);
+  --material-blur: saturate(180%) blur(40px); /* (valeur écrite en clair dans les règles : Safari ignore -webkit-backdrop-filter avec var()) */
+  --glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.10), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 10px 34px rgb(0 0 0 / 0.40);
+}
+:root[data-style="apple"][data-theme="light"] {
+  --material: rgb(255 255 255 / 0.62);
+  --glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.65), 0 0 0 0.5px rgb(0 0 0 / 0.10);
+  --glass-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
+}
+/* Navigateur sans flou d'arrière-plan (rare) : fond presque opaque, pour que tout reste lisible */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-style="apple"] { --material: rgb(28 28 30 / 0.96); }
+  :root[data-style="apple"][data-theme="light"] { --material: rgb(255 255 255 / 0.96); }
+}
+
+/* Fenêtres par-dessus la page (confirmations, choix…) : fond assombri ET flouté, fenêtre en verre qui apparaît en douceur */
+html[data-style="apple"] .fixed.inset-0[class*="bg-black"] {
+  background: rgb(0 0 0 / 0.35) !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: apple-fade 0.2s ease-out;
+}
+html[data-style="apple"] .fixed.inset-0[class*="bg-black"] > [role="dialog"],
+html[data-style="apple"] .fixed.inset-0[class*="bg-black"] > div:first-child {
+  background: var(--material) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  backdrop-filter: saturate(180%) blur(40px);
+  border-color: transparent !important;
+  border-radius: 16px !important;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.35) !important;
+  animation: apple-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+/* Notifications de téléchargement, bouton des téléchargements, lecteur d'aperçu, sélecteur de couleur : verre liquide */
+html[data-style="apple"] .download-toast,
+html[data-style="apple"] #mobile-toast-toggle,
+html[data-style="apple"] .preview-player-bar,
+html[data-style="apple"] #accent-pop {
+  background: var(--material) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  backdrop-filter: saturate(180%) blur(40px);
+  border: 0 !important;
+  box-shadow: var(--glass-edge), var(--glass-shadow) !important;
+}
+/* Formes en gélule, comme les barres flottantes d'Apple */
+html[data-style="apple"] .preview-player-bar { border-radius: 9999px !important; padding-left: 1rem !important; padding-right: 2.75rem !important; }
+/* Croix du lecteur : DANS la gélule, à droite, centrée en hauteur (au lieu d'une pastille posée sur l'angle) */
+html[data-style="apple"] .player-close-btn {
+  top: 50% !important;
+  right: 0.65rem !important;
+  transform: translateY(-50%);
+  width: 1.6rem !important;
+  height: 1.6rem !important;
+  font-size: 0.8rem !important;
+  background: rgb(255 255 255 / 0.10) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: rgb(var(--n-300)) !important;
+}
+html[data-style="apple"] .player-close-btn:hover { background: rgb(255 255 255 / 0.18) !important; color: rgb(var(--fg)) !important; }
+html[data-style="apple"][data-theme="light"] .player-close-btn { background: rgb(0 0 0 / 0.06) !important; }
+html[data-style="apple"][data-theme="light"] .player-close-btn:hover { background: rgb(0 0 0 / 0.12) !important; }
+html[data-style="apple"] #mobile-toast-toggle { border-radius: 9999px !important; }
+html[data-style="apple"] .download-toast { border-radius: 22px !important; animation: apple-slide-up 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+html[data-style="apple"] #accent-pop { border-radius: 18px !important; }
+html[data-style="apple"] #accent-pop[style*="block"] { animation: apple-pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1); transform-origin: top left; }
+/* Couleur d'état d'une notification : un liseré intérieur qui suit l'arrondi (au lieu d'une bordure gauche) */
+html[data-style="apple"] .download-toast.toast-success, html[data-style="apple"] .download-toast.toast-error, html[data-style="apple"] .download-toast.toast-warning, html[data-style="apple"] .download-toast.toast-info { border-left: 0 !important; }
+html[data-style="apple"] .download-toast.toast-success { box-shadow: inset 4px 0 0 rgb(var(--green-500)), var(--glass-edge), var(--glass-shadow) !important; }
+html[data-style="apple"] .download-toast.toast-error { box-shadow: inset 4px 0 0 rgb(var(--red-500)), var(--glass-edge), var(--glass-shadow) !important; }
+html[data-style="apple"] .download-toast.toast-warning { box-shadow: inset 4px 0 0 rgb(var(--amber-500)), var(--glass-edge), var(--glass-shadow) !important; }
+html[data-style="apple"] .download-toast.toast-info { box-shadow: inset 4px 0 0 rgb(var(--acc-600)), var(--glass-edge), var(--glass-shadow) !important; }
+
+/* Réglages sur téléphone : la barre collante (choix de la section) devient translucide */
+html[data-style="apple"] #settings-view > .sticky {
+  background: rgb(var(--n-950) / 0.72) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  backdrop-filter: saturate(180%) blur(40px);
+}
+
+/* Menu du téléphone : apparaît en douceur */
+/* (menu du téléphone : voir « Menu sandwich » plus haut) */
+
+/* --- Boutons : trois styles d'Apple ------------------------------------------------------------------------------
+ *   plein (couleur d'accent, inchangé) · gris teinté (fond gris, sans bordure) · teinté (fond coloré léger, sans bordure)
+ * Au clic : le bouton s'éclaircit (au lieu de rétrécir). */
+html[data-style="apple"] :is(button, a, label)[class*="border-slate-700"],
+html[data-style="apple"] :is(button, a, label)[class*="border-slate-600"] {
+  border-color: transparent !important;
+}
+html[data-style="apple"] :is(button, a)[class*="border-red-5"], html[data-style="apple"] :is(button, a)[class*="border-amber-5"], html[data-style="apple"] :is(button, a)[class*="border-teal-5"],
+html[data-style="apple"] :is(button, a)[class*="border-emerald-5"], html[data-style="apple"] :is(button, a)[class*="border-blue-5"], html[data-style="apple"] :is(button, a)[class*="border-green-5"],
+html[data-style="apple"] :is(button, a)[class*="border-purple-5"], html[data-style="apple"] :is(button, a)[class*="border-orange-5"] {
+  border-color: transparent !important;
+}
+/* Pastilles (états, badges) : sans contour */
+html[data-style="apple"] span[class*="rounded-full"][class*="border-"] { border-color: transparent !important; }
+
+html[data-style="apple"] button, html[data-style="apple"] a, html[data-style="apple"] label, html[data-style="apple"] .btn-download { -webkit-tap-highlight-color: transparent; }
+html[data-style="apple"] button:not(:disabled), html[data-style="apple"] .btn-download { transition: background-color 0.2s ease, color 0.2s ease, opacity 0.15s ease, box-shadow 0.2s ease; }
+html[data-style="apple"] button:not(:disabled):active, html[data-style="apple"] a[class*="rounded"]:active, html[data-style="apple"] .btn-download:active {
+  --tw-scale-x: 1 !important;
+  --tw-scale-y: 1 !important;
+  opacity: 0.65;
+}
+/* Boutons pleins de la couleur d'accent : un peu plus de relief, comme les boutons « prominent » d'Apple */
+html[data-style="apple"] button[class*="bg-teal-6"]:not(:disabled), html[data-style="apple"] button[class*="bg-teal-5"]:not(:disabled), html[data-style="apple"] .btn-download {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+html[data-style="apple"] button:disabled { cursor: not-allowed; }
+
+/* --- Listes déroulantes : petit chevron arrondi d'Apple au lieu de la flèche du navigateur --------------------- */
+html[data-style="apple"] select:not([multiple]) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%238e8e93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.6rem center !important;
+  background-size: 12px 12px !important;
+  padding-right: 1.9rem !important;
+  cursor: pointer;
+}
+
+/* --- Curseurs (sliders) : rail fin et arrondi, partie remplie de la couleur d'accent, pastille blanche avec ombre ---
+ * La partie remplie vient de --fill (posé par le petit script de index.html) ; le curseur de teinte des Réglages
+ * garde son dégradé arc-en-ciel, et la barre du lecteur la sienne (dessinée par preview-player.js). */
+html[data-style="apple"] input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  cursor: pointer;
+  background: linear-gradient(to right, rgb(var(--acc-600)) var(--fill, 50%), rgb(var(--n-700)) var(--fill, 50%));
+}
+html[data-style="apple"] input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 9999px; background: transparent; }
+html[data-style="apple"] input[type="range"]::-moz-range-track { height: 4px; border-radius: 9999px; background: transparent; }
+html[data-style="apple"] input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -9px;
+  border: 0;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.18), 0 0 0 0.5px rgb(0 0 0 / 0.08);
+  transition: transform 0.15s ease;
+}
+html[data-style="apple"] input[type="range"]::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.18), 0 0 0 0.5px rgb(0 0 0 / 0.08);
+}
+html[data-style="apple"] input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.1); }
+html[data-style="apple"] input[type="range"]:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(var(--acc-500) / 0.35); }
+/* Curseur de teinte (Réglages › Apparence) : rail plus épais pour bien voir les couleurs */
+html[data-style="apple"] #accent-hue::-webkit-slider-runnable-track { height: 14px; }
+html[data-style="apple"] #accent-hue::-webkit-slider-thumb { margin-top: -4px; }
+/* Lecteur d'aperçu : rail plus fin, pastille plus petite */
+@media (min-width: 769px) {
+  html[data-style="apple"] .player-progress-bar { height: 6px !important; border-radius: 9999px !important; }   /* même épaisseur qu'avant (6 px) */
+}
+html[data-style="apple"] .player-progress-bar::-webkit-slider-runnable-track { height: 6px !important; border-radius: 9999px !important; }
+html[data-style="apple"] .player-progress-bar::-moz-range-track { height: 6px !important; border-radius: 9999px !important; }
+html[data-style="apple"] .player-progress-bar::-webkit-slider-thumb { width: 14px !important; height: 14px !important; margin-top: -4px !important; background: #fff !important; border: 0 !important; }
+html[data-style="apple"] .player-progress-bar::-moz-range-thumb { width: 14px !important; height: 14px !important; background: #fff !important; border: 0 !important; }
+/* Téléphone : la barre garde sa zone tactile de 28 px (trait de 6 px dessiné au milieu) et une poignée plus grosse au doigt */
+@media (max-width: 768px) {
+  html[data-style="apple"] .player-progress-bar::-webkit-slider-thumb { width: 20px !important; height: 20px !important; margin-top: -7px !important; }
+  html[data-style="apple"] .player-progress-bar::-moz-range-thumb { width: 18px !important; height: 18px !important; }
+}
+html[data-style="apple"] .player-volume-bar { height: 8px !important; }   /* même épaisseur qu'avant (8 px) */
+html[data-style="apple"] .player-volume-bar::-webkit-slider-runnable-track { height: 8px !important; }
+html[data-style="apple"] .player-volume-bar::-moz-range-track { height: 8px !important; }
+html[data-style="apple"] .player-volume-bar::-webkit-slider-thumb { width: 14px !important; height: 14px !important; margin-top: -3px !important; }
+html[data-style="apple"] .player-volume-bar::-moz-range-thumb { width: 14px !important; height: 14px !important; }
+
+/* Lecteur (PC) : le bouton « Lossless » est plus large que l'ancien « FLAC » ; le curseur de volume rend cette place au titre */
+html[data-style="apple"] #player-volume { width: 3.5rem !important; }
+
+/* ============================================================================================================
+ * VERRE « LIQUIDE » PARTOUT : fond d'ambiance coloré + cartes translucides
+ *   - Le fond de la page n'est plus un aplat : de grandes lueurs très floues (couleur d'accent, bleu, violet) restent fixes
+ *     derrière le contenu. C'est ce qu'on voit à travers le verre.
+ *   - Les cartes (résultats, sections des Réglages, téléchargements, échecs…) sont translucides, avec un liseré clair et
+ *     une ombre douce. Elles n'ont pas de vrai flou d'arrière-plan : derrière elles, il n'y a que ce fond déjà flou, donc
+ *     le rendu est le même, sans ralentir l'affichage (une page de résultats compte une centaine de cartes).
+ *     Le vrai flou reste réservé à ce qui flotte au-dessus du contenu (en-tête, lecteur, notifications, fenêtres, menus).
+ * ============================================================================================================ */
+:root[data-style="apple"] {
+  --card: rgb(36 36 40 / 0.52);
+  --card-hover: rgb(58 58 64 / 0.6);
+  --card-edge: inset 0 0 0 1px rgb(255 255 255 / 0.07), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --card-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+  --ambient-1: rgb(var(--acc-600) / 0.28);
+  --ambient-2: rgb(10 132 255 / 0.22);
+  --ambient-3: rgb(175 82 222 / 0.18);
+}
+:root[data-style="apple"][data-theme="light"] {
+  --card: rgb(255 255 255 / 0.58);
+  --card-hover: rgb(255 255 255 / 0.8);
+  --card-edge: inset 0 0 0 1px rgb(255 255 255 / 0.75), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+  --card-shadow: 0 8px 24px rgb(0 0 0 / 0.07);
+  --ambient-1: rgb(var(--acc-600) / 0.16);
+  --ambient-2: rgb(0 122 255 / 0.12);
+  --ambient-3: rgb(175 82 222 / 0.10);
+}
+
+/* Fond d'ambiance (fixe : il ne défile pas avec la page). Calque fixé derrière tout le contenu plutôt qu'un fond « fixed » du body :
+   sur iPhone, où la page défile (voir index.html), Safari ne sait pas garder un fond « fixed » en place. */
+html[data-style="apple"] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(60vmax 45vmax at 8% 0%, var(--ambient-1), transparent 70%),
+    radial-gradient(55vmax 45vmax at 100% 30%, var(--ambient-2), transparent 70%),
+    radial-gradient(60vmax 50vmax at 30% 105%, var(--ambient-3), transparent 70%);
+  background-repeat: no-repeat;
+}
+
+/* Cartes en verre */
+html[data-style="apple"] .glass,
+html[data-style="apple"] .album-accordion,
+html[data-style="apple"] .empty-state,
+html[data-style="apple"] .history-toolbar,
+html[data-style="apple"] .failure-card,
+html[data-style="apple"] #settings-view section.rounded-2xl,
+html[data-style="apple"] #batch-view section.rounded-2xl,
+html[data-style="apple"] #appearance-profile-note,
+html[data-style="apple"] #settings-view > p.rounded-xl {
+  background: var(--card) !important;
+  border-color: transparent !important;
+  box-shadow: var(--card-edge), var(--card-shadow) !important;
+}
+html[data-style="apple"] .glass-hover:hover { background: var(--card-hover) !important; }
+/* L'intérieur des cartes repliables prend le verre de sa carte (plus d'aplat opaque) */
+html[data-style="apple"] .accordion-header,
+html[data-style="apple"] .history-header,
+html[data-style="apple"] .accordion-content { background: transparent !important; }
+html[data-style="apple"] .accordion-header:hover,
+html[data-style="apple"] .history-header:hover { background: rgb(255 255 255 / 0.04) !important; }
+html[data-style="apple"][data-theme="light"] .accordion-header:hover,
+html[data-style="apple"][data-theme="light"] .history-header:hover { background: rgb(0 0 0 / 0.03) !important; }
+
+/* Onglets segmentés et pastilles d'état : verre aussi */
+html[data-style="apple"] .seg,
+html[data-style="apple"] .dl-tabs { background: var(--card) !important; box-shadow: var(--card-edge) !important; }
+
+/* Menus déroulants de téléchargement (cartes de résultats, lecteur sur téléphone) : flottants, donc vrai verre flouté */
+html[data-style="apple"] .track-dl-menu {
+  background: var(--material) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  backdrop-filter: saturate(180%) blur(40px);
+  border: 0 !important;
+  border-radius: 14px !important;
+  box-shadow: var(--glass-edge), var(--glass-shadow) !important;
+}
+
+/* Bouton « Veille » de l'accueil (et pastilles du même genre) : bien visible sur le fond d'ambiance */
+html[data-style="apple"] #slskd-sleep-btn,
+html[data-style="apple"] #status-badge { box-shadow: var(--card-edge) !important; }
+
+/* --- Contrôles segmentés en GÉLULE DE VERRE : Texte / URL (accueil), Téléchargements / Échecs, sections des Réglages, Import ---
+ * Cadre et curseur entièrement arrondis ; le curseur est une bille de verre (reflet sur le bord, ombre douce) qui glisse. */
+:root[data-style="apple"] {
+  --seg-glass: rgb(255 255 255 / 0.16);
+  --seg-glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.20), 0 4px 14px rgb(0 0 0 / 0.30);
+}
+:root[data-style="apple"][data-theme="light"] {
+  --seg-glass: rgb(255 255 255 / 0.95);
+  --seg-glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 3px 10px rgb(0 0 0 / 0.12);
+}
+html[data-style="apple"] .seg,
+html[data-style="apple"] .dl-tabs {
+  border-radius: 9999px !important;
+  padding: 4px !important;
+  background: var(--card) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: var(--card-edge), 0 4px 16px rgb(0 0 0 / 0.16) !important;
+}
+html[data-style="apple"] .seg > *,
+html[data-style="apple"] .dl-tabs > * { border-radius: 9999px !important; }
+html[data-style="apple"] .seg > .seg-thumb,
+html[data-style="apple"] .dl-tabs > .seg-thumb,
+html[data-style="apple"] #toggle-slider {
+  top: 4px !important;
+  height: calc(100% - 8px);
+  border-radius: 9999px !important;
+  background: var(--seg-glass) !important;
+  box-shadow: var(--seg-glass-edge) !important;
+}
+html[data-style="apple"] #toggle-slider { bottom: 4px !important; height: auto; left: 4px !important; }
+/* Onglet actif sans repère animé (au tout premier affichage) : même bille de verre */
+html[data-style="apple"] .seg:not(.seg-animated) > .seg-on,
+html[data-style="apple"] .dl-tabs:not(.seg-animated) > .dl-tab[aria-selected="true"] { background: var(--seg-glass) !important; box-shadow: var(--seg-glass-edge) !important; }
+
+/* --- Fondus ------------------------------------------------------------------------------------------------------ */
+/* Changement de page : la nouvelle page apparaît en fondu */
+html[data-style="apple"] #app-content > * { animation: apple-fade 0.25s ease-out; }
+/* Onglets segmentés : le curseur change en douceur */
+html[data-style="apple"] .seg > :not(#toggle-slider):not(.seg-thumb), html[data-style="apple"] .dl-tab { transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease !important; }
+/* Accueil, Texte / URL : le curseur glisse avec un léger rebond */
+html[data-style="apple"] #toggle-slider { transition: transform 0.38s cubic-bezier(0.3, 0.75, 0.2, 1.08) !important; }
+
+@keyframes apple-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes apple-pop { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
+@keyframes apple-slide-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* Mouvements réduits (réglage du système) : pas de ces animations */
+@media (prefers-reduced-motion: reduce) {
+  html[data-style="apple"] #app-content > *, html[data-style="apple"] .download-toast,
+  html[data-style="apple"] .fixed.inset-0[class*="bg-black"], html[data-style="apple"] .fixed.inset-0[class*="bg-black"] > [role="dialog"], html[data-style="apple"] .fixed.inset-0[class*="bg-black"] > div:first-child {
+    animation: none !important;
+  }
+}
+

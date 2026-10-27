@@ -7,7 +7,7 @@
  * Contrat des boutons de téléchargement (lu par download-toast.js → downloadItem) :
  *   .btn-download  data-query         texte envoyé à Soulseek (« Artiste Titre »)
  *                  data-type          « track » ou « album »
- *                  data-quality-mode  « greater » (FLAC), « exact » (320k) ou « lower » (<320k)
+ *                  data-quality-mode  « greater » (Lossless : FLAC, ALAC, WAV, AIFF), « exact » (320k) ou « lower » (<320k)
  *                  data-meta          JSON : { id, title, artist, album, cover, year }
  *                  data-official-tracks (optionnel) JSON : pistes officielles de l'album
  */
@@ -84,7 +84,7 @@
         exact: 'bg-emerald-600 hover:bg-emerald-500 text-onacc',
         lower: 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
       },
-      label: { greater: 'DL &gt; 320kbps (FLAC)', exact: 'DL 320kbps', lower: 'DL &lt; 320kbps' }
+      label: { greater: 'DL Lossless', exact: 'DL 320kbps', lower: 'DL &lt; 320kbps' }
     },
     inline: {
       order: ['greater', 'exact', 'lower'],
@@ -96,7 +96,7 @@
         lower: 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
       },
       label: {
-        greater: '<span class="hidden sm:inline">&gt; 320k</span>',
+        greater: '<span class="hidden sm:inline">Lossless</span>',
         exact: '<span class="hidden sm:inline">320k</span>',
         lower: '<span class="hidden sm:inline">&lt; 320k</span>'
       }
@@ -110,8 +110,8 @@
         exact: 'bg-emerald-600 hover:bg-emerald-500 text-onacc',
         lower: 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60'
       },
-      label: { greater: '<span>FLAC</span>', exact: '<span>320k</span>', lower: '<span>&lt;320k</span>' },
-      title: { greater: 'FLAC (&gt;320k)', exact: 'MP3 320kbps', lower: '&lt; 320kbps' }
+      label: { greater: '<span>Lossless</span>', exact: '<span>320k</span>', lower: '<span>&lt;320k</span>' },
+      title: { greater: 'Lossless (sans perte)', exact: 'MP3 320kbps', lower: '&lt; 320kbps' }
     }
   };
 
@@ -131,7 +131,7 @@
 
   /** Entrées du menu de téléchargement mobile (partagées avec le lecteur). */
   const MENU_ITEMS = {
-    greater: { icon: 'fa-gem text-indigo-400', label: 'FLAC (&gt;320k)', extra: '' },
+    greater: { icon: 'fa-gem text-indigo-400', label: 'Lossless', extra: '' },
     exact: { icon: 'fa-download text-emerald-400', label: 'MP3 320kbps', extra: '' },
     lower: { icon: 'fa-bolt text-slate-400', label: '&lt; 320kbps', extra: ' border-t border-zinc-800' }
   };

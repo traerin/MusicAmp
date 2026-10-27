@@ -515,6 +515,19 @@ function getAccent() {
   return typeof data.accent === 'string' && /^#[0-9a-f]{6}$/.test(data.accent) ? data.accent : null;
 }
 
+/**
+ * Style de l'interface (Réglages > Apparence) : « classic » (style d'origine) ou « apple » (voir public/css/apple.css).
+ * Celui du profil « Par défaut » ; un profil créé peut avoir le sien (libraryProfiles.setLook), comme la couleur et le nom. Ajouter un style : une entrée ici + ses règles CSS (html[data-style="…"]).
+ */
+const UI_STYLES = Object.freeze([
+  { id: 'apple', label: 'Apple' },
+  { id: 'classic', label: 'Classique' }
+]);
+const DEFAULT_UI_STYLE = 'apple';
+function getUiStyle() {
+  return UI_STYLES.some((s) => s.id === data.uiStyle) ? data.uiStyle : DEFAULT_UI_STYLE;
+}
+
 /** Nom affiché dans l'en-tête et l'onglet du navigateur (Réglages > Apparence). */
 const DEFAULT_APP_NAME = 'Music App';
 const APP_NAME_MAX = 24;
@@ -863,6 +876,15 @@ function update(patch) {
     changed.push('nom de l\'application');
   }
 
+  if (patch.uiStyle !== undefined) {
+    if (patch.uiStyle === null) delete next.uiStyle;
+    else {
+      if (!UI_STYLES.some((s) => s.id === patch.uiStyle)) throw new SettingsError(`Style inconnu : choisis ${UI_STYLES.map((s) => s.label).join(' ou ')}.`);
+      if (patch.uiStyle === DEFAULT_UI_STYLE) delete next.uiStyle; else next.uiStyle = patch.uiStyle;
+    }
+    changed.push('style de l\'interface');
+  }
+
   const previous = data;
   data = next;
   authCache = null;
@@ -937,7 +959,11 @@ function describe() {
       appName: getAppName(),
       defaultAppName: DEFAULT_APP_NAME,
       appNameMax: APP_NAME_MAX,
-      appNameSource: data.appName !== undefined ? 'interface' : 'défaut'
+      appNameSource: data.appName !== undefined ? 'interface' : 'défaut',
+      uiStyle: getUiStyle(),
+      uiStyleSource: data.uiStyle !== undefined ? 'interface' : 'défaut',
+      uiStyles: UI_STYLES,
+      defaultUiStyle: DEFAULT_UI_STYLE
     },
     retry: {
       ...getRetrySettings(),
@@ -1115,6 +1141,9 @@ module.exports = {
   getSearchSources,
   getAccent,
   getAppName,
+  getUiStyle,
+  UI_STYLES,
+  DEFAULT_UI_STYLE,
   update,
   describe
 };

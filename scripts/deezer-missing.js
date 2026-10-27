@@ -13,8 +13,8 @@
  *   --quality flac|320|lower   qualité inscrite dans le JSON (défaut : aucune -> celle choisie dans la page d'import)
  *   --out <fichier>            fichier de sortie (défaut : data/deezer-manquants.json)
  *   --details                  affiche aussi les titres retrouvés et la raison des correspondances approchantes
- *   --with-url                 ajoute le lien Deezer de chaque titre (attention : un titre retiré de Deezer donne un lien mort ;
- *                              sans cette option, l'import par lot cherche par artiste + titre)
+ *   --urls auto|all|none       liens Deezer dans le JSON (défaut : auto = seulement pour les titres encore disponibles sur Deezer ;
+ *                              les titres retirés n'ont que artiste + titre, leur lien serait mort). all = toujours, none = jamais
  *
  * Comparaison : sans accents ni ponctuation ; « feat. … », « (Remastered) », « (Radio Edit) »… ignorés ; une version
  * (Remix, Live, Acoustic, Extended Mix…) doit correspondre. L'artiste doit avoir au moins un nom en commun.
@@ -105,7 +105,7 @@ async function deezerFavorites(userId, token) {
     const { data } = await axios.get(url, { params, timeout: 15000 });
     if (data && data.error) throw new Error(`Deezer : ${data.error.message || data.error.type} (code ${data.error.code}). Profil privé ? Rends tes favoris publics ou utilise --token.`);
     for (const t of (data && data.data) || []) {
-      out.push({ id: t.id, title: t.title, titleShort: t.title_short, artist: t.artist && t.artist.name, album: t.album && t.album.title, link: t.link || `https://www.deezer.com/track/${t.id}` });
+      out.push({ id: t.id, readable: t.readable !== false, title: t.title, titleShort: t.title_short, artist: t.artist && t.artist.name, album: t.album && t.album.title, link: t.link || `https://www.deezer.com/track/${t.id}` });
     }
     url = data && data.next ? data.next : null;
     params = undefined; // « next » contient déjà les paramètres
@@ -149,7 +149,7 @@ function libraryProfiles() {
 // ---------------------------------------------------------------------------
 
 function parseArgs(argv) {
-  const opts = { source: 'both', quality: '', out: path.join(ROOT, 'data', 'deezer-manquants.json'), details: false, withUrl: false, token: '', user: '' };
+  const opts = { source: 'both', quality: '', out: path.join(ROOT, 'data', 'deezer-manquants.json'), details: false, urls: 'auto', token: '', user: '' };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--source') opts.source = argv[++i];
@@ -157,7 +157,8 @@ function parseArgs(argv) {
     else if (a === '--out') opts.out = argv[++i];
     else if (a === '--token') opts.token = argv[++i];
     else if (a === '--details') opts.details = true;
-    else if (a === '--with-url') opts.withUrl = true;
+    else if (a === '--urls') opts.urls = argv[++i];
+    else if (a === '--with-url') opts.urls = 'all';
     else if (!opts.user) opts.user = a;
   }
   return opts;
@@ -166,11 +167,12 @@ function parseArgs(argv) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!/^\d+$/.test(opts.user || '')) {
-    console.log('Usage : node scripts/deezer-missing.js <id_deezer> [--source plex|beets|both] [--quality flac|320|lower] [--out fichier.json] [--details] [--with-url]');
+    console.log('Usage : node scripts/deezer-missing.js <id_deezer> [--source plex|beets|both] [--quality flac|320|lower] [--out fichier.json] [--details] [--urls auto|all|none]');
     console.log("L'identifiant est le nombre dans l'adresse de ton profil Deezer : https://www.deezer.com/fr/profile/123456789");
     process.exit(1);
   }
   if (!['plex', 'beets', 'both'].includes(opts.source)) throw new Error('--source : plex, beets ou both');
+  if (!['auto', 'all', 'none'].includes(opts.urls)) throw new Error('--urls : auto, all ou none');
   if (opts.quality && !['flac', '320', 'lower'].includes(opts.quality)) throw new Error('--quality : flac, 320 ou lower');
 
   console.log(`1. Titres likés sur Deezer (profil ${opts.user})…`);
@@ -215,8 +217,11 @@ async function main() {
     else missing.push(t);
   }
 
-  // Par défaut : artiste + titre (recherche par nom), car beaucoup de titres likés ont été retirés de Deezer et leur lien est mort
-  const json = missing.map((t) => ({ artist: t.artist, title: t.title, ...(opts.withUrl ? { url: t.link } : {}), ...(opts.quality ? { quality: opts.quality } : {}) }));
+  // Lien Deezer seulement pour les titres encore disponibles (« readable ») : celui d'un titre retiré mène à une page 404.
+  // Toujours artiste + titre, pour que l'import par lot puisse chercher par nom.
+  const withUrl = (t) => opts.urls === 'all' || (opts.urls === 'auto' && t.readable);
+  const json = missing.map((t) => ({ artist: t.artist, title: t.title, ...(withUrl(t) ? { url: t.link } : {}), ...(opts.quality ? { quality: opts.quality } : {}) }));
+  const removed = missing.filter((t) => !t.readable).length;
   fs.mkdirSync(path.dirname(opts.out), { recursive: true });
   fs.writeFileSync(opts.out, `${JSON.stringify(json, null, 2)}\n`);
 
@@ -224,7 +229,8 @@ async function main() {
   missing.slice(0, 15).forEach((t) => console.log(`   - ${t.artist} — ${t.title}`));
   if (missing.length > 15) console.log(`   … et ${missing.length - 15} autre(s).`);
   console.log(`\nFichier : ${opts.out}`);
-  console.log(`À charger dans la page « Import par lot » (${opts.withUrl ? 'chaque ligne utilise le lien Deezer du titre' : 'recherche par artiste + titre'}).`);
+  if (removed) console.log(`${removed} titre(s) manquant(s) ne sont plus disponibles sur Deezer : ${opts.urls === 'all' ? 'leur lien est mort' : 'ils seront cherchés par artiste + titre'}.`);
+  console.log('À charger dans la page « Import par lot ».');
 }
 
 if (require.main === module) {

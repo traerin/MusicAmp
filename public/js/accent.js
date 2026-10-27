@@ -80,6 +80,24 @@
 
   var root = document.documentElement;
 
+  /**
+   * Icônes de la page (onglet du navigateur, écran d'accueil) dans la couleur choisie : créées par le serveur à la première
+   * demande puis gardées (data/icons), une fois par couleur. Orange d'origine : les fichiers de /assets.
+   */
+  var ICONS = [
+    ['link[rel="icon"][type="image/svg+xml"]', 'logo.svg'],
+    ['link[rel="icon"][type="image/png"]', 'favicon-32.png'],
+    ['link[rel="apple-touch-icon"]', 'apple-touch-icon.png']
+  ];
+  function setIcons(hex) {
+    ICONS.forEach(function (it) {
+      var link = document.querySelector(it[0]);
+      if (!link) return;
+      var href = hex && hex !== DEFAULT ? '/api/icons/' + hex.slice(1) + '/' + it[1] : '/assets/' + it[1];
+      if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+    });
+  }
+
   function apply(value) {
     var hex = normalize(value);
     if (!hex || hex === DEFAULT) { clear(); return hex === DEFAULT; }
@@ -95,6 +113,7 @@
       ':root[data-accent]:not([data-theme="light"]) { ' + block(p.dark, p.onacc) + ' }\n' +
       ':root[data-accent][data-theme="light"] { ' + block(p.light, p.onacc) + ' }';
     root.setAttribute('data-accent', hex);
+    if (hex === stored()) setIcons(hex); // aperçu non enregistré (Réglages) : les icônes gardent la couleur enregistrée
     return true;
   }
 
@@ -102,6 +121,7 @@
     var style = document.getElementById('accent-style');
     if (style) style.remove();
     root.removeAttribute('data-accent');
+    if (!stored()) setIcons(null);
   }
 
   function stored() {

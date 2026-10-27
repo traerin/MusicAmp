@@ -2,6 +2,45 @@
 
 ## Version 1.9.6 — 26 octobre 2026
 
+### Icônes (onglet, écran d'accueil) dans la couleur d'accentuation
+- L'icône de l'onglet et celle de l'écran d'accueil (iPhone) prennent la couleur choisie dans Réglages > Apparence, ou celle du profil actif. Avant, elles restaient orange.
+- Les icônes d'origine sont reprises telles quelles. Seule l'étiquette du vinyle change de couleur, bords lissés compris.
+- **Toutes les tailles** sont créées d'un coup à la première utilisation d'une couleur : SVG, 32 px (onglet), 180 px (iPhone) et 192 px (Android).
+- **Chaque couleur est gardée** dans `data/icons/v1/<couleur>/`. Rien n'est remplacé : passer d'un profil à l'autre ne recrée rien. Une couleur prend environ 15 Ko.
+- L'orange d'origine utilise toujours les fichiers de `public/assets`.
+- L'aperçu des Réglages (couleur pas encore enregistrée) ne change pas les icônes. Elles suivent la couleur une fois enregistrée.
+- Nouvelle adresse : `GET /api/icons/<couleur>/<fichier>`. La couleur et le nom du fichier sont vérifiés, toute autre demande renvoie 404.
+- Fichiers : `src/accentIcons.js` (nouveau), `src/index.js`, `public/js/accent.js`.
+
+### Style Apple : sélecteurs en gélule de verre
+- Texte / URL (accueil), Téléchargements / Échecs, sections des Réglages et Import par lot : le cadre et le curseur sont entièrement arrondis.
+  - Le cadre est en verre translucide.
+  - Le curseur est une bille de verre, translucide avec un reflet sur le bord en sombre, et blanche avec une ombre douce en clair. Il glisse toujours d'un choix à l'autre.
+- Vérifié sur ordinateur et téléphone, en sombre et en clair : le curseur est exactement sous le choix actif, à 4 px du bord en haut et en bas.
+- Fichier : `public/css/apple.css`.
+
+### Style Apple : menu « sandwich » du téléphone en verre animé
+- **Ouverture** : le menu jaillit du bouton ☰ en grandissant avec un léger rebond, d'un seul bloc (lignes comprises). Une apparition des lignes en cascade a été essayée, puis retirée : on ne voyait que la dernière arriver en fondu.
+- **Verre plus transparent** que les autres éléments (fond clair et léger) : la page reste visible, floutée, à travers le menu. Le flou d'entrée a été retiré, car il pouvait empêcher le verre de s'afficher.
+- **Fermeture** : il se rétracte vers le bouton en fondu, au lieu de disparaître d'un coup.
+- Pendant que le menu est ouvert, le reste de l'écran s'assombrit très légèrement, juste assez pour ne pas éteindre le verre. Toucher à côté ferme le menu.
+- Lignes plus grandes au doigt, icônes blanches, pastille de verre plus claire sur la ligne touchée ; l'icône ☰ / ✕ pivote.
+- Animations coupées si le système demande moins de mouvements. Style Classique et ordinateur : rien ne change.
+- Fichier : `public/css/apple.css`.
+
+### Téléphone : toucher le haut de l'écran remonte en haut ; verre du menu sur iPhone
+- **Remonter en haut** : sur téléphone, c'est maintenant la page elle-même qui défile, et non une zone à l'intérieur. Toucher le haut de l'écran (l'heure, sur iPhone) remonte donc tout en haut, et la barre d'adresse se replie en défilant. Ça vaut pour les deux styles. Une nouvelle page s'ouvre toujours en haut, et la barre de section des Réglages reste collée en haut. Sur ordinateur, rien ne change.
+- **Verre sur iPhone** (style Apple) : Safari ignorait le flou quand sa valeur passait par une variable CSS. Elle est maintenant écrite en clair, ce qui rend le verre au menu « sandwich », au lecteur, aux notifications, à la barre du bas, aux fenêtres et aux listes.
+- **Fond d'ambiance** : il reste fixe pendant que la page défile, iPhone compris.
+- Fichiers : `public/index.html`, `public/js/router.js`, `public/css/apple.css`.
+
+### Style Apple : champs du mode électro, en-tête sans coupure, barre du téléphone flottante
+- **Mode électro (Label, Genre, Tonalité)** : il n'y a plus de pastille grise dans la pastille. C'est le cadre du champ qui est rempli, et la saisie à l'intérieur reste transparente. La liste de choix (genres, tonalités) est en verre flouté.
+- **En-tête sur ordinateur** : il est transparent et sans trait, et le fond d'ambiance (rouge à gauche, bleu à droite) continue dessous sans coupure nette. En remontant, le contenu s'efface en douceur sous l'en-tête au lieu d'être coupé net.
+- **Barre du bas sur téléphone** : c'est maintenant une gélule de verre qui flotte au-dessus du contenu, avec une marge sur les côtés et en bas. Il n'y a plus de bord droit d'un côté à l'autre de l'écran. Le menu, le lecteur, le bouton des téléchargements et les notifications restent au-dessus d'elle.
+- Style Classique : rien ne change.
+- Fichiers : `public/css/apple.css`, `public/views/home.html`.
+
 ### Lecteur sur téléphone : titre long coupé proprement, zone tactile rétablie
 - Un artiste ou un titre trop long est maintenant coupé à droite avec « … », au lieu d'être rogné des deux côtés (« ‹ More Time (Extended M »). Ça vaut pour les deux styles.
 - Style Apple sur téléphone : la barre de progression a retrouvé sa zone tactile de 28 px, que le style Apple avait réduite à 6 px, avec une pastille plus grosse au doigt. Le trait reste fin.

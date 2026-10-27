@@ -100,6 +100,7 @@ logger.registerLogRoutes(app);
 setupWizard.registerSetupRoutes(app); // /api/setup/… (assistant d'installation)
 registerRoutes(app);
 require('./settingsRoutes').registerSettingsRoutes(app); // page Réglages (roue crantée)
+require('./accentIcons').registerIconRoutes(app); // icônes (onglet, écran d'accueil) dans la couleur d'accentuation
 
 // Application mono-page : toute autre URL renvoie index.html (le routeur JS affiche la bonne vue)
 app.get(/.*/, (req, res) => {

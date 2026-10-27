@@ -753,3 +753,23 @@ Fichiers : public/js/seg-slider.js (nouveau), public/index.html, public/css/appl
 
 === 1.9.6 : lecteur sur téléphone, titre long coupé avec « … », zone tactile de la progression rétablie ===
 Fichier : public/css/apple.css (seul : Ctrl+F5).
+
+=== 1.9.6 : style Apple, champs du mode électro, en-tête sans coupure, barre du téléphone en gélule flottante ===
+Fichiers : public/css/apple.css, public/views/home.html. Pas de redémarrage : Ctrl+F5.
+
+=== 1.9.6 : téléphone, la page défile (toucher le haut remonte en haut) ; verre du menu et des éléments flottants sur iPhone ===
+Fichiers : public/index.html, public/js/router.js, public/css/apple.css. Pas de redémarrage : Ctrl+F5.
+
+=== 1.9.6 : style Apple, menu « sandwich » du téléphone en verre animé ===
+Fichier : public/css/apple.css (seul : Ctrl+F5).
+
+=== 1.9.6 : menu « sandwich » du téléphone, verre plus transparent et apparition d'un seul bloc ===
+Fichier : public/css/apple.css (seul : Ctrl+F5).
+
+=== 1.9.6 : style Apple, sélecteurs (Texte / URL, Téléchargements / Échecs, Réglages, Import) en gélule de verre ===
+Fichier : public/css/apple.css (seul : Ctrl+F5).
+
+=== 1.9.6 : icônes (onglet, écran d'accueil) dans la couleur d'accentuation ===
+Fichiers : src/accentIcons.js (nouveau), src/index.js, public/js/accent.js.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Les icônes créées sont gardées dans data/icons (une fois par couleur). iPhone : pour changer l'icône de l'écran d'accueil, il faut la retirer puis la rajouter.

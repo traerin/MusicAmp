@@ -101,6 +101,7 @@ setupWizard.registerSetupRoutes(app); // /api/setup/… (assistant d'installatio
 registerRoutes(app);
 require('./settingsRoutes').registerSettingsRoutes(app); // page Réglages (roue crantée)
 require('./accentIcons').registerIconRoutes(app); // icônes (onglet, écran d'accueil) dans la couleur d'accentuation
+require('./themes').registerThemeRoutes(app); // thèmes installés (dossier themes/) : CSS, polices et images
 
 // Application mono-page : toute autre URL renvoie index.html (le routeur JS affiche la bonne vue)
 app.get(/.*/, (req, res) => {
@@ -238,6 +239,7 @@ server.listen(config.PORT, () => {
   require('./batchImport').resume(); // reprend la file d'import par lot si elle n'était pas terminée (voir batchImport.js)
   require('./localUpload').cleanupStale(); // efface les envois de fichiers abandonnés (plus de 24 h)
   require('./coverCleanup').startCoverCleanup(); // supprime les pochettes de plus de X jours (voir coverCleanup.js)
+  require('./slskdSearchCleanup').start(); // supprime de slskd les recherches de Music App de plus de 6 h (voir slskdSearchCleanup.js)
   initTelegramBot({
     performInternalSearch: searchForTelegram,
     triggerDownload: startDownloadFromTelegram

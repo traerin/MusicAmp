@@ -730,6 +730,8 @@ async function slskdAutoDownloadRoute(req, res) {
 // =============================================================================
 
 function failuresListRoute(req, res) {
+  // Entrées « téléchargement en cours » dont le téléchargement n'existe plus : remises en attente avant affichage
+  try { downloader.releaseStuckFailures(); } catch (e) { /* la liste s'affiche quand même */ }
   // Relance en cours depuis la page : avancement, et place de chaque demande encore dans la file
   const bulk = downloader.getBulkRetryState();
   const place = new Map((bulk?.queue || []).map((id, i) => [id, i + 1]));

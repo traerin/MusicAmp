@@ -518,6 +518,7 @@ function getAccent() {
 /**
  * Style de l'interface (Réglages > Apparence) : « classic » (style d'origine) ou « apple » (voir public/css/apple.css).
  * Celui du profil « Par défaut » ; un profil créé peut avoir le sien (libraryProfiles.setLook), comme la couleur et le nom. Ajouter un style : une entrée ici + ses règles CSS (html[data-style="…"]).
+ * Autre choix possible : « theme:<nom> », un thème installé dans le dossier themes/ (voir src/themes.js).
  */
 const UI_STYLES = Object.freeze([
   { id: 'apple', label: 'Apple' },
@@ -525,7 +526,19 @@ const UI_STYLES = Object.freeze([
 ]);
 const DEFAULT_UI_STYLE = 'apple';
 function getUiStyle() {
-  return UI_STYLES.some((s) => s.id === data.uiStyle) ? data.uiStyle : DEFAULT_UI_STYLE;
+  // Thème installé (« theme:… », dossier themes/, voir src/themes.js) : gardé même si son fichier a disparu
+  // (il revient tel quel si le fichier est remis ; en attendant, le style Apple s'applique et les Réglages le signalent)
+  return UI_STYLES.some((s) => s.id === data.uiStyle) || require('./themes').slugOf(data.uiStyle) ? data.uiStyle : DEFAULT_UI_STYLE;
+}
+
+/** Style choisi valide : un style intégré, ou un thème installé présent dans themes/. Message d'erreur sinon. */
+function checkUiStyle(value) {
+  if (UI_STYLES.some((s) => s.id === value)) return null;
+  const themes = require('./themes');
+  const slug = themes.slugOf(value);
+  if (slug && themes.find(slug)) return null;
+  if (slug) return `Thème introuvable : themes/${slug}.css (ou themes/${slug}/theme.css) n'existe plus ou n'est pas lisible.`;
+  return `Style inconnu : choisis ${UI_STYLES.map((s) => s.label).join(', ')} ou un thème installé.`;
 }
 
 /** Nom affiché dans l'en-tête et l'onglet du navigateur (Réglages > Apparence). */
@@ -879,7 +892,8 @@ function update(patch) {
   if (patch.uiStyle !== undefined) {
     if (patch.uiStyle === null) delete next.uiStyle;
     else {
-      if (!UI_STYLES.some((s) => s.id === patch.uiStyle)) throw new SettingsError(`Style inconnu : choisis ${UI_STYLES.map((s) => s.label).join(' ou ')}.`);
+      const problem = checkUiStyle(patch.uiStyle);
+      if (problem) throw new SettingsError(problem);
       if (patch.uiStyle === DEFAULT_UI_STYLE) delete next.uiStyle; else next.uiStyle = patch.uiStyle;
     }
     changed.push('style de l\'interface');
@@ -963,7 +977,9 @@ function describe() {
       uiStyle: getUiStyle(),
       uiStyleSource: data.uiStyle !== undefined ? 'interface' : 'défaut',
       uiStyles: UI_STYLES,
-      defaultUiStyle: DEFAULT_UI_STYLE
+      defaultUiStyle: DEFAULT_UI_STYLE,
+      // Thèmes installés (dossier themes/) : relus à chaque ouverture des Réglages
+      installedThemes: require('./themes').scan()
     },
     retry: {
       ...getRetrySettings(),
@@ -1142,6 +1158,7 @@ module.exports = {
   getAccent,
   getAppName,
   getUiStyle,
+  checkUiStyle,
   UI_STYLES,
   DEFAULT_UI_STYLE,
   update,

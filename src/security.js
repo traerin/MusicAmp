@@ -104,6 +104,14 @@ function issueSession(req, res) {
   });
 }
 
+/**
+ * Icônes de l'application, lisibles SANS connexion : certains navigateurs les téléchargent à part, sans l'identifiant ni le
+ * cookie de la page (Firefox sur Android, Safari / iPhone pour l'écran d'accueil). Sans cela, ils affichent une lettre ou un
+ * chiffre à la place du logo. Ce ne sont que des images du logo, rien de privé. Liste fermée, lecture seule.
+ */
+const PUBLIC_ICON = /^\/(?:assets\/(?:logo\.svg|favicon-32\.png|apple-touch-icon\.png|icon-192\.png)|api\/icons\/[0-9a-f]{6}\/(?:logo\.svg|favicon-32\.png|apple-touch-icon\.png|icon-192\.png))$/;
+const isPublicIcon = (req) => (req.method === 'GET' || req.method === 'HEAD') && PUBLIC_ICON.test(req.path);
+
 /** Middleware : exige une session valide ou un identifiant correct (fenêtre de connexion du navigateur). */
 function authMiddleware(req, res, next) {
   const auth = settings.getAuth();
@@ -120,6 +128,9 @@ function authMiddleware(req, res, next) {
     issueSession(req, res);
     return next();
   }
+
+  // Icône demandée sans connexion : servie quand même (icônes déjà créées seulement, voir accentIcons.js)
+  if (isPublicIcon(req) && !req.headers.authorization) { req.anonymousIcon = true; return next(); }
 
   if (req.headers.authorization) {
     recordFailure(req.ip);

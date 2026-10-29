@@ -2,6 +2,96 @@
 
 ## Version 1.9.6 — 26 octobre 2026
 
+### Réglages : onglets dans le style Apple dès l'arrivée sur la page
+- **Avant** : en arrivant sur les Réglages, la barre d'onglets restait dans l'état « classique » (sans onglet actif ni bille de verre) tant que les réglages n'étaient pas arrivés du serveur. Ça pouvait durer plus d'une seconde, puis le style Apple apparaissait d'un coup.
+- **Maintenant** : l'onglet actif et sa bille sont posés tout de suite. Seul le contenu de l'onglet attend les réglages.
+- **Mesure** avec une réponse du serveur ralentie à 1,5 s : onglet actif stylé à environ 0,07 s au lieu de 1,6 s.
+- Fichier : `public/views/settings.html`.
+
+### Thème « Nuit violette » : police moderne (Plus Jakarta Sans)
+- La police Georgia, avec empattements, est remplacée par **Plus Jakarta Sans**, une police moderne et arrondie. Elle est fournie avec le thème (2 fichiers woff2, environ 50 Ko, licence SIL Open Font License incluse).
+- **Le thème devient un dossier** : `themes/nuit-violette/theme.css` + `fonts/`. Il garde le même nom, donc le choix enregistré dans les Réglages reste valable.
+- Espacement des lettres d'origine de la police : celui du style Apple, réglé pour la police d'Apple, la serrait trop.
+- Fichiers : `themes/nuit-violette/` (nouveau dossier), `themes/nuit-violette.css` à supprimer.
+
+### Téléchargements sur téléphone : historique et téléchargements en cours lisibles
+- **Historique** : le titre s'affiche en entier, sur 3 lignes au plus, au lieu d'être coupé (« Same O - … »), et la date est complète. Les boutons (playlist, retirer, supprimer) passent sur une ligne à part sous le titre, avec des zones tactiles plus grandes, et la flèche d'ouverture se place à droite.
+- **Téléchargements en cours** : même principe. Le titre prend toute la largeur, l'état (« En cours », « Traitement Beets ») et le bouton d'arrêt passent dessous.
+- **Barre « Tout cocher »** : les boutons se partagent la largeur, sur une seule ligne chacun.
+- **Vitesse totale** des téléchargements : sur sa propre ligne sous le titre de la section, au lieu d'être coupée à droite.
+- Ordinateur (au-delà de 640 px) : rien ne change, vérifié à 1100 px. Vérifié à 360 et 390 px, styles Apple et Classique, sans débordement.
+- Fichier : `public/views/downloads.html`.
+
+### Échecs : demandes bloquées sur « téléchargement en cours » alors que rien ne se télécharge
+- **Le problème** : 38 demandes restaient affichées « en cours (relance ou téléchargement) » depuis des heures, alors que la page Téléchargements n'affichait rien. Une fois sa source trouvée, une demande attend la fin de son téléchargement pour sortir de la liste. Si cette fin n'était pas signalée (téléchargement perdu ou arrêté par un chemin qui ne prévenait pas la liste), elle restait « en cours » jusqu'au prochain redémarrage, sans aucune relance.
+- **Cause corrigée** : la fin d'un téléchargement retrouve maintenant la demande par la clé du téléchargement lui-même, notée quand il démarre. Avant, elle la cherchait par la clé de la demande, qui peut différer, par exemple après une modification du texte de recherche. Le téléchargement pouvait alors se terminer sans que la demande sorte de la liste.
+- **Filet de sécurité** : chaque minute, et à chaque affichage de la liste des échecs, une demande « en cours » dont le téléchargement n'est plus suivi repasse **en attente**, avec le message « Le téléchargement s'est arrêté sans aboutir : nouvel essai prévu ». Elle est ensuite relancée normalement.
+  - Ça se fait seulement 10 minutes après le lancement, et après 3 minutes d'affilée sans aucune trace du téléchargement. Une nouvelle recherche après un transfert échoué a ainsi le temps d'aboutir.
+  - Une ligne est écrite dans les Logs (« 🔄 Échecs : N demandes … remises en attente »).
+- Fichiers : `src/failedStore.js`, `src/downloader.js`, `src/routes.js`.
+
+### slskd : ménage automatique des recherches (base search.db qui grossissait sans fin)
+- **Le problème** : slskd garde chaque recherche avec toutes ses réponses. Music App en lance beaucoup (morceaux, recherches de repli, relances des échecs, import par lot) et n'en supprimait aucune. La base `search.db` de slskd avait atteint 2 Go, et sa page Recherche devenait très lente.
+- **Le ménage** : chaque recherche créée par Music App est notée (identifiant et heure) dans `data/slskd-searches.json`, puis supprimée de slskd **6 heures** plus tard. Un passage a lieu toutes les 30 minutes, le premier 2 minutes après le démarrage, avec au plus 500 suppressions par passage.
+- **Pourquoi 6 h** : une page de résultats peut rester ouverte longtemps avant qu'on clique sur « Télécharger », et le téléchargement relit alors les réponses de la recherche. Les téléchargements eux-mêmes ne dépendent pas des recherches.
+- **Ce qui n'est pas touché** : les recherches faites à la main dans slskd. Les recherches d'avant cette mise à jour ne sont pas notées et restent donc dans slskd.
+- **slskd arrêté** : le passage s'arrête et reprend 30 minutes plus tard, sans rien perdre. En veille, slskd répond quand même. Une recherche déjà supprimée (404) est simplement oubliée.
+- **Journal** : une ligne par passage dans les Logs, « 🧹 slskd : N anciennes recherches supprimées ».
+- Fichiers : `src/slskdSearchCleanup.js` (nouveau), `src/downloader.js`, `src/index.js`.
+
+### Premier thème fourni : « Nuit violette »
+- `themes/nuit-violette.css`, sur la base du style Apple :
+  - fond violet très sombre et texte blanc crème ;
+  - cartes en verre violet, lueur magenta à droite du fond d'ambiance ;
+  - police à empattements (Georgia) et cartes plus arrondies ;
+  - en clair : fond lavande et texte violet foncé.
+- Il apparaît dans Réglages › Apparence › Style de l'interface, groupe « Thèmes installés ».
+- Fichier : `themes/nuit-violette.css` (nouveau).
+
+### Thèmes personnalisés : dossier `themes/`
+- **Ajouter un thème sans toucher au code** :
+  1. copier `themes/_exemple.css` dans le même dossier ;
+  2. renommer la copie (minuscules, chiffres, tirets, ex. `nuit-violette.css`) ;
+  3. changer les valeurs.
+
+  Le thème apparaît dans Réglages › Apparence › Style de l'interface, dans un groupe « Thèmes installés » sous « Styles intégrés » (Apple, Classique). Pas de redémarrage : le dossier est relu à chaque ouverture des Réglages.
+- **Deux formes** :
+  - un fichier `themes/<nom>.css`, pour les couleurs, arrondis, polices fournies, verre et fond d'ambiance ;
+  - un dossier `themes/<nom>/theme.css`, avec ses propres polices et images (`url(fonts/…)`).
+- **Un en-tête** donne le nom affiché, l'auteur et une description (`@name`, `@author`, `@description`). `@base apple|classic` indique le style de départ : le thème garde tout ce qu'il ne change pas.
+- **Le modèle `_exemple.css`** est commenté en français. Il contient toutes les variables, avec les valeurs du style Apple, en trois blocs : commun (polices, arrondis), sombre, clair. Il explique le format des couleurs et le passage en dossier. Les fichiers commençant par `_` ou `.` n'apparaissent pas dans la liste.
+- **Par profil**, comme le style intégré. Le choix est enregistré sur le serveur et appliqué sans flash au chargement : le thème choisi est mémorisé par le navigateur et chargé avant l'affichage.
+- **Thème retiré ou renommé** : le style Apple s'applique en attendant. Les Réglages affichent le thème comme « introuvable ». Il revient tel quel si le fichier est remis.
+- **Fichiers ignorés** : les Réglages listent ceux qui ne peuvent pas servir de thème (nom invalide, dossier sans `theme.css`, fichier trop gros) avec la raison.
+- **Sécurité** :
+  - un thème ne peut charger ni police ni image depuis Internet (politique de sécurité du site) ;
+  - d'un dossier de thème, seuls les polices et images sont servies (woff2, woff, ttf, otf, png, jpg, webp, gif, avif, svg ; 8 Mo maximum), jamais de HTML ni de JavaScript ;
+  - impossible de sortir du dossier du thème ;
+  - comme le reste du site, tout passe derrière la connexion ;
+  - un choix de thème inexistant ou mal formé est refusé.
+- **Docker** :
+  - avec le dossier de l'application monté sur `/app` (ton cas), `themes/` est vu directement ;
+  - `installer.sh` ajoute pour les nouvelles installations le volume `./themes:/app/themes`, pour ajouter des thèmes sans reconstruire l'image.
+- Fichiers : `src/themes.js` (nouveau), `themes/_exemple.css` (nouveau), `src/settingsStore.js`, `src/libraryProfiles.js`, `src/settingsRoutes.js`, `src/index.js`, `public/index.html`, `public/js/accent.js`, `public/views/settings.html`, `public/css/apple.css`, `installer.sh`.
+
+### Icône absente sur Firefox Android (un « 1 » à la place du logo)
+- Firefox sur Android télécharge l'icône à part, sans l'identifiant ni le cookie de la page. Le serveur lui répondait « authentification requise ». Firefox affichait alors le premier caractère de l'adresse, d'où le « 1 » pour 192.168…. Safari sur iPhone fait de même pour l'icône de l'écran d'accueil.
+- Les fichiers d'icône sont désormais lisibles sans connexion :
+  - `/assets/logo.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png` ;
+  - `/api/icons/<couleur>/…` (mêmes fichiers).
+- Tout le reste demande toujours la connexion, y compris les autres fichiers de `/assets`. Seule la lecture (GET) est ouverte, et un mauvais mot de passe reste refusé et compté.
+- Sans connexion, seules les icônes **déjà créées** sont servies. Une couleur jamais utilisée renvoie 404, pour qu'un inconnu ne puisse pas remplir le disque.
+- Fichiers : `src/security.js`, `src/accentIcons.js`.
+
+### Téléchargements : passage à l'onglet « Échecs » fluide, même avec des centaines d'échecs
+- Avec plus de 300 échecs, le curseur des onglets saccadait, voire sautait d'un coup, dans les deux styles. Afficher la liste bloquait la page pendant le glissement.
+- **Le curseur glisse à part de la page**, grâce à un `transform` au lieu de `left`. Ça vaut pour tous les onglets qui glissent : Réglages, Import par lot, Téléchargements / Échecs.
+- **Le curseur part d'abord, la liste s'affiche juste après** (2 images plus tard, invisible à l'œil).
+- **Seules les cartes d'échec à l'écran sont dessinées** (`content-visibility`). Les autres le sont au fil du défilement.
+- **La liste n'est plus redessinée en entier** quand elle n'a pas changé (au plus tard après une minute).
+- Mesure avec 300 échecs, processeur ralenti ×4 : la plus longue image passe de 1,5 s à environ 0,1 s, et le curseur glisse au lieu de sauter.
+- Fichiers : `public/js/seg-slider.js`, `public/css/apple.css`, `public/views/downloads.html`.
+
 ### Icônes (onglet, écran d'accueil) dans la couleur d'accentuation
 - L'icône de l'onglet et celle de l'écran d'accueil (iPhone) prennent la couleur choisie dans Réglages > Apparence, ou celle du profil actif. Avant, elles restaient orange.
 - Les icônes d'origine sont reprises telles quelles. Seule l'étiquette du vinyle change de couleur, bords lissés compris.

@@ -157,14 +157,16 @@ function build(file, hex) {
 /**
  * Icône `file` dans la couleur `hex` : { body, type }, ou null si la demande n'est pas valide.
  * Créée au premier appel puis lue dans data/icons ; la couleur d'origine renvoie le fichier d'origine.
+ * `create: false` : null si elle n'a pas encore été créée.
  */
-function getIcon(hexInput, file) {
+function getIcon(hexInput, file, { create = true } = {}) {
   const hex = normalizeHex(hexInput);
   if (!hex || !Object.prototype.hasOwnProperty.call(FILES, file)) return null;
   const type = FILES[file];
   if (hex === DEFAULT_ACCENT) return { body: fs.readFileSync(path.join(ASSETS_DIR, file)), type };
   const target = path.join(CACHE_DIR, hex, file);
   try { return { body: fs.readFileSync(target), type, cached: true }; } catch (e) { /* pas encore créée */ }
+  if (!create) return null;
   // Nouvelle couleur : toutes les tailles sont créées d'un coup (onglet, écran d'accueil iOS, Android) et gardées
   let body = null;
   for (const name of Object.keys(FILES)) {
@@ -187,7 +189,9 @@ function getIcon(hexInput, file) {
 function registerIconRoutes(app) {
   app.get('/api/icons/:hex/:file', (req, res) => {
     let icon;
-    try { icon = getIcon(req.params.hex, req.params.file); } catch (err) {
+    // Demande sans connexion (navigateur qui charge l'icône à part, voir security.js) : seulement une icône déjà créée,
+    // pour qu'un inconnu ne puisse pas remplir le disque en demandant des milliers de couleurs
+    try { icon = getIcon(req.params.hex, req.params.file, { create: !req.anonymousIcon }); } catch (err) {
       return res.status(500).type('text/plain').send(`Icône impossible à créer : ${err.message}`);
     }
     if (!icon) return res.status(404).type('text/plain').send('Icône inconnue.');

@@ -150,7 +150,10 @@
       .then(function (data) {
         if (!data || data.ok !== true) return;
         // Style de l'interface (Apple, Classique…) : même réponse, un seul appel
-        if (window.UiStyle && data.style && data.style !== UiStyle.stored()) { UiStyle.store(data.style); UiStyle.apply(data.style); }
+        if (window.UiStyle && data.style) {
+          if (UiStyle.sync) UiStyle.sync(data.style, data.theme || null); // style + thème installé éventuel (dossier themes/)
+          else if (data.style !== UiStyle.stored()) { UiStyle.store(data.style); UiStyle.apply(data.style); }
+        }
         var serverHex = normalize(data.accent);
         if (!force && serverHex === stored()) return;
         store(serverHex);

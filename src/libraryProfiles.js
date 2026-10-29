@@ -404,10 +404,11 @@ function setLook(id, patch) {
     }
   }
   if (patch.uiStyle !== undefined) {
-    const { UI_STYLES, DEFAULT_UI_STYLE } = require('./settingsStore');
+    const { checkUiStyle, DEFAULT_UI_STYLE } = require('./settingsStore');
     if (patch.uiStyle === null) next.uiStyle = DEFAULT_UI_STYLE;
     else {
-      if (!UI_STYLES.some((s) => s.id === patch.uiStyle)) throw new ProfileError(`Style inconnu : choisis ${UI_STYLES.map((s) => s.label).join(' ou ')}.`);
+      const problem = checkUiStyle(patch.uiStyle); // style intégré ou thème installé (dossier themes/)
+      if (problem) throw new ProfileError(problem);
       next.uiStyle = patch.uiStyle;
     }
   }

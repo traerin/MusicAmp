@@ -318,6 +318,44 @@
       white-space: nowrap;
     }
 
+    #total-speed:not(:empty)::before { content: '· '; }
+
+    /* Téléphone : titres en entier (sur plusieurs lignes) et boutons sur une ligne à part, sous le titre */
+    @media (max-width: 639px) {
+      /* Téléchargements en cours */
+      .accordion-header:not(.act-head) { flex-wrap: wrap; gap: 10px; padding: 14px 16px; }
+      .accordion-header:not(.act-head) > .album-info { flex: 1 1 100%; min-width: 0; }
+      .accordion-header:not(.act-head) .album-title { overflow-wrap: anywhere; line-height: 1.3; }
+      .dl-actions { width: 100%; gap: 8px; }
+      .dl-actions .accordion-toggle-icon { margin-left: auto; padding: 6px 4px; }
+
+      /* Historique : case + titre complet + date sur toute la largeur, puis la rangée de boutons */
+      .history-header { flex-wrap: wrap; gap: 10px; padding: 14px 16px; }
+      .history-main { flex: 1 1 100%; align-items: flex-start; gap: 12px; }
+      .history-main > .history-check { margin-top: 2px; }
+      .history-main .album-info { flex: 1 1 auto; }
+      .history-main .album-title {
+        white-space: normal; overflow-wrap: anywhere; line-height: 1.3;
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+      }
+      .history-main .album-meta { white-space: normal; overflow: visible; }
+      .history-actions { width: 100%; padding-left: 30px; gap: 8px; flex-wrap: wrap; }
+      .history-actions > button { width: 40px; height: 36px; }
+      .history-actions .accordion-toggle-icon { margin-left: auto; padding: 8px 4px; }
+
+      /* Barre « Tout cocher » : les boutons se partagent la largeur, à égalité */
+      .history-toolbar { padding: 10px 12px; gap: 10px; }
+      .history-toolbar > .ml-auto { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px; }
+      .history-toolbar > .ml-auto > button { flex: 1 1 auto; padding: 8px 10px; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 5px; }
+      .history-toolbar > .ml-auto > button > i { margin: 0; }
+      /* Vitesse totale des téléchargements : sur sa propre ligne sous le titre, plutôt que coupée à droite */
+      .section-title { flex-wrap: wrap; }
+      #total-speed { flex-basis: 100%; margin-top: -6px; }
+      #total-speed:not(:empty)::before { content: none; }
+      #total-speed:empty { display: none; }
+      .history-toolbar > .ml-auto > button.hidden { display: none; }
+    }
+
     .history-detail {
       font-size: 12px;
       color: rgb(var(--n-400));
@@ -384,11 +422,18 @@
 
     /* --- ÉCHECS --- */
     .failure-card {
+      /* Longue liste : seules les cartes à l'écran sont mises en page et dessinées (le reste attend d'être atteint au défilement) */
+      content-visibility: auto;
+      contain-intrinsic-size: auto 245px; /* hauteur estimée d'une carte pas encore dessinée (ordinateur) */
       background: rgb(var(--n-900));
       border: 1px solid rgb(var(--n-700));
       border-radius: 8px;
       padding: 14px 16px;
       margin-bottom: 12px;
+    }
+
+    @media (max-width: 639px) {
+      .failure-card { contain-intrinsic-size: auto 400px; } /* téléphone : cartes plus hautes (boutons les uns sous les autres) */
     }
 
     .failure-head {
@@ -694,7 +739,7 @@
               <div class="album-title">${escapeHtml(formatDisplayTitle(album))}</div>
               <div class="album-meta">${completedTracks} / ${totalTracks} ${totalTracks > 1 ? 'morceaux' : 'morceau'} (${progressPercent}%)${album.speed > 0 && !isDone(album.status) ? ` · ${formatSpeed(album.speed)}` : ''}</div>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="dl-actions flex items-center gap-3">
               ${getStatusBadge(album.status)}
               ${playlistButtonHtml(album)}
               ${cancelButtonHtml(album)}
@@ -717,7 +762,7 @@
       // Vitesse totale : somme des vitesses de tous les téléchargements en cours
       const totalSpeed = albums.reduce((sum, a) => sum + (isDone(a.status) ? 0 : (Number(a.speed) || 0)), 0);
       const speedEl = document.getElementById('total-speed');
-      if (speedEl) speedEl.textContent = totalSpeed > 0 ? `· ${formatSpeed(totalSpeed)} au total` : '';
+      if (speedEl) speedEl.textContent = totalSpeed > 0 ? `${formatSpeed(totalSpeed)} au total` : ''; // le « · » est ajouté en CSS (pas sur téléphone)
       listEl.innerHTML = albums.length === 0
         ? '<div class="empty-state">Aucun téléchargement en cours.</div>'
         : albums.map(albumHtml).join('');
@@ -1084,7 +1129,7 @@
                 <div class="album-meta">${escapeHtml(metaParts.join(' · '))}</div>
               </div>
             </div>
-            <div class="flex items-center gap-3 shrink-0">
+            <div class="history-actions flex items-center gap-3 shrink-0">
               ${importBadge}
               <button type="button" data-action="playlist" data-id="${escapeHtml(item.id)}" ${busy || !item.canDelete ? 'disabled' : ''}
                       title="${item.canDelete ? 'Ajouter à une playlist Plex' : 'Impossible : emplacement des fichiers inconnu'}" aria-label="Ajouter à une playlist Plex"
@@ -1620,7 +1665,10 @@
       if (sel) sel.value = String(attemptsChoice);
     }
 
+    let failuresLastText = '';  // dernière liste reçue et affichée (voir loadFailures)
+    let failuresLastRender = 0;
     function renderFailures() {
+      failuresLastText = ''; // affichage changé ici (sélection, filtre, action en cours…) : le prochain chargement redessine
       const listEl = document.getElementById('failures-list');
       if (!listEl) return; // on a quitté la vue
       const badge = document.getElementById('failures-tab-count');
@@ -1647,11 +1695,17 @@
         if (!libProfiles.profiles.length) await loadProfiles(); // pour le menu « profil » de chaque échec
         const res = await fetch('/api/failures');
         if (!res.ok) throw new Error('Liste des échecs indisponible');
-        const data = await res.json();
+        const text = await res.text();
+        // Liste identique à celle déjà affichée (cas courant en changeant d'onglet) : pas besoin de tout redessiner.
+        // Un nouvel affichage reste fait au moins chaque minute (« dernier il y a … »).
+        if (text === failuresLastText && Date.now() - failuresLastRender < 60000 && document.querySelector('#failures-list .failure-card')) return;
+        const data = JSON.parse(text);
         failureItems = Array.isArray(data.failures) ? data.failures : [];
         failuresBulkRunning = Boolean(data.bulkRunning);
         failuresBulk = data.bulk || null;
         renderFailures();
+        failuresLastText = text;
+        failuresLastRender = Date.now();
       } catch (err) {
         const listEl = document.getElementById('failures-list');
         if (listEl) listEl.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
@@ -1864,17 +1918,26 @@
       nodes.forEach((node) => { node.textContent = `(${formatIn(Number(node.dataset.next) - Date.now())})`; });
     }, 30000);
 
-    function selectDownloadsTab(name) {
+    function selectDownloadsTab(name, immediate) {
       window.downloadsTab = name;
       document.querySelectorAll('.dl-tab').forEach((btn) => btn.setAttribute('aria-selected', String(btn.dataset.tab === name)));
-      document.getElementById('tab-downloads').hidden = name !== 'downloads';
-      document.getElementById('tab-failures').hidden = name !== 'failures';
-      if (name === 'failures') loadFailures(); // heure des prochains essais à jour dès l'ouverture
+      // Le curseur des onglets démarre d'abord (2 images, invisible à l'œil) ; ensuite seulement on affiche la liste,
+      // qui peut être longue (des centaines d'échecs) : le glissement n'est plus bloqué par ce travail
+      const show = () => {
+        if (window.downloadsTab !== name) return; // autre onglet choisi entre-temps
+        const downloads = document.getElementById('tab-downloads');
+        const failures = document.getElementById('tab-failures');
+        if (!downloads || !failures) return; // on a quitté la vue
+        downloads.hidden = name !== 'downloads';
+        failures.hidden = name !== 'failures';
+        if (name === 'failures') loadFailures(); // heure des prochains essais à jour dès l'ouverture
+      };
+      if (immediate) show(); else requestAnimationFrame(() => requestAnimationFrame(show));
     }
 
     function setupTabs() {
       document.querySelectorAll('.dl-tab').forEach((btn) => btn.addEventListener('click', () => selectDownloadsTab(btn.dataset.tab)));
-      selectDownloadsTab(window.downloadsTab || 'downloads');
+      selectDownloadsTab(window.downloadsTab || 'downloads', true); // ouverture de la page : tout de suite
     }
 
     let failuresReloadTimer = null;

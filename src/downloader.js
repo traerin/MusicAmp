@@ -60,6 +60,8 @@ slskdApi.interceptors.request.use((cfg) => {
   else cfg.headers = { ...(cfg.headers || {}), 'X-API-KEY': config.SLSKD_API_KEY };
   return cfg;
 });
+// Chaque recherche créée ici est notée, puis supprimée de slskd 6 h plus tard (sinon sa base search.db grossit sans fin)
+require('./slskdSearchCleanup').attach(slskdApi);
 
 /**
  * TRACKER : tous les fichiers en cours de téléchargement ou récemment terminés.
@@ -2063,9 +2065,44 @@ async function runRetryPool(ids, onDone = () => {}) {
 }
 
 /** Toutes les minutes : réessaie les entrées dont le délai est écoulé (si la relance est activée), plusieurs à la fois. */
+/**
+ * Filet de sécurité de la liste « Échecs » : une entrée « téléchargement en cours » dont le téléchargement n'est plus suivi
+ * (aucune ligne du suivi des téléchargements avec sa clé, hors téléchargements déjà terminés et rangés) repasse « en attente ».
+ * Sans cela, une fin de téléchargement non signalée la laissait « en cours » jusqu'au prochain redémarrage, sans relance.
+ * Délai de grâce de 10 minutes après le lancement. Appelé régulièrement et à chaque affichage de la liste.
+ */
+const STUCK_DOWNLOAD_GRACE_MS = 10 * 60 * 1000;
+// Absent du suivi pendant au moins 3 minutes d'affilée : laisse le temps à une nouvelle recherche après un transfert échoué
+// (les lignes du transfert échoué sont retirées, celles de la nouvelle source pas encore créées)
+const STUCK_MISSING_FOR_MS = 3 * 60 * 1000;
+const stuckMissingSince = new Map(); // clé -> première fois vue sans téléchargement
+function releaseStuckFailures() {
+  const alive = new Set();
+  for (const t of activeDownloadsTracker.values()) {
+    const key = t.albumMetadata && t.albumMetadata.failureKey;
+    if (key && !t.archived) alive.add(key);
+  }
+  const now = Date.now();
+  const seen = new Set();
+  const released = failures.releaseStuckDownloads((entry) => {
+    const key = entry.downloadKey || entry.key;
+    seen.add(key);
+    if (alive.has(key)) { stuckMissingSince.delete(key); return true; }
+    if (!stuckMissingSince.has(key)) { stuckMissingSince.set(key, now); return true; }
+    return now - stuckMissingSince.get(key) < STUCK_MISSING_FOR_MS;
+  }, STUCK_DOWNLOAD_GRACE_MS);
+  released.forEach((e) => stuckMissingSince.delete(e.downloadKey || e.key));
+  for (const key of stuckMissingSince.keys()) if (!seen.has(key)) stuckMissingSince.delete(key); // entrée terminée ou retirée entre-temps
+  if (released.length) {
+    log(`🔄 Échecs : ${released.length} demande${released.length > 1 ? 's' : ''} affichée${released.length > 1 ? 's' : ''} « téléchargement en cours » sans téléchargement réel, remise${released.length > 1 ? 's' : ''} en attente (${released.slice(0, 3).map((e) => `« ${[e.artist, e.title || e.album].filter(Boolean).join(' - ') || e.query} »`).join(', ')}${released.length > 3 ? '…' : ''}).`);
+  }
+  return released.length;
+}
+
 function startFailureRetries() {
   if (retryTimer) return;
   retryTimer = setInterval(async () => {
+    try { releaseStuckFailures(); } catch (err) { log(`⚠️ Vérification des échecs « en cours » : ${err.message}`); }
     if (retryRunning) return;
     const due = failures.due().map((e) => e.id);
     if (!due.length) return;
@@ -3064,6 +3101,7 @@ module.exports = {
   retryFailure,
   retryAllFailures,
   retryFailures,
+  releaseStuckFailures,
   getBulkRetryState,
   downloadEvents,
   isBulkRetryRunning,

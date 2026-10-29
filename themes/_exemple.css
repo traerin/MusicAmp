@@ -1,0 +1,206 @@
+/*
+ * @name        Mon thème
+ * @author      Ton nom
+ * @description Une ligne qui décrit le thème (affichée dans les Réglages)
+ * @base        apple
+ */
+
+/* ==================================================================================================================
+ * MODÈLE DE THÈME : à copier, pas à modifier directement
+ * ==================================================================================================================
+ *
+ * 1. COPIE ce fichier dans le même dossier (themes/) et RENOMME la copie : minuscules, chiffres et tirets seulement,
+ *    par exemple « nuit-violette.css ». Ce nom sert d'identifiant ; le nom affiché est celui de @name ci-dessus.
+ *    (Les fichiers qui commencent par « _ », comme celui-ci, n'apparaissent pas dans la liste.)
+ * 2. MODIFIE l'en-tête ci-dessus et les valeurs ci-dessous. Tu peux supprimer toutes les lignes que tu ne changes pas :
+ *    elles gardent alors la valeur du style de départ.
+ * 3. CHOISIS-LE dans Réglages › Apparence › Style de l'interface, groupe « Thèmes installés ». Pas besoin de redémarrer :
+ *    reviens sur la page Réglages (ou recharge-la) et il apparaît. Après une modification du fichier, recharge la page.
+ *
+ * @base : le style de départ, dont le thème garde tout ce qu'il ne change pas.
+ *   apple    verre dépoli, angles arrondis, onglets en gélule, fond d'ambiance coloré (les valeurs ci-dessous sont les siennes)
+ *   classic  le style d'origine : plus sobre, angles nets, onglets soulignés, sans verre (les variables « VERRE » et
+ *            « FOND D'AMBIANCE » plus bas n'ont alors aucun effet)
+ *
+ * LES COULEURS s'écrivent « R G B » : trois nombres de 0 à 255 séparés par des espaces, SANS virgule ni « rgb() ».
+ *   Exemple : 255 106 31 (orange). Pour convertir un code #ff6a1f : ff = 255, 6a = 106, 1f = 31.
+ *   (Les autres valeurs — ombres, verre — s'écrivent en CSS normal, comme indiqué à chaque fois.)
+ *
+ * LA COULEUR D'ACCENTUATION (boutons, liens, liserés) ne se règle pas ici : elle reste au choix dans Réglages › Apparence,
+ * pour chaque profil. Ne mets pas de --acc-… dans un thème.
+ *
+ * LES TROIS BLOCS ci-dessous : ce qui est COMMUN (polices, arrondis), puis le thème SOMBRE et le thème CLAIR (le bouton
+ * soleil / lune de l'en-tête passe de l'un à l'autre). Garde leurs sélecteurs tels quels : ils sont écrits pour passer
+ * devant ceux de l'application.
+ *
+ * POLICE À TOI, IMAGE : il faut un DOSSIER au lieu d'un fichier (voir tout en bas).
+ * ================================================================================================================== */
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * COMMUN AUX DEUX THÈMES (sombre et clair) : polices et arrondis
+ * ------------------------------------------------------------------------------------------------------------------ */
+html:root[data-ui-theme] {
+
+  /* --- POLICES : liste de polices séparées par des virgules (la première installée sur l'appareil est utilisée) ----
+   * Polices déjà fournies par l'application : 'Inter', 'IBM Plex Sans', 'IBM Plex Mono'. Polices de l'appareil :
+   * system-ui (celle du téléphone / ordinateur), -apple-system (Mac, iPhone), Georgia, 'Segoe UI'… */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'IBM Plex Mono', monospace;   /* chemins, identifiants, logs */
+
+  /* --- ARRONDIS des angles : du plus petit (champs, petits boutons) au plus grand (fenêtres, grandes cartes) ------- */
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-xl: 12px;
+  --r-2xl: 16px;
+  --r-3xl: 20px;
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * THÈME SOMBRE
+ * ------------------------------------------------------------------------------------------------------------------ */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+
+  /* --- GRIS : du plus clair (50) au plus foncé (950). Ce sont eux qui font l'ambiance générale ------------------- */
+  --n-50: 255 255 255;
+  --n-100: 242 242 247;
+  --n-200: 229 229 234;
+  --n-300: 199 199 204;   /* texte des boutons, liens discrets */
+  --n-400: 152 152 157;   /* texte secondaire (dates, explications) */
+  --n-500: 110 110 115;   /* texte tertiaire, icônes discrètes */
+  --n-600: 72 72 74;
+  --n-700: 58 58 60;      /* bordures, séparateurs */
+  --n-800: 44 44 46;      /* boutons, champs de saisie */
+  --n-900: 28 28 30;      /* panneaux, cartes (style classique) */
+  --n-950: 0 0 0;         /* fond de la page */
+  --fg: 255 255 255;      /* texte principal */
+  --sep: 84 84 88;        /* filets fins entre les lignes d'une liste */
+
+  /* --- BOUTONS « ENCRE » (boutons principaux neutres : blancs en sombre, noirs en clair) ------------------------- */
+  --ink-500: 255 255 255;
+  --ink-600: 231 232 234;
+  --ink-700: 208 210 213;
+  --onink: 22 23 25;      /* texte posé sur ces boutons */
+
+  /* --- COULEURS D'ÉTAT : erreur (red), avertissement (amber), information (blue), succès (green) ---------------
+   * 400 = texte coloré, 500 = pastilles et icônes, 600 = boutons */
+  --red-400: 255 69 58;    --red-500: 255 69 58;    --red-600: 255 59 48;
+  --amber-400: 255 159 10; --amber-500: 255 159 10;
+  --blue-400: 10 132 255;  --blue-500: 10 132 255;  --blue-600: 0 122 255;
+  --green-400: 48 209 88;  --green-500: 48 209 88;
+
+  /* --- OMBRE des fenêtres et menus (CSS normal) --------------------------------------------------------------- */
+  --shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+
+  /* --- VERRE (style de départ apple) : en-tête, lecteur, notifications, fenêtres, menus ------------------------
+   * --material : couleur du verre ; le dernier nombre (après « / ») est l'opacité : 0 = invisible, 1 = opaque.
+   * Plus il est bas, plus on voit (flou) ce qui passe derrière. */
+  --material: rgb(28 28 30 / 0.62);
+  --glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.10), inset 0 1px 0 rgb(255 255 255 / 0.08);  /* reflet sur le bord */
+  --glass-shadow: 0 10px 34px rgb(0 0 0 / 0.40);
+
+  /* --- CARTES (style de départ apple) : résultats, sections des Réglages, téléchargements, échecs… ------------- */
+  --card: rgb(36 36 40 / 0.52);           /* fond, translucide */
+  --card-hover: rgb(58 58 64 / 0.6);      /* au survol de la souris */
+  --card-edge: inset 0 0 0 1px rgb(255 255 255 / 0.07), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --card-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+
+  /* --- ONGLETS EN GÉLULE (style de départ apple) : la bille qui glisse sous le choix actif ---------------------- */
+  --seg-glass: rgb(255 255 255 / 0.16);
+  --seg-glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.20), 0 4px 14px rgb(0 0 0 / 0.30);
+  --seg-thumb: 99 99 102;
+
+  /* --- FOND D'AMBIANCE (style de départ apple) : trois grandes taches de couleur floues, fixes derrière la page ----
+   * en haut à gauche, à droite, en bas. « transparent » pour en retirer une. La 1re suit la couleur d'accentuation. */
+  --ambient-1: rgb(var(--acc-600) / 0.28);
+  --ambient-2: rgb(10 132 255 / 0.22);
+  --ambient-3: rgb(175 82 222 / 0.18);
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * THÈME CLAIR : mêmes variables. Attention, les gris sont « à l'envers » : 950 = fond clair, 50 = presque noir.
+ * ------------------------------------------------------------------------------------------------------------------ */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 0 0 0;
+  --n-100: 28 28 30;
+  --n-200: 44 44 46;
+  --n-300: 72 72 74;
+  --n-400: 110 110 115;
+  --n-500: 142 142 147;
+  --n-600: 199 199 204;
+  --n-700: 216 216 220;
+  --n-800: 233 233 238;
+  --n-900: 255 255 255;
+  --n-950: 242 242 247;
+  --fg: 0 0 0;
+  --sep: 60 60 67;
+
+  --ink-500: 60 62 66;
+  --ink-600: 23 24 26;
+  --ink-700: 8 8 9;
+  --onink: 250 250 250;
+
+  /* Texte coloré (400) plus foncé qu'en sombre, pour rester lisible sur fond clair */
+  --red-400: 215 0 21;    --red-500: 255 59 48;   --red-600: 215 0 21;
+  --amber-400: 178 80 0;  --amber-500: 255 149 0;
+  --blue-400: 0 112 235;  --blue-500: 0 122 255;  --blue-600: 0 112 235;
+  --green-400: 36 138 61; --green-500: 52 199 89;
+
+  --shadow: 0 10px 30px rgb(0 0 0 / 0.08);
+
+  --material: rgb(255 255 255 / 0.62);
+  --glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.65), 0 0 0 0.5px rgb(0 0 0 / 0.10);
+  --glass-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
+
+  --card: rgb(255 255 255 / 0.58);
+  --card-hover: rgb(255 255 255 / 0.8);
+  --card-edge: inset 0 0 0 1px rgb(255 255 255 / 0.75), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+  --card-shadow: 0 8px 24px rgb(0 0 0 / 0.07);
+
+  --seg-glass: rgb(255 255 255 / 0.95);
+  --seg-glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 3px 10px rgb(0 0 0 / 0.12);
+  --seg-thumb: 255 255 255;
+
+  --ambient-1: rgb(var(--acc-600) / 0.16);
+  --ambient-2: rgb(0 122 255 / 0.12);
+  --ambient-3: rgb(175 82 222 / 0.10);
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * POUR ALLER PLUS LOIN (facultatif) : tes propres règles CSS
+ * ------------------------------------------------------------------------------------------------------------------
+ * Commence chaque règle par « html[data-ui-theme] » ; ajoute « !important » si l'application l'emporte encore.
+ * Attention : les noms de classes de l'application peuvent changer lors d'une mise à jour, contrairement aux variables
+ * ci-dessus. Exemples, à recopier EN DEHORS de ce commentaire (après la fin du fichier) pour les activer :
+ *
+ *   html[data-ui-theme] h1 { letter-spacing: -0.02em; }                        titres un peu plus serrés
+ *   html[data-ui-theme] .failure-card { border-left: 3px solid rgb(var(--red-500)) !important; }
+ */
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * UNE POLICE OU UNE IMAGE À TOI : passer d'un fichier à un DOSSIER
+ * ------------------------------------------------------------------------------------------------------------------
+ * Les polices et images venues d'Internet sont bloquées (sécurité du site) : elles doivent être fournies avec le thème.
+ *   themes/nuit-violette/theme.css          ce fichier, renommé « theme.css »
+ *   themes/nuit-violette/fonts/Ma-Police.woff2
+ *   themes/nuit-violette/grain.png
+ * Le nom du DOSSIER sert alors d'identifiant (mêmes règles : minuscules, chiffres, tirets). Dans theme.css, les fichiers
+ * se désignent à partir du dossier du thème :
+ *
+ *   @font-face {
+ *     font-family: 'Ma Police';
+ *     src: url(fonts/Ma-Police.woff2) format('woff2');
+ *     font-weight: 100 900;
+ *     font-display: swap;
+ *   }
+ *   html:root[data-ui-theme] { --font-sans: 'Ma Police', system-ui, sans-serif; }
+ *   html[data-ui-theme] body::after { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+ *                                     background: url(grain.png); opacity: 0.05; }
+ *
+ * Fichiers acceptés dans un dossier de thème : polices (.woff2, .woff, .ttf, .otf) et images (.png, .jpg, .webp, .gif,
+ * .avif, .svg), 8 Mo maximum chacun. Rien d'autre n'est servi (ni HTML, ni JavaScript).
+ */

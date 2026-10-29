@@ -37,11 +37,13 @@
     }
     if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
     if (!container.classList.contains('seg-animated')) container.classList.add('seg-animated');
-    var left = tab.offsetLeft + 'px';
+    // Position par « transform » (et non « left ») : le navigateur anime le repère à part, sans attendre la page.
+    // Le glissement reste fluide même si la page est occupée au même moment (ex. afficher des centaines d'échecs).
+    var move = 'translateX(' + tab.offsetLeft + 'px)';
     var width = tab.offsetWidth + 'px';
-    if (thumb.style.left === left && thumb.style.width === width && thumb.style.opacity === '1') return;
+    if (thumb.style.transform === move && thumb.style.width === width && thumb.style.opacity === '1') return;
     if (!animate) thumb.style.transition = 'none';
-    thumb.style.left = left;
+    thumb.style.transform = move;
     thumb.style.width = width;
     thumb.style.opacity = '1';
     if (!animate) { void thumb.offsetWidth; thumb.style.transition = ''; }

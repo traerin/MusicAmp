@@ -15,6 +15,7 @@
  *
  * Ajouter un style : ses règles html[data-style="nom"] ici, son nom dans UI_STYLES (src/settingsStore.js) et dans STYLES
  * (script du style en tête de index.html).
+ * Thème personnel SANS toucher au code : un fichier dans le dossier themes/ (modèle commenté : themes/_exemple.css).
  */
 
 /* --- Polices et arrondis de Tailwind (config dans index.html) : valeurs du style choisi ----------------------------- */
@@ -70,7 +71,8 @@ html:not([data-style="apple"]) [role="tablist"].seg > .seg-on { color: rgb(var(-
   pointer-events: none;
   z-index: 0;
   opacity: 0;
-  transition: left 0.38s cubic-bezier(0.3, 0.75, 0.2, 1.06), width 0.38s cubic-bezier(0.3, 0.75, 0.2, 1.06), opacity 0.2s ease;
+  will-change: transform;
+  transition: transform 0.38s cubic-bezier(0.3, 0.75, 0.2, 1.06), width 0.38s cubic-bezier(0.3, 0.75, 0.2, 1.06), opacity 0.2s ease;
 }
 .seg-animated > :not(.seg-thumb) { position: relative; z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .seg-thumb { transition: none; } }
@@ -769,3 +771,15 @@ html[data-style="apple"] #toggle-slider { transition: transform 0.38s cubic-bezi
   }
 }
 
+
+/* ============================================================================================================
+ * THÈMES INSTALLÉS (dossier themes/ de l'application, voir src/themes.js et themes/_exemple.css)
+ * Le CSS du thème choisi est chargé après ce fichier ; <html data-ui-theme="nom"> est posé. Ici, seulement ce qui permet à
+ * un thème de changer la police avec UNE variable (--font-sans) quel que soit son style de départ (Apple ou Classique).
+ * ============================================================================================================ */
+html[data-ui-theme] body,
+html[data-ui-theme] button, html[data-ui-theme] input, html[data-ui-theme] select, html[data-ui-theme] textarea,
+html[data-ui-theme] .font-sans { font-family: var(--font-sans); }
+html[data-ui-theme] .font-mono { font-family: var(--font-mono); }
+/* Style de départ Apple : sa police (--font-apple) suit aussi --font-sans du thème */
+html:root[data-ui-theme][data-style] { --font-apple: var(--font-sans); }

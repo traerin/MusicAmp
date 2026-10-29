@@ -130,6 +130,7 @@ soulseek:
 EOF
 chmod 600 slskd/slskd.yml
 
+mkdir -p themes # thèmes de l'interface (le modèle _exemple.css y est déjà s'il vient du projet)
 cat > docker-compose.yml <<EOF
 # Généré par installer.sh le $(date '+%d/%m/%Y à %H:%M'). Projet Docker séparé (« music-app ») : n'interfère avec aucun autre compose.
 # Pour changer le port ou le dossier de la bibliothèque : modifie les lignes marquées ◀, puis « docker compose up -d ».
@@ -158,6 +159,7 @@ services:
       - ./data:/app/data
       - ./slskd:/slskd
       - ./downloads:/downloads
+      - ./themes:/app/themes               # thèmes de l'interface (Réglages > Apparence) : ajoutés sans reconstruire l'image
       - "$MUSIC:/music"                    # ◀ dossier de la bibliothèque sur le serveur
     depends_on:
       - slskd

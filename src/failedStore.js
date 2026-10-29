@@ -32,7 +32,11 @@ function load() {
     const parsed = JSON.parse(fs.readFileSync(FAILURES_FILE, 'utf8'));
     // un essai « en cours » au moment d'un arrêt de l'appli ne peut plus l'être : on le remet en attente
     return Array.isArray(parsed)
-      ? parsed.filter((e) => e && typeof e.id === 'string').map((e) => (e.status === 'retrying' || e.status === 'downloading' ? { ...e, status: 'waiting' } : e))
+      ? parsed.filter((e) => e && typeof e.id === 'string').map((e) => {
+        if (e.status !== 'retrying' && e.status !== 'downloading') return e;
+        const { downloadKey, downloadingSince, ...rest } = e; // (plus de téléchargement en cours après un redémarrage)
+        return { ...rest, status: 'waiting' };
+      })
       : [];
   } catch (err) {
     if (err.code !== 'ENOENT') log(`⚠️ Liste des échecs ignorée : ${FAILURES_FILE} illisible (${err.message}).`);
@@ -152,6 +156,7 @@ function record(request, { message = '', code = '', retryOf = null } = {}) {
   entry.lastMessage = String(message || '').slice(0, 300);
   entry.code = code;
   entry.status = 'waiting';
+  clearDownloadMarks(entry);
   persist();
   return entry;
 }
@@ -168,13 +173,45 @@ function markDownloading({ id, key } = {}) {
   if (!entry) return null;
   entry.status = 'downloading';
   entry.lastMessage = 'Source trouvée : téléchargement en cours.';
+  // Clé du téléchargement lancé : elle peut différer de celle de l'entrée (ex. texte de recherche modifié à la main).
+  // C'est par elle que la fin du téléchargement retrouve l'entrée (finishDownloading).
+  if (key) entry.downloadKey = key; else delete entry.downloadKey;
+  entry.downloadingSince = Date.now();
   persist();
   return entry;
 }
 
+/** Entrée d'un téléchargement en cours : par la clé du téléchargement, sinon par la clé de la demande. */
+const findDownloading = (key) => entries.find((e) => e.status === 'downloading' && e.downloadKey === key) || findByKey(key);
+
+const clearDownloadMarks = (entry) => { delete entry.downloadKey; delete entry.downloadingSince; };
+
+/**
+ * Filet de sécurité : entrées restées « téléchargement en cours » alors que leur téléchargement n'existe plus
+ * (arrêté ou perdu sans que la fin soit signalée). Elles repassent « en attente » pour être relancées.
+ * @param {(entry: object) => boolean} isAlive vrai si le téléchargement de l'entrée existe encore
+ * @param {number} graceMs délai avant de vérifier une entrée qui vient de passer « en cours »
+ * @returns {object[]} entrées remises en attente
+ */
+function releaseStuckDownloads(isAlive, graceMs) {
+  const now = Date.now();
+  const released = [];
+  for (const entry of entries) {
+    if (entry.status !== 'downloading') continue;
+    if (now - (entry.downloadingSince || entry.lastAttemptAt || 0) < graceMs) continue;
+    if (isAlive(entry)) continue;
+    entry.status = 'waiting';
+    entry.lastMessage = 'Le téléchargement s\'est arrêté sans aboutir : nouvel essai prévu.';
+    clearDownloadMarks(entry);
+    released.push(entry);
+  }
+  if (released.length) persist();
+  return released;
+}
+
 /** Téléchargement terminé (ou annulé) : retire l'entrée (`done` = terminé) ou la remet en attente d'un nouvel essai (annulé). */
 function finishDownloading(key, { done = true, quality = '' } = {}) {
-  const entry = key ? findByKey(key) : null;
+  const entry = key ? findDownloading(key) : null;
   if (!entry) return false;
   if (done) {
     entries = entries.filter((e) => e !== entry);
@@ -185,6 +222,7 @@ function finishDownloading(key, { done = true, quality = '' } = {}) {
     persistResolved();
   } else if (entry.status === 'downloading') {
     entry.status = 'waiting';
+    clearDownloadMarks(entry);
   }
   persist();
   return true;
@@ -326,4 +364,4 @@ function list() {
 
 const count = () => entries.length;
 
-module.exports = { FAILURES_FILE, resolvedSince, allowMoreAttempts, removeMany, onChange, keyOf, findByKey, markDownloading, finishDownloading, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };
+module.exports = { FAILURES_FILE, resolvedSince, allowMoreAttempts, removeMany, onChange, keyOf, findByKey, markDownloading, finishDownloading, releaseStuckDownloads, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };

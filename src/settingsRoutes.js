@@ -28,6 +28,7 @@ const settings = require('./settingsStore');
 const telegram = require('./telegramBot');
 const coverCleanup = require('./coverCleanup');
 const libraryProfiles = require('./libraryProfiles');
+const themes = require('./themes');
 const { log } = require('./logger');
 
 const hasEnv = (name) => Boolean(process.env[name]);
@@ -37,6 +38,13 @@ const hasEnv = (name) => Boolean(process.env[name]);
  * modifie sa couleur et son nom (valeurs générales si le profil n'en a pas encore).
  */
 function appearanceOfActiveProfile(general) {
+  const look = lookOfActiveProfile(general);
+  // Thème installé choisi mais introuvable (fichier retiré ou renommé) : signalé dans les Réglages
+  const resolved = themes.resolve(look.uiStyle);
+  return { ...look, uiStyleMissing: resolved.missing ? resolved.missingSlug : null };
+}
+
+function lookOfActiveProfile(general) {
   const p = libraryProfiles.current();
   const base = { ...general, profile: { name: p.name, builtin: Boolean(p.builtin), count: libraryProfiles.list().length } };
   if (p.builtin) return base;
@@ -152,7 +160,9 @@ function registerSettingsRoutes(app) {
   app.get('/api/appearance', guarded(async (req, res) => {
     // Valeurs EFFECTIVES : celles du profil de bibliothèque actif s'il en a, sinon celles de Réglages > Apparence
     const profile = libraryProfiles.appearanceOverride();
-    res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), style: profile.uiStyle || settings.getUiStyle(), profile: profile.builtin ? null : profile.name });
+    // Style : un style intégré (apple, classic) ou un thème installé (dossier themes/), dont on donne le style de départ et le CSS
+    const look = themes.resolve(profile.uiStyle || settings.getUiStyle());
+    res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), style: look.style, theme: look.theme, profile: profile.builtin ? null : profile.name });
   }));
 
   app.post('/api/settings/appearance', limiter, guarded(async (req, res) => {

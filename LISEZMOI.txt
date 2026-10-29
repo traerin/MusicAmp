@@ -773,3 +773,41 @@ Fichier : public/css/apple.css (seul : Ctrl+F5).
 Fichiers : src/accentIcons.js (nouveau), src/index.js, public/js/accent.js.
 Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
 Les icônes créées sont gardées dans data/icons (une fois par couleur). iPhone : pour changer l'icône de l'écran d'accueil, il faut la retirer puis la rajouter.
+
+=== 1.9.6 : onglet « Échecs » fluide avec beaucoup d'échecs ===
+Fichiers : public/js/seg-slider.js, public/css/apple.css, public/views/downloads.html. Pas de redémarrage : Ctrl+F5.
+
+=== 1.9.6 : icône visible sur Firefox Android (au lieu d'un « 1 ») ===
+Fichiers : src/security.js, src/accentIcons.js.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne).
+Sur le téléphone : recharger la page. Si le « 1 » reste, vider le cache de Firefox (ou fermer l'onglet et rouvrir le site).
+
+=== 1.9.6 : thèmes personnalisés (dossier themes/) ===
+Fichiers : src/themes.js (nouveau), themes/_exemple.css (nouveau, dossier themes/ à la racine de l'application, à côté de src/ et public/),
+src/settingsStore.js, src/libraryProfiles.js, src/settingsRoutes.js, src/index.js, public/index.html, public/js/accent.js,
+public/views/settings.html, public/css/apple.css, installer.sh.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Ensuite : copier themes/_exemple.css, renommer la copie (ex. nuit-violette.css), la modifier, puis Réglages > Apparence > Style.
+Les thèmes suivants s'ajoutent sans redémarrer.
+
+=== 1.9.6 : thème « Nuit violette » ===
+Fichier : themes/nuit-violette.css (nouveau). Pas de redémarrage (si la mise à jour « thèmes personnalisés » est déjà en place) :
+Réglages > Apparence > Style de l'interface > Nuit violette.
+
+=== 1.9.6 : ménage automatique des recherches dans slskd (search.db) ===
+Fichiers : src/slskdSearchCleanup.js (nouveau), src/downloader.js, src/index.js.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne).
+Les recherches lancées par Music App sont supprimées de slskd 6 h après leur création (passage toutes les 30 min).
+
+=== 1.9.6 : Échecs, demandes bloquées « téléchargement en cours » ===
+Fichiers : src/failedStore.js, src/downloader.js, src/routes.js.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne).
+Le redémarrage remet déjà les 38 demandes bloquées en attente ; la correction évite que ça se reproduise.
+
+=== 1.9.6 : page Téléchargements lisible sur téléphone (historique, téléchargements en cours) ===
+Fichier : public/views/downloads.html (seul : Ctrl+F5).
+
+=== 1.9.6 : Réglages, onglets stylés dès l'arrivée ; Nuit violette avec la police Plus Jakarta Sans ===
+Fichiers : public/views/settings.html ; themes/nuit-violette/ (dossier : theme.css + fonts/).
+SUPPRIMER l'ancien fichier themes/nuit-violette.css (le dossier le remplace ; s'il reste, les Réglages le signalent et utilisent le dossier).
+Pas de redémarrage : Ctrl+F5.

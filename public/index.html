@@ -26,12 +26,57 @@
        js/accent.js le resynchronise (au chargement et quand on change de profil). */
     (function () {
       var STYLES = ['apple', 'classic'], DEFAULT = 'apple';
+      var root = document.documentElement;
       var valid = function (s) { return STYLES.indexOf(s) >= 0 ? s : DEFAULT; };
-      var apply = function (s) { s = valid(s); document.documentElement.setAttribute('data-style', s); return s; };
+      var apply = function (s) { s = valid(s); root.setAttribute('data-style', s); return s; };
       var stored = function () { try { return localStorage.getItem('uiStyle'); } catch (e) { return null; } };
       var store = function (s) { try { localStorage.setItem('uiStyle', valid(s)); } catch (e) { /* stockage indisponible */ } };
+
+      /* Thème installé (dossier themes/ de l'application, voir src/themes.js) : { slug, href } ou null.
+         Son CSS est chargé APRÈS celui de l'application (lien #ui-theme) et son nom posé sur <html data-ui-theme>. */
+      var validTheme = function (t) {
+        return t && /^[a-z0-9][a-z0-9-]{0,47}$/.test(t.slug) && typeof t.href === 'string'
+          && t.href.indexOf('/themes/' + t.slug + '/theme.css') === 0 && !/["<>\s]/.test(t.href) ? { slug: t.slug, href: t.href } : null;
+      };
+      var storedTheme = function () { try { return validTheme(JSON.parse(localStorage.getItem('uiTheme') || 'null')); } catch (e) { return null; } };
+      var storeTheme = function (t) { try { t = validTheme(t); if (t) localStorage.setItem('uiTheme', JSON.stringify(t)); else localStorage.removeItem('uiTheme'); } catch (e) { /* stockage indisponible */ } };
+      var applyTheme = function (t) {
+        t = validTheme(t);
+        var link = document.getElementById('ui-theme');
+        if (!t) { if (link) link.remove(); root.removeAttribute('data-ui-theme'); return null; }
+        root.setAttribute('data-ui-theme', t.slug);
+        if (!link) { link = document.createElement('link'); link.id = 'ui-theme'; link.rel = 'stylesheet'; document.head.appendChild(link); }
+        if (link.getAttribute('href') !== t.href) {
+          // Une fois chargé : les éléments qui dépendent des tailles (curseur des onglets…) se replacent
+          link.onload = function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* sans importance */ } };
+          link.setAttribute('href', t.href);
+        }
+        return t;
+      };
+      var currentTheme = function () {
+        var link = document.getElementById('ui-theme');
+        return link ? validTheme({ slug: root.getAttribute('data-ui-theme'), href: link.getAttribute('href') }) : null;
+      };
+      /** Style de départ + thème installé éventuel : appliqués et gardés en cache. */
+      var setLook = function (style, theme) { store(style); apply(style); storeTheme(theme); applyTheme(theme); };
+      var sameTheme = function (a, b) { return (a ? a.href : '') === (b ? b.href : ''); };
+
       window.UiStyle = { STYLES: STYLES, DEFAULT: DEFAULT, apply: apply, store: store, stored: stored,
-        current: function () { return document.documentElement.getAttribute('data-style') || DEFAULT; } };
+        current: function () { return root.getAttribute('data-style') || DEFAULT; },
+        storedTheme: storedTheme, applyTheme: applyTheme, currentTheme: currentTheme, setLook: setLook,
+        /** Réponse du serveur (/api/appearance) : appliquée seulement si elle diffère de ce qui est affiché. */
+        sync: function (style, theme) {
+          theme = validTheme(theme);
+          if (style && (style !== stored() || !sameTheme(theme, storedTheme()) || !sameTheme(theme, currentTheme()))) setLook(style, theme);
+        },
+        /* Lien du thème en cache, écrit pendant la lecture de la page (juste après css/apple.css, voir plus bas) :
+           le navigateur attend ce CSS avant d'afficher, donc pas de flash */
+        writeCachedLink: function () {
+          var t = storedTheme();
+          if (!t || document.getElementById('ui-theme')) return;
+          root.setAttribute('data-ui-theme', t.slug);
+          document.write('<link rel="stylesheet" id="ui-theme" href="' + t.href + '">');
+        } };
       apply(stored());
     })();
   </script>
@@ -141,6 +186,8 @@
   </style>
   <!-- Styles de l'interface (Classique / Apple, au choix dans Réglages > Apparence) : en dernier, par-dessus tout le reste -->
   <link rel="stylesheet" href="/css/apple.css">
+  <!-- Thème installé (dossier themes/, Réglages > Apparence) : par-dessus apple.css. Écrit ici depuis le cache pour éviter un flash. -->
+  <script>window.UiStyle && UiStyle.writeCachedLink();</script>
   <script>
     /* Curseurs (sliders) du style Apple : la partie remplie suit la valeur (variable --fill, voir css/apple.css) */
     (function () {

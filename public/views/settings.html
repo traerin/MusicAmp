@@ -729,6 +729,8 @@
         <p id="uistyle-desc" class="text-xs text-slate-500 mt-1"></p>
       </div>
       <p id="uistyle-msg" class="text-sm mt-3"></p>
+      <!-- Thèmes installés : dossier themes/ de l'application (voir src/themes.js et themes/_exemple.css) -->
+      <div id="uistyle-themes" class="text-xs text-slate-500 mt-4 border-t border-slate-700/40 pt-3"></div>
     </section>
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
@@ -1497,28 +1499,77 @@
       apple: 'Inspiré d\'Apple : police SF (Inter hors Mac / iPhone), angles arrondis, gris d\'Apple, onglets segmentés, interrupteurs, effets de verre dépoli et fondus.',
       classic: 'Le style d\'origine de l\'application : police IBM Plex, angles plus nets, onglets soulignés, cases à cocher.'
     };
+    const installedThemes = () => (state.appearance.installedThemes && state.appearance.installedThemes.themes) || [];
+    const findTheme = (id) => installedThemes().find((t) => t.id === id) || null;
+    const BASE_NAMES = { apple: 'Apple', classic: 'Classique' };
+
+    /** Description sous la liste : style intégré, ou thème installé (auteur, style de départ, fichier). */
+    function uiStyleDescription(value) {
+      if (UI_STYLE_DESC[value]) return UI_STYLE_DESC[value];
+      const t = findTheme(value);
+      if (!t) return '';
+      const where = t.kind === 'folder' ? `themes/${t.slug}/theme.css` : `themes/${t.slug}.css`;
+      const sentence = (text) => (text && !/[.!?…]$/.test(text) ? `${text}.` : text);
+      return [sentence(t.description), t.author ? `Par ${t.author}.` : '', `Part du style ${BASE_NAMES[t.base] || t.base}.`, `Fichier : ${where}.`, t.baseProblem]
+        .filter(Boolean).join(' ');
+    }
+
     function renderUiStyle() {
       const a = state.appearance;
       const select = $('s-uistyle');
       const styles = Array.isArray(a.uiStyles) && a.uiStyles.length ? a.uiStyles : [{ id: 'apple', label: 'Apple' }, { id: 'classic', label: 'Classique' }];
-      select.replaceChildren(...styles.map((s) => {
-        const o = document.createElement('option');
-        o.value = s.id;
-        o.textContent = s.label + (s.id === a.defaultUiStyle ? ' (par défaut)' : '');
-        return o;
-      }));
+      const option = (value, label) => { const o = document.createElement('option'); o.value = value; o.textContent = label; return o; };
+      const group = (label, options) => { const g = document.createElement('optgroup'); g.label = label; g.append(...options); return g; };
+      const groups = [group('Styles intégrés', styles.map((s) => option(s.id, s.label + (s.id === a.defaultUiStyle ? ' (par défaut)' : ''))))];
+      const themes = installedThemes();
+      if (themes.length) groups.push(group('Thèmes installés', themes.map((t) => option(t.id, t.label + (t.author ? ` · ${t.author}` : '')))));
+      // Thème choisi dont le fichier a disparu : affiché (non sélectionnable à nouveau) pour comprendre ce qui se passe
+      if (a.uiStyleMissing) {
+        const lost = option(a.uiStyle, `${a.uiStyleMissing} (introuvable)`);
+        lost.disabled = true;
+        groups.push(group('Thème introuvable', [lost]));
+      }
+      select.replaceChildren(...groups);
       select.value = a.uiStyle || a.defaultUiStyle || 'apple';
-      $('uistyle-desc').textContent = UI_STYLE_DESC[select.value] || '';
+      $('uistyle-desc').textContent = uiStyleDescription(select.value);
       const custom = a.uiStyleSource === 'interface' && a.uiStyle !== a.defaultUiStyle;
       setBadge('uistyle-badge', custom ? 'réglé ici' : 'style par défaut', custom ? 'ok' : 'off');
+      if (a.uiStyleMissing) {
+        setMessage('uistyle-msg', `Le thème « ${a.uiStyleMissing} » est introuvable dans le dossier themes/ (fichier retiré ou renommé) : le style Apple est utilisé en attendant. Remets le fichier, ou choisis un autre style.`, 'error');
+      }
+      renderInstalledThemesInfo();
+    }
+
+    /** Sous la liste : comment ajouter un thème, et les fichiers du dossier themes/ qui n'ont pas pu être utilisés. */
+    function renderInstalledThemesInfo() {
+      const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const box = $('uistyle-themes');
+      const info = state.appearance.installedThemes || {};
+      const n = (info.themes || []).length;
+      const parts = [];
+      parts.push(`<p><i class="fa-solid fa-folder-open mr-1"></i><strong class="text-slate-400">Thèmes installés : ${n}.</strong> `
+        + 'Pour en ajouter un, copie le modèle <code class="font-mono">themes/_exemple.css</code> du dossier de l\'application, '
+        + 'renomme la copie (minuscules, chiffres et tirets, ex. <code class="font-mono">nuit-violette.css</code>) et modifie-la. '
+        + 'Il apparaît dans la liste en revenant sur cette page, sans redémarrer.</p>');
+      if (info.missingDir) parts.push('<p class="mt-2 text-amber-400"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Le dossier <code class="font-mono">themes/</code> est introuvable à côté de l\'application.</p>');
+      if (info.problems && info.problems.length) {
+        parts.push('<p class="mt-2 text-amber-400"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Ignorés :</p><ul class="list-disc pl-5 mt-1 space-y-0.5">'
+          + info.problems.map((p) => `<li><code class="font-mono">${escapeHtml(p.name)}</code> : ${escapeHtml(p.reason)}</li>`).join('') + '</ul>');
+      }
+      box.innerHTML = parts.join('');
     }
 
     $('s-uistyle').addEventListener('change', async () => {
       const select = $('s-uistyle');
       const chosen = select.value;
-      const before = window.UiStyle ? UiStyle.current() : null;
-      $('uistyle-desc').textContent = UI_STYLE_DESC[chosen] || '';
-      if (window.UiStyle) { UiStyle.apply(chosen); UiStyle.store(chosen); }
+      const theme = findTheme(chosen);
+      const before = window.UiStyle ? { style: UiStyle.current(), theme: UiStyle.currentTheme ? UiStyle.currentTheme() : null } : null;
+      $('uistyle-desc').textContent = uiStyleDescription(chosen);
+      // Appliqué tout de suite : style de départ du thème + son CSS, ou style intégré seul
+      if (window.UiStyle) {
+        if (UiStyle.setLook) UiStyle.setLook(theme ? theme.base : chosen, theme ? { slug: theme.slug, href: theme.href } : null);
+        else { UiStyle.apply(chosen); UiStyle.store(chosen); }
+      }
       select.disabled = true;
       setMessage('uistyle-msg', 'Enregistrement…', 'info');
       try {
@@ -1526,7 +1577,10 @@
         if (window.Accent) await Accent.syncFromServer(true); // style effectif du profil actif
         setMessage('uistyle-msg', 'Enregistré. Appliqué à tous tes appareils.', 'ok');
       } catch (err) {
-        if (window.UiStyle && before) { UiStyle.apply(before); UiStyle.store(before); }
+        if (window.UiStyle && before) {
+          if (UiStyle.setLook) UiStyle.setLook(before.style, before.theme);
+          else { UiStyle.apply(before.style); UiStyle.store(before.style); }
+        }
         renderUiStyle();
         setMessage('uistyle-msg', err.message, 'error');
       } finally {
@@ -2334,6 +2388,14 @@
     // ---------- Chargement ----------
     (async function init() {
       const requested = new URLSearchParams(window.location.search).get('tab');
+      // Onglets dans leur état final tout de suite (style Apple compris), sans attendre les réglages du serveur,
+      // qui peuvent mettre un moment à arriver ; le contenu de l'onglet s'affiche quand ils sont là (second appel ci-dessous)
+      const first = ['cache', 'peers', 'library', 'appearance'].includes(requested) ? requested : 'security';
+      for (const tab of ['security', 'cache', 'peers', 'library', 'appearance']) {
+        $(`tab-btn-${tab}`).className = tab === first ? TAB_ON : TAB_OFF;
+        $(`tab-btn-${tab}`).setAttribute('aria-selected', tab === first ? 'true' : 'false');
+      }
+      $('tab-select').value = first;
       try {
         state = await api('GET', '/api/settings');
         $('settings-loading').style.display = 'none';

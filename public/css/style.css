@@ -54,10 +54,15 @@
 /* Croix pour vider un champ de recherche (affichée par le JS quand le champ n'est pas vide) */
 .clear-icon {
   position: absolute;
-  right: 14px;
+  right: 12px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 28px;
+  width: 32px;
+  height: 32px;
+  /* Icône centrée dans sa boîte (le caractère « × » d'une police se dessinait trop bas) ; display: flex posé par home.html */
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
   line-height: 1;
   color: rgb(var(--n-400));
   cursor: pointer;

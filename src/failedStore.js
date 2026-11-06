@@ -113,7 +113,7 @@ function slimMeta(meta = {}) {
  * - `retryOf` = id de l'entrée réessayée : on compte l'essai en plus ;
  * - sinon, nouvelle demande : si la même existe déjà, elle repart de 1 essai avec le nouveau texte.
  */
-function record(request, { message = '', code = '', retryOf = null } = {}) {
+function record(request, { message = '', code = '', retryOf = null, available } = {}) {
   const now = Date.now();
   const key = keyOf(request);
   const query = String(request.query || '').trim().slice(0, MAX_QUERY_LENGTH);
@@ -149,12 +149,15 @@ function record(request, { message = '', code = '', retryOf = null } = {}) {
         attempts: 1
       };
       entries.push(entry);
+      log(`📝 Nouvel échec enregistré : ${describe(entry)}${entries.some((e) => e !== entry && e.mode === entry.mode && norm(e.artist) === norm(entry.artist) && norm(e.title) === norm(entry.title)) ? ' — la même demande existe aussi dans une autre qualité' : ''}.`);
       if (entries.length > MAX_ENTRIES) entries = entries.slice(-MAX_ENTRIES);
     }
   }
   entry.lastAttemptAt = now;
   entry.lastMessage = String(message || '').slice(0, 300);
   entry.code = code;
+  // Qualités trouvées au dernier essai (['greater','exact','lower'] ; [] = rien ; absent = inconnu) : filtres de la page Échecs
+  if (Array.isArray(available)) entry.available = QUALITY_MODES.filter((q) => available.includes(q)); else delete entry.available;
   entry.status = 'waiting';
   clearDownloadMarks(entry);
   persist();
@@ -241,6 +244,8 @@ const get = (id) => entries.find((e) => e.id === id) || null;
 
 function remove(id) {
   const before = entries.length;
+  const gone = entries.find((e) => e.id === id);
+  if (gone) log(`🗑️ Échec retiré de la liste : ${describe(gone)}.`);
   entries = entries.filter((e) => e.id !== id);
   if (entries.length !== before) persist();
   return entries.length !== before;
@@ -258,6 +263,9 @@ function updateQuery(id, query) {
 }
 
 const QUALITY_MODES = ['greater', 'exact', 'lower'];
+const QUALITY_LABELS = { greater: 'Lossless', exact: 'MP3 320', lower: 'MP3 < 320' };
+/** « Artiste - Titre (Lossless, web, id abc123) » : pour les logs (retrouver d'où vient une demande en échec). */
+const describe = (e) => `« ${[e.artist, e.mode === 'album' ? (e.album || e.title) : e.title].filter(Boolean).join(' - ') || e.query} » (${e.mode === 'album' ? 'album, ' : ''}${QUALITY_LABELS[e.qualityMode] || e.qualityMode}, ${e.origin || 'web'}, id ${e.id})`;
 
 /**
  * Qualité utilisée pour les prochains essais (automatiques et manuels).
@@ -269,11 +277,35 @@ function updateQuality(id, qualityMode) {
   if (!QUALITY_MODES.includes(qualityMode)) return false;
   if (entry.qualityMode === qualityMode) return entry;
   const key = keyOf({ ...entry, qualityMode });
-  if (entries.some((e) => e.id !== id && e.key === key)) return 'conflict';
+  const twin = entries.find((e) => e.id !== id && e.key === key);
+  if (twin) return mergeInto(twin, entry);
+  log(`🎚️ Échec ${describe(entry)} : prochains essais en ${QUALITY_LABELS[qualityMode]}.`);
   entry.qualityMode = qualityMode;
   entry.key = key; // la clé contient la qualité : sinon un nouvel échec créerait une seconde entrée
   persist();
   return entry;
+}
+
+/**
+ * Changement de qualité vers une demande qui existe déjà dans cette qualité (même morceau demandé deux fois, dans deux
+ * qualités) : les deux sont réunies. On garde celle qui est déjà dans la bonne qualité, avec le plus d'essais restants des
+ * deux, la date de la plus ancienne, et le texte de recherche / profil de l'autre s'ils lui manquent ; le double est retiré.
+ * Rien n'est fusionné si l'une des deux est en cours d'essai ou de téléchargement (« conflict », comme avant).
+ * @returns {{ merged: object }|'conflict'}
+ */
+function mergeInto(keep, gone) {
+  const busy = (e) => e.status === 'retrying' || e.status === 'downloading';
+  if (busy(keep) || busy(gone)) return 'conflict';
+  const retry = settings.getRetrySettings();
+  const left = (e) => limitOf(e, retry) - (e.attempts || 0);
+  if (left(gone) > left(keep)) { keep.attempts = Math.min(keep.attempts || 0, gone.attempts || 0); if (Number.isInteger(gone.attemptLimit)) keep.attemptLimit = Math.max(keep.attemptLimit || 0, gone.attemptLimit); }
+  keep.createdAt = Math.min(keep.createdAt || Date.now(), gone.createdAt || Date.now());
+  if (!keep.profileId && gone.profileId) keep.profileId = gone.profileId;
+  if (!keep.telegramChatId && gone.telegramChatId) keep.telegramChatId = gone.telegramChatId;
+  entries = entries.filter((e) => e !== gone);
+  log(`🔗 Échecs réunis : ${describe(gone)} retiré, ${describe(keep)} gardé (même demande, dans la qualité choisie).`);
+  persist();
+  return { merged: keep };
 }
 
 /** Profil de bibliothèque où sera rangé le fichier à la réussite d'un prochain essai (null = suivre le profil actif). */
@@ -314,6 +346,7 @@ function removeMany(ids) {
   const busy = (e) => e.status === 'retrying' || e.status === 'downloading';
   const toRemove = entries.filter((e) => wanted.has(e.id) && !busy(e));
   if (toRemove.length) {
+    toRemove.forEach((e) => log(`🗑️ Échec retiré de la liste : ${describe(e)}.`));
     const gone = new Set(toRemove);
     entries = entries.filter((e) => !gone.has(e));
     persist();
@@ -331,6 +364,39 @@ function nextAttemptAt(entry, retry = settings.getRetrySettings()) {
 function due(now = Date.now()) {
   const retry = settings.getRetrySettings();
   return entries.filter((e) => e.status === 'waiting' && (nextAttemptAt(e, retry) || Infinity) <= now);
+}
+
+/**
+ * Qualités disponibles connues pour une entrée : celles notées au dernier essai, sinon (échecs plus anciens que ce suivi) celles
+ * citées dans son message (« … : disponible en MP3 320k, MP3 < 320k. »). null si on ne sait pas.
+ */
+function availableOf(e) {
+  if (Array.isArray(e.available)) return e.available;
+  if (e.code === 'NO_RESULTS') return [];
+  const m = String(e.lastMessage || '').match(/disponible en ([^.]+)\./);
+  if (!m) return null;
+  const found = new Set();
+  for (const part of m[1].split(',').map((x) => x.trim())) {
+    if (/^(FLAC|ALAC|WAV|AIFF)$/i.test(part)) found.add('greater');
+    else if (/^MP3 320k$/i.test(part)) found.add('exact');
+    else if (/^MP3 < 320k$/i.test(part)) found.add('lower');
+  }
+  return QUALITY_MODES.filter((q) => found.has(q));
+}
+
+/** Plusieurs entrées passent à une autre qualité (sélection de la page Échecs). Une entrée en cours d'essai est laissée de côté. */
+function updateQualityMany(ids, qualityMode) {
+  if (!QUALITY_MODES.includes(qualityMode)) return false;
+  const out = { updated: 0, merged: 0, unchanged: 0, busy: 0, conflicts: 0, missing: 0 };
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const entry = get(id);
+    if (!entry) { out.missing++; continue; }
+    if (entry.status === 'retrying' || entry.status === 'downloading') { out.busy++; continue; }
+    if (entry.qualityMode === qualityMode) { out.unchanged++; continue; }
+    const result = updateQuality(id, qualityMode);
+    if (result === 'conflict') out.conflicts++; else if (result && result.merged) out.merged++; else if (result) out.updated++;
+  }
+  return out;
 }
 
 /** Liste pour l'interface : les plus récentes d'abord, avec le prochain essai et l'état « abandonné ». */
@@ -356,6 +422,7 @@ function list() {
       customLimit: Number.isInteger(e.attemptLimit) && e.attemptLimit > 0,
       lastMessage: e.lastMessage,
       code: e.code || '',
+      available: availableOf(e),
       status: e.status,
       exhausted: e.attempts >= limitOf(e, retry),
       nextAttemptAt: nextAttemptAt(e, retry)
@@ -364,4 +431,4 @@ function list() {
 
 const count = () => entries.length;
 
-module.exports = { FAILURES_FILE, resolvedSince, allowMoreAttempts, removeMany, onChange, keyOf, findByKey, markDownloading, finishDownloading, releaseStuckDownloads, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };
+module.exports = { FAILURES_FILE, resolvedSince, allowMoreAttempts, updateQualityMany, availableOf, removeMany, onChange, keyOf, findByKey, markDownloading, finishDownloading, releaseStuckDownloads, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };

@@ -1,6 +1,209 @@
 # Changelog
 
+## Version 1.9.9 — 4 novembre 2026
+
+### Six nouveaux thèmes rétro, chacun en clair et en sombre
+- Trois styles inspirés des lecteurs audio des années 2000, chacun en version d'époque et en version modernisée, dans Réglages › Apparence › Thèmes installés :
+  - **Lecteur LCD** : boîtier en relief, écran LCD vert, titres en police pixel (VT323). Variante claire : boîtier gris clair, écran vert pâle à caractères foncés.
+  - **Lecteur LCD moderne** : l'écran LCD de l'original, arrondi (barre de recherche, champs et nom de l'application sur écran noir à caractères vert citron lumineux, lignes de balayage fines), rubriques allumées en vert, chiffres en JetBrains Mono, panneaux graphite en léger relief. Variante claire : écran vert pâle sur fond papier gris-vert.
+  - **Métal 2000** : aluminium brossé, panneaux chromés, boutons ronds brillants, écran bleu, titres en Exo 2. Variante sombre : métal anthracite, écran bleu nuit.
+  - **Métal 2000 moderne** : aluminium givré, reliefs doux, bleu acier, titres en Space Grotesk. Variante sombre : titane.
+  - **Néon de nuit** : grille de fond, contours cyan et magenta lumineux, titres en police pixel (Silkscreen). Variante claire : néons saturés sur fond pâle, sans lueur.
+  - **Néon de nuit moderne** : la grille et les néons de l'original, adoucis : cartes à contour en dégradé cyan, violet et rose avec un halo discret, champs en tube néon rose, titres en Unbounded allumés. Variante claire : lilas très pâle, sans lueur.
+- Le bouton soleil / lune passe de la variante claire à la sombre, comme pour les autres thèmes. La police pixel est réservée aux titres et aux zones « écran » : les textes longs restent dans une police lisible, y compris sur téléphone.
+- Polices fournies avec chaque thème (dossier `fonts/`, licence SIL Open Font License jointe) : rien n'est chargé depuis Internet. Thèmes inspirés de l'époque, sans reprendre de nom, de logo ni de skin existant.
+- La couleur d'accentuation reste celle du profil. Suggestions : vert (#28FF5A) pour Lecteur LCD, vert citron (#B6F36B) pour sa version moderne, bleu acier (#3468A0) pour Métal 2000, magenta (#FF28DC) ou cyan (#00F0FF) pour Néon de nuit.
+
+### Retouches : croix de la recherche centrée, texte des « Recherches en cours » retiré
+- Accueil : la croix qui vide la barre de recherche est centrée verticalement (le caractère « × » de la police se dessinait trop bas ; c'est maintenant une icône dans une boîte de 32 px, plus facile à toucher).
+- Téléchargements : le paragraphe d'explication sous « Recherches en cours » est retiré (long, et redit par l'interface elle-même).
+- Version affichée : v1.9.9.
+
+### Téléchargements : place dans la file d'attente de la source
+- Quand un téléchargement attend chez la source, sa place dans la file est demandée à la source (slskd ne la connaît que si on la demande) : à l'entrée dans la file, puis toutes les 2 minutes (5 minutes si la source ne répond pas), 3 demandes à la fois au plus. Elle s'affiche sur le morceau (« En file · 12e place ») et sur l'album (la meilleure place de ses pistes). Une source qui ne répond pas laisse « En file », sans place inventée. Première place obtenue notée dans les logs (ligne 📍).
+
+### SoundCloud passe après les autres sources
+- Albums publiés sur SoundCloud : la liste officielle de Deezer passe en premier. Le même album est cherché sur Deezer (artiste et titre, dans les deux ordres) ; s'il correspond nettement (titre et artiste : « Heavy Is The Crown » de Daughtry ou de Sylosis n'est pas confondu) et a au moins autant de pistes, c'est sa liste qui sert. Parmi plusieurs éditions (standard, Deluxe…), celle dont le nombre de pistes est le plus proche. La liste SoundCloud reste utilisée si l'album n'est pas sur Deezer ou si la version SoundCloud a plus de pistes (bonus, inédits). Si SoundCloud ne répond pas, Deezer prend le relais. Chaque choix est écrit dans le log (ligne 🔁). Recherche Deezer faite en même temps que la lecture chez SoundCloud.
+- Recherche : un résultat trouvé seulement sur SoundCloud est classé après les vidéos YouTube à pertinence égale (coefficient 0,75 au lieu de 0,8). Quand un morceau est aussi trouvé ailleurs, ses noms viennent déjà de Deezer, MusicBrainz, Beatport, Bandcamp ou YouTube Music avant SoundCloud (inchangé).
+
+### Accueil : un seul champ (texte ou lien) ; albums sans doublons ; albums SoundCloud
+- Accueil : le sélecteur Texte / URL disparaît. Un seul champ : du texte lance une recherche (700 ms après la dernière frappe), un lien est reconnu tout seul (« https://… », « spotify:track:… », ou une adresse avec un chemin comme « open.spotify.com/track/… ») et part tout de suite s'il est collé. L'icône passe de la loupe à la chaîne quand un lien est reconnu ; un lien d'un site non pris en charge est expliqué sous le champ. « will.i.am », « D.I.S.C.O » ou « deadmau5.com » restent du texte. Les boutons de sources s'appliquent aux deux (un lien est lu, puis cherché sur ces sources). Recherche avancée et mode électro inchangés. En revenant sur l'accueil, une recherche partie d'un lien retrouve son lien dans le champ.
+- Albums : avant de télécharger un album, les pistes déjà dans la bibliothèque (base de Beets) sont repérées et ne sont pas retéléchargées : elles rejoignent l'album au rangement (déplacées avec les autres pistes, puis rangées par Beets ; leur ancien dossier, s'il n'a plus de musique, est retiré). Cas typique : un morceau téléchargé seul, puis l'album entier. Une piste n'est reprise que si l'artiste et le titre concordent (version comprise), qu'elle n'appartient pas à un autre album (compilation, autre disque) et que sa qualité suffit (Lossless demandé : fichier sans perte ; sinon téléchargée quand même, l'ancien exemplaire reste et le log le dit). Album déjà complet : rien n'est téléchargé. Si le rangement échoue, les pistes reprises retrouvent leur place. Si Beets ne répond pas, l'album est téléchargé en entier, comme avant.
+- Albums publiés sur SoundCloud (« sets ») : la liste des pistes est lue chez SoundCloud (elle était demandée à Deezer / MusicBrainz, qui répondaient « 400 », avec un message « Deezer injoignable » trompeur). Album titré « Titre - Artiste » (ex. « HEAVY IS THE CROWN - Anderson .Paak & Cordae ») : artiste et titre remis à l'endroit quand la partie droite correspond au compte qui publie. Le message d'erreur nomme le bon service (Deezer, MusicBrainz ou SoundCloud), et une réponse « 400 » n'est plus réessayée trois fois.
+
+### Échecs : demandes en double réunies, traces dans les logs ; bouton « Remonter en haut »
+- Échecs : changer la qualité d'une demande vers une qualité où la même demande existe déjà (même morceau demandé deux fois, dans deux qualités) ne bute plus sur « La même demande existe déjà dans cette qualité » : les deux sont réunies. On garde celle qui est déjà dans la qualité choisie, avec le plus d'essais restants des deux, la date de la plus ancienne et le profil de l'autre s'il lui manque ; le double est retiré, et le toast le dit. Vaut aussi pour le changement de qualité en lot. Seule exception : l'une des deux est en cours d'essai (réessayer dans un instant).
+- Logs : une ligne à chaque nouvel échec enregistré (artiste - titre, qualité, origine web / import / Telegram…, identifiant ; signale si la même demande existe dans une autre qualité), à chaque changement de qualité, réunion et retrait. Un double s'explique désormais en une recherche dans les logs.
+- Toutes les pages, sur ordinateur (écran large et souris) : bouton « Remonter en haut » en bas à droite, même forme que le bouton des téléchargements en bas à gauche ; il apparaît après 600 px de défilement (la page défile dans la zone de contenu, pas dans la fenêtre : les deux sont suivies). Pas sur téléphone ni tablette.
+
+### Repasse des dossiers mal rangés (noms de sites, compilations, morceaux sans nom) ; bouton de pause des relances déplacé
+- Nouveau script scripts/library-cleanup.js, en trois temps comme library-audit.js : « scan » (ne modifie rien : plan + rapport lisible dans data/library-cleanup/), « apply » (résumé ; avec --yes, applique), « undo » (remet fichiers, tags et base Beets comme avant, d'après le journal).
+- Dossiers repris : nom de site (« https___djsoundtop.com », « www.electronicfresh.com », « TraxCrate.com », « HOUSE-MANIACS FTP - WWW.HOUSEFTP.COM »…), compilations (« Various Artists », « Various », « VA », « V.A_ », « Varios artistas », « Divers »…), dossiers sans nom (« _ », « __ », « Unknown Artist »). --partout : aussi les fichiers de toute la bibliothèque dont les tags contiennent une adresse de site ou qui n'ont ni artiste ni titre. --only "texte" : un seul dossier, pour essayer.
+- Pour chaque morceau : adresse de site retirée des tags ; artiste et titre retrouvés dans les tags, puis dans le nom du fichier, puis par la reconnaissance du son (Shazam, 12 s lues en mémoire, rien n'est écrit ; ~3 s par morceau ; résultats gardés en cache : un scan interrompu reprend où il en était) ; album, année et numéro de piste complétés par Deezer ; sans album connu, rangé comme un single. Titres bidon (« Track 3 », « inconnu ») traités comme absents. Variantes de compilation réunies sous « Various Artists » (la marque « compilation » n'est pas ajoutée : tes compilations ne partent pas ailleurs).
+- Chaque morceau est classé : sûr (tags ou nom du fichier, confirmés), probable (reconnu par Shazam seul), à vérifier (Shazam contredit le titre du fichier : appliqué seulement avec --avec-douteux), non identifié (jamais touché), déjà bien. Les doublons (« Titre.mp3 » et « Titre.1.mp3 ») sont signalés, jamais supprimés.
+- À l'application, c'est Beets qui range, avec ta configuration (mêmes noms qu'un téléchargement) ; un morceau d'un album déjà présent (piste d'une compilation) rejoint cet album. Garde-fous : refus si « import: move: yes » manque (Beets copierait) ; fichier modifié depuis le scan laissé tel quel ; rien n'est écrasé ni supprimé (seuls les dossiers devenus vides sont retirés) ; morceau que Beets refuse remis à sa place avec ses tags d'origine ; scan Plex à la fin.
+- Repasse, corrections après le premier essai réel : « Argument null: text was not provided » sur les fichiers de djsoundtop (étiquettes que node-taglib-sharp ne sait pas réécrire) → les tags sont alors écrits avec ffmpeg, sans réencodage (son identique au bit près, pochette et autres tags gardés), en ID3v2.4 (en v2.3, « / » coupe les noms en plusieurs artistes), avec vérification avant remplacement. Les tags sont maintenant écrits AVANT de retirer le morceau de la base de Beets : un échec ne touche plus à rien (avant, le morceau sortait de la base Beets en restant à sa place ; la repasse suivante le réinscrit). Recherche Deezer en plusieurs essais (titre sans « (Original Mix) / (Radio Edit) », premier artiste seulement si Shazam en donne plusieurs, puis recherche libre), un remix devant rester un remix.
+- Repasse, Deezer plus exigeant (constaté sur le premier passage réel) : un remix n'est plus confondu avec l'original (« Funktion Generator (Perko & Solid Blake Remix) » rangé comme « Funktion Generator » sur l'EP d'origine) ; un original n'est plus pris pour un remix ; parmi les meilleurs résultats, la sortie de l'artiste lui-même passe avant une compilation (« Frankie Knuckles Presents… », « 12 Inch Classics ») ; le titre du fichier n'est remplacé par celui de Deezer que s'il ne diffère que par la casse ou la ponctuation (une version n'est jamais effacée).
+- Repasse, annulation (« undo ») plus sûre : le dossier d'origine est vérifié AVANT tout ; si un fichier (ou un lien) porte son nom, le morceau est laissé tel quel, toujours inscrit dans Beets, avec un message clair (avant : « ENOTDIR », et le morceau était déjà sorti de la base de Beets). Ordre : déplacement, puis base de Beets, puis tags. Relancer « undo --yes » reprend là où il s'était arrêté (ce qui est déjà remis est ignoré).
+- Repasse : un morceau que Deezer ne trouve QUE sur une compilation est rangé comme un single de son artiste (et non dans « Various Artists/… Presents… ») ; le rapport le dit. Un single a pour dossier l'artiste principal (« Cyberdine Systems Corp. », pas « Cyberdine Systems Corp., Solid Blake, Perko ») ; le tag artiste garde tous les noms.
+- Repasse, d'après le rapport du scan complet : une piste « sans nom » qui a un vrai album dans ses tags (ex. « _/French Touch by Daft Punk/00 -.mp3 ») est une piste de compilation : elle reste dans son album, sous « Various Artists », au lieu de partir vers l'album Deezer du morceau ; si Shazam y reconnaît un morceau sorti bien après l'album (remix de 2020 dans une compilation de 1992), elle passe « à vérifier ». Titre qui contient tout sans artiste (« Liquid Earth - Liquid Earth - 05 Gummo Hardrive ») : artiste, album, piste et titre lus dedans. En cas de désaccord avec Shazam, les infos du fichier et celles de Shazam ne sont plus mélangées. Un même artiste écrit différemment par Deezer (« Farley "Jackmaster" Funk » / « Farley "Jackmaster Funk" ») va dans un seul dossier.
+- Repasse, d'après le passage complet réel (137 morceaux) :
+  - Tags écrits avec mediafile, la bibliothèque de Beets lui-même (ce qu'elle écrit, Beets le relit à l'identique, MP3, FLAC, M4A, WAV, AIFF), puis node-taglib-sharp, puis ffmpeg ; chaque écriture est relue comme Beets la lira (titre, artiste, album, piste) avant d'être acceptée. Corrige : les WAV et AIFF laissés tels quels, les numéros de piste des FLAC non pris en compte, l'octet nul en fin de titre de certains WAV.
+  - Restes de nom de site retirés (« HOUSE-MANIACS FTP », « Exclusive DJ Music ») ; tonalité et tempo des logiciels de DJ retirés (« 6A - 133 - Marcel Dettmann », « … 1A 126 - 01A - 126 ») ; numéros de piste répétés (« 08 - 08. Kassem Mosse ») ; artiste répété au début du titre (« Theo Parrish - Lost Angel » → « Lost Angel »).
+  - Identité tirée du seul nom du fichier : « probable » tant que le son ne la confirme pas ; nom à l'envers (« Titre - Artiste ») corrigé d'après le son ; désaccord → « à vérifier ».
+  - Nouveau statut « doublon » : même artiste, titre et album déjà dans la bibliothèque (base de Beets), ailleurs → laissé tel quel et signalé (avant : rangé à côté avec « .1 »).
+  - Single : album sans « (Original Mix) » (un seul dossier pour un même morceau venant de deux sites). Chemin final retrouvé aussi quand les accents sont écrits autrement (avant : « rangé par Beets », sans possibilité d'annuler ce morceau).
+- Repasse, doublons : chemins comparés sans tenir compte des majuscules (sur un partage réseau, « VA/Traxbox… » et « va/Traxbox… » sont le même fichier : il n'est plus pris pour son propre doublon) ; une ligne de Beets dont le fichier n'existe plus ne compte pas ; formats différents signalés (« cet exemplaire : FLAC, l'autre : MP3 : garde le meilleur »). Annulation : les morceaux restés à leur place (tags seulement changés) retrouvent aussi leurs tags d'origine, et un morceau rangé sans chemin noté est retrouvé d'après ses tags.
+- Repasse : AcoustID en second avis (facultatif, gratuit pour un usage non commercial, clé d'application acoustid.org dans data/library-cleanup/acoustid.key ou ACOUSTID_API_KEY ; --no-acoustid pour s'en passer). Empreinte Chromaprint des 2 premières minutes (fpcalc, sinon ffmpeg), en mémoire. Utilisé quand Shazam ne reconnaît rien (morceau « probable »), quand Shazam contredit le fichier (AcoustID d'accord avec le fichier → « sûr » ; d'accord avec Shazam → « sûr » ; autre chose → reste « à vérifier », avec ce qu'il entend), quand Shazam propose un morceau plus récent que l'album (AcoustID compatible avec l'année de l'album → retenu), et pour l'album / l'année / la piste (MusicBrainz) quand Deezer ne trouve rien. 3 demandes par seconde au plus ; résultats gardés en cache. Pas pour les sets : AcoustID compare des morceaux entiers, pas des extraits de 12 s pris dans un mix.
+- Échecs : « Mettre en pause les relances » quitte la barre de sélection (dont les boutons agissent sur les demandes sélectionnées) et passe au-dessus, à côté de l'explication ; son nom dit maintenant sur quoi il agit. Menu « Afficher » : ne dépasse plus de l'écran à 360 px.
+
+### Funk Accelerator, toasts des relances, finitions, INSTALLATION.txt (étapes 4 à 7 vers la 2.0)
+- Morceaux rangés dans un dossier au nom d'un site (ex. « https___djsoundtop.com/djsoundtop.com (2023)/00 - Funk Accelerator (Original Mix).1.mp3 ») : cause, le fichier reçu portait l'adresse du site à la place de l'artiste, de l'artiste de l'album et de l'album (filigrane de site), et Beets range d'après les tags. Désormais, avant Beets, un tag qui n'est qu'une adresse web (http://…, www.…, « nom.com ») est vidé puis complété avec la demande ; une adresse ajoutée à un vrai tag (« Titre [www.site.ru] ») est retirée. Album réduit à rien et absent de la demande : le morceau est rangé comme un single (album = son titre). Log 🧽. Les noms d'artistes avec un point (« Dr. Dre », « will.i.am », « M.I.A. ») ne sont pas touchés ; rien ne change si les tags sont réglés sur « Ne rien modifier ». Les règles de nommage ne changent pas ; les fichiers déjà rangés ne sont ni déplacés ni supprimés. Le « .1 » du nom vient de Beets : un fichier du même nom existait déjà à cet endroit. Le « 00 » : pas de numéro de piste dans le fichier (inchangé pour un morceau seul).
+- Échecs › « Relancer la sélection » et « Tout relancer » : un seul toast qui résume ce qui s'est vraiment passé — relancées, mises en file (relance déjà en cours), laissées de côté avec la raison (essai déjà en cours, téléchargement en cours, déjà prévue, retirée entre-temps), ou rien de possible (pause, Soulseek déconnecté). Couleur : vert si tout est parti, orange si en partie ou en file, rouge si rien. slskd injoignable = « Soulseek n'est pas connecté » (au lieu d'un message technique).
+- Import › Playlists et sets : le temps écoulé d'une analyse avance chaque seconde (calculé sur l'appareil depuis l'heure de début), dans la zone d'analyse comme dans l'historique, et « en attente depuis » aussi ; le temps restant et l'heure de fin suivent le serveur. La phrase « Aucune liste « Artiste - Titre »… lance la reconnaissance à l'écoute ci-dessous » disparaît dès qu'une analyse est lancée (ou déjà faite) pour ce set.
+- Accueil, choix Grille / Liste : les bouts du repère suivent l'arrondi du cadre (même centre de courbure), quel que soit le style ou le thème.
+- Import par lot : l'onglet « Liste de recherches » s'appelle « Import par liste » (titre de la page, adresses et API inchangés).
+- Nouveau fichier INSTALLATION.txt à la racine : installation avec installer.sh telle qu'elle se passe vraiment, contenu du docker-compose créé, commandes courantes, cas d'une installation existante (dossier monté en /app : « npm install » après l'ajout d'une dépendance), variables réellement lues par l'application, données à ne jamais publier, dépannage.
+
+### Historique des playlists et sets, durées des analyses, page Téléchargements (étape 3 vers la 2.0)
+- Import › Playlists et sets : sous le champ, un « Historique » de tout ce qui a été ouvert (profils, playlists, albums, sets, listes ouvertes depuis un profil), pas seulement les analyses à l'écoute. Gardé sur le serveur (data/source-history.json, 50 derniers) : il survit à un rafraîchissement et à un redémarrage, et c'est le même sur tous les appareils. Chaque ligne : pochette, titre, type et source, nombre de morceaux, heure d'ouverture ; « Afficher » / « Réduire » l'ouvre ou la referme sous la liste sans toucher au champ de saisie ; la ligne affichée est mise en évidence ; « × » la retire (et l'analyse terminée de ce set). La fin d'une analyse ne retire plus rien. Au-delà de 6 lignes : « Voir tout l'historique ».
+- Analyses à l'écoute : en cours → extraits écoutés, morceaux reconnus, temps écoulé, temps restant (en secondes sous la minute) et heure de fin estimée ; en attente → place dans la file et depuis quand ; terminée → heure de fin réelle et durée réelle ; arrêtée → heure et raison, bouton « Relancer ». Aucune estimation tant qu'il est trop tôt (moins de 5 extraits ou de 20 s d'écoute) ni pendant une attente imposée par Shazam : les attentes sont exclues du rythme mesuré.
+- Redémarrage du serveur : les analyses sont enregistrées (data/set-recognition.json). Celle qui tournait passe « interrompue » (heure d'arrêt réelle, morceaux déjà reconnus gardés, bouton « Relancer ») ; celles en attente reprennent leur place et démarrent toutes seules (le set est relu, son jeton d'accès ayant expiré).
+- Téléchargements : un téléchargement qui attend chez la source est marqué « En file » (et non « En cours »), avec sa place dans la file de la source seulement quand slskd la donne (ex. « 4e place ») : jamais devinée.
+- Téléchargements : les blocs « Recherches en cours », « Téléchargements » et « Historique » se replient d'un toucher sur leur titre (chevron) ; choix gardé sur cet appareil. Affichage seulement : rien ne s'arrête quand un bloc est replié.
+
+### Échecs : bouton « Mettre en pause / Reprendre les relances »
+- Plus aucune relance ne démarre (automatique, sélection, « Tout relancer », relance mise en file) ; les essais déjà lancés se terminent et les téléchargements continuent. Une note indique ce qui tourne encore (essais, téléchargements lancés par des relances) et quand on peut redémarrer sans rien couper. La pause est gardée après un redémarrage (data/retry-pause.json) : on reprend quand on veut. « Relancer maintenant » sur une seule demande reste possible.
+
+### Qualité : repli par profil, filtres des échecs, changement en masse (étape 2 vers la 2.0)
+- Réglages › Bibliothèque › Réglages du profil : « Repli si la qualité demandée est introuvable » — Aucun repli (défaut : rien ne change pour les profils existants), Lossless → 320 kbps, Lossless → 320 kbps → moins, 320 kbps → moins. Le fichier de remplacement est choisi parmi les réponses de la MÊME recherche (aucune recherche en plus, pas de boucle) ; le repli ne part que de la qualité demandée et suit l'ordre choisi (une demande en Lossless avec « 320 → moins » n'a pas de repli). Un album dont des pistes sont déjà reçues garde sa qualité. Débit inconnu = « moins de 320 » (jamais pris pour du 320 ni du Lossless). Vaut pour les recherches, les relances, l'import par lot et les sets / playlists. Logs et « Recherches en cours » signalent chaque repli (↘️).
+- Échecs : chaque échec garde les qualités réellement trouvées sur Soulseek (morceaux) ; pour les échecs plus anciens, elles sont relues dans leur message. Nouveaux filtres « Trouvé en meilleure qualité », « Trouvé en qualité inférieure », « Aucun résultat exploitable », « Téléchargement échoué » (distincts d'un résultat dans une autre qualité).
+- Échecs : changement de qualité des demandes sélectionnées (menu « Qualité… » + « Appliquer », à côté de « Tout sélectionner ») ; les demandes en cours d'essai sont laissées de côté et le résumé le dit ; les réglages généraux et les profils ne changent pas.
+- Accueil : la recherche part 700 ms après la dernière frappe (au lieu de 400 ms) et une recherche devenue inutile est abandonnée tout de suite (sa connexion est libérée) : moins de requêtes inutiles, surtout sur téléphone.
+
+### Recherches plus rapides et plus robustes (étape 1 vers la 2.0)
+- Cache DNS dans l'application (src/dnsCache.js) : une résolution par site toutes les 5 minutes au lieu de dizaines par recherche, regroupement des demandes simultanées, adresse précédente servie si le DNS tarde ou tombe en panne, site inexistant mémorisé 30 s.
+- 16 « travailleurs » Node.js au lieu de 4 pour les résolutions DNS et l'accès aux fichiers : une résolution lente ne bloque plus tout le reste.
+- Pochettes : une pochette lente (Cover Art Archive, jusqu'à 9 s) n'occupe plus une connexion du navigateur. Après 3 s d'attente, l'image de remplacement est envoyée (sans être gardée par le navigateur) et le téléchargement continue : la pochette vient du cache la fois suivante. Une même pochette demandée plusieurs fois n'est téléchargée qu'une fois ; une pochette inexistante (404) n'est pas redemandée avant 24 h, un autre échec avant 10 min.
+- diag-reseau.js : test de rafale (60 résolutions simultanées) ajouté.
+
+### Diagnostic des lenteurs (étape 1 vers la 2.0) : mesures, sans rien changer au fonctionnement
+- Une ligne « ⏱️ Recherche » par recherche dans les logs : durée de chaque source (nombre de résultats, ou erreur / délai dépassé), source la plus lente, 2e tour éventuel (relance sur un texte nettoyé), regroupement des résultats, total côté serveur, et durée des résolutions DNS faites pendant la recherche.
+- Une ligne « ⏱️ Affichage [mobile · Safari] » envoyée par le navigateur après chaque recherche : réponse reçue (serveur, réseau et attente), rendu, total jusqu'aux résultats affichés, pochettes visibles chargées. Les logs étant ceux du serveur, l'appareil y est indiqué.
+- Une ligne « 🖼️ Pochettes » par minute d'activité : en cache, téléchargées (durées), erreurs par site et par type, nombre de téléchargements simultanés.
+- Accueil : le temps de chargement s'affiche en haut des résultats (pas en bas, où la liste se recharge au défilement) ; le détail par source apparaît au survol. En-tête Server-Timing pour les outils du navigateur.
+- Nouveau script `scripts/diag-reseau.js` : DNS du conteneur (3 essais) comparé à un DNS public, puis connexion, TLS et première réponse pour chaque site des recherches et des pochettes.
+
 ## Version 1.9.6 — 26 octobre 2026
+
+### Import › Playlists et sets : bouton « Réduire » / « Fermer » sur le set affiché
+- En haut à droite du set (ou de la playlist) affiché : « Réduire » pendant une analyse (elle continue et passe dans la liste « Analyses à l'écoute », d'où « Afficher » la rouvre), « Fermer » sinon. Plus besoin d'effacer le lien pour réduire, et un set rouvert depuis la liste peut être de nouveau réduit. Le lien du champ est effacé s'il était celui de ce set ; depuis un profil, on revient à ses listes.
+
+### Reconnaissance à l'écoute : analyses en file d'attente ; « Afficher » ne touche plus au lien
+- Lancer une analyse pendant qu'une autre tourne ne donne plus d'erreur : elle est mise en file et démarre toute seule à son tour (une seule écoute à la fois, Shazam limitant les demandes ; 10 en attente au plus). Annuler celle en cours démarre la suivante.
+- Le bandeau devient une liste « Analyses à l'écoute » : celle en cours (avancement, temps restant), celles en attente (place dans la file), les dernières terminées. Chacune a « Afficher » et « Annuler » (ou une croix pour masquer une analyse terminée).
+- « Afficher » ouvre le set sous la liste, avec son avancement ou ses morceaux reconnus, sans remplacer le lien du champ de saisie.
+
+### Import › Playlists et sets : l'analyse à l'écoute reste visible quand on quitte son set
+- Effacer le lien (ou en ouvrir un autre, ou recharger la page) pendant une analyse faisait disparaître son bloc, alors qu'elle continuait sur le serveur. Un bandeau la montre maintenant : titre du set, avancement, temps restant, « Afficher » (rouvre le set et son analyse) et « Annuler ».
+- Une fois terminée, le bandeau propose « Afficher le résultat » (le set s'ouvre directement avec les morceaux reconnus) ; une croix le masque.
+
+### Import › Playlists et sets : plus de « set entier » proposé à l'import ; vrai bouton « Annuler l'analyse »
+- Un set sans tracklist ne propose plus d'importer l'enregistrement du set lui-même (chercher un set de plusieurs heures sur Soulseek ne donne presque jamais rien) : seule la reconnaissance à l'écoute est proposée (SoundCloud), ou « rien à importer » (YouTube).
+- Pendant une analyse, « Annuler » devient un vrai bouton (« Annuler l'analyse », rouge, avec une croix) au lieu d'un simple texte.
+
+### Reconnaissance à l'écoute : mode « mesures » du script de test
+- `test-set-recognition.js <lien> mesures` : analyse sans sauts, puis enregistre dans data/set-mesures.json, pour chaque extrait, le morceau reconnu, sa position dans le morceau (donnée par Shazam) et la durée du morceau (Deezer, via le code ISRC). Sert à simuler d'autres règles de sauts (ex. « sauter jusqu'à la fin du morceau moins X secondes ») sur un vrai set. Rien ne change pour l'analyse depuis la page.
+
+### Reconnaissance à l'écoute : sauts (analyse plus rapide) et temps restant
+- Sauts : quand le même morceau est reconnu sur 2 extraits d'affilée, l'extrait suivant n'est pas envoyé à Shazam (le morceau continue), puis on réécoute pour repérer le changement ; jamais 2 sauts d'affilée. Sur un set comme celui testé, environ un quart à un tiers de demandes en moins. Risque : rater un morceau qui durerait moins d'1 min 30 entre deux sauts.
+- Temps restant estimé sous la barre de progression (avec le pourcentage), d'après le rythme réel de l'analyse : il se précise au fil des extraits (pauses de Shazam, sauts et écoute approfondie compris). Le script de test l'affiche aussi.
+
+### Échecs : « Relancer pour X essais » (sélection) ne restait plus sans effet
+- Si une relance tournait déjà (la relance automatique passe toutes les minutes et, avec beaucoup d'échecs, elle tourne souvent) ou si Soulseek était déconnecté (veille comprise), la demande était refusée en entier : les essais n'étaient pas accordés et les demandes restaient « essais épuisés », avec seulement un message d'erreur.
+- Maintenant, les essais sont accordés tout de suite (les demandes quittent « Essais épuisés »). Si une relance tourne, celle-ci est mise en file et part dès qu'elle se termine ; si Soulseek est déconnecté, un avertissement le dit et la relance automatique les reprend quand il revient. Même file d'attente pour « Tout relancer ».
+
+### Reconnaissance à l'écoute : « Écoute approfondie » (vitesse du DJ compensée)
+- Les DJ jouent souvent leurs disques un peu accélérés (ou ralentis) : le son est décalé en hauteur et en tempo, et Shazam ne le reconnaît plus. Avec l'écoute approfondie (activée par défaut, case à côté du bouton), un extrait non reconnu est réessayé en le ramenant à sa vitesse d'origine pour les écarts courants (+3 %, +6 %, −3 %) ; on s'arrête au premier résultat.
+- Plus long (jusqu'à environ 2 fois), puisque seuls les extraits non reconnus sont réessayés. Le résumé de fin dit combien d'extraits ont été reconnus grâce à elle. Une analyse déjà faite sans écoute approfondie est refaite si on la demande avec.
+- Script de test : `… test-set-recognition.js <lien> rapide` pour comparer sans l'écoute approfondie.
+
+### Accueil : le choix Grille / Liste glisse comme les autres onglets
+- La pastille de couleur glisse d'un bouton à l'autre (même mouvement que les onglets des Réglages, de l'Import et des Téléchargements), dans tous les styles et thèmes. Son arrondi suit celui des boutons.
+
+### Reconnaissance à l'écoute : résultats nettoyés, « à vérifier », rythme de Shazam respecté
+- Un morceau entendu une seule fois entre deux extraits du même morceau (transition, superposition, erreur de Shazam) est rattaché à ce morceau au lieu de couper la liste. Sur un vrai set de 4 h : 119 lignes avant, 90 après.
+- Un morceau entendu sur un seul extrait, ou dont le titre est celui d'un mix entier (« Warehouse Rave Mix », « Chillout Ibiza mix 2026 »…), est marqué « à vérifier » : affiché, mais pas sélectionné d'office. Un « à vérifier » qui répète un morceau déjà reconnu à moins de 10 minutes est retiré.
+- Une demande à Shazam toutes les 3 s environ (au lieu de 1,2 s) : Shazam en accepte environ 20 par minute et faisait patienter 20 s à 1 min toutes les 20 demandes. Durée totale à peu près la même (environ 17 min pour un set de 4 h), sans pauses. L'estimation affichée avant l'analyse est corrigée.
+- Boutons pleins de la couleur d'accentuation (Import, Téléchargements) : texte foncé sur une couleur claire comme #E6B6FF (il était blanc, donc peu lisible).
+
+### Reconnaissance à l'écoute : message plus précis si shazamio-core ne se charge pas
+- On distingue « bibliothèque absente du conteneur » de « installée mais impossible à charger » ; dans ce 2e cas, la vraie raison est affichée (et écrite dans les logs).
+
+### Mode clair par défaut (site et assistant d'installation)
+- Sans choix mémorisé, le site et l'assistant d'installation s'ouvrent en mode clair, même si l'appareil est réglé en sombre (avant : on suivait le réglage de l'appareil). Le bouton soleil / lune de l'en-tête reste mémorisé par navigateur, et l'assistant reprend ce choix.
+
+### Apparence par défaut : thème Nuit violette et couleur #E6B6FF
+- Une nouvelle installation (ou un profil sans choix enregistré) démarre avec le thème Nuit violette et la couleur d'accentuation #E6B6FF (lilas clair), au lieu du style Apple et de l'orange. Les choix déjà enregistrés ne changent pas.
+- « Réinitialiser » la couleur revient à #E6B6FF ; le thème est marqué « (par défaut) » dans la liste des styles. Si le dossier themes/nuit-violette manque, le style Apple s'applique (comme pour tout thème introuvable).
+- Assistant d'installation : mêmes couleurs (fond violet, accent #E6B6FF), police Plus Jakarta Sans et logo dans la couleur par défaut. Pendant l'installation, seules les icônes de cette couleur sont servies.
+- installer.sh prévient si le thème par défaut est absent du dossier themes/.
+
+### Import › Playlists et sets : reconnaissance à l'écoute d'un set SoundCloud (bêta)
+- Quand un set SoundCloud n'a pas de tracklist écrite (ni dans la description, ni dans les commentaires), le bouton « Reconnaître les morceaux à l'écoute » lance Shazam sur le set : 12 secondes écoutées toutes les 45 secondes, une demande à la fois. Les extraits consécutifs du même morceau sont regroupés, avec leur heure dans le set ; un passage non reconnu d'au moins 1 min 30 devient une ligne « ID ».
+- Durée : environ 3 minutes pour un set d'une heure. Barre d'avancement, bouton Annuler ; on peut changer de page, l'analyse continue sur le serveur. En rouvrant le même set, « Afficher le résultat de l'analyse » reprend le résultat sans tout réécouter (gardé 6 h en mémoire).
+- Rien n'est téléchargé ni enregistré : le son est lu par ffmpeg (déjà dans le conteneur), converti en mémoire, et seuls les titres reconnus sont gardés. Pas de fichier audio, même temporaire.
+- Limites : SoundCloud seulement (le flux YouTube est protégé contre les robots), pas les sets au flux chiffré ni ceux réservés aux abonnés Go+, sets de 6 h au plus, une analyse à la fois. Shazam ne connaît pas les morceaux non sortis, ni toujours les edits de DJ. API Shazam non officielle : si elle limite les demandes, l'analyse s'arrête avec un message et garde ce qu'elle a déjà trouvé.
+- Demande la bibliothèque shazamio-core (3 Mo) : `docker exec music-automation npm install shazamio-core`. Sans elle, le bouton l'indique.
+- Test depuis le serveur : `docker exec music-automation node scripts/test-set-recognition.js <lien> 5` (5 premiers extraits) ou sans le 5 pour le set entier.
+
+### Réglages : textes réécrits, plus courts et plus clairs
+- Tous les textes explicatifs des Réglages ont été repris (Sécurité, Cache, Téléchargements, Bibliothèque, Apparence). Phrases plus courtes, sans jargon interne (noms de fichiers, détails de fonctionnement), un seul tutoiement partout (il restait un « vous »). Environ 20 % de texte en moins.
+- Quelques libellés changent :
+  - « Choix du peer Soulseek » devient « Choix de la source Soulseek » ;
+  - « Pénalité par place dans la file » devient « Pénalité par fichier en attente » ;
+  - « Réessayer automatiquement les échecs » devient « Relancer automatiquement les échecs » ;
+  - « Déconnecter Slskd de Soulseek quand je quitte le site, le reconnecter à mon retour » devient « Mettre Slskd en veille quand je quitte le site » ;
+  - « 1 (pas d'assemblage, comme avant) » devient « 1 (une seule source) ».
+- **Vocabulaire** : « cocher » remplacé par « sélectionner » (ou « activer » pour une option) dans les Réglages, l'onglet Playlists et sets (« Tout sélectionner », « 3 / 5 sélectionnés »), la page Téléchargements (historique et échecs) et l'accueil.
+- Seuls les textes changent : les balises, identifiants et comportements de la page sont identiques. C'est vérifié par comparaison automatique des balises, et la page a été chargée à 390 et 1100 px sans erreur ni débordement.
+- Fichiers : `public/views/settings.html`, `public/views/batch.html`, `public/views/downloads.html`, `public/views/home.html`.
+
+### Téléchargements : nombre d'éléments aligné sur le titre des sections
+- Le nombre affiché à côté de « Recherches en cours », « Téléchargements » et « Historique » est plus petit que le titre. Il était centré verticalement, donc légèrement décalé (3 à 4 px). Il est maintenant posé sur la même ligne de base que le titre, en style Apple comme Classique (écart mesuré : 0 px).
+- Fichier : `public/views/downloads.html`.
+
+### Réglages › Apparence : phrase sur les icônes retirée
+- « L'icône de l'onglet du navigateur et celle de l'écran d'accueil du téléphone gardent leur orange : ce sont des images. » n'était plus vrai : les icônes suivent la couleur d'accentuation depuis cette version.
+- Fichier : `public/views/settings.html`.
+
+### Import : barre d'onglets sur toute la largeur
+- La barre d'onglets (Liste de recherches, Playlists et sets, Envoyer des fichiers) était limitée en largeur et calée à gauche. Elle occupe maintenant toute la largeur de la page, comme sur les pages Téléchargements et Réglages.
+- Vérifié à 1100 et 390 px : le curseur reste exactement sous l'onglet actif.
+- Fichier : `public/views/batch.html`.
+
+### Import par lot : onglet « Playlists et sets » (bêta)
+- **Nouvel onglet** de la page Import, entre « Liste de recherches » et « Envoyer des fichiers ». Il est signalé « Bêta ».
+- **Le principe** : on colle un lien ou un identifiant, et la lecture part toute seule (Entrée pour relire). On ouvre une playlist pour voir ses morceaux, on coche tout ou partie, puis « Ajouter à la liste d'import ». Les morceaux rejoignent l'onglet « Liste de recherches » en lignes « Artiste - Titre », où l'on vérifie l'aperçu et choisit le contenu avant de lancer, comme pour une liste collée.
+- **Sans compte ni connexion** : seul ce qui est public est lisible.
+  - **Deezer** : profil (lien ou identifiant) avec ses playlists publiques, ses coups de cœur s'ils sont publics et les playlists suivies, rangés par groupe ; playlist ; album.
+  - **SoundCloud** : profil avec ses playlists, albums et « J'aime » ; playlist ou album ; set (tracklist).
+  - **Spotify** : playlist ou album, lus par la page publique « embed ». Un lien de profil explique que Spotify exige désormais une connexion (règles de février 2026).
+  - **YouTube / YouTube Music** : playlist ou album (en entier avec youtubei.js, sinon les 100 premières vidéos) ; vidéo de set (tracklist).
+  - **Apple Music** : album (API iTunes) ; playlist partagée (page publique).
+- **Tracklist d'un set** (YouTube, SoundCloud) :
+  - lue dans la description et les commentaires : on garde celui qui donne la liste la plus longue. Sur YouTube, les commentaires ne sont lus que si youtubei.js est installé ;
+  - lignes reconnues : « 00:00 Artiste - Titre », « 01. Artiste - Titre », « [12:34] … », « … 12:34 », tirets variés. Le label entre crochets est retiré du titre ;
+  - les morceaux non identifiés (« ID - ID ») sont grisés et décochés. Sans tracklist écrite, le morceau lui-même est proposé ;
+  - une description de clip avec une ou deux lignes « Artiste - Titre » n'est pas prise pour une tracklist.
+- **Test depuis le serveur**, sans passer par la page : `docker exec music-automation node scripts/test-import-sources.js <lien>`.
+- **Limites** : les pages publiques de ces services changent parfois de forme. Chaque lecteur essaie plusieurs façons de lire et affiche un message clair s'il échoue. Les lecteurs n'ont pas pu être essayés sur les vrais sites depuis l'environnement de développement (accès bloqué) : ils sont testés sur des pages reproduites, d'où la mention bêta.
+- Fichiers : `src/importSources.js` (nouveau), `scripts/test-import-sources.js` (nouveau), `src/routes.js`, `src/youtubeMusic.js` (client youtubei.js partagé), `public/views/batch.html`.
+
+### Accueil, recherche par lien : plus de bouton « Rechercher »
+- La recherche part toute seule dès qu'un lien pris en charge est collé (ou tapé, après une courte pause) : YouTube, Deezer, Spotify, Apple Music, Bandcamp, Shazam, SoundCloud, TIDAL, Qobuz, Beatport. Un même lien n'est cherché qu'une fois ; Entrée relance.
+- Sinon, un message sous le champ explique pourquoi : « Ce lien n'est pas pris en charge. Liens acceptés : … », ou « Ce n'est pas un lien : colle une adresse complète qui commence par https:// ».
+- Fichier : `public/views/home.html`.
 
 ### Réglages : onglets dans le style Apple dès l'arrivée sur la page
 - **Avant** : en arrivant sur les Réglages, la barre d'onglets restait dans l'état « classique » (sans onglet actif ni bille de verre) tant que les réglages n'étaient pas arrivés du serveur. Ça pouvait durer plus d'une seconde, puis le style Apple apparaissait d'un coup.

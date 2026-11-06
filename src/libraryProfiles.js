@@ -21,6 +21,8 @@
  *                      autre format n'est jamais téléchargé pour ce profil (certaines platines lisent mal le FLAC, par exemple) ;
  *       tagging        tags des morceaux avant Beets : missing (compléter, défaut) / request (album de la demande) / off ;
  *       defaultQuality qualité proposée par défaut (import par lot, applications externes) : greater (FLAC…, défaut) / exact (320) / lower.
+ *       qualityFallback repli de qualité quand la qualité demandée est introuvable (voir qualityChainFor) : none (défaut, aucun
+ *                      repli) / lossless-320 / lossless-320-lower / 320-lower.
  *     Pour le profil « Par défaut (.env) », elles sont gardées dans envOptions. Une demande garde le profil actif au moment où elle
  *     est faite : ses options la suivent jusqu'au rangement, même si le profil actif change entre-temps.
  *
@@ -53,7 +55,14 @@ const LOSSLESS_FORMATS = Object.freeze(['flac', 'alac', 'wav', 'aiff']);
 const LOSSLESS_LABELS = Object.freeze({ flac: 'FLAC (.flac)', alac: 'ALAC (.m4a)', wav: 'WAV (.wav)', aiff: 'AIFF (.aiff, .aif)' });
 const TAGGING_MODES = Object.freeze(['missing', 'request', 'off']);
 const QUALITY_MODES = Object.freeze(['greater', 'exact', 'lower']);
-const OPTION_DEFAULTS = Object.freeze({ lossless: LOSSLESS_FORMATS, tagging: 'missing', defaultQuality: 'greater' });
+/** Repli de qualité : qualités essayées dans l'ordre (greater = sans perte, exact = MP3 320, lower = MP3 < 320). */
+const FALLBACK_CHAINS = Object.freeze({
+  none: [],
+  'lossless-320': ['greater', 'exact'],
+  'lossless-320-lower': ['greater', 'exact', 'lower'],
+  '320-lower': ['exact', 'lower']
+});
+const OPTION_DEFAULTS = Object.freeze({ lossless: LOSSLESS_FORMATS, tagging: 'missing', defaultQuality: 'greater', qualityFallback: 'none' });
 
 /** Options d'un profil, complétées par les valeurs par défaut (ce qui est enregistré peut être partiel ou ancien). */
 function readOptions(stored) {
@@ -62,7 +71,8 @@ function readOptions(stored) {
   return {
     lossless: lossless.length ? lossless : [...OPTION_DEFAULTS.lossless],
     tagging: TAGGING_MODES.includes(o.tagging) ? o.tagging : OPTION_DEFAULTS.tagging,
-    defaultQuality: QUALITY_MODES.includes(o.defaultQuality) ? o.defaultQuality : OPTION_DEFAULTS.defaultQuality
+    defaultQuality: QUALITY_MODES.includes(o.defaultQuality) ? o.defaultQuality : OPTION_DEFAULTS.defaultQuality,
+    qualityFallback: Object.prototype.hasOwnProperty.call(FALLBACK_CHAINS, o.qualityFallback) ? o.qualityFallback : OPTION_DEFAULTS.qualityFallback
   };
 }
 
@@ -314,7 +324,7 @@ function clean(input, existingId) {
   return { name, sectionId, sectionTitle, musicDir, paths: cleanPaths(input.paths) };
 }
 
-const DEFAULT_ACCENT = '#ff6a1f';   // comme Réglages > Apparence
+const DEFAULT_ACCENT = '#e6b6ff';   // comme Réglages > Apparence (settingsStore.js)
 const DEFAULT_APP_NAME = 'Music App';
 
 /** Couleur d'accentuation (« #rrggbb ») : null si ce n'est pas une couleur. */
@@ -430,7 +440,8 @@ function remove(id) {
   return view();
 }
 
-const OPTION_LABELS = { missing: 'compléter les tags manquants', request: 'ranger dans l\'album demandé', off: 'tags inchangés', greater: 'sans perte', exact: 'MP3 320', lower: 'MP3 < 320' };
+const OPTION_LABELS = { missing: 'compléter les tags manquants', request: 'ranger dans l\'album demandé', off: 'tags inchangés', greater: 'sans perte', exact: 'MP3 320', lower: 'MP3 < 320',
+  none: 'aucun', 'lossless-320': 'Lossless → MP3 320', 'lossless-320-lower': 'Lossless → MP3 320 → MP3 < 320', '320-lower': 'MP3 320 → MP3 < 320' };
 
 /**
  * Options d'un profil (formats sans perte, tags, qualité par défaut). Chaque champ est facultatif : les autres sont gardés.
@@ -456,6 +467,10 @@ function setOptions(id, patch) {
     if (!QUALITY_MODES.includes(patch.defaultQuality)) throw new ProfileError('Demande invalide.');
     next.defaultQuality = patch.defaultQuality;
   }
+  if (patch.qualityFallback !== undefined) {
+    if (!Object.prototype.hasOwnProperty.call(FALLBACK_CHAINS, patch.qualityFallback)) throw new ProfileError('Demande invalide.');
+    next.qualityFallback = patch.qualityFallback;
+  }
   if (id === ENV_ID) {
     store = { ...store, envOptions: next };
   } else {
@@ -465,13 +480,24 @@ function setOptions(id, patch) {
     store = { ...store, items };
   }
   writeFile();
-  log(`📚 Profil « ${profile.name} » : formats sans perte ${next.lossless.map((f) => f.toUpperCase()).join(', ')} · tags : ${OPTION_LABELS[next.tagging]} · qualité par défaut : ${OPTION_LABELS[next.defaultQuality]}`);
+  log(`📚 Profil « ${profile.name} » : formats sans perte ${next.lossless.map((f) => f.toUpperCase()).join(', ')} · tags : ${OPTION_LABELS[next.tagging]} · qualité par défaut : ${OPTION_LABELS[next.defaultQuality]} · repli : ${OPTION_LABELS[next.qualityFallback || 'none']}`);
   return view();
 }
 
 /** Options d'une demande : celles de son profil (figé à la demande), sinon du profil actif. */
 function optionsFor(profileId) {
   return (byId(profileId) || current()).options;
+}
+
+/**
+ * Qualités à essayer pour une demande, dans l'ordre : la qualité demandée, puis celles du repli de son profil qui la suivent.
+ * Ex. repli « Lossless → 320 → < 320 » : demande en Lossless → [greater, exact, lower] ; demande en 320 → [exact, lower].
+ * Qualité demandée absente de la chaîne (ex. Lossless avec le repli « 320 → < 320 ») : pas de repli, [qualité demandée].
+ */
+function qualityChainFor(profileId, requested) {
+  const chain = FALLBACK_CHAINS[optionsFor(profileId).qualityFallback] || [];
+  const at = chain.indexOf(requested);
+  return at < 0 ? [requested] : chain.slice(at);
 }
 
 /** Formats sans perte acceptés pour une demande. */
@@ -487,4 +513,4 @@ function setActive(id) {
   return view();
 }
 
-module.exports = { ProfileError, ENV_ID, LOSSLESS_FORMATS, list, byId, current, ownerOf, inPlaceConfig, allMusicDirs, forPath, view, appearanceOverride, setLook, setOptions, optionsFor, losslessFormatsFor, create, update, remove, setActive, _internals: { writeBeetsConfig, BEETS_DIR, setPaths, basePaths, cleanPaths } };
+module.exports = { ProfileError, ENV_ID, LOSSLESS_FORMATS, FALLBACK_CHAINS, list, byId, current, ownerOf, inPlaceConfig, allMusicDirs, forPath, view, appearanceOverride, setLook, setOptions, optionsFor, losslessFormatsFor, qualityChainFor, create, update, remove, setActive, _internals: { writeBeetsConfig, BEETS_DIR, setPaths, basePaths, cleanPaths } };

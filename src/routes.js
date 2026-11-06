@@ -5,7 +5,7 @@
  *   Catalogue             /api/search  /api/metadata  /api/artist/search  /api/artist/:id  /api/album/:id
  *   Soulseek (slskd)      /api/slskd/status  /api/slskd/connection (veille)  /api/slskd/search  /api/slskd/download
  *                         /api/slskd/search/:id/auto-download
- *   Échecs (rien trouvé)  /api/failures  /api/failures/update  /api/failures/retry  /api/failures/remove  /api/failures/retry-selected  /api/failures/remove-many
+ *   Échecs (rien trouvé)  /api/failures  /api/failures/update  /api/failures/retry  /api/failures/remove  /api/failures/retry-selected  /api/failures/remove-many  /api/failures/quality-many  /api/failures/pause
  *   Import par lot        /api/batch  /api/batch/import  /api/batch/export  /api/batch/pause  /api/batch/resume  /api/batch/cancel  /api/batch/clear  /api/batch/retry-errors
  */
 const path = require('path');
@@ -15,6 +15,7 @@ const config = require('./config');
 const { log } = require('./logger');
 const { HttpError, sleep, plainSearchText } = require('./helpers');
 const catalog = require('./catalog');
+const perfLog = require('./perfLog');
 const { safeGet } = require('./security');
 const { resolveMetadata } = require('./metadata');
 const downloader = require('./downloader');
@@ -43,6 +44,17 @@ fs.ensureDirSync(config.COVER_CACHE_DIR);
 function batchStateRoute(req, res) {
   res.json({ success: true, ...batchImport.state({ filter: String(req.query.filter || 'all'), limit: req.query.limit }) });
 }
+
+/** Playlists et sets : réponse JSON, erreurs expliquées (HttpError) ou journalisées. */
+const importSourcesRoute = (work) => async (req, res) => {
+  try {
+    res.json({ success: true, result: await work(req) });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ success: false, message: err.message });
+    log(`❌ Playlists et sets : ${err.message}`);
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
 
 function batchImportRoute(req, res) {
   try {
@@ -104,8 +116,9 @@ async function failuresRetryAllRoute(req, res) {
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
-  if (!result.started) return res.status(409).json({ success: false, message: result.message });
-  res.json({ success: true, count: result.count, message: `Relance de ${result.count} échec${result.count > 1 ? 's' : ''} lancée.` });
+  const summary = retrySummary(result, { selection: false });
+  if (!result.started) return res.status(409).json({ success: false, message: summary.message });
+  res.json({ success: true, queued: Boolean(result.queued), count: result.count, skipped: result.skipped, toast: summary.type, message: summary.message });
 }
 
 // =============================================================================
@@ -113,9 +126,10 @@ async function failuresRetryAllRoute(req, res) {
 // =============================================================================
 
 /** Image de remplacement quand une pochette est introuvable. */
-function serveFallback(res) {
+function serveFallback(res, { temporary = false } = {}) {
   res.setHeader('Content-Type', 'image/svg+xml');
-  res.setHeader('Cache-Control', 'public, max-age=86400');
+  // temporary : la vraie pochette est encore en cours de téléchargement, le navigateur ne doit pas garder ce remplacement
+  res.setHeader('Cache-Control', temporary ? 'no-store' : 'public, max-age=86400');
   if (fs.existsSync(PLACEHOLDER_PATH)) return res.sendFile(PLACEHOLDER_PATH);
 
   return res.send(
@@ -128,6 +142,53 @@ function sendCachedCover(res, cacheFile, contentType) {
   res.setHeader('Content-Type', contentType);
   res.setHeader('Cache-Control', `public, max-age=${COVER_CACHE_SECONDS}`);
   return res.sendFile(cacheFile);
+}
+
+/**
+ * Pochettes : attente maximale avant de répondre par l'image de remplacement. Le navigateur n'ouvre que 6 connexions par
+ * site : des pochettes lentes (Cover Art Archive : jusqu'à 9 s mesurées) les occupaient toutes, et la recherche suivante
+ * attendait derrière (43 s mesurées sur mobile pour 9 s de serveur). Passé ce délai, le téléchargement continue en
+ * arrière-plan et la pochette viendra du cache la fois suivante.
+ */
+const COVER_WAIT_MS = 3000;
+const COVER_MISSING_MS = 24 * 60 * 60 * 1000; // pochette inexistante (404) : pas redemandée avant 24 h
+const COVER_RETRY_MS = 10 * 60 * 1000;        // autre échec (délai dépassé…) : nouvel essai possible 10 min plus tard
+const coverMisses = new Map();                // url -> date jusqu'à laquelle on ne la redemande pas
+const coverJobs = new Map();                  // url -> téléchargement en cours (une seule fois par pochette)
+
+/** Télécharge une pochette dans le cache → { ok, contentType } ou { ok: false }. Ne lève jamais d'erreur. */
+async function fetchCover(imageUrl, cacheFile, metaFile) {
+  const started = Date.now();
+  perfLog.coverStarted();
+  try {
+    const response = await safeGet(imageUrl, {
+      responseType: 'arraybuffer',
+      timeout: 5000,
+      maxContentLength: COVER_MAX_BYTES,
+      headers: { 'User-Agent': config.BROWSER_USER_AGENT }
+    });
+    if (response.status === 200 && response.data) {
+      const contentType = response.headers['content-type'] || 'image/jpeg';
+      // On écrit d'abord sur le disque, puis on sert le fichier
+      await fs.writeFile(cacheFile, response.data);
+      await fs.writeJson(metaFile, { contentType });
+      perfLog.noteCover(imageUrl, 'ok', Date.now() - started);
+      return { ok: true, contentType };
+    }
+    perfLog.noteCover(imageUrl, 'error', Date.now() - started, `HTTP ${response.status}`);
+    coverMisses.set(imageUrl, Date.now() + COVER_RETRY_MS);
+    return { ok: false };
+  } catch (error) {
+    const status = error.response && error.response.status;
+    const kind = error.code === 'ECONNABORTED' || /timeout/i.test(error.message) ? 'délai dépassé' : status ? `HTTP ${status}` : (error.code || 'erreur');
+    perfLog.noteCover(imageUrl, 'error', Date.now() - started, kind);
+    coverMisses.set(imageUrl, Date.now() + (status === 404 || status === 410 ? COVER_MISSING_MS : COVER_RETRY_MS));
+    if (coverMisses.size > 5000) coverMisses.delete(coverMisses.keys().next().value);
+    log(`Erreur de cache d'image (${imageUrl}): ${error.message}`);
+    return { ok: false };
+  } finally {
+    perfLog.coverEnded();
+  }
 }
 
 /** GET /api/cover?url=... : télécharge une pochette une fois, puis la sert depuis le disque. */
@@ -146,29 +207,27 @@ async function coverRoute(req, res) {
       // métadonnées illisibles : on garde JPEG
     }
     markCoverUsed(cacheFile); // « utilisée aujourd'hui » : elle ne sera pas supprimée par le nettoyage du cache
+    perfLog.noteCover(imageUrl, 'cache');
     return sendCachedCover(res, cacheFile, contentType);
   }
 
-  try {
-    const response = await safeGet(imageUrl, {
-      responseType: 'arraybuffer',
-      timeout: 5000,
-      maxContentLength: COVER_MAX_BYTES,
-      headers: { 'User-Agent': config.BROWSER_USER_AGENT }
-    });
+  // Échec récent (pochette inexistante, site en panne) : remplacement tout de suite, sans redemander
+  const missUntil = coverMisses.get(imageUrl);
+  if (missUntil && missUntil > Date.now()) { perfLog.noteCover(imageUrl, 'missing'); return serveFallback(res); }
 
-    if (response.status === 200 && response.data) {
-      const contentType = response.headers['content-type'] || 'image/jpeg';
-      // On écrit d'abord sur le disque, puis on sert le fichier
-      await fs.writeFile(cacheFile, response.data);
-      await fs.writeJson(metaFile, { contentType });
-      return sendCachedCover(res, cacheFile, contentType);
-    }
-    return serveFallback(res);
-  } catch (error) {
-    log(`Erreur de cache d'image (${imageUrl}): ${error.message}`);
-    return serveFallback(res);
+  let job = coverJobs.get(imageUrl);
+  if (job) perfLog.noteCover(imageUrl, 'shared');
+  else {
+    job = fetchCover(imageUrl, cacheFile, metaFile).finally(() => coverJobs.delete(imageUrl));
+    coverJobs.set(imageUrl, job);
   }
+  let timer = null;
+  const outcome = await Promise.race([job, new Promise((resolve) => { timer = setTimeout(() => resolve(null), COVER_WAIT_MS); })]);
+  clearTimeout(timer);
+  if (outcome && outcome.ok) return sendCachedCover(res, cacheFile, outcome.contentType);
+  if (outcome) return serveFallback(res);
+  perfLog.noteCover(imageUrl, 'slow');
+  return serveFallback(res, { temporary: true }); // trop long : le téléchargement continue, la pochette viendra du cache
 }
 
 // =============================================================================
@@ -363,10 +422,15 @@ async function searchRoute(req, res) {
   const hint = { artist: text(req.query.artist), title: text(req.query.title) };
 
   try {
-    const { results, info } = await catalog.smartSearch(q, { type, offset, sources, hint });
+    const { results, info, perf } = await catalog.smartSearch(q, { type, offset, sources, hint });
     log(`✅ ${results.length} résultats renvoyés.`);
+    perfLog.logSearch(q, perf, results.length);
+    // Server-Timing : visible dans les outils de développement du navigateur (onglet Réseau)
+    if (perf) res.setHeader('Server-Timing', `sources;dur=${perf.sourcesMs}, merge;dur=${perf.mergeMs}, total;dur=${perf.serverMs}`);
     // searchInfo : présent seulement si le texte tapé a été remplacé par une version nettoyée (affiché au-dessus des résultats)
-    return res.json(info ? { results, searchInfo: info } : { results });
+    const out = { results, perf: perfLog.publicSearchPerf(perf) };
+    if (info) out.searchInfo = info;
+    return res.json(out);
   } catch (err) {
     log(`💥 Erreur globale lors de la recherche : ${err.message}`);
     return res.status(500).json({ error: 'Erreur lors de la recherche unifiée' });
@@ -612,8 +676,8 @@ const profilesCreateRoute = profilesGuard((b) => libraryProfiles.create(b));
 const profilesUpdateRoute = profilesGuard((b) => libraryProfiles.update(String(b.id || ''), b));
 const profilesDeleteRoute = profilesGuard((b) => libraryProfiles.remove(String(b.id || '')));
 const profilesActivateRoute = profilesGuard((b) => libraryProfiles.setActive(String(b.id || '')));
-/** POST /api/library-profiles/options { id, lossless?, tagging?, defaultQuality? } : réglages propres à un profil. */
-const profilesOptionsRoute = profilesGuard((b) => libraryProfiles.setOptions(String(b.id || ''), { lossless: b.lossless, tagging: b.tagging, defaultQuality: b.defaultQuality }));
+/** POST /api/library-profiles/options { id, lossless?, tagging?, defaultQuality?, qualityFallback? } : réglages propres à un profil. */
+const profilesOptionsRoute = profilesGuard((b) => libraryProfiles.setOptions(String(b.id || ''), { lossless: b.lossless, tagging: b.tagging, defaultQuality: b.defaultQuality, qualityFallback: b.qualityFallback }));
 
 /**
  * POST /api/plex/playlist/add { groupId | historyIds[] | historyItems[{id, files?}], playlistId | title }
@@ -740,7 +804,8 @@ function failuresListRoute(req, res) {
     success: true,
     failures: list,
     bulkRunning: Boolean(bulk),
-    bulk: bulk ? { total: bulk.total, done: bulk.done, concurrency: bulk.concurrency } : null
+    bulk: bulk ? { total: bulk.total, done: bulk.done, concurrency: bulk.concurrency } : null,
+    pause: downloader.getRetryPauseState()
   });
 }
 
@@ -770,7 +835,13 @@ function failuresUpdateRoute(req, res) {
     // La qualité est vérifiée avant toute modification : une erreur ne laisse pas la moitié des changements appliquée
     const result = failures.updateQuality(id, req.body.qualityMode);
     if (result === false) return res.status(400).json({ success: false, message: 'Qualité inconnue.' });
-    if (result === 'conflict') return res.status(409).json({ success: false, message: 'La même demande existe déjà dans cette qualité dans la liste des échecs.' });
+    if (result === 'conflict') return res.status(409).json({ success: false, message: 'La même demande existe déjà dans cette qualité, et l\'une des deux est en cours d\'essai : réessaie dans un instant.' });
+    if (result && result.merged) {
+      // Les deux demandes ont été réunies : les autres changements s'appliquent à celle qui reste
+      if (hasQuery) failures.updateQuery(result.merged.id, req.body.query);
+      if (hasProfile) failures.updateProfile(result.merged.id, req.body.profileId);
+      return res.json({ success: true, merged: true, keptId: result.merged.id, message: 'Cette demande existait déjà dans cette qualité : les deux ont été réunies en une seule.' });
+    }
   }
   if (hasQuery) failures.updateQuery(id, req.body.query);
   if (hasProfile) failures.updateProfile(id, req.body.profileId);
@@ -809,6 +880,31 @@ function parseAttempts(value) {
   return Number.isInteger(n) && n >= 1 && n <= 50 ? n : false;
 }
 
+/**
+ * Résumé d'une relance groupée, en une phrase (un seul toast) : ce qui est vraiment parti, mis en file, laissé de côté (et
+ * pourquoi), ou impossible. Le type du toast suit : success (tout est parti), warning (en partie, ou en file), error (rien).
+ */
+function retrySummary(result, { attempts = 0, selection = true } = {}) {
+  const n = (k, one, many) => `${k} ${k > 1 ? many : one}`;
+  const forEach = attempts ? ` (${n(attempts, 'essai', 'essais')}${result.count > 1 ? ' chacune' : ''})` : '';
+  const sk = result.skipped || {};
+  const aside = [
+    sk.trying ? `${n(sk.trying, 'ignorée', 'ignorées')} (essai déjà en cours)` : '',
+    sk.downloading ? `${n(sk.downloading, 'ignorée', 'ignorées')} (téléchargement en cours)` : '',
+    sk.planned ? `${n(sk.planned, 'déjà prévue', 'déjà prévues')} (relance en cours ou en file)` : '',
+    sk.missing ? `${n(sk.missing, 'introuvable', 'introuvables')} (retirée${sk.missing > 1 ? 's' : ''} entre-temps)` : ''
+  ].filter(Boolean);
+  const asideText = aside.length ? ` · ${aside.join(' · ')}` : '';
+  if (result.started && result.queued) {
+    return { type: 'warning', message: `${n(result.count, 'demande mise', 'demandes mises')} en file${forEach} : départ dès la fin de la relance en cours${asideText}.` };
+  }
+  if (result.started) {
+    return { type: aside.length ? 'warning' : 'success', message: `${n(result.count, 'demande relancée', 'demandes relancées')}${forEach}${asideText}.` };
+  }
+  if (result.applied) return { type: 'warning', message: `${result.message}${asideText}` };
+  return { type: 'error', message: `${result.message || (selection ? 'Rien à relancer.' : 'Aucun échec à relancer.')}${asideText}` };
+}
+
 const idListOf = (body) => (Array.isArray(body?.ids) ? [...new Set(body.ids.filter((i) => typeof i === 'string'))].slice(0, 500) : []);
 
 /** Relance des échecs cochés (un par un, en tâche de fond), éventuellement « pour X essais ». */
@@ -823,8 +919,20 @@ async function failuresRetrySelectedRoute(req, res) {
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
-  if (!result.started) return res.status(409).json({ success: false, message: result.message });
-  res.json({ success: true, count: result.count, message: `Relance de ${result.count} demande${result.count > 1 ? 's' : ''} lancée${attempts ? ` (${attempts} essai${attempts > 1 ? 's' : ''} chacune)` : ''}.` });
+  const summary = retrySummary(result, { attempts });
+  // Essais accordés mais relance impossible maintenant (Soulseek déconnecté) : pas une erreur, un avertissement
+  if (!result.started && result.applied) return res.json({ success: true, warning: true, count: result.count, skipped: result.skipped, toast: summary.type, message: summary.message });
+  if (!result.started) return res.status(409).json({ success: false, message: summary.message });
+  res.json({ success: true, queued: Boolean(result.queued), count: result.count, skipped: result.skipped, toast: summary.type, message: summary.message });
+}
+
+/** Change la qualité des échecs sélectionnés (prochains essais). Ne touche ni aux réglages généraux, ni aux profils. */
+function failuresQualityManyRoute(req, res) {
+  const ids = idListOf(req.body);
+  if (!ids.length) return res.status(400).json({ success: false, message: 'Aucune demande sélectionnée.' });
+  const out = failures.updateQualityMany(ids, req.body?.qualityMode);
+  if (out === false) return res.status(400).json({ success: false, message: 'Qualité inconnue.' });
+  res.json({ success: true, ...out });
 }
 
 /** Retire plusieurs échecs d'un coup (celles dont un essai ou un téléchargement est en cours sont ignorées). */
@@ -844,6 +952,8 @@ function registerRoutes(app) {
   app.get('/api/soundcloud/preview', soundCloudPreviewRoute);
 
   app.get('/api/search', searchRoute);
+  // Temps mesurés par le navigateur après une recherche (diagnostic des lenteurs, voir perfLog.js) : écrits dans les logs
+  app.post('/api/perf', (req, res) => res.json({ success: perfLog.logClient(req.body || {}) }));
   app.get('/api/search/advanced', advancedSearchRoute);
   app.get('/api/search/electro', electroSearchRoute);
   app.get('/api/search/electro/genres', electroGenresRoute);
@@ -882,8 +992,33 @@ function registerRoutes(app) {
   app.post('/api/failures/remove', failuresRemoveRoute);
   app.post('/api/failures/retry-selected', failuresRetrySelectedRoute);
   app.post('/api/failures/remove-many', failuresRemoveManyRoute);
+  app.post('/api/failures/quality-many', failuresQualityManyRoute);
+  // Pause / reprise des relances (automatiques et groupées) : les téléchargements en cours continuent
+  app.post('/api/failures/pause', (req, res) => {
+    if (typeof req.body?.paused !== 'boolean') return res.status(400).json({ success: false, message: 'Demande invalide.' });
+    res.json({ success: true, pause: downloader.setRetriesPaused(req.body.paused) });
+  });
   app.get('/api/batch', batchStateRoute);
   app.post('/api/batch/import', batchImportRoute);
+  // Onglet « Playlists et sets » (bêta) : lire un profil, une playlist ou la tracklist d'un set (voir importSources.js)
+  // Chaque lien lu avec succès rejoint l'historique de la page (voir sourceHistory.js)
+  app.post('/api/import-sources/inspect', importSourcesRoute(async (req) => {
+    const result = await require('./importSources').inspect(req.body?.input);
+    require('./sourceHistory').record(req.body?.input, 'inspect', result);
+    return result;
+  }));
+  app.get('/api/import-sources/open', importSourcesRoute(async (req) => {
+    const result = await require('./importSources').open(req.query.ref);
+    require('./sourceHistory').record(req.query.ref, 'open', result);
+    return result;
+  }));
+  app.get('/api/import-sources/history', importSourcesRoute(() => require('./sourceHistory').list()));
+  app.post('/api/import-sources/history/remove', importSourcesRoute((req) => require('./sourceHistory').remove(req.body?.key)));
+  // Reconnaissance audio d'un set SoundCloud (bêta) : voir src/setRecognition.js
+  app.post('/api/import-sources/recognize', importSourcesRoute((req) => require('./setRecognition').start(req.body?.ref, { again: req.body?.again === true, deep: req.body?.deep !== false })));
+  app.get('/api/import-sources/recognize', importSourcesRoute(() => require('./setRecognition').list()));
+  app.get('/api/import-sources/recognize/:id', importSourcesRoute((req) => require('./setRecognition').status(req.params.id)));
+  app.post('/api/import-sources/recognize/:id/cancel', importSourcesRoute((req) => require('./setRecognition').cancel(req.params.id)));
   app.post('/api/batch/concurrency', batchConcurrencyRoute);
   app.get('/api/batch/export', batchExportRoute);
   // Recherches en cours (avant le lancement du téléchargement) : liste, et lignes de log d'une demande

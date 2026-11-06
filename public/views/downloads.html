@@ -55,6 +55,23 @@
       color: rgb(var(--n-400));
     }
 
+    /* Anneau de progression à gauche de chaque téléchargement : le même que celui des notifications (css/download-toast.css) */
+    .dl-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .dl-ring { color: rgb(var(--n-400)); }
+    .dl-ring .toast-progress-text { font-size: 11px; color: rgb(var(--fg)); }
+    .dl-ring.is-done { color: rgb(var(--green-500)); }
+    .dl-ring.is-failed { color: rgb(var(--red-500)); }
+    .dl-ring.is-queued { color: rgb(var(--amber-500)); }
+    .dl-ring.is-queued .bg { stroke-dasharray: 3 5; }
+    .dl-ring > .dl-ring-icon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+    .dl-bytes { color: rgb(var(--n-300)); }
+    /* Barre fine sous un morceau en cours */
+    .track-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 auto; max-width: 70%; }
+    .track-main .track-bar { width: min(100%, 360px); }
+    .track-main .track-name { max-width: 100%; }
+    .track-bar { height: 4px; border-radius: 999px; background: rgb(var(--n-700)); overflow: hidden; }
+    .track-bar > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--acc-600)); transition: width 0.3s ease; }
+
     .accordion-toggle-icon {
       font-size: 12px;
       color: rgb(var(--n-400));
@@ -105,6 +122,7 @@
 
     .status-completed { background: rgb(var(--green-500) / 0.15); color: rgb(var(--green-400)); }
     .status-downloading { background: rgb(var(--blue-500) / 0.15); color: rgb(var(--blue-400)); }
+    .status-queued { background: rgb(var(--amber-500) / 0.15); color: rgb(var(--amber-400)); white-space: nowrap; }
     .status-failed { background: rgb(var(--red-500) / 0.15); color: rgb(var(--red-400)); }
 
     /* --- RECHERCHES EN COURS : étapes d'une demande --- */
@@ -216,9 +234,14 @@
     }
 
     /* --- TITRES DE SECTION --- */
+    /* Blocs repliables (Recherches en cours, Téléchargements, Historique) : choix gardé sur cet appareil, affichage seulement */
+    .section-title[data-section] { cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
+    .section-title[data-section] .section-chevron { order: 1; margin-left: auto; align-self: center; font-size: 12px; opacity: .6; transition: transform .2s ease; }
+    .section-title[data-section][aria-expanded="false"] .section-chevron { transform: rotate(-90deg); }
+    [data-section-body].section-hidden { display: none !important; }
     .section-title {
       display: flex;
-      align-items: center;
+      align-items: baseline; /* le nombre (plus petit) se pose sur la même ligne de base que le titre */
       gap: 10px;
       margin: 0 0 12px 0;
       font-size: 14px;
@@ -325,6 +348,8 @@
       /* Téléchargements en cours */
       .accordion-header:not(.act-head) { flex-wrap: wrap; gap: 10px; padding: 14px 16px; }
       .accordion-header:not(.act-head) > .album-info { flex: 1 1 100%; min-width: 0; }
+      .accordion-header:not(.act-head) > .dl-main { flex: 1 1 100%; }
+      .dl-main > .album-info { flex: 1 1 auto; min-width: 0; }
       .accordion-header:not(.act-head) .album-title { overflow-wrap: anywhere; line-height: 1.3; }
       .dl-actions { width: 100%; gap: 8px; }
       .dl-actions .accordion-toggle-icon { margin-left: auto; padding: 6px 4px; }
@@ -350,7 +375,7 @@
       .history-toolbar > .ml-auto > button > i { margin: 0; }
       /* Vitesse totale des téléchargements : sur sa propre ligne sous le titre, plutôt que coupée à droite */
       .section-title { flex-wrap: wrap; }
-      #total-speed { flex-basis: 100%; margin-top: -6px; }
+      #total-speed { flex-basis: 100%; margin-top: -6px; order: 2; } /* sous le titre, après le chevron (qui reste sur la ligne du titre) */
       #total-speed:not(:empty)::before { content: none; }
       #total-speed:empty { display: none; }
       .history-toolbar > .ml-auto > button.hidden { display: none; }
@@ -531,78 +556,100 @@
       <div id="tab-downloads" role="tabpanel" aria-labelledby="tab-btn-downloads">
       <!-- Recherches en cours : chaque demande avant que son téléchargement démarre, étape par étape (voir src/activity.js) -->
       <div id="activity-block" style="margin-bottom: 32px;">
-        <h2 class="section-title"><i class="fa-solid fa-magnifying-glass"></i> Recherches en cours <span class="section-count" id="activity-count"></span></h2>
-        <p class="text-xs text-slate-500 mb-3">Ce qui se passe pour chaque demande avant que son téléchargement démarre : recherche sur Soulseek, choix de la source, recherches de repli. Touche une demande pour voir ses étapes (le détail technique complet est dans la page <a href="/log" data-link class="underline [@media(hover:hover)]:hover:text-slate-300">Logs</a>). Dès que son téléchargement démarre, une demande passe dans Téléchargements. Une demande sans source reste affichée 30 secondes avec la raison, puis n'est plus que dans Échecs.</p>
-        <div id="activity-list">
+        <h2 class="section-title" data-section="activity"><i class="fa-solid fa-magnifying-glass"></i> Recherches en cours <span class="section-count" id="activity-count"></span></h2>
+        <div id="activity-list" data-section-body="activity">
           <div class="empty-state" data-act-empty>Chargement des recherches...</div>
         </div>
       </div>
 
       <!-- Téléchargements en cours : un téléchargement terminé quitte ce bloc pour l'historique -->
-      <h2 class="section-title"><i class="fa-solid fa-arrow-down"></i> Téléchargements <span class="section-count" id="active-count"></span> <span class="section-count" id="total-speed" style="text-transform: none;"></span></h2>
-      <div id="downloads-list">
+      <h2 class="section-title" data-section="downloads"><i class="fa-solid fa-arrow-down"></i> Téléchargements <span class="section-count" id="active-count"></span> <span class="section-count" id="total-speed" style="text-transform: none;"></span></h2>
+      <div id="downloads-list" data-section-body="downloads">
         <div class="empty-state">Chargement des téléchargements...</div>
       </div>
 
       <!-- Historique : tous les téléchargements terminés (fichier JSON côté serveur) -->
-      <h2 class="section-title" style="margin-top: 36px;"><i class="fa-solid fa-clock-rotate-left"></i> Historique <span class="section-count" id="history-count"></span></h2>
-      <div id="history-toolbar" class="history-toolbar" style="display: none;">
+      <h2 class="section-title" data-section="history" style="margin-top: 36px;"><i class="fa-solid fa-clock-rotate-left"></i> Historique <span class="section-count" id="history-count"></span></h2>
+      <div id="history-toolbar" class="history-toolbar" data-section-body="history" style="display: none;">
         <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
-          <input type="checkbox" id="history-select-all" class="history-check" aria-label="Tout cocher / décocher">
-          <span>Tout cocher</span>
+          <input type="checkbox" id="history-select-all" class="history-check" aria-label="Tout sélectionner / désélectionner">
+          <span>Tout sélectionner</span>
         </label>
         <span id="history-selected" class="text-xs text-slate-400"></span>
         <div class="flex items-center gap-2 ml-auto">
           <button type="button" id="history-playlist-selected" disabled
-                  title="Ajouter les lignes cochées à une playlist Plex"
+                  title="Ajouter les lignes sélectionnées à une playlist Plex"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
             <i class="fa-solid fa-folder-plus mr-1"></i> Playlist Plex
           </button>
           <button type="button" id="history-move-selected" disabled
-                  title="Changer de profil de bibliothèque : déplace les fichiers cochés vers un autre dossier / une autre bibliothèque Plex"
+                  title="Changer de profil de bibliothèque : déplace les fichiers sélectionnés vers un autre dossier / une autre bibliothèque Plex"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed hidden">
             <i class="fa-solid fa-right-left mr-1"></i> Profil
           </button>
           <button type="button" id="history-remove-selected" disabled
-                  title="Enlever les lignes cochées de l'historique, sans supprimer les fichiers"
+                  title="Enlever les lignes sélectionnées de l'historique, sans supprimer les fichiers"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
             <i class="fa-solid fa-eraser mr-1"></i> Retirer de la liste
           </button>
           <button type="button" id="history-delete-selected" disabled
-                  title="Supprimer de la bibliothèque les fichiers des lignes cochées"
+                  title="Supprimer de la bibliothèque les fichiers des lignes sélectionnées"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
             <i class="fa-solid fa-trash-can mr-1"></i> Supprimer
           </button>
         </div>
       </div>
-      <div id="history-list">
+      <div id="history-list" data-section-body="history">
         <div class="empty-state">Chargement de l'historique...</div>
       </div>
       </div>
 
       <!-- Échecs : recherches pour lesquelles aucune source n'a été trouvée (réessayées plus tard) -->
       <div id="tab-failures" role="tabpanel" aria-labelledby="tab-btn-failures" hidden>
-        <p class="text-sm text-slate-400 mb-4" id="failures-intro">
-          Morceaux et albums pour lesquels aucune source n'a été trouvée sur Soulseek.
-        </p>
+        <!-- En tête : explication, et le bouton qui vaut pour TOUTES les relances (pause / reprise), à part de la barre de
+             sélection en dessous (dont les boutons agissent sur les demandes sélectionnées) -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4">
+          <p class="text-sm text-slate-400" style="flex: 1 1 15rem;" id="failures-intro">
+            Morceaux et albums pour lesquels aucune source n'a été trouvée sur Soulseek.
+          </p>
+          <button type="button" id="failures-pause"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600/60 bg-slate-800/60 text-slate-200 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40">
+            <i class="fa-solid fa-pause mr-1"></i> <span id="failures-pause-label">Mettre en pause les relances</span>
+          </button>
+        </div>
+        <!-- Relances en pause (bouton ci-dessus) : ce qui tourne encore, pour savoir quand redémarrer sans rien couper -->
+        <div id="failures-pause-note" class="hidden mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-400" role="status" aria-live="polite"></div>
         <div id="failures-toolbar" class="history-toolbar mb-4" style="display: none;">
           <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
-            <input type="checkbox" id="failures-select-all" class="history-check" aria-label="Tout cocher / décocher">
-            <span>Tout cocher</span>
+            <input type="checkbox" id="failures-select-all" class="history-check" aria-label="Tout sélectionner / désélectionner">
+            <span>Tout sélectionner</span>
           </label>
           <span id="failures-selected" class="text-xs text-slate-400"></span>
           <div class="flex flex-wrap items-center gap-2 ml-auto">
             <span class="inline-flex items-center gap-1.5">
               <button type="button" id="failures-retry-selected" disabled
-                      title="Relancer les demandes cochées, une par une : chacune a droit à ce nombre d'essais (le premier part tout de suite)"
+                      title="Relancer les demandes sélectionnées, une par une : chacune a droit à ce nombre d'essais (le premier part tout de suite)"
                       class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
                 <i class="fa-solid fa-rotate-right mr-1"></i> Relancer pour
               </button>
               <select id="failures-attempts" data-action="f-attempts" aria-label="Nombre d'essais" class="failure-quality" style="padding:5px 6px"></select>
               <span class="text-xs text-slate-400">essais</span>
             </span>
+            <span class="inline-flex items-center gap-1.5">
+              <select id="failures-quality-bulk" aria-label="Qualité des demandes sélectionnées" class="failure-quality" style="padding:5px 6px"
+                      title="Qualité des prochains essais pour les demandes sélectionnées (les réglages généraux et les profils ne changent pas)">
+                <option value="">Qualité…</option>
+                <option value="greater">Lossless</option>
+                <option value="exact">320 kbps</option>
+                <option value="lower">&lt; 320 kbps</option>
+              </select>
+              <button type="button" id="failures-quality-apply" disabled
+                      class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600/60 bg-slate-800/60 text-slate-200 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+                Appliquer
+              </button>
+            </span>
             <button type="button" id="failures-remove-selected" disabled
-                    title="Retirer les demandes cochées de la liste des échecs (plus aucun essai)"
+                    title="Retirer les demandes sélectionnées de la liste des échecs (plus aucun essai)"
                     class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
               <i class="fa-solid fa-trash-can mr-1"></i> Supprimer
             </button>
@@ -614,8 +661,8 @@
           </div>
         </div>
         <div id="failures-filters" class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3" style="display: none;">
-          <label class="inline-flex items-center gap-2 text-xs text-slate-400">Afficher
-            <select id="failures-filter" class="failure-quality" style="padding:5px 6px"></select>
+          <label class="inline-flex items-center gap-2 text-xs text-slate-400" style="max-width: 100%;">Afficher
+            <select id="failures-filter" class="failure-quality" style="padding:5px 6px; min-width: 0; flex: 1 1 auto;"></select>
           </label>
           <label class="inline-flex items-center gap-2 text-xs text-slate-400">Trier par
             <select id="failures-sort" class="failure-quality" style="padding:5px 6px">
@@ -666,11 +713,12 @@
       processing: { classes: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: 'fa-gear fa-spin', text: 'Traitement Beets' },
       completed: { classes: 'bg-green-500/20 text-green-400 border-green-500/30', icon: 'fa-check', text: 'Terminé' },
       failed: { classes: 'bg-red-500/20 text-red-400 border-red-500/30', icon: 'fa-xmark', text: 'Échec' },
-      downloading: { classes: 'bg-blue-500/20 text-blue-400 border-blue-500/30', icon: 'fa-arrow-down fa-bounce', text: 'En cours' }
+      downloading: { classes: 'bg-blue-500/20 text-blue-400 border-blue-500/30', icon: 'fa-arrow-down fa-bounce', text: 'En cours' },
+      queued: { classes: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: 'fa-hourglass-half', text: 'En file' }
     };
 
-    function getStatusBadge(status) {
-      const key = isDone(status) ? 'completed' : isFailed(status) ? 'failed' : (status === 'processing' ? 'processing' : 'downloading');
+    function getStatusBadge(status, queued) {
+      const key = isDone(status) ? 'completed' : isFailed(status) ? 'failed' : (status === 'processing' ? 'processing' : queued ? 'queued' : 'downloading');
       const { classes, icon, text } = STATUS_BADGES[key];
       return `<span class="${BADGE_BASE} ${classes}"><i class="fa-solid ${icon}"></i> ${text}</span>`;
     }
@@ -687,14 +735,21 @@
       return album.title || album.parentDir || album.filename || album.folder || 'Téléchargement sans titre';
     }
 
+    /** « 1re place », « 12e place » (place dans la file d'attente de la source, donnée par slskd). */
+    const placeText = (n) => `${n}${n === 1 ? 're' : 'e'} place`;
+
     function trackRowHtml(track) {
       const [cssClass, text] = isDone(track.status) ? ['status-completed', 'Terminé']
         : isFailed(track.status) ? ['status-failed', 'Échec']
+        : track.queued ? ['status-queued', track.placeInQueue ? `En file · ${placeText(track.placeInQueue)}` : 'En file']
         : ['status-downloading', 'En cours'];
 
       return `
         <div class="track-row">
-          <span class="track-name">🎵 ${escapeHtml(track.filename || track.name || track.title || 'Morceau')}</span>
+          <div class="track-main">
+            <span class="track-name">🎵 ${escapeHtml(track.filename || track.name || track.title || 'Morceau')}</span>
+            ${cssClass === 'status-downloading' && track.progress > 0 ? `<div class="track-bar" role="progressbar" aria-valuenow="${Math.round(track.progress)}" aria-valuemin="0" aria-valuemax="100"><span style="width: ${Math.min(100, Math.round(track.progress))}%"></span></div>` : ''}
+          </div>
           <span class="status-badge ${cssClass}">${text}</span>
         </div>`;
     }
@@ -718,6 +773,30 @@
       return `${Math.max(1, Math.round(bytesPerSecond / 1024))} Ko/s`;
     }
 
+    /** Taille lisible : octets -> « 12,4 Mo ». */
+    function formatSize(bytes) {
+      const mb = bytes / (1024 * 1024);
+      return mb >= 1 ? `${mb.toLocaleString('fr-FR', { maximumFractionDigits: mb >= 100 ? 0 : 1 })} Mo` : `${Math.max(1, Math.round(bytes / 1024))} Ko`;
+    }
+
+    /**
+     * Anneau de gauche, comme dans les notifications : pourcentage pendant le téléchargement, sinon une icône
+     * (en file : sablier, rangement : roue, terminé : coche, échec : croix).
+     */
+    function progressRingHtml(album, percent) {
+      const icon = (cls, fa) => `<div class="toast-progress-ring dl-ring ${cls}"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="bg" cx="22" cy="22" r="18"></circle></svg><span class="dl-ring-icon"><i class="fa-solid ${fa}"></i></span></div>`;
+      if (isDone(album.status)) return icon('is-done', 'fa-check');
+      if (isFailed(album.status)) return icon('is-failed', 'fa-xmark');
+      if (album.status === 'processing') return icon('', 'fa-gear fa-spin');
+      if (album.queued && !(percent > 0)) return icon('is-queued', 'fa-hourglass-half');
+      const c = 2 * Math.PI * 18;
+      const p = Math.max(0, Math.min(100, percent || 0));
+      return `<div class="toast-progress-ring dl-ring" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100">
+                <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="bg" cx="22" cy="22" r="18"></circle><circle class="progress" cx="22" cy="22" r="18" stroke-dasharray="${c}" style="stroke-dashoffset: ${c - (p / 100) * c};"></circle></svg>
+                <div class="toast-progress-text">${p}%</div>
+              </div>`;
+    }
+
     function albumHtml(album) {
       const albumKey = getAlbumKey(album);
       const isOpen = openAccordions.has(albumKey);
@@ -735,12 +814,15 @@
       return `
         <div class="album-accordion">
           <div class="accordion-header" onclick="toggleAccordion('${albumKey}')">
+            <div class="dl-main">
+            ${progressRingHtml(album, progressPercent)}
             <div class="album-info">
               <div class="album-title">${escapeHtml(formatDisplayTitle(album))}</div>
-              <div class="album-meta">${completedTracks} / ${totalTracks} ${totalTracks > 1 ? 'morceaux' : 'morceau'} (${progressPercent}%)${album.speed > 0 && !isDone(album.status) ? ` · ${formatSpeed(album.speed)}` : ''}</div>
+              <div class="album-meta">${completedTracks} / ${totalTracks} ${totalTracks > 1 ? 'morceaux' : 'morceau'} (${progressPercent}%)${album.speed > 0 && !isDone(album.status) ? ` · ${formatSpeed(album.speed)}` : ''}${album.totalBytes > 0 && !isDone(album.status) && album.bytes > 0 ? ` · <span class="dl-bytes">${formatSize(album.bytes)} / ${formatSize(album.totalBytes)}</span>` : ''}${album.queued ? ` · en file d'attente chez la source${album.placeInQueue ? ` (${placeText(album.placeInQueue)})` : ''}` : ''}</div>
+            </div>
             </div>
             <div class="dl-actions flex items-center gap-3">
-              ${getStatusBadge(album.status)}
+              ${getStatusBadge(album.status, album.queued)}
               ${playlistButtonHtml(album)}
               ${cancelButtonHtml(album)}
               <span class="accordion-toggle-icon" id="icon-${albumKey}">${isOpen ? '▲' : '▼'}</span>
@@ -750,6 +832,40 @@
             ${tracks.length > 0 ? tracks.map(trackRowHtml).join('') : '<div class="text-xs text-slate-500 py-2">Aucun morceau répertorié</div>'}
           </div>
         </div>`;
+    }
+
+    /**
+     * Blocs repliables (Recherches en cours, Téléchargements, Historique) : un toucher sur le titre replie ou déplie le bloc.
+     * Choix gardé sur cet appareil (localStorage) ; affichage seulement : rien ne s'arrête quand un bloc est replié.
+     */
+    const SECTIONS_KEY = 'downloads_sections_closed';
+    function readClosedSections() {
+      try { const v = JSON.parse(localStorage.getItem(SECTIONS_KEY) || '[]'); return new Set(Array.isArray(v) ? v : []); } catch (e) { return new Set(); }
+    }
+    function applySection(name, open) {
+      const title = document.querySelector(`.section-title[data-section="${name}"]`);
+      if (title) title.setAttribute('aria-expanded', String(open));
+      document.querySelectorAll(`[data-section-body="${name}"]`).forEach((el) => el.classList.toggle('section-hidden', !open));
+    }
+    function setupSections() {
+      const closed = readClosedSections();
+      document.querySelectorAll('.section-title[data-section]').forEach((title) => {
+        const name = title.dataset.section;
+        if (!title.querySelector('.section-chevron')) title.insertAdjacentHTML('beforeend', '<i class="fa-solid fa-chevron-down section-chevron" aria-hidden="true"></i>');
+        title.setAttribute('role', 'button');
+        title.tabIndex = 0;
+        title.title = 'Replier ou déplier';
+        applySection(name, !closed.has(name));
+        const toggle = () => {
+          const now = readClosedSections();
+          const open = now.has(name);
+          if (open) now.delete(name); else now.add(name);
+          try { localStorage.setItem(SECTIONS_KEY, JSON.stringify([...now])); } catch (e) { /* stockage indisponible : le choix vaut pour cette visite */ }
+          applySection(name, open);
+        };
+        title.onclick = (e) => { if (!e.target.closest('a, button, input')) toggle(); };
+        title.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
+      });
     }
 
     function renderDownloadsPage(albums) {
@@ -1013,7 +1129,7 @@
     /**
      * Sélection (conservée d'un rafraîchissement à l'autre) :
      *  - selFiles : morceaux cochés, clé « id de la ligne + fichier » (lignes dont on connaît les fichiers) ;
-     *  - selWhole : lignes cochées en entier quand on ne connaît pas leurs fichiers (retrait de l'historique seulement).
+     *  - selWhole : lignes sélectionnées en entier quand on ne connaît pas leurs fichiers (retrait de l'historique seulement).
      * Une case d'album est « tout », « une partie » (orange) ou « rien » d'après ses morceaux.
      */
     const selFiles = new Set();
@@ -1468,6 +1584,7 @@
     // =========================================================================
     let failureItems = [];
     let failuresBulkRunning = false;
+    let failuresPause = null; // { paused, since } : relances en pause (bouton de la page Échecs)
     let failuresBulk = null; // { total, done, concurrency } pendant une relance lancée depuis la page
     /** Textes en cours de modification (conservés d'un rafraîchissement à l'autre). */
     const failureDrafts = new Map();
@@ -1475,6 +1592,18 @@
     let failuresPendingRender = false;
     /** Cases cochées dans la liste des échecs, et nombre d'essais choisi pour « Relancer pour X essais ». */
     const failSel = new Set();
+
+    /**
+     * Autre qualité trouvée : 'higher' si une qualité meilleure que celle demandée existe, sinon 'lower' si seule une qualité
+     * inférieure existe ; '' sinon (rien trouvé, la bonne qualité existe mais chez des sources trop chargées, ou inconnu).
+     */
+    const QUALITY_RANK = { greater: 3, exact: 2, lower: 1 };
+    function qualityGap(i) {
+      if (!Array.isArray(i.available) || !i.available.length || i.available.includes(i.qualityMode)) return '';
+      const want = QUALITY_RANK[i.qualityMode] || 3;
+      if (i.available.some((q) => QUALITY_RANK[q] > want)) return 'higher';
+      return i.available.some((q) => QUALITY_RANK[q] < want) ? 'lower' : '';
+    }
 
     // Filtre et tri de la liste des échecs (gardés pour la prochaine visite, sur cet appareil)
     const FAILURE_FILTERS = [
@@ -1484,6 +1613,11 @@
       ['running', 'En cours (relance ou téléchargement)', (i) => i.status === 'retrying' || i.status === 'downloading'],
       ['albums', 'Albums', (i) => i.mode === 'album'],
       ['tracks', 'Morceaux', (i) => i.mode !== 'album'],
+      // Qualités trouvées sur Soulseek comparées à la qualité demandée (morceaux ; voir failedStore.availableOf)
+      ['higher', 'Trouvé en meilleure qualité', (i) => qualityGap(i) === 'higher'],
+      ['lowerq', 'Trouvé en qualité inférieure', (i) => qualityGap(i) === 'lower'],
+      ['nothing', 'Aucun résultat exploitable', (i) => i.code === 'NO_RESULTS' || (i.code === 'NO_MATCH' && Array.isArray(i.available) && !i.available.length)],
+      ['transfer', 'Téléchargement échoué', (i) => i.code === 'TRANSFER_FAILED', true],
       ['incomplete', 'Albums incomplets', (i) => i.code === 'ALBUM_INCOMPLETE', true],
       ['missingTrack', 'Pistes manquantes d\'un album', (i) => i.code === 'ALBUM_TRACK_MISSING', true]
     ];
@@ -1634,12 +1768,37 @@
     }
 
     /** Bouton « Tout relancer » : visible s'il y a des échecs, grisé pendant une relance (générale ou d'une entrée). */
+    /** Bouton « Mettre en pause / Reprendre » et note de pause : essais et téléchargements de relances encore en cours. */
+    function renderRetryPause() {
+      const paused = Boolean(failuresPause && failuresPause.paused);
+      const label = document.getElementById('failures-pause-label');
+      if (label) {
+        label.textContent = paused ? 'Reprendre les relances' : 'Mettre en pause les relances'; // bouton seul en tête : son nom dit sur quoi il agit
+        label.previousElementSibling.className = `fa-solid ${paused ? 'fa-play' : 'fa-pause'} mr-1`;
+        document.getElementById('failures-pause').title = paused
+          ? 'Les relances automatiques et groupées reprennent'
+          : 'Plus aucune relance ne démarre (celles en cours se terminent, les téléchargements continuent). Pratique avant une mise à jour.';
+      }
+      const note = document.getElementById('failures-pause-note');
+      if (!note) return;
+      note.classList.toggle('hidden', !paused);
+      if (!paused) return;
+      const trying = failureItems.filter((i) => i.status === 'retrying').length;
+      const downloading = failureItems.filter((i) => i.status === 'downloading').length;
+      const since = failuresPause.since ? new Date(failuresPause.since).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+      const busy = [trying ? `${trying} essai${trying > 1 ? 's' : ''} en train de se terminer` : '', downloading ? `${downloading} téléchargement${downloading > 1 ? 's' : ''} lancé${downloading > 1 ? 's' : ''} par des relances` : ''].filter(Boolean);
+      note.innerHTML = `<i class="fa-solid fa-pause mr-1.5"></i><strong>Relances en pause${since ? ` depuis ${since}` : ''}.</strong> Aucune nouvelle relance ne démarre. `
+        + (busy.length ? `Encore en cours : ${busy.join(', ')}. Attends que ce soit fini pour redémarrer l'application.` : 'Plus rien ne tourne : tu peux redémarrer l\'application, la pause sera gardée.');
+    }
+
     function updateRetryAllButton() {
       const bar = document.getElementById('failures-toolbar');
       const button = document.getElementById('failures-retry-all');
       if (!bar || !button) return;
       bar.style.display = failureItems.length ? '' : 'none';
-      const running = failuresBulkRunning || failureItems.some((i) => i.status === 'retrying') || failureBusy.size > 0;
+      renderRetryPause();
+      const paused = Boolean(failuresPause && failuresPause.paused);
+      const running = failuresBulkRunning || failureItems.some((i) => i.status === 'retrying') || failureBusy.size > 0 || paused;
       button.disabled = running;
       updateFailuresSelectionUi(running);
       document.getElementById('failures-retry-all-label').textContent = failuresBulkRunning
@@ -1660,6 +1819,7 @@
       document.getElementById('failures-selected').textContent = n ? `${n} ${n > 1 ? 'sélectionnées' : 'sélectionnée'}` : '';
       document.getElementById('failures-retry-selected').disabled = running || n === 0;
       document.getElementById('failures-remove-selected').disabled = n === 0;
+      document.getElementById('failures-quality-apply').disabled = n === 0 || !document.getElementById('failures-quality-bulk').value;
       const sel = document.getElementById('failures-attempts');
       if (sel && !sel.options.length) sel.innerHTML = attemptsOptionsHtml();
       if (sel) sel.value = String(attemptsChoice);
@@ -1703,6 +1863,7 @@
         failureItems = Array.isArray(data.failures) ? data.failures : [];
         failuresBulkRunning = Boolean(data.bulkRunning);
         failuresBulk = data.bulk || null;
+        failuresPause = data.pause || null;
         renderFailures();
         failuresLastText = text;
         failuresLastRender = Date.now();
@@ -1777,8 +1938,8 @@
         const qualityMode = select.value;
         select.blur(); // sinon la liste ne se redessine pas (champ actif) et garderait une qualité refusée par le serveur
         runFailureAction(id, async () => {
-          await failureRequest('/api/failures/update', { id, qualityMode });
-          window.showToast?.(`Prochains essais en ${QUALITY_NAMES[qualityMode] || qualityMode}`, 'success');
+          const d = await failureRequest('/api/failures/update', { id, qualityMode });
+          window.showToast?.(d.merged ? `Prochains essais en ${QUALITY_NAMES[qualityMode] || qualityMode}. ${d.message}` : `Prochains essais en ${QUALITY_NAMES[qualityMode] || qualityMode}`, 'success');
         });
       });
       listEl.addEventListener('focusout', () => {
@@ -1866,9 +2027,46 @@
         button.disabled = true;
         try {
           const data = await failureRequest('/api/failures/retry-selected', { ids: Array.from(failSel), attempts: attemptsChoice });
-          failuresBulkRunning = true;
+          if (!data.warning && !data.queued) failuresBulkRunning = true;
           failSel.clear();
-          window.showToast?.(data.message || 'Relance lancée', 'success');
+          window.showToast?.(data.message || 'Relance lancée', data.toast || (data.warning ? 'warning' : 'success')); // un seul toast : résumé du serveur
+        } catch (err) {
+          window.showToast?.(err.message, 'error');
+        } finally {
+          await loadFailures();
+        }
+      });
+      document.getElementById('failures-quality-bulk')?.addEventListener('change', () => updateFailuresSelectionUi());
+      document.getElementById('failures-pause')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const pause = !(failuresPause && failuresPause.paused);
+        button.disabled = true;
+        try {
+          const d = await failureRequest('/api/failures/pause', { paused: pause });
+          failuresPause = d.pause;
+          window.showToast?.(pause ? 'Relances en pause : celles en cours se terminent, les téléchargements continuent.' : 'Relances reprises.', 'success');
+        } catch (err) {
+          window.showToast?.(err.message, 'error');
+        } finally {
+          button.disabled = false;
+          await loadFailures();
+          renderFailures();
+        }
+      });
+      document.getElementById('failures-quality-apply')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const select = document.getElementById('failures-quality-bulk');
+        const qualityMode = select.value;
+        if (button.disabled || failSel.size === 0 || !qualityMode) return;
+        button.disabled = true;
+        try {
+          const d = await failureRequest('/api/failures/quality-many', { ids: Array.from(failSel), qualityMode });
+          const extra = [d.merged ? `${d.merged} réunie${d.merged > 1 ? 's' : ''} avec la même demande déjà dans cette qualité` : '',
+            d.unchanged ? `${d.unchanged} déjà dans cette qualité` : '', d.busy ? `${d.busy} en cours d'essai, inchangée${d.busy > 1 ? 's' : ''}` : '',
+            d.conflicts ? `${d.conflicts} ignorée${d.conflicts > 1 ? 's' : ''} (double en cours d'essai)` : ''].filter(Boolean);
+          const changedCount = d.updated + (d.merged || 0);
+          window.showToast?.(`Qualité « ${QUALITY_NAMES[qualityMode]} » : ${changedCount} demande${changedCount > 1 ? 's' : ''} modifiée${changedCount > 1 ? 's' : ''}${extra.length ? ` (${extra.join(', ')})` : ''}. S'applique aux prochains essais.`, changedCount ? 'success' : 'info');
+          select.value = '';
         } catch (err) {
           window.showToast?.(err.message, 'error');
         } finally {
@@ -1898,8 +2096,8 @@
         button.disabled = true;
         try {
           const data = await failureRequest('/api/failures/retry-all', {});
-          failuresBulkRunning = true;
-          window.showToast?.(data.message || 'Relance lancée', 'success');
+          if (!data.queued) failuresBulkRunning = true;
+          window.showToast?.(data.message || 'Relance lancée', data.toast || 'success'); // un seul toast : résumé du serveur
         } catch (err) {
           window.showToast?.(err.message, 'error');
         } finally {
@@ -2163,6 +2361,7 @@
       socket.emit('get-downloads'); // demande l'état actuel sans attendre le prochain événement
     }
 
+    setupSections();
     setupHistory();
     setupFailures();
     setupTabs();

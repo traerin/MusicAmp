@@ -26,6 +26,26 @@ const DEEZER_TIMEOUT_MS = 6000;
 const FAKE_ALBUM = /^(single\s*\/\s*inconnu|soundcloud single|inconnu|unknown)$/i;
 
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
+
+/**
+ * Filigranes de site dans les tags (ex. artiste « https://djsoundtop.com », album « djsoundtop.com », titre « X [www.site.ru] ») :
+ * certains sites de téléchargement remplacent ou complètent les vrais tags par leur adresse. Beets range d'après les tags, d'où
+ * des dossiers comme « https___djsoundtop.com/djsoundtop.com (2023)/ ». Seule une adresse web est visée (http://, www., ou un
+ * nom de domaine collé « nom.com ») : un nom d'artiste avec un point et une espace (« Dr. Dre ») n'en est pas une.
+ */
+const DOMAIN = '(?:[a-z0-9][a-z0-9-]{0,62}\\.)+(?:com|net|org|info|biz|ru|su|ua|top|xyz|io|me|fm|to|cc|club|pro|online|site|store|eu|fr|de|uk|co|us|tv|pl|cz|nl|in|ws|mobi|link|live|music|audio|vip|one)';
+const URLISH = new RegExp(`(?:https?:\\/\\/\\S+|www\\.\\S+|\\b${DOMAIN}\\b(?:\\/\\S*)?)`, 'i');
+/** Valeur d'un tag sans le filigrane : « » si le tag n'était que l'adresse d'un site ; inchangée s'il n'y en a pas. */
+function withoutWatermark(value) {
+  const v = text(value);
+  if (!v || !URLISH.test(v)) return v;
+  const urlAll = new RegExp(URLISH.source, 'gi');
+  return v
+    .replace(new RegExp(`\\s*[\\[({][^\\])}]*${URLISH.source}[^\\])}]*[\\])}]`, 'gi'), '') // « [www.site.com] », « (by site.ru) »
+    .replace(urlAll, '')
+    .replace(/^[\s\-–—|:·,_/]+|[\s\-–—|:·,_/]+$/g, '') // séparateurs laissés en bord (« X - »)
+    .trim();
+}
 const year4 = (v) => {
   const m = /^(\d{4})/.exec(String(v || ''));
   return m ? Number(m[1]) : null;
@@ -127,11 +147,27 @@ async function prepareTrackTags(filePath, tracked) {
       album: text(tag.album),
       albumArtist: text((tag.albumArtists || [])[0])
     };
+    const set = (field, apply) => { apply(); changed.push(field); };
+
+    // 0. Filigranes de site (adresse web à la place ou en plus du vrai tag) : retirés, puis complétés comme un tag vide
+    const cleaned = [];
+    const clean = (field, label, write) => {
+      const v = withoutWatermark(cur[field]);
+      if (v === cur[field]) return;
+      cleaned.push(`${label} « ${cur[field]} »`);
+      cur[field] = v;
+      set(label, () => write(v));
+    };
+    clean('title', 'titre', (v) => { tag.title = v || undefined; });
+    clean('artist', 'artiste', (v) => { tag.performers = v ? [v, ...(tag.performers || []).slice(1).map(withoutWatermark).filter(Boolean)] : []; });
+    clean('album', 'album', (v) => { tag.album = v || undefined; });
+    clean('albumArtist', 'artiste de l\'album', (v) => { tag.albumArtists = v ? [v] : []; });
+    if (cleaned.length) log(`🧽 Filigrane de site retiré des tags de « ${name} » : ${cleaned.join(', ')}.`);
     untagged = !cur.title && !cur.artist;
 
-    const set = (field, apply) => { apply(); changed.push(field); };
     // 1. Tags vides : complétés avec la demande (les deux modes)
     if (!cur.title && info.title) set('titre', () => { tag.title = info.title; });
+    // (les étapes suivantes lisent cur : un tag nettoyé y est vide ou raccourci)
     if (!cur.artist && info.artist) set('artiste', () => { tag.performers = [info.artist]; });
 
     if (m === 'request' && info.album) {
@@ -148,6 +184,14 @@ async function prepareTrackTags(filePath, tracked) {
       const aa = info.albumArtist || (info.album ? info.artist : '');
       if (!cur.albumArtist && (cur.album || info.album) && aa) set('artiste de l\'album', () => { tag.albumArtists = [aa]; });
       if (!tag.year && info.year) set('année', () => { tag.year = info.year; });
+    }
+
+    // Album qui n'était que le filigrane, sans album dans la demande : le morceau est rangé comme un single (album = son titre),
+    // plutôt que dans un dossier d'album vide
+    if (cleaned.some((c) => c.startsWith('album ')) && !text(tag.album) && text(tag.title)) {
+      set('album', () => { tag.album = text(tag.title); });
+      const performer = text((tag.performers || [])[0]);
+      if (!text((tag.albumArtists || [])[0]) && performer) set('artiste de l\'album', () => { tag.albumArtists = [performer]; });
     }
 
     if (changed.length) file.save();
@@ -168,8 +212,9 @@ async function prepareTrackTags(filePath, tracked) {
     }
   }
 
-  if (changed.length) log(`🏷️ Tags ${m === 'request' ? 'alignés sur la demande' : 'complétés'} pour « ${name} » : ${changed.join(', ')}.`);
-  return { changed };
+  const fields = [...new Set(changed)];
+  if (fields.length) log(`🏷️ Tags ${m === 'request' ? 'alignés sur la demande' : 'complétés'} pour « ${name} » : ${fields.join(', ')}.`);
+  return { changed: fields };
 }
 
 /**
@@ -204,4 +249,4 @@ function applyAlbumTags(filePath, { album, albumArtist, year, track, trackCount,
   }
 }
 
-module.exports = { prepareTrackTags, applyAlbumTags, _internals: { requestInfo, deezerDetails, FAKE_ALBUM } };
+module.exports = { prepareTrackTags, applyAlbumTags, _internals: { requestInfo, deezerDetails, FAKE_ALBUM, withoutWatermark } };

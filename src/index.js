@@ -18,7 +18,14 @@
  *   extApi.js        API externe protégée par clé (/api/ext/v1) : recherche et téléchargement depuis une autre application (ex. fadarr)
  *   routes.js        routes HTTP /api/...
  */
+// Résolutions DNS et accès aux fichiers partagent un petit groupe de « travailleurs » de Node.js (4 par défaut) : une
+// résolution DNS lente (4 s mesurées avec un DNS local qui perd des requêtes) en bloquait un, et tout le reste attendait.
+// 16 : réglé avant toute résolution ou lecture de fichier (la valeur n'est lue qu'au premier usage). UV_THREADPOOL_SIZE
+// fixé dans l'environnement du conteneur reste prioritaire.
+if (!process.env.UV_THREADPOOL_SIZE) process.env.UV_THREADPOOL_SIZE = '16';
 const logger = require('./logger'); // doit rester le premier require (voir logger.js)
+require('./perfLog').installDnsTiming(); // diagnostic des lenteurs : durée des résolutions DNS (voir perfLog.js)
+require('./dnsCache').install(); // cache DNS : une résolution par site et par 5 min au lieu de dizaines par recherche (voir dnsCache.js)
 const express = require('express');
 const http = require('http');
 const path = require('path');

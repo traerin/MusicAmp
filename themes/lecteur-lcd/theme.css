@@ -1,0 +1,184 @@
+/*
+ * @name        Lecteur LCD
+ * @author      Music App
+ * @description Lecteur audio des années 2000 : panneaux en relief, écran LCD vert, police pixel (VT323)
+ * @base        classic
+ */
+
+/* Police VT323 (fichiers dans fonts/, licence SIL Open Font License : fonts/LICENCE-VT323.txt) */
+@font-face {
+  font-family: 'VT323';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/vt323-latin-ext-400-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'VT323';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/vt323-latin-400-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * COMMUN : texte courant lisible (police de l'appareil), police pixel réservée aux titres et aux zones « écran »
+ * ------------------------------------------------------------------------------------------------------------------ */
+html:root[data-ui-theme] {
+  --font-sans: Tahoma, Verdana, 'Segoe UI', 'Inter', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-pixel: 'VT323', 'IBM Plex Mono', monospace;
+  --r-md: 2px;
+  --r-lg: 3px;
+  --r-xl: 3px;
+  --r-2xl: 4px;
+  --r-3xl: 4px;
+}
+
+/* Thème sombre (d'origine) : boîtier anthracite, écran noir à caractères verts */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --n-50: 245 246 250;
+  --n-100: 228 230 236;
+  --n-200: 206 208 216;
+  --n-300: 184 187 197;
+  --n-400: 150 153 166;
+  --n-500: 114 117 130;
+  --n-600: 88 90 104;
+  --n-700: 70 72 86;
+  --n-800: 58 58 72;
+  --n-900: 44 44 56;
+  --n-950: 26 26 34;
+  --fg: 236 238 244;
+  --sep: 70 72 86;
+  --shadow: 4px 4px 0 rgb(0 0 0 / 0.45);
+  --bevel-hi: 112 112 132;     /* arête éclairée (haut, gauche) */
+  --bevel-lo: 10 10 14;        /* arête dans l'ombre (bas, droite) */
+  --lcd-bg: 3 8 4;             /* écran */
+  --lcd-fg: 40 255 90;         /* caractères allumés */
+  --lcd-dim: 22 150 56;        /* caractères éteints, texte secondaire de l'écran */
+  --bar-1: 34 34 44;           /* rainures de la barre de titre */
+  --bar-2: 52 52 66;
+}
+
+/* Thème clair : boîtier gris clair, écran LCD vert pâle à caractères foncés (calculatrice, console de poche) */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 10 10 12;
+  --n-100: 26 26 30;
+  --n-200: 44 44 50;
+  --n-300: 60 60 66;
+  --n-400: 82 82 90;
+  --n-500: 118 118 124;
+  --n-600: 160 158 152;
+  --n-700: 176 173 166;
+  --n-800: 228 225 218;
+  --n-900: 214 211 203;
+  --n-950: 196 193 184;
+  --fg: 16 16 20;
+  --sep: 150 148 140;
+  --shadow: 4px 4px 0 rgb(0 0 0 / 0.18);
+  --bevel-hi: 252 251 247;
+  --bevel-lo: 112 110 104;
+  --lcd-bg: 186 200 150;
+  --lcd-fg: 22 40 14;
+  --lcd-dim: 74 96 52;
+  --bar-1: 200 197 188;
+  --bar-2: 220 217 209;
+}
+
+/* --- Relief : panneaux, cartes et boutons « sortent » du boîtier, les champs y sont « creusés » ------------------- */
+html[data-ui-theme] .glass,
+html[data-ui-theme] .album-accordion,
+html[data-ui-theme] .empty-state,
+html[data-ui-theme] #failures-list > div,
+html[data-ui-theme] .download-toast,
+html[data-ui-theme] .rounded-3xl.border,
+html[data-ui-theme] .dl-tabs {
+  background-color: rgb(var(--n-900)) !important;
+  border: 1px solid rgb(var(--bevel-lo)) !important;
+  box-shadow: inset 2px 2px 0 rgb(var(--bevel-hi)), inset -2px -2px 0 rgb(var(--n-950) / 0.9) !important;
+}
+html[data-ui-theme] .glass-hover:hover { background-color: rgb(var(--n-800)) !important; }
+
+html[data-ui-theme] .filter-btn,
+html[data-ui-theme] .raw-mode-btn,
+html[data-ui-theme] button[class*="bg-slate-8"],
+html[data-ui-theme] button[class*="bg-zinc-8"],
+html[data-ui-theme] button[class*="bg-slate-7"],
+html[data-ui-theme] :is(button, a, label)[class*="border-slate-6"],
+html[data-ui-theme] :is(button, a, label)[class*="border-slate-7"] {
+  border-radius: 2px !important;
+  box-shadow: inset 1px 1px 0 rgb(var(--bevel-hi)), inset -1px -1px 0 rgb(var(--bevel-lo)) !important;
+}
+html[data-ui-theme] .filter-btn:active,
+html[data-ui-theme] button[class*="bg-slate-8"]:active {
+  box-shadow: inset 1px 1px 0 rgb(var(--bevel-lo)), inset -1px -1px 0 rgb(var(--bevel-hi)) !important;
+}
+
+/* --- Écran LCD : champs de saisie, barre de recherche ------------------------------------------------------------ */
+html[data-ui-theme] input:not([type]),
+html[data-ui-theme] input[type="text"],
+html[data-ui-theme] input[type="search"],
+html[data-ui-theme] input[type="email"],
+html[data-ui-theme] input[type="password"],
+html[data-ui-theme] input[type="number"],
+html[data-ui-theme] input[type="url"],
+html[data-ui-theme] select,
+html[data-ui-theme] textarea {
+  background-color: rgb(var(--lcd-bg)) !important;
+  color: rgb(var(--lcd-fg)) !important;
+  caret-color: rgb(var(--lcd-fg));
+  border: 1px solid rgb(var(--bevel-hi)) !important;
+  border-radius: 2px !important;
+  box-shadow: inset 2px 2px 0 rgb(var(--bevel-lo)) !important;
+}
+html[data-ui-theme] :is(input, textarea)::placeholder { color: rgb(var(--lcd-dim)) !important; opacity: 1; }
+html[data-ui-theme] #search-input {
+  font-family: var(--font-pixel) !important;
+  font-size: 1.6rem !important;
+  letter-spacing: 0.04em;
+}
+html[data-ui-theme] #search-input::placeholder { font-size: 1.25rem; }
+html[data-ui-theme] #search-input ~ .clear-icon,
+html[data-ui-theme] #search-input ~ i,
+html[data-ui-theme] .fa-magnifying-glass.absolute { color: rgb(var(--lcd-dim)) !important; }
+
+/* --- Titres en police pixel, couleur de l'écran ------------------------------------------------------------------ */
+html[data-ui-theme] h1,
+html[data-ui-theme] .section-title,
+html[data-ui-theme] .album-title,
+html[data-ui-theme] #app-header a[href="/"] {
+  font-family: var(--font-pixel) !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.03em;
+}
+html[data-ui-theme] h1 { font-size: 2.1rem !important; line-height: 1 !important; }
+html[data-ui-theme] .section-title { font-size: 1.45rem !important; text-transform: uppercase; color: rgb(var(--lcd-fg)); }
+html:root[data-ui-theme][data-theme="light"] .section-title { color: rgb(var(--fg)); }
+html[data-ui-theme] .album-title { font-size: 1.35rem !important; }
+html[data-ui-theme] .status-badge { font-family: var(--font-pixel) !important; font-size: 1rem !important; letter-spacing: 0.04em; border-radius: 2px !important; }
+
+/* --- Barre de titre (en-tête) : rainures, nom de l'application affiché sur un petit écran ------------------------ */
+html[data-ui-theme] #app-header {
+  background: repeating-linear-gradient(0deg, rgb(var(--bar-1)) 0 2px, rgb(var(--bar-2)) 2px 4px) !important;
+  border-bottom: 2px solid rgb(var(--bevel-lo)) !important;
+  box-shadow: inset 0 -1px 0 rgb(var(--bevel-hi) / 0.4);
+  backdrop-filter: none !important;
+}
+html[data-ui-theme] #app-header a[href="/"] {
+  background: rgb(var(--lcd-bg));
+  color: rgb(var(--lcd-fg)) !important;
+  padding: 0 0.6rem;
+  border: 1px solid rgb(var(--bevel-hi));
+  box-shadow: inset 2px 2px 0 rgb(var(--bevel-lo));
+  font-size: 1.9rem !important;
+}
+html[data-ui-theme] #app-header a[href="/"] svg { height: 1.6rem; width: auto; }
+@media (max-width: 639px) {
+  html[data-ui-theme] #app-header a[href="/"] { font-size: 1.5rem !important; }
+}
+
+/* --- Divers ------------------------------------------------------------------------------------------------------ */
+html[data-ui-theme] * { scrollbar-color: rgb(var(--n-600)) rgb(var(--n-950)); }
+html[data-ui-theme] ::selection { background: rgb(var(--lcd-fg)); color: rgb(var(--lcd-bg)); }

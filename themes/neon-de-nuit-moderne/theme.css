@@ -1,0 +1,196 @@
+/*
+ * @name        Néon de nuit moderne
+ * @author      Music App
+ * @description Le néon revisité : grille, contours en dégradé cyan, violet et rose qui brillent, titres en Unbounded
+ * @base        apple
+ */
+
+/* Police Unbounded (fichiers dans fonts/, licence SIL Open Font License : fonts/LICENCE-Unbounded.txt) */
+@font-face {
+  font-family: 'Unbounded Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url(fonts/unbounded-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Unbounded Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url(fonts/unbounded-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+html:root[data-ui-theme] {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Unbounded Variable', 'Inter', sans-serif;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 14px;
+  --r-2xl: 18px;
+  --r-3xl: 22px;
+}
+
+/* Thème sombre (d'origine) : nuit violette profonde */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --n-50: 252 250 255;
+  --n-100: 238 234 255;
+  --n-200: 218 212 245;
+  --n-300: 192 184 232;
+  --n-400: 150 142 196;
+  --n-500: 112 104 158;
+  --n-600: 76 68 120;
+  --n-700: 50 44 86;
+  --n-800: 36 31 64;
+  --n-900: 22 19 42;
+  --n-950: 12 10 24;
+  --fg: 240 236 255;
+  --sep: 50 44 86;
+  --edge-a: 34 211 238;        /* dégradé des contours : cyan, violet, rose */
+  --edge-b: 168 85 247;
+  --edge-c: 236 72 153;
+  --panel: 18 15 34;
+  --glow: 1;                   /* lueurs : 1 = allumées, 0 = éteintes */
+  --grid: 168 85 247;
+  --grid-alpha: 0.10;
+  --shadow: 0 12px 32px rgb(0 0 0 / 0.55);
+  --material: rgb(14 12 28 / 0.75);
+  --glass-edge: inset 0 0 0 1px rgb(168 85 247 / 0.18);
+  --glass-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+  --card: rgb(18 15 34 / 0.94);
+  --card-hover: rgb(26 22 48 / 0.96);
+  --card-shadow: 0 10px 30px rgb(0 0 0 / 0.4), 0 0 24px rgb(168 85 247 / 0.10);
+  --seg-glass: rgb(168 85 247 / 0.18);
+  --seg-glass-edge: inset 0 0 0 1px rgb(236 72 153 / 0.35), 0 0 14px rgb(236 72 153 / 0.25);
+  --seg-thumb: 50 44 86;
+  --ambient-1: rgb(34 211 238 / 0.14);
+  --ambient-2: rgb(236 72 153 / 0.16);
+  --ambient-3: rgb(168 85 247 / 0.16);
+}
+
+/* Thème clair : lilas très pâle, contours en dégradé, sans lueur */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 8 4 24;
+  --n-100: 24 16 50;
+  --n-200: 42 32 78;
+  --n-300: 64 52 106;
+  --n-400: 96 84 140;
+  --n-500: 132 120 172;
+  --n-600: 190 180 222;
+  --n-700: 218 210 240;
+  --n-800: 234 228 250;
+  --n-900: 255 255 255;
+  --n-950: 246 242 255;
+  --fg: 20 12 44;
+  --sep: 190 180 222;
+  --edge-a: 6 182 212;
+  --edge-b: 147 51 234;
+  --edge-c: 219 39 119;
+  --panel: 255 255 255;
+  --glow: 0;
+  --grid: 147 51 234;
+  --grid-alpha: 0.07;
+  --shadow: 0 10px 28px rgb(90 40 160 / 0.12);
+  --material: rgb(250 248 255 / 0.8);
+  --glass-edge: inset 0 0 0 1px rgb(147 51 234 / 0.15);
+  --glass-shadow: 0 10px 28px rgb(90 40 160 / 0.10);
+  --card: rgb(255 255 255 / 0.95);
+  --card-hover: rgb(255 255 255);
+  --card-shadow: 0 8px 24px rgb(90 40 160 / 0.08);
+  --seg-glass: rgb(255 255 255);
+  --seg-glass-edge: inset 0 0 0 1px rgb(219 39 119 / 0.3), 0 3px 10px rgb(147 51 234 / 0.15);
+  --seg-thumb: 255 255 255;
+  --ambient-1: rgb(6 182 212 / 0.10);
+  --ambient-2: rgb(219 39 119 / 0.10);
+  --ambient-3: rgb(147 51 234 / 0.10);
+}
+
+/* --- Fond : la grille de l'original, qui s'efface vers le haut ------------------------------------------------------ */
+html[data-ui-theme] body {
+  background-image:
+    linear-gradient(rgb(var(--grid) / var(--grid-alpha)) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--grid) / var(--grid-alpha)) 1px, transparent 1px) !important;
+  background-size: 40px 40px;
+  background-attachment: fixed;
+}
+
+/* --- Cartes : contour en dégradé, néon allumé (halo cyan et rose, discret) ------------------------------------------ */
+html[data-ui-theme] .glass,
+html[data-ui-theme] .album-accordion,
+html[data-ui-theme] .empty-state,
+html[data-ui-theme] #failures-list > div {
+  border: 1px solid transparent !important;
+  background:
+    linear-gradient(rgb(var(--panel) / 0.94), rgb(var(--panel) / 0.94)) padding-box,
+    linear-gradient(120deg, rgb(var(--edge-a)), rgb(var(--edge-b)) 55%, rgb(var(--edge-c))) border-box !important;
+  box-shadow: calc(var(--glow) * -6px) 0 calc(var(--glow) * 18px) calc(var(--glow) * -6px) rgb(var(--edge-a) / 0.55),
+              calc(var(--glow) * 6px) 0 calc(var(--glow) * 18px) calc(var(--glow) * -6px) rgb(var(--edge-c) / 0.55),
+              0 8px 24px rgb(0 0 0 / calc(var(--glow) * 0.35)) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html:root[data-ui-theme][data-theme="light"] :is(.glass, .album-accordion, .empty-state, #failures-list > div) {
+  box-shadow: 4px 4px 0 rgb(var(--edge-c) / 0.22), -1px -1px 0 rgb(var(--edge-a) / 0.15) !important;
+}
+html[data-ui-theme] .glass-hover:hover {
+  background:
+    linear-gradient(rgb(var(--n-800) / 0.96), rgb(var(--n-800) / 0.96)) padding-box,
+    linear-gradient(120deg, rgb(var(--edge-a)), rgb(var(--edge-b)) 55%, rgb(var(--edge-c))) border-box !important;
+}
+
+/* --- Titres : Unbounded, nom de l'application et titres de page allumés -------------------------------------------- */
+html[data-ui-theme] h1,
+html[data-ui-theme] .section-title,
+html[data-ui-theme] #app-name {
+  font-family: var(--font-display) !important;
+  letter-spacing: -0.01em;
+}
+html[data-ui-theme] h1,
+html[data-ui-theme] #app-name {
+  font-weight: 700 !important;
+  background: linear-gradient(90deg, rgb(var(--edge-a)), rgb(var(--edge-b)) 50%, rgb(var(--edge-c)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  filter: drop-shadow(0 0 calc(var(--glow) * 10px) rgb(var(--edge-c) / 0.55));
+}
+html[data-ui-theme] .section-title {
+  font-weight: 600 !important;
+  font-size: 0.95rem !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.08em !important;
+  color: rgb(var(--edge-a)) !important;
+  text-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--edge-a) / 0.7);
+}
+
+/* --- Champs : tube néon rose ------------------------------------------------------------------------------------- */
+html[data-ui-theme] input:not([type]),
+html[data-ui-theme] input[type="text"],
+html[data-ui-theme] input[type="search"],
+html[data-ui-theme] input[type="email"],
+html[data-ui-theme] input[type="password"],
+html[data-ui-theme] input[type="number"],
+html[data-ui-theme] input[type="url"],
+html[data-ui-theme] select,
+html[data-ui-theme] textarea {
+  background-color: rgb(var(--n-950) / 0.9) !important;
+  border: 1px solid rgb(var(--edge-c) / 0.85) !important;
+  box-shadow: 0 0 calc(var(--glow) * 12px) rgb(var(--edge-c) / 0.40), inset 0 0 calc(var(--glow) * 10px) rgb(var(--edge-c) / 0.12) !important;
+  caret-color: rgb(var(--edge-c));
+}
+html:root[data-ui-theme][data-theme="light"] :is(input:not([type]), input[type="text"], input[type="search"], select, textarea) {
+  background-color: rgb(255 255 255) !important;
+  border-width: 1.5px !important;
+  box-shadow: 3px 3px 0 rgb(var(--edge-c) / 0.18) !important;
+}
+html[data-ui-theme] #search-input ~ i,
+html[data-ui-theme] .fa-magnifying-glass.absolute { color: rgb(var(--edge-c)) !important; }
+
+/* --- En-tête : trait néon rose ----------------------------------------------------------------------------------- */
+html[data-ui-theme] #app-header {
+  border-bottom: 1px solid rgb(var(--edge-c) / 0.7) !important;
+  box-shadow: 0 0 calc(var(--glow) * 14px) rgb(var(--edge-c) / 0.45);
+}
+html[data-ui-theme] ::selection { background: rgb(var(--edge-c)); color: rgb(255 255 255); }

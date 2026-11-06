@@ -49,10 +49,10 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-lock text-emerald-400 text-sm"></i>Connexion</h2>
         <span id="auth-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Identifiant et mot de passe demandés pour accéder à tout le site (pages, API, logs).</p>
+      <p class="text-sm text-slate-400 mb-4">Protège l'accès au site par un identifiant et un mot de passe.</p>
 
       <div id="auth-open-warning" class="hidden mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 text-sm px-4 py-3">
-        <i class="fa-solid fa-triangle-exclamation mr-1"></i>Aucune connexion n'est demandée : toute personne qui peut joindre ce site peut le contrôler, et modifier ces réglages. Ne l'expose pas sur Internet tel quel.
+        <i class="fa-solid fa-triangle-exclamation mr-1"></i>Le site est ouvert : n'importe qui sur ton réseau peut l'utiliser et modifier ces réglages. Ne le rends pas accessible depuis Internet dans cet état.
       </div>
 
       <label class="flex items-center gap-3 mb-4 cursor-pointer select-none">
@@ -73,7 +73,7 @@
           <label for="s-auth-password2" class="block text-xs font-semibold text-slate-400 mb-1">Confirmer le mot de passe</label>
           <input type="password" id="s-auth-password2" autocomplete="new-password" maxlength="200" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
         </div>
-        <p class="sm:col-span-2 text-xs text-slate-500 -mt-1">8 caractères minimum, 16 ou plus recommandé. Le mot de passe est enregistré sous forme d'empreinte, jamais en clair.</p>
+        <p class="sm:col-span-2 text-xs text-slate-500 -mt-1">8 caractères minimum, 16 conseillés. Le mot de passe n'est jamais enregistré en clair.</p>
       </div>
 
       <div id="auth-current-wrap" class="mt-3" style="display:none">
@@ -96,7 +96,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-brands fa-telegram text-emerald-400 text-sm"></i>Telegram</h2>
         <span id="tg-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Identifiants des discussions autorisées à utiliser le bot. Le changement s'applique immédiatement.</p>
+      <p class="text-sm text-slate-400 mb-4">Seuls les comptes Telegram de cette liste peuvent utiliser le bot.</p>
 
       <div id="tg-open-warning" class="hidden mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 text-sm px-4 py-3">
         <i class="fa-solid fa-triangle-exclamation mr-1"></i>La liste est vide : n'importe qui trouvant le bot peut lui demander des téléchargements.
@@ -116,7 +116,7 @@
         <p class="text-xs font-semibold text-slate-400 mb-2">Discussions récentes avec le bot <span class="font-normal">(écris-lui un message pour qu'elle apparaisse ici)</span></p>
         <ul id="tg-recent" class="flex flex-col gap-2"></ul>
       </div>
-      <p id="tg-recent-empty" class="text-xs text-slate-500 mt-3" style="display:none">Aucune discussion vue depuis le dernier démarrage. Écris un message à ton bot, puis recharge cette page : ton identifiant s'affichera ici, prêt à être ajouté.</p>
+      <p id="tg-recent-empty" class="text-xs text-slate-500 mt-3" style="display:none">Pour trouver ton identifiant : écris un message à ton bot, puis recharge cette page. Il apparaîtra ici, prêt à être ajouté.</p>
 
       <div class="flex flex-wrap items-center gap-2 mt-4">
         <button type="button" id="tg-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
@@ -128,18 +128,18 @@
     <!-- Avancé -->
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-sliders text-emerald-400 text-sm"></i>Protections du navigateur et sites autorisés</h2>
-      <p class="text-sm text-slate-400 mb-4">Réglages avancés, à ne changer que si tu sais pourquoi.</p>
+      <p class="text-sm text-slate-400 mb-4">Réglages avancés : à ne modifier qu'en connaissance de cause.</p>
 
       <label class="flex items-start gap-3 mb-1 cursor-pointer select-none">
         <input type="checkbox" id="s-csp" class="w-4 h-4 mt-0.5 accent-teal-500">
         <span class="text-sm text-white font-medium">Politique de sécurité de contenu (CSP) bloquante</span>
       </label>
-      <p class="text-xs text-slate-500 ml-7 mb-4">Désactivée : le navigateur signale seulement les violations dans sa console. Activée : il les bloque. À activer après quelques jours sans message « Content Security Policy » dans la console ; si une page se met à mal s'afficher, décoche et enregistre.</p>
+      <p class="text-xs text-slate-500 ml-7 mb-4">Désactivée, le navigateur se contente de signaler dans sa console ce qu'il bloquerait. Active-la si aucun message « Content Security Policy » n'y apparaît depuis quelques jours. Si une page s'affiche mal ensuite, désactive-la.</p>
 
-      <label for="s-hosts" class="block text-xs font-semibold text-slate-400 mb-1">Sites supplémentaires que le serveur peut contacter <span class="font-normal">(pochettes, extraits, liens collés ; un par ligne ou séparés par des virgules)</span></label>
+      <label for="s-hosts" class="block text-xs font-semibold text-slate-400 mb-1">Sites supplémentaires que le serveur peut contacter <span class="font-normal">(pour les pochettes, extraits et liens ; un par ligne ou séparés par des virgules)</span></label>
       <textarea id="s-hosts" rows="3" autocomplete="off" placeholder="exemple.com" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono"></textarea>
       <details class="mt-2">
-        <summary class="text-xs text-slate-400 cursor-pointer select-none">Sites déjà autorisés d'office</summary>
+        <summary class="text-xs text-slate-400 cursor-pointer select-none">Sites déjà autorisés</summary>
         <p id="hosts-builtin" class="text-xs text-slate-500 mt-2 font-mono break-words"></p>
       </details>
 
@@ -156,7 +156,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-plug text-violet-400 text-sm"></i>Accès pour d'autres applications</h2>
         <span id="apikeys-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Une clé permet à une autre application (par exemple <strong class="text-slate-200">fadarr</strong>) de chercher des morceaux et de les faire télécharger ici, sans ouvrir ce site. Elle ne donne accès à rien d'autre : ni aux réglages, ni à la suppression, ni à l'historique. Les morceaux sont rangés dans le profil de bibliothèque choisi pour la clé.</p>
+      <p class="text-sm text-slate-400 mb-4">Une clé permet à une autre application (<strong class="text-slate-200">fadarr</strong> par exemple) de lancer des recherches et des téléchargements ici. Elle ne donne accès à rien d'autre : ni aux réglages, ni à l'historique, ni à la suppression. Les morceaux sont rangés dans le profil choisi pour la clé.</p>
 
       <div id="apikeys-list" class="flex flex-col gap-2 mb-4"></div>
 
@@ -180,7 +180,7 @@
         </div>
         <button type="button" id="apikeys-create" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Créer la clé</button>
       </div>
-      <p class="text-xs text-slate-500 mt-2">Pour fadarr : son dossier musique doit être celui du profil choisi (même dossier du NAS), pour qu'il voie les morceaux arriver.</p>
+      <p class="text-xs text-slate-500 mt-2">Pour fadarr : son dossier de musique doit être celui du profil choisi, pour qu'il voie arriver les morceaux.</p>
       <span id="apikeys-msg" class="text-sm block mt-3"></span>
     </section>
 
@@ -192,7 +192,7 @@
         <li><span class="font-mono text-slate-300">AUTH_SECRET</span> : <span id="ro-secret"></span></li>
         <li><span class="font-mono text-slate-300">TELEGRAM_TOKEN</span> : <span id="ro-token"></span></li>
       </ul>
-      <p class="text-xs text-slate-500 mt-3">Les réglages faits ici sont enregistrés dans <span class="font-mono">data/settings.json</span> et l'emportent sur le docker-compose. En cas de blocage (mot de passe oublié) : supprime ce fichier et redémarre le conteneur.</p>
+      <p class="text-xs text-slate-500 mt-3">Les réglages de cette page l'emportent sur le docker-compose. Mot de passe oublié ? Supprime le fichier <span class="font-mono">data/settings.json</span> et redémarre le conteneur : tous les réglages de cette page reviennent alors à ceux du docker-compose.</p>
     </section>
   </div>
 
@@ -203,7 +203,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-image text-emerald-400 text-sm"></i>Pochettes</h2>
         <span id="cache-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Les pochettes déjà affichées sont gardées sur le serveur pour s'afficher plus vite. Celles qui ne servent plus sont supprimées automatiquement ; une pochette supprimée est simplement retéléchargée quand on en a de nouveau besoin.</p>
+      <p class="text-sm text-slate-400 mb-4">Les pochettes sont gardées sur le serveur pour s'afficher plus vite. Celles qui ne servent plus sont supprimées automatiquement, et retéléchargées si on en a de nouveau besoin.</p>
 
       <div id="cache-stats" class="grid grid-cols-3 gap-3 mb-5 text-center">
         <div class="rounded-xl bg-slate-800/60 border border-slate-700/60 py-3"><div class="text-lg font-bold text-white" id="stat-covers">–</div><div class="text-[11px] text-slate-400">pochettes</div></div>
@@ -233,7 +233,7 @@
         <button type="button" id="cache-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir au docker-compose</button>
         <span id="cache-msg" class="text-sm"></span>
       </div>
-      <p class="text-xs text-slate-500 mt-3">« Supprimer les pochettes périmées » applique tout de suite la règle ci-dessus, avec la durée <span class="font-semibold">enregistrée</span> (<span id="clean-rule">–</span>) : seules les pochettes non affichées depuis plus longtemps sont supprimées. Cela ne vide pas tout le cache : pour tout supprimer, quelle que soit l'ancienneté, utilise « Tout supprimer » (un second clic de confirmation est demandé). Pense à « Enregistrer » avant si tu viens de changer la durée.</p>
+      <p class="text-xs text-slate-500 mt-3">« Supprimer les pochettes périmées » applique tout de suite la règle <span class="font-semibold">enregistrée</span> (<span id="clean-rule">–</span>). « Tout supprimer » vide tout le cache, après confirmation. Enregistre d'abord si tu viens de changer la durée.</p>
     </section>
   </div>
 
@@ -241,31 +241,31 @@
   <div id="tab-peers" style="display:none" class="flex-col gap-5">
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-ranking-star text-emerald-400 text-sm"></i>Choix du peer Soulseek</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-ranking-star text-emerald-400 text-sm"></i>Choix de la source Soulseek</h2>
         <span id="peers-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Chaque source reçoit une note, la meilleure est téléchargée. Un peer avec une file d'attente fait patienter : ces réglages disent à quel point on l'évite, même s'il est rapide. S'applique au prochain téléchargement.</p>
+      <p class="text-sm text-slate-400 mb-4">Chaque source reçoit une note et la meilleure est choisie. Ces réglages décident à quel point une source qui a une file d'attente est pénalisée, même si elle est rapide.</p>
 
       <div class="grid gap-3 sm:grid-cols-3">
         <div>
-          <label for="s-peer-base" class="block text-xs font-semibold text-slate-400 mb-1">Pénalité dès qu'il y a une file (points)</label>
+          <label for="s-peer-base" class="block text-xs font-semibold text-slate-400 mb-1">Pénalité si la source a une file d'attente (points)</label>
           <input type="number" id="s-peer-base" min="0" max="100000" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
           <p class="text-xs text-slate-500 mt-1">Par défaut : 15000.</p>
         </div>
         <div>
-          <label for="s-peer-place" class="block text-xs font-semibold text-slate-400 mb-1">Pénalité par place dans la file (points)</label>
+          <label for="s-peer-place" class="block text-xs font-semibold text-slate-400 mb-1">Pénalité par fichier en attente (points)</label>
           <input type="number" id="s-peer-place" min="0" max="20000" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
           <p class="text-xs text-slate-500 mt-1">Par défaut : 2000.</p>
         </div>
         <div>
-          <label for="s-peer-speed" class="block text-xs font-semibold text-slate-400 mb-1">Vitesse prise en compte au maximum (Mo/s)</label>
+          <label for="s-peer-speed" class="block text-xs font-semibold text-slate-400 mb-1">Vitesse maximale prise en compte (Mo/s)</label>
           <input type="number" id="s-peer-speed" min="1" max="1000" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
           <p class="text-xs text-slate-500 mt-1">Par défaut : 10. Chaque Mo/s vaut +1000 points.</p>
         </div>
       </div>
 
       <p id="peers-example" class="text-xs text-slate-400 mt-4"></p>
-      <p class="text-xs text-slate-500 mt-1">Repères : un slot libre vaut +20000, un fichier FLAC +5000. Mets les deux pénalités à 0 pour ne plus tenir compte de la file d'attente.</p>
+      <p class="text-xs text-slate-500 mt-1">Pour comparer : une source disponible tout de suite gagne +20 000 points, un fichier FLAC +5 000. Mets les deux pénalités à 0 pour ignorer les files d'attente.</p>
 
       <div class="flex flex-wrap items-center gap-2 mt-4">
         <button type="button" id="peers-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
@@ -279,8 +279,8 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-hourglass-half text-emerald-400 text-sm"></i>File d'attente des sources</h2>
         <span id="queue-limit-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Chez une source qui a une file d'attente, le téléchargement ne démarre qu'après les fichiers des autres : parfois des heures plus tard. Dans tous les cas, les sources les moins chargées restent préférées ; ce réglage dit jusqu'où on accepte d'attendre quand il n'y a rien de mieux. S'applique au prochain téléchargement.</p>
-      <p class="text-xs font-semibold text-slate-400 mb-2">Deux réglages, choisis celui à modifier :</p>
+      <p class="text-sm text-slate-400 mb-4">Chez une source qui a une file d'attente, le téléchargement ne démarre qu'après les autres demandes, parfois des heures plus tard. Les sources les moins chargées sont toujours préférées : ce réglage fixe jusqu'où accepter d'attendre quand il n'y a pas mieux.</p>
+      <p class="text-xs font-semibold text-slate-400 mb-2">Deux réglages séparés :</p>
       <div class="flex flex-wrap gap-2 mb-2" role="tablist" aria-label="Réglage de file d'attente">
         <button type="button" role="tab" data-queue-kind="direct" class="flex-1 sm:flex-none px-3 py-2 rounded-lg text-xs font-semibold border transition">Recherche (premier essai)</button>
         <button type="button" role="tab" data-queue-kind="retry" class="flex-1 sm:flex-none px-3 py-2 rounded-lg text-xs font-semibold border transition">Relances et import par lot</button>
@@ -289,21 +289,21 @@
       <div class="grid grid-cols-1 gap-3">
         <label class="flex items-start gap-3 cursor-pointer select-none">
           <input type="radio" name="s-queue-mode" value="auto" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-          <span class="text-sm text-slate-200">Automatique (par défaut)<span class="block text-xs text-slate-500 mt-0.5">Les sources avec plus de 50 fichiers en attente sont évitées, mais acceptées jusqu'à 500 si personne d'autre n'a le morceau.</span></span>
+          <span class="text-sm text-slate-200">Automatique (par défaut)<span class="block text-xs text-slate-500 mt-0.5">Évite les sources avec plus de 50 fichiers en attente, mais les accepte jusqu'à 500 si personne d'autre n'a le morceau.</span></span>
         </label>
         <label class="flex items-start gap-3 cursor-pointer select-none">
           <input type="radio" name="s-queue-mode" value="all" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-          <span class="text-sm text-slate-200">Accepter toutes les sources<span class="block text-xs text-slate-500 mt-0.5">Comme « Automatique », mais sans plafond : une source avec 5000 fichiers en attente est acceptée si c'est la seule. Le téléchargement peut ne démarrer que des heures ou des jours plus tard.</span></span>
+          <span class="text-sm text-slate-200">Accepter toutes les sources<span class="block text-xs text-slate-500 mt-0.5">Comme « Automatique », sans limite : une source avec 5 000 fichiers en attente est acceptée si c'est la seule. Le téléchargement peut alors démarrer des heures ou des jours plus tard.</span></span>
         </label>
         <label class="flex items-start gap-3 cursor-pointer select-none">
           <input type="radio" name="s-queue-mode" value="limit" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-          <span class="text-sm text-slate-200">Refuser les sources trop chargées<span class="block text-xs text-slate-500 mt-0.5">Une source dont la file dépasse le maximum ci-dessous n'est jamais utilisée. Si personne d'autre n'a le morceau, la demande va dans « Échecs » et sera réessayée plus tard.</span></span>
+          <span class="text-sm text-slate-200">Refuser les sources trop chargées<span class="block text-xs text-slate-500 mt-0.5">Une source au-delà du maximum ci-dessous n'est jamais utilisée. Si personne d'autre n'a le morceau, la demande part dans « Échecs » et sera relancée plus tard.</span></span>
         </label>
       </div>
       <div class="max-w-xs mt-3 ml-7">
         <label for="s-queue-limit-max" class="block text-xs font-semibold text-slate-400 mb-1">Taille maximale de la file (fichiers en attente)</label>
         <input type="number" id="s-queue-limit-max" min="0" max="100000" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition">
-        <p class="text-xs text-slate-500 mt-1">Par défaut : 50. 0 = seulement les sources sans file d'attente (les plus rapides à démarrer, mais moins de choix).</p>
+        <p class="text-xs text-slate-500 mt-1">Par défaut : 50. À 0, seules les sources sans file d'attente sont utilisées : démarrage rapide, mais moins de choix.</p>
       </div>
       <div class="mt-4 pt-4 border-t border-slate-700/60">
         <label for="s-queue-wait" class="block text-xs font-semibold text-slate-400 mb-1">Patience dans la file d'une source</label>
@@ -315,10 +315,10 @@
             <option value="3600">heures</option>
           </select>
         </div>
-        <p class="text-xs text-slate-500 mt-1">Par défaut : 90 secondes. Quand la source met le téléchargement en file d'attente, on patiente jusqu'à ce délai, puis on passe à la source suivante (ou dans « Échecs »). Une fois le téléchargement démarré, il échoue s'il reste 90 secondes sans progresser. De 10 secondes à 30 jours, ou <strong class="text-slate-300">0 = illimitée</strong> : on attend aussi longtemps qu'il faut.</p>
-        <p id="queue-wait-unlimited" class="hidden text-xs text-amber-400 mt-1">Patience illimitée : un téléchargement peut rester des jours en file d'attente (à 0 % dans les toasts et la page Téléchargements). Il n'échoue que si la source refuse le fichier ou si slskd abandonne le transfert (erreur, annulation). Un redémarrage de l'application fait perdre son suivi.</p>
+        <p class="text-xs text-slate-500 mt-1">Par défaut : 90 secondes. Si le téléchargement reste en file d'attente plus longtemps, on passe à la source suivante (ou la demande part dans « Échecs »). Un téléchargement démarré échoue aussi s'il ne progresse plus pendant 90 secondes. De 10 secondes à 30 jours, ou <strong class="text-slate-300">0 pour attendre sans limite</strong>.</p>
+        <p id="queue-wait-unlimited" class="hidden text-xs text-amber-400 mt-1">Sans limite, un téléchargement peut rester des jours en attente, affiché à 0 %. Il n'échoue que si la source refuse le fichier ou si slskd abandonne. Attention : un redémarrage de l'application en perd le suivi.</p>
       </div>
-      <p id="queue-wait-warn" class="hidden text-xs text-amber-400 mt-3">« Accepter toutes les sources » avec une patience de 90 secondes ou moins : une source très chargée sera choisie puis abandonnée presque aussitôt, puisque son téléchargement ne démarrera pas tout de suite. Augmente la patience (par exemple 24 heures) pour lui laisser le temps.</p>
+      <p id="queue-wait-warn" class="hidden text-xs text-amber-400 mt-3">Avec « Accepter toutes les sources », une patience de 90 secondes ou moins ne sert à rien : une source très chargée sera choisie puis aussitôt abandonnée. Mets plutôt 24 heures, par exemple.</p>
 
       <div class="flex flex-wrap items-center gap-2 mt-4">
         <button type="button" id="queue-limit-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
@@ -332,19 +332,19 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-compact-disc text-emerald-400 text-sm"></i>Albums et sources en échec</h2>
         <span id="albums-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Pour un album dont on connaît la liste officielle des pistes : si personne ne l'a en entier, il peut être réuni à partir de plusieurs sources (parmi les 5 meilleures, même qualité, tags d'album alignés sur la liste officielle). Si une piste échoue en cours de route, seule cette piste est retéléchargée ailleurs : d'abord chez une autre des 5 meilleures sources, sinon par une recherche de cette seule piste. S'applique au prochain téléchargement.</p>
+      <p class="text-sm text-slate-400 mb-4">Quand personne n'a un album en entier, il peut être réuni à partir de plusieurs sources (parmi les 5 meilleures, en même qualité), si sa liste officielle de pistes est connue. Si une piste échoue en cours de route, seule cette piste est retéléchargée ailleurs.</p>
 
       <div class="grid grid-cols-1 gap-5">
         <div>
           <label for="s-albums-sources" class="block text-xs font-semibold text-slate-400 mb-1">Nombre maximum de sources par album</label>
           <select id="s-albums-sources" class="w-full max-w-xs bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition">
-            <option value="1">1 (pas d'assemblage, comme avant)</option>
+            <option value="1">1 (une seule source)</option>
             <option value="2">2</option>
             <option value="3">3</option>
             <option value="4">4</option>
             <option value="5">5</option>
           </select>
-          <p class="text-xs text-slate-500 mt-1">Par défaut : 3. Plus il y a de sources, plus le risque de mélanger des éditions différentes (remaster, deluxe) augmente.</p>
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 3. Plus il y a de sources, plus le risque de mélanger des éditions (remaster, deluxe…) augmente.</p>
         </div>
 
         <div>
@@ -352,11 +352,11 @@
           <div class="grid grid-cols-1 gap-3">
           <label class="flex items-start gap-3 cursor-pointer select-none">
             <input type="radio" name="s-albums-incomplete" value="wait" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-            <span class="text-sm text-slate-200">Attendre l'album complet (par défaut)<span class="block text-xs text-slate-500 mt-0.5">L'album va dans « Échecs », avec la ou les pistes manquantes. Les pistes déjà reçues sont gardées : la relance ne cherchera que ce qui manque, et l'album sera rangé en une fois.</span></span>
+            <span class="text-sm text-slate-200">Attendre l'album complet (par défaut)<span class="block text-xs text-slate-500 mt-0.5">L'album part dans « Échecs ». Les pistes reçues sont gardées : la relance ne cherche que celles qui manquent, puis l'album est rangé d'un coup.</span></span>
           </label>
           <label class="flex items-start gap-3 cursor-pointer select-none">
             <input type="radio" name="s-albums-incomplete" value="import" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-            <span class="text-sm text-slate-200">Ranger tout de suite ce qui est arrivé<span class="block text-xs text-slate-500 mt-0.5">L'album est rangé sans la piste manquante ; elle va seule dans « Échecs » et rejoindra le dossier de l'album quand elle sera trouvée.</span></span>
+            <span class="text-sm text-slate-200">Ranger tout de suite ce qui est arrivé<span class="block text-xs text-slate-500 mt-0.5">L'album est rangé sans la piste manquante. Elle part seule dans « Échecs » et rejoindra l'album une fois trouvée.</span></span>
           </label>
           </div>
         </div>
@@ -371,7 +371,7 @@
               <option value="86400">jours</option>
             </select>
           </div>
-          <p class="text-xs text-slate-500 mt-1">Par défaut : 30 minutes. Une source qui fait échouer un téléchargement (refus, coupure, mauvais dossier…) n'est plus utilisée pendant ce temps. 0 = pas de liste noire. Jusqu'à 30 jours.</p>
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 30 minutes. Une source qui fait échouer un téléchargement (refus, coupure, mauvais dossier…) est écartée pendant cette durée. De 0 (jamais écartée) à 30 jours.</p>
         </div>
       </div>
 
@@ -387,11 +387,11 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-moon text-indigo-400 text-sm"></i>Veille automatique de Slskd</h2>
         <span id="soulseek-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Quand plus personne n'est sur le site (toutes les pages fermées depuis 3 minutes), Slskd est déconnecté du réseau Soulseek : il n'upload plus. Dès que tu reviens sur le site, il est reconnecté automatiquement (quelques secondes). Rien n'est coupé tant qu'un téléchargement est en cours, et une recherche ou un téléchargement demandé entre-temps (Telegram par exemple) le réveille aussi. Le bouton « Veille » de l'accueil reste utilisable : une veille posée à la main n'est jamais levée automatiquement.</p>
+      <p class="text-sm text-slate-400 mb-4">Quand aucune page du site n'est ouverte depuis 3 minutes, Slskd se déconnecte de Soulseek et arrête de partager. Il se reconnecte en quelques secondes dès que tu reviens. Rien n'est coupé pendant un téléchargement, et une demande arrivée entre-temps (par Telegram par exemple) le réveille. Une veille lancée avec le bouton « Veille » de l'accueil n'est jamais levée automatiquement.</p>
 
       <label class="flex items-center gap-3 mb-1 cursor-pointer select-none">
         <input type="checkbox" id="s-soulseek-autosleep" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-        <span class="text-sm text-slate-200">Déconnecter Slskd de Soulseek quand je quitte le site, le reconnecter à mon retour</span>
+        <span class="text-sm text-slate-200">Mettre Slskd en veille quand je quitte le site</span>
       </label>
       <p class="text-xs text-slate-500">Par défaut : désactivé.</p>
 
@@ -407,11 +407,11 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-rotate-right text-amber-400 text-sm"></i>Relance des échecs</h2>
         <span id="retry-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Quand aucune source n'est trouvée sur Soulseek (même après les recherches de repli), le morceau ou l'album est gardé dans l'onglet « Échecs » de la page Téléchargements et réessayé plus tard. S'applique tout de suite à toute la liste.</p>
+      <p class="text-sm text-slate-400 mb-4">Quand aucune source n'est trouvée, la demande est gardée dans l'onglet « Échecs » de la page Téléchargements et relancée plus tard.</p>
 
       <label class="flex items-center gap-3 mb-4 cursor-pointer select-none">
         <input type="checkbox" id="s-retry-enabled" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-        <span class="text-sm text-slate-200">Réessayer automatiquement les échecs</span>
+        <span class="text-sm text-slate-200">Relancer automatiquement les échecs</span>
       </label>
 
       <div class="grid gap-3 sm:grid-cols-2">
@@ -423,7 +423,7 @@
         <div>
           <label for="s-retry-max" class="block text-xs font-semibold text-slate-400 mb-1">Nombre d'essais au maximum</label>
           <input type="number" id="s-retry-max" min="1" max="50" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
-          <p class="text-xs text-slate-500 mt-1">Par défaut : 5. Le premier essai (celui qui a échoué) compte. Après le dernier, la demande reste dans la liste, sans nouvel essai automatique.</p>
+          <p class="text-xs text-slate-500 mt-1">Par défaut : 5, premier essai compris. Ensuite, la demande reste dans la liste sans être relancée automatiquement.</p>
         </div>
       </div>
 
@@ -439,7 +439,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-envelope text-sky-400 text-sm"></i>Résumé des échecs</h2>
         <span id="digest-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Reçois par mail et/ou par Telegram, à la fréquence de ton choix, la liste des demandes sans source trouvée : celles qui attendent une relance (avec la date du prochain essai), celles abandonnées après le dernier essai, et les nouvelles depuis le dernier résumé.</p>
+      <p class="text-sm text-slate-400 mb-4">Reçois régulièrement, par mail ou par Telegram, la liste des demandes sans source : les nouvelles, celles qui attendent une relance et celles abandonnées.</p>
 
       <!-- Par mail -->
       <div class="rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 mb-3">
@@ -486,7 +486,7 @@
               <input type="text" id="s-smtp-from" autocomplete="off" placeholder="Music App &lt;toi@gmail.com&gt; (par défaut : l'identifiant)" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
             </div>
           </div>
-          <p class="text-xs text-slate-500 mt-3">Les champs laissés vides reprennent les variables <code>SMTP_*</code> du docker-compose, si elles existent. Le mot de passe est gardé dans <code>data/settings.json</code> (lisible seulement par le serveur) : utilise de préférence un mot de passe d'application.</p>
+          <p class="text-xs text-slate-500 mt-3">Un champ vide reprend la variable <code>SMTP_*</code> du docker-compose, si elle existe. Utilise de préférence un mot de passe d'application.</p>
         </details>
           <div class="grid gap-3 sm:grid-cols-2">
             <div>
@@ -515,7 +515,7 @@
           <div id="digest-tg-warn" style="display:none" class="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"></div>
           <p class="block text-xs font-semibold text-slate-400 mb-2">Destinataires</p>
           <div id="digest-tg-list" class="flex flex-col gap-2"></div>
-          <p class="text-xs text-slate-500 mt-2">Le résumé ne peut partir qu'aux comptes autorisés à utiliser le bot (Réglages › Sécurité › Telegram), et chacun doit avoir écrit au moins une fois au bot : Telegram interdit à un bot d'écrire le premier.</p>
+          <p class="text-xs text-slate-500 mt-2">Seuls les comptes autorisés (Sécurité › Telegram) peuvent recevoir le résumé, et chacun doit avoir déjà écrit au bot : Telegram interdit à un bot d'écrire en premier.</p>
         </div>
       </div>
 
@@ -548,7 +548,7 @@
         <button type="button" id="digest-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Revenir aux valeurs par défaut</button>
         <span id="digest-msg" class="text-sm"></span>
       </div>
-      <p class="text-xs text-slate-500 mt-2">L'essai est envoyé même s'il n'y a aucun échec, par chaque moyen coché, avec les réglages saisis ci-dessus (ils sont enregistrés au passage).</p>
+      <p class="text-xs text-slate-500 mt-2">L'essai part même sans échec, par chaque moyen activé, avec les réglages ci-dessus (qui sont enregistrés au passage).</p>
     </section>
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
@@ -556,7 +556,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-brands fa-youtube text-red-400 text-sm"></i>YouTube Music</h2>
         <span id="youtube-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Par défaut, la recherche YouTube Music ne renvoie que les morceaux du catalogue. En activant les vidéos, les clips, lives, remixes et autres contenus qui n'existent que sous forme de vidéo apparaissent aussi, après les morceaux. Leur titre est nettoyé automatiquement ; le nom de la chaîne est ignoré (artiste inconnu si le titre ne le contient pas). S'applique à la prochaine recherche.</p>
+      <p class="text-sm text-slate-400 mb-4">Par défaut, YouTube Music ne renvoie que des morceaux. Avec les vidéos, les clips, lives, remixes et autres contenus publiés seulement en vidéo apparaissent aussi, après les morceaux. Leur titre est nettoyé automatiquement.</p>
 
       <label class="flex items-center gap-3 mb-1 cursor-pointer select-none">
         <input type="checkbox" id="s-youtube-videos" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
@@ -576,7 +576,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-magnifying-glass text-sm" style="color: rgb(var(--teal-400, 45 212 191));"></i>Bandcamp et Beatport</h2>
         <span id="sources-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Ces deux plateformes n'ont pas d'API publique : la recherche lit les pages de résultats de leur site. Si l'un des sites change sa page ou refuse les requêtes, la source reste simplement vide (un message apparaît dans les logs) et les autres sources continuent de répondre. Ici, vous les activez ou non pour tout le service (site et bot Telegram) ; sur la page d'accueil, chaque utilisateur peut aussi les masquer de sa recherche. S'applique à la prochaine recherche.</p>
+      <p class="text-sm text-slate-400 mb-4">Ces deux sites n'ont pas d'API publique : leurs résultats sont lus directement sur leurs pages. Si l'un d'eux change ou bloque l'accès, il ne renvoie simplement plus rien, sans gêner les autres sources. Ce réglage vaut pour tout le monde (site et bot Telegram) ; sur l'accueil, chacun peut aussi les masquer.</p>
 
       <label class="flex items-center gap-3 mb-2 cursor-pointer select-none">
         <input type="checkbox" id="s-source-bandcamp" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
@@ -586,14 +586,14 @@
         <input type="checkbox" id="s-source-beatport" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
         <span class="text-sm text-slate-200">Beatport (morceaux, avec le nom du mix et un extrait audio)</span>
       </label>
-      <p class="text-xs text-slate-500">Par défaut : activées. Chaque recherche ajoute une requête vers ces sites (6 secondes au maximum), avec un petit cache de 2 minutes.</p>
+      <p class="text-xs text-slate-500">Par défaut : activés. Chaque recherche les interroge, 6 secondes au maximum.</p>
 
       <div class="mt-4 rounded-xl border border-slate-700/60 bg-slate-900/40 px-4 py-3">
         <div class="flex items-center justify-between gap-3 mb-1">
           <label for="s-brave-key" class="text-sm font-semibold text-slate-200">Clé Brave Search (pour Bandcamp)</label>
           <span id="brave-state" class="text-xs text-slate-500"></span>
         </div>
-        <p class="text-xs text-slate-400 mb-2">La recherche du site Bandcamp refuse les accès automatiques. Avec une clé de l'API officielle <strong>Brave Search</strong>, l'appli trouve les morceaux Bandcamp via ce moteur de recherche (« texte site:bandcamp.com »), sans passer par la recherche du site. Une recherche = une requête Brave. Clé à créer sur <code>api-dashboard.search.brave.com</code> (offre « Search » ; quota gratuit et tarifs : voir leur page de tarifs).</p>
+        <p class="text-xs text-slate-400 mb-2">Bandcamp bloque les recherches automatiques sur son site. Avec une clé <strong>Brave Search</strong>, l'appli trouve quand même ses morceaux, via ce moteur de recherche (une requête par recherche). La clé se crée sur <code>api-dashboard.search.brave.com</code> (offre « Search » ; quota gratuit et tarifs sur leur site).</p>
         <div class="flex flex-col sm:flex-row gap-2">
           <input type="password" id="s-brave-key" autocomplete="off" placeholder="Colle ta clé ici" class="flex-1 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
           <button type="button" id="brave-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer la clé</button>
@@ -618,7 +618,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-folder-tree text-emerald-400 text-sm"></i>Profils de bibliothèque</h2>
         <span id="lib-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Un profil = une bibliothèque musicale Plex + le dossier où les fichiers sont rangés. Le profil <strong class="text-slate-200">actif</strong> sert à ranger les nouveaux fichiers (Beets), à rescanner Plex et aux playlists. Le profil « Par défaut » reprend les valeurs du .env (<code>PLEX_SECTION_ID</code>, <code>MUSIC_DIR</code>).</p>
+      <p class="text-sm text-slate-400 mb-4">Un profil associe une bibliothèque Plex et le dossier où ranger la musique. Les nouveaux fichiers vont dans le profil <strong class="text-slate-200">actif</strong>. Le profil « Par défaut » reprend les valeurs du .env (<code>PLEX_SECTION_ID</code>, <code>MUSIC_DIR</code>).</p>
       <div id="lib-list" class="space-y-2"></div>
       <div id="lib-plex-warn" class="hidden text-xs text-amber-400 mt-3"></div>
       <div class="mt-4"><button type="button" id="lib-new" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-plus text-xs"></i>Nouveau profil</button></div>
@@ -629,8 +629,8 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-sliders text-emerald-400 text-sm"></i>Réglages du profil</h2>
         <select id="po-profile" aria-label="Profil à régler" class="hidden w-full sm:w-auto rounded-xl border border-slate-700/60 bg-slate-900/80 text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500"></select>
       </div>
-      <div class="mb-3" data-profile-pill-row id="po-pill-row"><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
-      <p class="text-sm text-slate-400 mb-4">Ces réglages décident de la façon dont la musique arrive dans la bibliothèque de ce profil. Une demande garde le profil actif au moment où elle est faite : ses réglages la suivent jusqu'au rangement, même si tu changes de profil entre-temps. S'applique aux prochaines demandes.</p>
+      <div class="mb-3" data-profile-pill-row id="po-pill-row"><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Chaque profil de bibliothèque a son propre réglage."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
+      <p class="text-sm text-slate-400 mb-4">Comment la musique arrive dans ce profil. Une demande garde les réglages du profil actif au moment où elle est faite, même si tu changes de profil ensuite.</p>
 
       <div class="grid grid-cols-1 gap-5">
         <div>
@@ -640,30 +640,41 @@
             <option value="exact">MP3 320 kbps</option>
             <option value="lower">MP3 &lt; 320 kbps</option>
           </select>
-          <p class="text-xs text-slate-500 mt-1">Présélectionnée dans l'import par lot, et utilisée par les applications externes (ex. fadarr) quand elles ne précisent pas la qualité.</p>
+          <p class="text-xs text-slate-500 mt-1">Proposée par défaut dans l'import par lot, et utilisée par les applications externes (fadarr…) qui ne précisent pas la qualité.</p>
+        </div>
+
+        <div>
+          <label for="po-fallback" class="block text-sm font-semibold text-slate-200 mb-1">Repli si la qualité demandée est introuvable</label>
+          <select id="po-fallback" class="rounded-xl border border-slate-700/60 bg-slate-900/80 text-white text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 w-full max-w-sm">
+            <option value="none">Aucun repli</option>
+            <option value="lossless-320">Lossless → 320 kbps</option>
+            <option value="lossless-320-lower">Lossless → 320 kbps → moins</option>
+            <option value="320-lower">320 kbps → moins</option>
+          </select>
+          <p class="text-xs text-slate-500 mt-1">Par exemple, « Lossless → 320 kbps » : une demande en Lossless introuvable arrive en MP3 320 kbps. Le fichier de remplacement est pris parmi les résultats de la même recherche, sans en relancer une. Un album dont une partie est déjà reçue garde sa qualité. Un fichier au débit inconnu compte comme « moins de 320 kbps ». Vaut pour les recherches, les relances et les imports par lot.</p>
         </div>
 
         <div>
           <p class="text-sm font-semibold text-slate-200 mb-1">Formats sans perte acceptés</p>
-          <p class="text-xs text-slate-500 mb-2">Quand la qualité « sans perte » est demandée, seuls ces formats sont téléchargés. Certaines platines ou applications lisent mal le FLAC, par exemple : décoche-le pour ce profil. Au moins un format.</p>
+          <p class="text-xs text-slate-500 mb-2">En qualité Lossless, seuls ces formats sont téléchargés. Si ton lecteur gère mal le FLAC, par exemple, retire-le. Au moins un format.</p>
           <div id="po-lossless" class="flex flex-wrap gap-x-5 gap-y-2"></div>
         </div>
 
         <div>
           <p class="text-sm font-semibold text-slate-200 mb-1">Tags des morceaux téléchargés</p>
-          <p class="text-xs text-slate-500 mb-2">Beets range chaque fichier d'après ses tags (artiste, album, titre…), tels que la source Soulseek les a écrits. Un fichier sans tags est mal rangé, et un morceau qui vient d'une compilation part dans la compilation. Concerne les morceaux demandés un par un (pas les albums complets).</p>
+          <p class="text-xs text-slate-500 mb-2">Beets range chaque fichier d'après ses tags (artiste, album, titre…), tels que la source les a remplis. Un fichier sans tags est mal rangé, et un morceau tiré d'une compilation finit dans cette compilation. Ce réglage concerne les morceaux demandés seuls, pas les albums.</p>
           <div class="grid grid-cols-1 gap-3">
 <label class="flex items-start gap-3 cursor-pointer select-none">
             <input type="radio" name="po-tagging" value="missing" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-            <span class="text-sm text-slate-200">Compléter les tags manquants<span class="block text-xs text-slate-500 mt-0.5">Les tags vides (titre, artiste, album, artiste de l'album, année) sont remplis avec ceux de ta demande. Les tags déjà présents ne sont jamais modifiés. Fichier sans aucun tag et recherche en texte libre : titre et artiste devinés d'après le nom du fichier, puis cherchés sur MusicBrainz.</span></span>
+            <span class="text-sm text-slate-200">Compléter les tags manquants<span class="block text-xs text-slate-500 mt-0.5">Les tags vides (titre, artiste, album, année…) sont remplis d'après ta demande, sans toucher à ceux déjà présents. Si le fichier n'a aucun tag et que la recherche était libre, titre et artiste sont devinés depuis le nom du fichier puis vérifiés sur MusicBrainz.</span></span>
           </label>
 <label class="flex items-start gap-3 cursor-pointer select-none">
             <input type="radio" name="po-tagging" value="request" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-            <span class="text-sm text-slate-200">Ranger dans l'album demandé<span class="block text-xs text-slate-500 mt-0.5">En plus, l'album, l'artiste de l'album, l'année et le numéro de piste sont remplacés par ceux de ta demande (détails lus sur Deezer pour un morceau Deezer). Les morceaux d'un même album demandés un par un arrivent ainsi dans le même dossier, même si les sources les tenaient de compilations différentes. À l'inverse, un morceau demandé depuis une compilation va dans cette compilation.</span></span>
+            <span class="text-sm text-slate-200">Ranger dans l'album demandé<span class="block text-xs text-slate-500 mt-0.5">En plus, l'album, son artiste, l'année et le numéro de piste sont remplacés par ceux de ta demande. Les morceaux d'un même album demandés un par un arrivent ainsi dans le même dossier, d'où qu'ils viennent. Un morceau demandé depuis une compilation va dans cette compilation.</span></span>
           </label>
 <label class="flex items-start gap-3 cursor-pointer select-none">
             <input type="radio" name="po-tagging" value="off" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
-            <span class="text-sm text-slate-200">Ne rien modifier<span class="block text-xs text-slate-500 mt-0.5">Les fichiers sont rangés avec les tags de la source (comportement d'avant).</span></span>
+            <span class="text-sm text-slate-200">Ne rien modifier<span class="block text-xs text-slate-500 mt-0.5">Les fichiers sont rangés avec les tags d'origine de la source.</span></span>
           </label>
           </div>
         </div>
@@ -694,11 +705,11 @@
         <div>
           <label for="lib-dir" class="block text-xs font-semibold text-slate-400 mb-1">Dossier de la bibliothèque (chemin vu par l'application, prérempli d'après Plex)</label>
           <input type="text" id="lib-dir" autocomplete="off" spellcheck="false" placeholder="/NAS/Musique" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono">
-          <p class="text-xs text-slate-500 mt-1">Prérempli avec le dossier de la bibliothèque choisie dans Plex. Avec Docker, ce chemin peut être différent dans le conteneur : corrige-le dans ce cas. Il doit exister et être accessible en écriture.</p>
+          <p class="text-xs text-slate-500 mt-1">Prérempli d'après Plex. Avec Docker, le chemin peut être différent dans le conteneur : corrige-le si besoin. Le dossier doit exister et être accessible en écriture.</p>
         </div>
         <div class="pt-3 mt-1 border-t border-slate-700/60">
           <h3 class="text-sm font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-folder-open text-emerald-400 text-xs"></i>Nommage des dossiers et fichiers (Beets)</h3>
-          <p class="text-xs text-slate-500 mb-3">Comment Beets range les nouveaux fichiers de ce profil, relativement au dossier de la bibliothèque. Les champs sont préremplis d'après ton <code>beets-config.yaml</code> (section <code>paths</code>) et servent à écrire la configuration Beets de ce profil. Les fichiers déjà rangés ne sont pas déplacés.</p>
+          <p class="text-xs text-slate-500 mb-3">Comment Beets nomme les dossiers et fichiers de ce profil, à partir du dossier de la bibliothèque. Préremplis d'après ton <code>beets-config.yaml</code> (section <code>paths</code>). Les fichiers déjà rangés ne bougent pas.</p>
           <div id="lib-paths" class="grid gap-4"></div>
           <button type="button" id="lib-paths-reset" class="mt-3 bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-rotate-left text-[10px]"></i>Reprendre les formats de beets-config.yaml</button>
         </div>
@@ -708,7 +719,7 @@
         <button type="button" id="lib-cancel" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Annuler</button>
         <span id="lib-msg" class="text-sm"></span>
       </div>
-      <p class="text-xs text-slate-500 mt-3 mb-0">À l'enregistrement, la configuration Beets du profil est créée automatiquement (dans le dossier <code>data/beets</code>, d'après ton <code>beets-config.yaml</code> : le dossier, la base de données et les formats de nommage ci-dessus changent ; le reste est repris tel quel). La couleur et le nom de l'application se règlent dans l'onglet Apparence, pour le profil actif. Le profil « Par défaut » utilise directement ton <code>beets-config.yaml</code>, qui n'est jamais modifié.</p>
+      <p class="text-xs text-slate-500 mt-3 mb-0">La configuration Beets du profil est créée à l'enregistrement, dans <code>data/beets</code>, à partir de ton <code>beets-config.yaml</code> (seuls le dossier, la base et le nommage changent). Le nom et la couleur de l'application se règlent dans l'onglet Apparence. Le profil « Par défaut » utilise directement ton <code>beets-config.yaml</code>, sans jamais le modifier.</p>
     </section>
 
   </div>
@@ -721,8 +732,8 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-swatchbook text-emerald-400 text-sm"></i>Style de l'interface</h2>
         <span id="uistyle-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
-      <p class="text-sm text-slate-400 mb-4">L'allure de toute l'application : polices, arrondis, couleurs des gris, onglets, boutons. Le changement est immédiat et enregistré sur le serveur, donc le même sur tous tes appareils. Chaque profil de bibliothèque peut avoir le sien, comme la couleur et le nom. Le thème clair / sombre ne change pas.</p>
+      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Chaque profil de bibliothèque a son propre réglage."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
+      <p class="text-sm text-slate-400 mb-4">L'apparence générale de l'application : polices, arrondis, couleurs, onglets, boutons. Le changement est immédiat et s'applique à tous tes appareils. Le mode clair ou sombre n'est pas concerné.</p>
       <div class="grid grid-cols-1 gap-1 max-w-sm">
         <label for="s-uistyle" class="block text-xs font-semibold text-slate-400 mb-1">Style</label>
         <select id="s-uistyle" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent"></select>
@@ -738,8 +749,8 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-signature text-emerald-400 text-sm"></i>Nom de l'application</h2>
         <span id="appname-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
-      <p class="text-sm text-slate-400 mb-4">Le nom affiché dans l'en-tête et dans l'onglet du navigateur. Il est enregistré sur le serveur, donc le même sur tous tes appareils. Sur un petit écran, un nom long est coupé par « … » dans l'en-tête (le nom complet s'affiche au survol).</p>
+      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Chaque profil de bibliothèque a son propre réglage."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
+      <p class="text-sm text-slate-400 mb-4">Le nom affiché dans l'en-tête et l'onglet du navigateur, sur tous tes appareils. Sur petit écran, un nom trop long est raccourci.</p>
 
       <div class="max-w-sm">
         <label for="s-appname" class="block text-xs font-semibold text-slate-400 mb-1">Nom</label>
@@ -759,8 +770,8 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-droplet text-emerald-400 text-sm"></i>Couleur d'accentuation</h2>
         <span id="accent-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Ce réglage est propre au profil actif : chaque profil de bibliothèque a le sien."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
-      <p class="text-sm text-slate-400 mb-4">La couleur vive de l'application (boutons, liens, anneaux de progression). L'aperçu est immédiat ; « Enregistrer » la garde sur le serveur, donc la même sur tous tes appareils. Les nuances claires, foncées et la couleur du texte posé dessus sont calculées automatiquement pour les thèmes sombre et clair.</p>
+      <div class="mb-3" data-profile-pill-row><span data-profile-pill class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md border border-teal-500/30 bg-teal-500/10 text-teal-400" title="Chaque profil de bibliothèque a son propre réglage."><i class="fa-solid fa-folder-tree text-[10px]"></i><span data-profile-pill-name>Propre au profil actif</span></span></div>
+      <p class="text-sm text-slate-400 mb-4">La couleur des boutons, des liens, des indicateurs et des icônes de l'application. L'aperçu est immédiat ; « Enregistrer » l'applique à tous tes appareils. Les nuances sont calculées automatiquement pour les modes clair et sombre.</p>
 
       <div class="flex flex-wrap items-end gap-3">
         <div>
@@ -783,7 +794,6 @@
       </div>
 
       <p id="accent-hint" class="text-xs text-amber-400 mt-3" style="display:none"></p>
-      <p class="text-xs text-slate-500 mt-3">L'icône de l'onglet du navigateur et celle de l'écran d'accueil du téléphone gardent leur orange : ce sont des images.</p>
 
       <div class="flex flex-wrap items-center gap-2 mt-4">
         <button type="button" id="accent-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
@@ -897,12 +907,12 @@
       show($('auth-revert'), auth.source === 'interface', 'inline-block');
 
       $('auth-source-note').textContent = auth.source === 'environnement'
-        ? 'Ces identifiants sont ceux du docker-compose (AUTH_USER / AUTH_PASSWORD). En enregistrer de nouveaux ici les remplace.'
+        ? 'Identifiants définis dans le docker-compose (AUTH_USER / AUTH_PASSWORD). Ceux enregistrés ici les remplacent.'
         : auth.source === 'interface'
           ? (auth.hasEnvCredentials
             ? '« Retirer ce réglage » efface ce qui est enregistré ici et rétablit les identifiants du docker-compose.'
             : '« Retirer ce réglage » efface ce qui est enregistré ici : retour au docker-compose, où aucun identifiant n\'est défini (donc sans connexion).')
-          : 'Sans connexion, l\'accès est libre. Pense à un VPN comme Tailscale, ou à un reverse proxy HTTPS, si le site est joignable de l\'extérieur.';
+          : 'Si le site est joignable depuis l\'extérieur, passe par un VPN (Tailscale par exemple) ou un reverse proxy HTTPS.';
     }
 
     // Liste de travail des comptes autorisés (modifiée ici, appliquée au clic sur « Enregistrer »)
@@ -1107,9 +1117,9 @@
       $('ro-trust-proxy').textContent = sec.trustProxy || 'non défini';
       $('ro-secret').textContent = {
         environnement: 'défini (les connexions survivent aux redémarrages)',
-        automatique: 'non défini : un secret a été créé automatiquement dans data/settings.json (les connexions survivent aux redémarrages)',
-        aucun: 'non défini : un secret sera créé automatiquement à la première connexion',
-        temporaire: 'non défini et data/settings.json n\'est pas inscriptible : les connexions seront perdues au prochain redémarrage'
+        automatique: 'non défini, un secret a été créé automatiquement (les connexions survivent aux redémarrages)',
+        aucun: 'non défini, un secret sera créé automatiquement à la première connexion',
+        temporaire: 'non défini, et data/settings.json ne peut pas être écrit : les connexions seront perdues au prochain redémarrage'
       }[state.sessionSecret] || '';
       $('ro-token').textContent = sec.telegram.tokenDefined ? 'défini' : 'non défini (bot Telegram désactivé)';
     }
@@ -1118,7 +1128,7 @@
       const cache = state.cache;
       $('s-cache-days').value = cache.coverMaxAgeDays;
       $('s-cache-hours').value = cache.cleanupIntervalHours;
-      $('clean-rule').textContent = cache.coverMaxAgeDays ? `plus de ${cache.coverMaxAgeDays} jour(s) sans affichage` : 'durée à 0 : rien n\'est supprimé';
+      $('clean-rule').textContent = cache.coverMaxAgeDays ? `plus de ${cache.coverMaxAgeDays} jour${cache.coverMaxAgeDays > 1 ? 's' : ''} sans affichage` : 'durée à 0 : rien n\'est supprimé';
       if (cache.coverMaxAgeDays === 0) setBadge('cache-badge', 'Nettoyage désactivé', 'warn');
       else setBadge('cache-badge', `${cache.coverMaxAgeDays} j · ${sourceLabel(cache.source)}`, 'ok');
 
@@ -1190,8 +1200,8 @@
     // Deux réglages : « Recherche » (premier essai d'une demande faite à la main) et « Relances et import par lot »
     let queueKind = 'direct';
     const QUEUE_KIND_HINT = {
-      direct: 'S\'applique au premier essai d\'une demande faite à la main : recherche par texte ou par lien, pages d\'artiste et d\'album, Telegram, applications externes.',
-      retry: 'S\'applique aux relances de la liste « Échecs » (automatiques, « Relancer », « Tout relancer ») et aux lignes de l\'import par lot : personne n\'attend devant l\'écran, on peut être plus patient.'
+      direct: 'Pour les demandes faites à la main : recherche, pages d\'artiste et d\'album, Telegram, applications externes.',
+      retry: 'Pour les relances des échecs et l\'import par lot : personne n\'attend devant l\'écran, on peut être plus patient.'
     };
     const queueState = () => (queueKind === 'retry' ? state.queueLimitRetry : state.queueLimit);
     document.querySelectorAll('[data-queue-kind]').forEach((b) => b.addEventListener('click', () => {
@@ -1312,8 +1322,8 @@
       const score = (speed, queue) => 50000 + Math.round(Math.min(speed, cap) * 1000) - (queue > 0 ? base + queue * place : 0);
       const queued = score(20, 14);
       const free = score(14, 0);
-      $('peers-example').textContent = `Exemple : un peer à 20 Mo/s avec 14 en file = ${queued.toLocaleString('fr-FR')} points ; un peer à 14 Mo/s sans file = ${free.toLocaleString('fr-FR')} points → `
-        + (free > queued ? 'le second est choisi.' : free < queued ? 'le premier est choisi.' : 'égalité.');
+      $('peers-example').textContent = `Exemple : une source à 20 Mo/s avec 14 fichiers en attente = ${queued.toLocaleString('fr-FR')} points ; une source à 14 Mo/s sans attente = ${free.toLocaleString('fr-FR')} points → `
+        + (free > queued ? 'la seconde est choisie.' : free < queued ? 'la première est choisie.' : 'égalité.');
     }
 
     // ---------- Apparence : couleur d'accentuation ----------
@@ -1324,8 +1334,8 @@
       const visible = Boolean(p && p.count > 1);
       note.textContent = visible
         ? (p.builtin
-          ? `Ces réglages s'appliquent au profil actif « ${p.name} ». Chaque profil a son propre style, sa propre couleur et son propre nom : change de profil (sur l'accueil ou dans l'onglet Bibliothèque) pour régler les autres.`
-          : `Ces réglages s'appliquent au profil actif « ${p.name} » : ils ne changent pas les autres profils.`)
+          ? `Ces réglages concernent le profil actif, « ${p.name} ». Pour régler un autre profil, active-le (sur l'accueil ou dans l'onglet Bibliothèque).`
+          : `Ces réglages concernent seulement le profil actif, « ${p.name} ».`)
         : '';
       show(note, visible);
     }
@@ -1337,7 +1347,7 @@
       setPicker(current);
       $('s-accent-hex').value = current.toUpperCase();
       const custom = Boolean(appearance.accent) && appearance.accent !== appearance.defaultAccent;
-      setBadge('accent-badge', custom ? 'réglée ici' : 'orange d\'origine', custom ? 'ok' : 'off');
+      setBadge('accent-badge', custom ? 'réglée ici' : 'par défaut', custom ? 'ok' : 'off');
       renderAccentHint();
     }
 
@@ -1490,14 +1500,14 @@
     $('accent-reset').addEventListener('click', () => save($('accent-reset'), 'accent-msg', async () => {
       await postAppearance({ accent: null });
       await Accent.syncFromServer(true);
-      return 'Orange d\'origine rétabli.';
+      return 'Couleur par défaut rétablie.';
     }));
 
     // ---------- Apparence : style de l'interface (Apple, Classique…) ----------
     // Appliqué tout de suite (window.UiStyle, script en tête de index.html) puis enregistré ; en cas d'erreur, retour au style d'avant.
     const UI_STYLE_DESC = {
-      apple: 'Inspiré d\'Apple : police SF (Inter hors Mac / iPhone), angles arrondis, gris d\'Apple, onglets segmentés, interrupteurs, effets de verre dépoli et fondus.',
-      classic: 'Le style d\'origine de l\'application : police IBM Plex, angles plus nets, onglets soulignés, cases à cocher.'
+      apple: 'Inspiré d\'Apple : police SF (Inter ailleurs que sur Mac et iPhone), angles arrondis, effets de verre et animations douces.',
+      classic: 'Le style d\'origine : police IBM Plex, angles plus nets, onglets soulignés.'
     };
     const installedThemes = () => (state.appearance.installedThemes && state.appearance.installedThemes.themes) || [];
     const findTheme = (id) => installedThemes().find((t) => t.id === id) || null;
@@ -1522,7 +1532,7 @@
       const group = (label, options) => { const g = document.createElement('optgroup'); g.label = label; g.append(...options); return g; };
       const groups = [group('Styles intégrés', styles.map((s) => option(s.id, s.label + (s.id === a.defaultUiStyle ? ' (par défaut)' : ''))))];
       const themes = installedThemes();
-      if (themes.length) groups.push(group('Thèmes installés', themes.map((t) => option(t.id, t.label + (t.author ? ` · ${t.author}` : '')))));
+      if (themes.length) groups.push(group('Thèmes installés', themes.map((t) => option(t.id, t.label + (t.author ? ` · ${t.author}` : '') + (t.id === a.defaultUiStyle ? ' (par défaut)' : '')))));
       // Thème choisi dont le fichier a disparu : affiché (non sélectionnable à nouveau) pour comprendre ce qui se passe
       if (a.uiStyleMissing) {
         const lost = option(a.uiStyle, `${a.uiStyleMissing} (introuvable)`);
@@ -1548,9 +1558,9 @@
       const n = (info.themes || []).length;
       const parts = [];
       parts.push(`<p><i class="fa-solid fa-folder-open mr-1"></i><strong class="text-slate-400">Thèmes installés : ${n}.</strong> `
-        + 'Pour en ajouter un, copie le modèle <code class="font-mono">themes/_exemple.css</code> du dossier de l\'application, '
-        + 'renomme la copie (minuscules, chiffres et tirets, ex. <code class="font-mono">nuit-violette.css</code>) et modifie-la. '
-        + 'Il apparaît dans la liste en revenant sur cette page, sans redémarrer.</p>');
+        + 'Pour en créer un, copie <code class="font-mono">themes/_exemple.css</code> dans le dossier de l\'application, '
+        + 'renomme la copie (en minuscules, ex. <code class="font-mono">nuit-violette.css</code>) et modifie-la. '
+        + 'Il apparaît ici sans redémarrer.</p>');
       if (info.missingDir) parts.push('<p class="mt-2 text-amber-400"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Le dossier <code class="font-mono">themes/</code> est introuvable à côté de l\'application.</p>');
       if (info.problems && info.problems.length) {
         parts.push('<p class="mt-2 text-amber-400"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Ignorés :</p><ul class="list-disc pl-5 mt-1 space-y-0.5">'
@@ -2213,6 +2223,7 @@
       const profile = lib.profiles.find((p) => p.id === poProfileId);
       const o = profile.options || lib.optionDefaults || {};
       $('po-quality').value = o.defaultQuality || 'greater';
+      $('po-fallback').value = o.qualityFallback || 'none';
       const choices = (lib.optionChoices && lib.optionChoices.lossless) || [];
       $('po-lossless').innerHTML = choices.map((c) => `
         <label class="flex items-center gap-2 cursor-pointer select-none text-sm text-slate-200">
@@ -2226,9 +2237,9 @@
     $('po-section').addEventListener('input', (e) => { if (e.target.id !== 'po-profile') poDirty = true; });
     $('po-save').addEventListener('click', () => save($('po-save'), 'po-msg', async () => {
       const lossless = [...document.querySelectorAll('[data-po-lossless]')].filter((c) => c.checked).map((c) => c.dataset.poLossless);
-      if (!lossless.length) throw new Error('Coche au moins un format sans perte.');
+      if (!lossless.length) throw new Error('Sélectionne au moins un format sans perte.');
       const tagging = document.querySelector('input[name="po-tagging"]:checked')?.value || 'missing';
-      lib = await api('POST', '/api/library-profiles/options', { id: poProfileId, lossless, tagging, defaultQuality: $('po-quality').value });
+      lib = await api('POST', '/api/library-profiles/options', { id: poProfileId, lossless, tagging, defaultQuality: $('po-quality').value, qualityFallback: $('po-fallback').value });
       poDirty = false;
       renderLibrary();
       const name = lib.profiles.find((p) => p.id === poProfileId)?.name || '';
@@ -2292,7 +2303,7 @@
         sel.innerHTML = '<option value="">— choisir —</option>' + info.sections.map((s) => `<option value="${esc(s.id)}" data-title="${esc(s.title)}" data-dir="${esc((s.locations || [])[0] || '')}">${esc(s.title)}${s.locations.length ? ' — ' + esc(s.locations.join(', ')) : ''}</option>`).join('');
         if (wanted && !info.sections.some((s) => s.id === wanted)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(wanted)}" data-title="${esc((profile && profile.sectionTitle) || '')}">Bibliothèque n° ${esc(wanted)} (absente de Plex)</option>`);
         sel.value = wanted;
-        $('lib-section-hint').textContent = 'Liste lue sur ton serveur Plex (bibliothèques de type musique). Une bibliothèque ajoutée depuis l\'ouverture de cette page : bouton « Actualiser ».';
+        $('lib-section-hint').textContent = 'Bibliothèques de musique de ton serveur Plex. Tu viens d\'en créer une ? Clique sur « Actualiser ».';
       } else {
         // Plex non configuré ou injoignable : saisie du numéro à la main
         sel.classList.add('hidden'); manual.classList.remove('hidden');

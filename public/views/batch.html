@@ -1,14 +1,40 @@
 <!-- Page « Import par lot » : une liste de recherches (texte ou lien) lues dans un fichier CSV / JSON / texte, traitées plusieurs à la fois (réglage « Recherches en parallèle »).
      Données : /api/batch (voir src/batchImport.js). L'analyse du fichier se fait dans le navigateur ; la file, elle, tourne sur le serveur. -->
+<style>
+  /* Pastille « Bêta » de l'onglet Playlists et sets */
+  .beta-pill { margin-left: .4rem; padding: 0 .35rem; border-radius: 9999px; font-size: 9px; line-height: 15px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: rgb(var(--amber-400)); background: rgb(var(--amber-500) / .15); border: 1px solid rgb(var(--amber-500) / .35); vertical-align: 1px; }
+  .src-row { display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem; border-bottom: 1px solid rgb(var(--n-800)); cursor: pointer; }
+  .src-row:last-child { border-bottom: 0; }
+  .src-row.is-unknown { opacity: .55; }
+  .src-doubt { font-size: 10px; font-weight: 600; padding: 0 .4rem; border-radius: 9999px; line-height: 16px; flex-shrink: 0; white-space: nowrap;
+    color: rgb(var(--amber-400)); background: rgb(var(--amber-500) / .12); border: 1px solid rgb(var(--amber-500) / .3); }
+  .src-time { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; color: rgb(var(--n-400)); width: 3.6rem; flex-shrink: 0; }
+  .src-dur { font-size: 11px; color: rgb(var(--n-500)); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .src-list-card { min-width: 0; display: flex; align-items: center; gap: .75rem; width: 100%; text-align: left; padding: .55rem; border-radius: .75rem; border: 1px solid rgb(var(--n-700) / .6); background: rgb(var(--n-800) / .4); transition: background .15s ease; }
+  @media (hover: hover) { .src-list-card:hover { background: rgb(var(--n-800)); } }
+  @media (max-width: 639px) { .src-time { width: 3.1rem; } }
+  /* Reconnaissance à l'écoute d'un set SoundCloud (voir src/setRecognition.js) */
+  .src-audio { padding: .75rem; border-radius: .75rem; border: 1px solid rgb(var(--n-700) / .6); background: rgb(var(--n-800) / .35); }
+  .src-audio-bar { height: 4px; border-radius: 9999px; background: rgb(var(--n-700) / .6); overflow: hidden; margin-top: .6rem; }
+  .src-job { padding: .65rem .75rem; border-radius: .75rem; border: 1px solid rgb(var(--n-700) / .6); background: rgb(var(--n-800) / .35); }
+  .src-job-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+  .src-job-text { min-width: 0; flex: 1 1 14rem; }
+  .src-job.is-open { border-color: rgb(var(--acc-500) / .6); }
+  .src-job-cover { width: 2.5rem; height: 2.5rem; border-radius: .5rem; object-fit: cover; flex-shrink: 0; background: rgb(var(--n-800)); }
+  .src-audio-eta { display: flex; justify-content: space-between; gap: .75rem; margin-top: .35rem; font-size: 11px; color: rgb(var(--n-400)); font-variant-numeric: tabular-nums; }
+  .src-audio-bar > div { height: 100%; width: 0; border-radius: inherit; background: rgb(var(--acc-500)); transition: width .4s ease; }
+</style>
 <div id="batch-view" class="max-w-4xl mx-auto pb-16">
   <div class="flex items-center gap-3 mb-2">
     <i class="fa-solid fa-file-import text-xl text-emerald-400"></i>
     <h1 class="text-xl sm:text-2xl font-bold text-white">Import par lot</h1>
   </div>
   <!-- Onglets -->
-  <div class="seg flex mb-5 sm:max-w-md" role="tablist">
-    <button type="button" role="tab" id="tabbtn-list" data-tab="list" aria-selected="true" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-list mr-1.5"></i>Liste de recherches</button>
-    <button type="button" role="tab" id="tabbtn-upload" data-tab="upload" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-upload mr-1.5"></i>Envoyer des fichiers</button>
+  <div class="seg flex mb-5" role="tablist">
+    <button type="button" role="tab" id="tabbtn-list" data-tab="list" aria-selected="true" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-list mr-1.5"></i><span class="sm:hidden">Liste</span><span class="hidden sm:inline">Import par liste</span></button>
+    <button type="button" role="tab" id="tabbtn-sources" data-tab="sources" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-compact-disc mr-1.5"></i><span class="sm:hidden">Playlists</span><span class="hidden sm:inline">Playlists et sets</span><span class="beta-pill hidden sm:inline">Bêta</span></button>
+    <button type="button" role="tab" id="tabbtn-upload" data-tab="upload" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-upload mr-1.5"></i><span class="sm:hidden">Fichiers</span><span class="hidden sm:inline">Envoyer des fichiers</span></button>
   </div>
 
   <div id="tab-list" role="tabpanel">
@@ -76,7 +102,7 @@
       <label class="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300"><input type="checkbox" id="batch-auto" checked class="w-4 h-4 accent-teal-500">Choisir le contenu de chaque ligne (sinon : import automatique, Soulseek choisit seul)</label>
       <button type="button" id="batch-suggest" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-emerald-400"></i><span id="batch-suggest-label">Chercher les propositions</span></button>
       <button type="button" id="batch-sug-refresh" title="Relance les recherches de toutes les lignes (les choix faits sont perdus)" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-rotate mr-1"></i><span id="batch-sug-refresh-label">Actualiser les résultats</span></button>
-      <button type="button" id="batch-sug-first" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Cocher le 1er résultat partout</button>
+      <button type="button" id="batch-sug-first" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Sélectionner le 1er résultat partout</button>
     </div>
     <p id="batch-sug-help" class="hidden text-xs text-slate-400 mb-2">Chaque ligne affiche les 5 premiers résultats de son type (Morceau ou Album, selon la liste à droite de la ligne). Clique sur les résultats voulus (un second clic retire le choix). Une ligne sans choix n'est pas importée.</p>
     <div id="batch-preview-box" class="max-h-96 overflow-auto rounded-lg border border-slate-700/60">
@@ -129,6 +155,105 @@
     <p class="text-xs text-slate-500 mt-3 mb-0">La file continue même si tu fermes cette page, et reprend après un redémarrage de l'application. Si Soulseek est déconnecté, elle attend sa reconnexion.</p>
   </section>
   </div><!-- /tab-list -->
+
+  <!-- ===================== ONGLET : PLAYLISTS ET SETS (BÊTA) =====================
+       Un lien (ou un identifiant de profil Deezer) -> profil (ses listes), playlist / album (ses morceaux) ou set DJ (sa tracklist).
+       Les morceaux cochés sont ajoutés à la liste de l'onglet « Import par liste », où on vérifie puis lance l'import.
+       Serveur : src/importSources.js (/api/import-sources/…). -->
+  <div id="tab-sources" role="tabpanel" class="hidden">
+    <p class="text-sm text-slate-400 mb-5">
+      <span class="beta-pill" style="margin-left:0;margin-right:.35rem">Bêta</span>Colle le lien d'une playlist, d'un album, d'un profil ou d'un set : ses morceaux s'affichent, tu sélectionnes ceux que tu veux, et ils rejoignent ta liste d'import. Sans compte ni connexion : seul ce qui est public est lisible.
+    </p>
+
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
+      <label for="src-input" class="block text-xs font-semibold text-slate-400 mb-1">Lien ou identifiant de profil Deezer</label>
+      <div class="relative">
+        <i class="fa-solid fa-link absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+        <input id="src-input" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+               placeholder="https://www.deezer.com/fr/profile/… · open.spotify.com/playlist/… · soundcloud.com/…"
+               class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm pl-10 pr-9 py-2.5">
+        <button type="button" id="src-clear" aria-label="Vider" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <p id="src-hint" class="text-xs text-slate-500 mt-2" role="status" aria-live="polite">La lecture se lance dès qu'un lien est collé (Entrée pour relire).</p>
+      <details class="mt-3 text-xs text-slate-400">
+        <summary class="cursor-pointer text-slate-300 font-semibold">Ce qui est pris en charge</summary>
+        <ul class="mt-2 space-y-1.5 list-disc pl-5">
+          <li><strong class="text-slate-200">Deezer</strong> : ton profil (lien ou identifiant : le nombre à la fin du lien de ton profil) pour voir tes playlists publiques et tes coups de cœur s'ils sont publics ; une playlist ; un album.</li>
+          <li><strong class="text-slate-200">SoundCloud</strong> : un profil (ses playlists et ses « J'aime ») ; une playlist ou un album ; un set (sa tracklist, lue dans la description et les commentaires ; sans tracklist écrite, Shazam peut reconnaître les morceaux à l'écoute).</li>
+          <li><strong class="text-slate-200">Spotify</strong> : une playlist ou un album (Partager › Copier le lien). Pas de profil ni de « Titres likés » : Spotify exige une connexion au compte.</li>
+          <li><strong class="text-slate-200">YouTube / YouTube Music</strong> : une playlist ou un album ; une vidéo de set (sa tracklist, lue dans la description, et dans les commentaires si la bibliothèque youtubei.js est installée).</li>
+          <li><strong class="text-slate-200">Apple Music</strong> : un album, une playlist partagée.</li>
+        </ul>
+        <p class="mt-2">Fonction en bêta : les pages publiques de ces services changent parfois de forme. Si un lien ne passe pas, le message dit pourquoi.</p>
+      </details>
+    </section>
+
+    <!-- Historique : liens déjà ouverts (profils, playlists, albums, sets) et analyses à l'écoute (en cours, en attente, terminées).
+         Gardé sur le serveur (data/source-history.json) : survit à un rafraîchissement et à un redémarrage. -->
+    <section id="src-jobs" class="hidden src-jobs mb-5" aria-live="polite">
+      <h3 class="text-xs font-semibold text-slate-400 mb-2">Historique <span id="src-jobs-count" class="font-normal text-slate-500"></span></h3>
+      <div id="src-jobs-list" class="space-y-2"></div>
+      <button type="button" id="src-jobs-more" class="hidden mt-2 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white"></button>
+    </section>
+
+    <div id="src-loading" class="hidden text-sm text-slate-400 mb-5"><i class="fa-solid fa-spinner fa-spin mr-2"></i><span id="src-loading-text">Lecture…</span></div>
+    <p id="src-error" class="hidden text-sm text-red-400 mb-5"></p>
+
+    <!-- Profil : ses listes -->
+    <section id="src-profile" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
+      <div class="flex items-center gap-3 mb-4">
+        <img id="src-profile-cover" alt="" class="w-12 h-12 rounded-full object-cover bg-slate-800 shrink-0">
+        <div class="min-w-0">
+          <div id="src-profile-title" class="text-base font-semibold text-white truncate"></div>
+          <div id="src-profile-sub" class="text-xs text-slate-400"></div>
+        </div>
+      </div>
+      <div id="src-lists" class="space-y-4"></div>
+    </section>
+
+    <!-- Playlist, album ou set : ses morceaux -->
+    <section id="src-collection" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
+      <button type="button" id="src-back" class="hidden mb-3 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-arrow-left mr-1"></i>Retour aux listes</button>
+      <div class="flex items-start gap-3 mb-3">
+        <img id="src-col-cover" alt="" class="w-14 h-14 rounded-lg object-cover bg-slate-800 shrink-0">
+        <div class="min-w-0 flex-1">
+          <div id="src-col-title" class="text-base font-semibold text-white" style="overflow-wrap:anywhere"></div>
+          <div id="src-col-sub" class="text-xs text-slate-400 mt-0.5"></div>
+        </div>
+        <button type="button" id="src-col-close" title="Fermer" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800/60 border border-slate-700/60 [@media(hover:hover)]:hover:text-white [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">
+          <i id="src-col-close-icon" class="fa-solid fa-xmark"></i><span id="src-col-close-label" class="ml-1.5">Fermer</span>
+        </button>
+      </div>
+      <p id="src-col-note" class="hidden text-xs text-amber-400 mb-3"></p>
+      <div id="src-audio" class="hidden src-audio mb-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="src-audio-start" class="px-3 py-1.5 rounded-lg text-sm font-semibold bg-slate-700 text-white [@media(hover:hover)]:hover:bg-slate-600 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+            <i class="fa-solid fa-wave-square mr-1"></i> <span id="src-audio-label">Reconnaître les morceaux à l'écoute</span>
+          </button>
+          <button type="button" id="src-audio-cancel" class="hidden px-3 py-1.5 rounded-lg text-sm font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/20 transition active:scale-95"><i class="fa-solid fa-xmark mr-1"></i> Annuler l'analyse</button>
+          <label id="src-audio-deep-box" class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none" title="Un DJ joue souvent ses disques un peu accélérés : un passage non reconnu est réessayé en compensant la vitesse (+3 %, +6 %, −3 %). Plus de morceaux trouvés, mais plus long.">
+            <input type="checkbox" id="src-audio-deep" checked class="w-4 h-4 accent-teal-500">Écoute approfondie
+          </label>
+        </div>
+        <p id="src-audio-text" class="text-xs text-slate-400 mt-2" role="status" aria-live="polite"></p>
+        <div id="src-audio-bar" class="hidden src-audio-bar"><div id="src-audio-fill"></div></div>
+        <div id="src-audio-eta" class="hidden src-audio-eta"><span id="src-audio-pct"></span><span id="src-audio-left"></span></div>
+      </div>
+      <div id="src-col-tools" class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-2">
+        <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none"><input type="checkbox" id="src-all" class="w-4 h-4 accent-teal-500">Tout sélectionner</label>
+        <span id="src-count" class="text-xs text-slate-400"></span>
+      </div>
+      <div id="src-tracks-box" class="max-h-[28rem] overflow-auto rounded-lg border border-slate-700/60">
+        <div id="src-tracks"></div>
+      </div>
+      <div id="src-add-row" class="flex flex-wrap items-center gap-2 mt-3">
+        <button type="button" id="src-add" disabled class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+          <i class="fa-solid fa-plus mr-1"></i> <span id="src-add-label">Ajouter à la liste d'import</span>
+        </button>
+        <span class="text-xs text-slate-500">Les morceaux rejoignent l'onglet « Import par liste » : tu vérifies l'aperçu, puis tu lances l'import.</span>
+      </div>
+    </section>
+  </div>
 
   <!-- ===================== ONGLET : ENVOYER DES FICHIERS ===================== -->
   <div id="tab-upload" role="tabpanel" class="hidden">
@@ -1201,7 +1326,7 @@
   // ONGLETS
   // ===========================================================================
   function showTab(name) {
-    ['list', 'upload'].forEach((n) => {
+    ['list', 'sources', 'upload'].forEach((n) => {
       $('tab-' + n).classList.toggle('hidden', n !== name);
       const b = $('tabbtn-' + n);
       b.setAttribute('aria-selected', String(n === name));
@@ -1211,6 +1336,537 @@
   }
   root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
   showTab('list');
+
+  // ===========================================================================
+  // ONGLET « PLAYLISTS ET SETS » (BÊTA) : voir src/importSources.js
+  // ===========================================================================
+  const SRC_SERVICES = { deezer: 'Deezer', soundcloud: 'SoundCloud', spotify: 'Spotify', youtube: 'YouTube', apple: 'Apple Music' };
+  const SRC_GROUPS = [['loved', 'Coups de cœur'], ['likes', 'J\'aime'], ['own', 'Ses playlists'], ['followed', 'Playlists suivies']];
+  let srcProfile = null;   // dernier profil affiché (pour « Retour aux listes »)
+  let srcTracks = [];      // morceaux affichés
+  let srcSel = new Set();  // indices cochés
+  let srcToken = 0;        // une lecture plus récente annule l'affichage d'une plus ancienne
+  let srcLast = '';
+  let srcTimer = null;
+
+  const fmtDur = (s) => (s ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '');
+  const fmtLong = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}` : `${Math.round(s / 60)} min`);
+  const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+  function srcState({ loading = '', error = '' } = {}) {
+    $('src-loading').classList.toggle('hidden', !loading);
+    $('src-loading-text').textContent = loading;
+    $('src-error').classList.toggle('hidden', !error);
+    $('src-error').textContent = error;
+  }
+
+  /** Le texte saisi ressemble-t-il à quelque chose de lisible (lien http(s), lien spotify:, identifiant Deezer) ? */
+  const srcReady = (v) => /^https?:\/\/\S+\.\S+/i.test(v) || /^spotify:/.test(v) || /^\d{3,15}$/.test(v);
+
+  async function srcInspect(force) {
+    const value = $('src-input').value.trim();
+    $('src-clear').classList.toggle('hidden', !value);
+    if (!value) { srcLast = ''; srcState(); showAudioBox(null); $('src-profile').classList.add('hidden'); $('src-collection').classList.add('hidden'); shownKey = null; renderJobs(); return; }
+    if (!srcReady(value)) { srcState({ error: 'Colle un lien complet (https://…) ou l\'identifiant de ton profil Deezer.' }); return; }
+    if (!force && value === srcLast) return;
+    srcLast = value;
+    const token = ++srcToken;
+    srcState({ loading: 'Lecture du lien…' });
+    try {
+      const { result } = await api('/api/import-sources/inspect', { input: value });
+      if (token !== srcToken) return;
+      srcState();
+      if (result.kind === 'profile') { showProfile(result); srcProfileKey = `inspect:${value}`; } else { srcProfile = null; showCollection(result); colFromInput = true; }
+      shownKey = result.audio || `inspect:${value}`;
+      pollJob(); // le lien rejoint l'historique
+    } catch (err) {
+      if (token !== srcToken) return;
+      srcState({ error: err.message });
+      showAudioBox(null);
+      $('src-profile').classList.add('hidden'); $('src-collection').classList.add('hidden');
+    }
+  }
+
+  function showProfile(p) {
+    srcProfile = p;
+    showAudioBox(null);
+    $('src-collection').classList.add('hidden');
+    $('src-profile').classList.remove('hidden');
+    $('src-profile-cover').src = getProxyCoverUrl(p.cover || PLACEHOLDER);
+    $('src-profile-title').textContent = p.title;
+    $('src-profile-sub').textContent = `${SRC_SERVICES[p.service] || p.service} · ${plural(p.lists.length, 'liste', 'listes')}`;
+    const groups = SRC_GROUPS.map(([g, label]) => [label, p.lists.filter((l) => l.group === g)]).filter(([, l]) => l.length);
+    $('src-lists').innerHTML = groups.length ? groups.map(([label, lists]) => `
+      <div>
+        <h3 class="text-xs font-semibold text-slate-400 mb-2">${escapeHtml(label)}</h3>
+        <div class="grid gap-2 sm:grid-cols-2">
+          ${lists.map((l) => `<button type="button" class="src-list-card" data-src-ref="${escapeHtml(l.ref)}">
+            <img src="${escapeHtml(getProxyCoverUrl(l.cover || PLACEHOLDER))}" ${COVER_FALLBACK_ATTR || ''} alt="" class="w-11 h-11 rounded-md object-cover bg-slate-800 shrink-0">
+            <span class="min-w-0 flex-1"><span class="block text-sm text-slate-100 font-medium truncate">${escapeHtml(l.title)}</span>
+              <span class="block text-xs text-slate-400 truncate">${plural(l.count, 'morceau', 'morceaux')}${l.group === 'followed' && l.owner ? ` · ${escapeHtml(l.owner)}` : ''}</span></span>
+            <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
+          </button>`).join('')}
+        </div>
+      </div>`).join('') : '<p class="text-sm text-slate-500">Aucune liste publique sur ce profil.</p>';
+  }
+
+  async function srcOpen(ref) {
+    const token = ++srcToken;
+    srcState({ loading: 'Ouverture de la liste…' });
+    try {
+      const { result } = await api(`/api/import-sources/open?ref=${encodeURIComponent(ref)}`);
+      if (token !== srcToken) return;
+      srcState();
+      showCollection(result);
+      shownKey = `open:${ref}`;
+      pollJob();
+    } catch (err) {
+      if (token === srcToken) srcState({ error: err.message });
+    }
+  }
+
+  let colFromInput = false; // la liste affichée vient du lien du champ (et pas de « Afficher » dans la liste des analyses)
+
+  /**
+   * « Fermer » / « Réduire » : referme la liste ou le set affiché. Une analyse en cours continue et rejoint la liste
+   * « Analyses à l'écoute » (d'où « Afficher » la rouvre). Le lien du champ, s'il était celui de ce set, est effacé.
+   */
+  function closeCollection() {
+    srcToken++; srcState();
+    showAudioBox(null);
+    $('src-collection').classList.add('hidden');
+    if (srcProfile) { showProfile(srcProfile); shownKey = srcProfileKey; renderJobs(); return; }
+    if (colFromInput) { $('src-input').value = ''; srcLast = ''; $('src-clear').classList.add('hidden'); }
+    colFromInput = false;
+    shownKey = null;
+    renderJobs();
+  }
+
+  /** Bouton du coin : « Réduire » pendant une analyse (elle continue, dans la liste), « Fermer » sinon. */
+  function setCloseLabel(reduce) {
+    $('src-col-close-label').textContent = reduce ? 'Réduire' : 'Fermer';
+    $('src-col-close').title = reduce ? 'Réduire : l\'analyse continue, elle reste dans la liste « Analyses à l\'écoute »' : 'Fermer';
+    $('src-col-close-icon').className = `fa-solid ${reduce ? 'fa-down-left-and-up-right-to-center' : 'fa-xmark'}`;
+  }
+
+  function showCollection(c) {
+    colFromInput = false;
+    setCloseLabel(false);
+    $('src-profile').classList.add('hidden');
+    $('src-collection').classList.remove('hidden');
+    $('src-back').classList.toggle('hidden', !srcProfile);
+    $('src-col-cover').src = getProxyCoverUrl(c.cover || PLACEHOLDER);
+    $('src-col-title').textContent = c.title || 'Sans titre';
+    const isSet = c.kind === 'set';
+    // Set sans tracklist : rien à importer (chercher sur Soulseek l'enregistrement du set entier ne donne presque jamais rien)
+    srcTracks = c.tracks || [];
+    const bits = [SRC_SERVICES[c.service] || c.service];
+    if (c.subtitle) bits.push(c.subtitle);
+    if (isSet) {
+      if (c.duration) bits.push(`set de ${fmtLong(c.duration)}`);
+      bits.push(c.source === 'audio' ? 'morceaux reconnus à l\'écoute'
+        : c.tracks.length ? `tracklist trouvée dans ${c.source === 'comments' ? 'les commentaires' : 'la description'}` : 'aucune tracklist trouvée');
+    }
+    if (srcTracks.length || !isSet) bits.push(plural(srcTracks.length, 'morceau', 'morceaux'));
+    $('src-col-sub').textContent = bits.join(' · ');
+    const notes = [c.warning, c.note];
+    colHint = isSet && !c.tracks.length && c.source !== 'audio' && c.audio ? 'Aucune liste « Artiste - Titre » dans la description' + (c.service === 'soundcloud' || !c.note ? ' ni dans les commentaires' : '') + ' : lance la reconnaissance à l\'écoute ci-dessous pour retrouver les morceaux.' : '';
+    if (isSet && !c.tracks.length && c.source !== 'audio' && !c.audio) notes.unshift('Aucune liste « Artiste - Titre » dans la description' + (c.service === 'soundcloud' || !c.note ? ' ni dans les commentaires' : '') + (c.audio ? ' : lance la reconnaissance à l\'écoute ci-dessous pour retrouver les morceaux.' : ' : rien à importer.'));
+    if (isSet && c.tracks.some((t) => t.unknown)) notes.push('Les morceaux non identifiés (« ID ») sont grisés et non sélectionnés.');
+    if (isSet && c.tracks.some((t) => t.doubtful)) notes.push('Les morceaux « à vérifier » (entendus une seule fois) ne sont pas sélectionnés : écoute le set à l\'heure indiquée avant de les ajouter.');
+    colNotes = notes.filter(Boolean).join(' ');
+    showColHint(true);
+    srcSel = new Set(srcTracks.map((t, i) => (t.unknown || t.doubtful ? -1 : i)).filter((i) => i >= 0));
+    $('src-col-tools').classList.toggle('hidden', !srcTracks.length);
+    $('src-tracks-box').classList.toggle('hidden', !srcTracks.length);
+    $('src-add-row').classList.toggle('hidden', !srcTracks.length);
+    renderSrcTracks();
+    if (c.source !== 'audio') showAudioBox(isSet && c.audio ? c : null);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reconnaissance à l'écoute (SoundCloud) : Shazam écoute 12 s toutes les 45 s. Voir src/setRecognition.js
+  // ---------------------------------------------------------------------------
+  let audioSet = null;     // set affiché (résultat de la lecture du lien)
+  let audioTimer = null;
+  const audioId = (c) => String(c.audio).split(':').pop();
+  const audioMinutes = (c) => Math.max(1, Math.round(((c.duration || 3600) / 45) * 2.4 / 60)); // ≈ 3,2 s par demande (Shazam : ~20 / min), environ 1 extrait sur 4 sauté
+  // Écoute approfondie : jusqu'à 3 essais de plus par extrait non reconnu (souvent 30 à 40 % des extraits d'un set) → environ ×2
+  const audioIntro = (c) => `Shazam écoute 12 secondes toutes les 45 secondes du set : environ ${audioMinutes(c)} min, ou jusqu'à ${audioMinutes(c) * 2} min avec l'écoute approfondie (elle réessaie les passages non reconnus en compensant la vitesse du DJ). Rien n'est téléchargé ni gardé. Shazam ne connaît pas les morceaux non sortis.`;
+
+  /**
+   * Note sous le titre du set. L'invitation « lance la reconnaissance à l'écoute ci-dessous » (colHint) n'est montrée que tant
+   * qu'aucune analyse n'a été lancée pour ce set : ensuite elle prêterait à confusion.
+   */
+  let colNotes = '';
+  let colHint = '';
+  function showColHint(show) {
+    const note = [show ? colHint : '', colNotes].filter(Boolean).join(' ');
+    $('src-col-note').classList.toggle('hidden', !note);
+    $('src-col-note').textContent = note;
+  }
+
+  function audioUi({ text = '', error = false, running = false, label = '', progress = null, left = '' } = {}) {
+    $('src-audio-text').textContent = text;
+    $('src-audio-text').className = 'text-xs mt-2 ' + (error ? 'text-red-400' : 'text-slate-400');
+    $('src-audio-start').classList.toggle('hidden', running);
+    $('src-audio-cancel').classList.toggle('hidden', !running);
+    setCloseLabel(running);
+    $('src-audio-deep-box').classList.toggle('hidden', running);
+    if (label) $('src-audio-label').textContent = label;
+    $('src-audio-bar').classList.toggle('hidden', progress === null);
+    $('src-audio-fill').style.width = `${Math.round((progress || 0) * 100)}%`;
+    // Sous la barre : pourcentage à gauche, temps restant estimé à droite
+    $('src-audio-eta').classList.toggle('hidden', progress === null);
+    $('src-audio-pct').textContent = progress === null ? '' : `${Math.round(progress * 100)} %`;
+    $('src-audio-left').textContent = left;
+  }
+
+  function stopAudioPolling() { clearTimeout(audioTimer); audioTimer = null; }
+
+  // ---------------------------------------------------------------------------
+  // Historique (sous le champ de saisie) : chaque lien ouvert, avec l'analyse à l'écoute de chaque set. Les analyses
+  // s'enchaînent (une seule écoute à la fois, Shazam limite les demandes). Voir src/sourceHistory.js.
+  // ---------------------------------------------------------------------------
+  let jobTimer = null;
+  let historyRows = [];      // lignes de l'historique (avec leur analyse : row.job)
+  let shownKey = null;       // ligne actuellement affichée en grand (sous l'historique)
+  let srcProfileKey = null;  // ligne du profil dont on affiche une liste (pour « Retour aux listes »)
+  let historyAll = false;    // « Voir tout » : sinon les 6 premières lignes
+  let openResultFor = null;  // set rouvert depuis l'historique : son résultat s'affiche directement
+  const HISTORY_SHOWN = 6;
+  const KIND_NAMES = { profile: 'Profil', collection: 'Liste', set: 'Set' };
+
+  /** Durée lisible : « 42 s », « 4 min 12 s », « 23 min », « 1 h 05 ». */
+  function fmtSpan(ms) {
+    const sec = Math.max(0, Math.round(ms / 1000));
+    if (sec < 60) return `${sec} s`;
+    if (sec < 600) return `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')} s`;
+    if (sec < 3600) return `${Math.round(sec / 60)} min`;
+    return `${Math.floor(sec / 3600)} h ${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+  }
+  /** Temps écoulé à la seconde (affiché chaque seconde) : « 42 s », « 29 min 05 s », « 1 h 05 min 07 s ». */
+  function fmtElapsed(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    const p2 = (n) => String(n).padStart(2, '0');
+    if (sec < 60) return `${sec} s`;
+    if (sec < 3600) return `${Math.floor(sec / 60)} min ${p2(sec % 60)} s`;
+    return `${Math.floor(sec / 3600)} h ${p2(Math.floor((sec % 3600) / 60))} min ${p2(sec % 60)} s`;
+  }
+  /** Heure (HH:MM) d'un instant donné par le serveur, recalée sur l'horloge de l'appareil. */
+  const clockOf = (serverTs, job) => new Date(serverTs + (Date.now() - (job.now || Date.now()))).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+  /**
+   * Repères d'une analyse reçue du serveur, sur l'horloge de l'appareil : début de l'écoute (_t0) et mise en file (_q0).
+   * Le temps écoulé se recalcule ensuite chaque seconde sans rien demander au serveur (voir le minuteur plus bas).
+   */
+  function stampJob(j) {
+    if (!j) return j;
+    const skew = Date.now() - (j.now || Date.now());
+    if (j.startedAt) j._t0 = j.startedAt + skew;
+    if (j.queuedAt) j._q0 = j.queuedAt + skew;
+    return j;
+  }
+  const elapsedOf = (j) => (j.status === 'running' && j._t0 ? Date.now() - j._t0 : j.elapsedMs || 0);
+
+  /** Temps écoulé (à la seconde), temps restant (secondes sous la minute) et heure de fin estimée d'une analyse en cours. */
+  function leftText(job) {
+    const elapsed = `Écoulé ${fmtElapsed(elapsedOf(job))}`;
+    if (job.waiting) return `${elapsed} · Shazam fait patienter, estimation suspendue`;
+    if (job.remaining == null || !job.etaAt) return `${elapsed} · temps restant : estimation en cours…`;
+    return `${elapsed} · reste ${job.remaining < 60 ? `${job.remaining} s` : `≈ ${fmtSpan(job.remaining * 1000)}`} · fin vers ${clockOf(job.etaAt, job)}`;
+  }
+
+  // Minuteur d'affichage : temps écoulé (et « en attente depuis ») mis à jour chaque seconde, entre deux lectures du serveur
+  let audioJob = null; // analyse suivie dans la zone « Reconnaître à l'écoute »
+  if (window.srcElapsedTimer) clearInterval(window.srcElapsedTimer);
+  window.srcElapsedTimer = setInterval(() => {
+    if (!root.isConnected) { clearInterval(window.srcElapsedTimer); window.srcElapsedTimer = null; return; }
+    if (document.hidden) return;
+    if (audioJob && audioJob.status === 'running' && audioSet) $('src-audio-left').textContent = leftText(audioJob);
+    const runningTitle = (historyRows.find((r) => r.job && r.job.status === 'running') || {}).title;
+    for (const r of historyRows) {
+      if (!r.job || (r.job.status !== 'running' && r.job.status !== 'queued')) continue;
+      const el = document.querySelector(`[data-key="${CSS.escape(r.key)}"] [data-job-status]`);
+      if (el) el.textContent = jobSummary(r.job, runningTitle);
+    }
+  }, 1000);
+
+  /** Résumé d'une analyse pour l'historique (état, durées). */
+  function jobSummary(j, runningTitle) {
+    const found = j.found ? ` · ${plural(j.found, 'morceau reconnu', 'morceaux reconnus')}` : '';
+    if (j.status === 'running') return `Écoute : ${j.done} / ${j.total} extraits${found} · ${leftText(j).replace(/^É/, 'é')}`;
+    if (j.status === 'queued') return `En attente${j.position > 1 ? ` (${j.position}e dans la file)` : runningTitle ? ` : démarre après « ${runningTitle} »` : ''} · depuis ${fmtElapsed(Date.now() - (j._q0 || Date.now()))}`;
+    const at = j.endedAt ? `à ${clockOf(j.endedAt, j)}` : '';
+    if (j.status === 'done') return `Analyse terminée ${at} en ${fmtSpan(j.elapsedMs || 0)}${found || ' : aucun morceau reconnu'}`;
+    if (j.status === 'interrupted') return `Analyse interrompue ${at}${j.done ? ` (${j.done} / ${j.total} extraits écoutés)` : ''} : relance-la`;
+    if (j.status === 'error') return `Analyse arrêtée ${at}${j.elapsedMs >= 1000 ? ` après ${fmtSpan(j.elapsedMs)}` : ''} : ${j.error}`;
+    return '';
+  }
+
+  /** « Ouvert à 14:02 » aujourd'hui, sinon « Ouvert le 31/10 ». */
+  function openedText(ts) {
+    const d = new Date(ts);
+    const today = d.toDateString() === new Date().toDateString();
+    return today ? `Ouvert à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : `Ouvert le ${d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`;
+  }
+
+  async function pollJob() {
+    clearTimeout(jobTimer);
+    if (!root.isConnected) return; // page quittée
+    try { historyRows = ((await api('/api/import-sources/history')).result || []).map((r) => (stampJob(r.job), r)); } catch (err) { /* serveur injoignable : on réessaiera */ }
+    renderJobs();
+    const active = historyRows.some((r) => r.job && (r.job.status === 'running' || r.job.status === 'queued'));
+    jobTimer = setTimeout(pollJob, active ? 3000 : 20000);
+  }
+
+  function renderJobs() {
+    const rows = Array.isArray(historyRows) ? historyRows : [];
+    $('src-jobs').classList.toggle('hidden', !rows.length);
+    $('src-jobs-count').textContent = rows.length ? `(${rows.length})` : '';
+    const runningTitle = (rows.find((r) => r.job && r.job.status === 'running') || {}).title;
+    const shown = historyAll ? rows : rows.slice(0, HISTORY_SHOWN);
+    const more = $('src-jobs-more');
+    more.classList.toggle('hidden', rows.length <= HISTORY_SHOWN);
+    more.textContent = historyAll ? 'Réduire l\'historique' : `Voir tout l'historique (${rows.length - HISTORY_SHOWN} de plus)`;
+    $('src-jobs-list').innerHTML = shown.map((r) => {
+      const j = r.job;
+      const running = j && j.status === 'running';
+      const active = j && (running || j.status === 'queued');
+      const open = shownKey === r.key;
+      const what = [`${KIND_NAMES[r.kind] || 'Liste'} ${SRC_SERVICES[r.service] || r.service || ''}`.trim(), r.subtitle,
+        r.kind === 'profile' ? plural(r.count, 'liste', 'listes') : r.kind === 'set' ? (r.duration ? fmtLong(r.duration) : '') : plural(r.count, 'morceau', 'morceaux')].filter(Boolean).join(' · ');
+      const status = j ? jobSummary(j, runningTitle) : r.lastAt ? openedText(r.lastAt) : '';
+      const icon = !j ? '' : running ? 'fa-wave-square text-teal-400' : j.status === 'queued' ? 'fa-hourglass-half text-slate-400'
+        : j.status === 'done' ? 'fa-circle-check text-teal-400' : 'fa-triangle-exclamation text-amber-400';
+      const relaunch = j && (j.status === 'error' || j.status === 'interrupted');
+      return `<div class="src-job ${open ? 'is-open' : ''}" data-key="${escapeHtml(r.key)}">
+        <div class="src-job-row">
+          <img class="src-job-cover" src="${escapeHtml(getProxyCoverUrl(r.cover || PLACEHOLDER))}" ${COVER_FALLBACK_ATTR || ''} alt="" loading="lazy">
+          <div class="src-job-text"><div class="text-sm font-semibold text-slate-100 truncate">${escapeHtml(r.title || 'Sans titre')}</div>
+            <div class="text-xs text-slate-400 truncate">${escapeHtml(what)}</div>
+            ${status ? `<div class="text-xs ${j ? 'text-slate-300' : 'text-slate-500'} mt-0.5">${icon ? `<i class="fa-solid ${icon} mr-1"></i>` : ''}<span data-job-status>${escapeHtml(status)}</span></div>` : ''}</div>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" data-job-open class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-white [@media(hover:hover)]:hover:bg-slate-600 transition active:scale-95">${open ? 'Réduire' : 'Afficher'}</button>
+            ${active ? '<button type="button" data-job-cancel class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/20 transition active:scale-95"><i class="fa-solid fa-xmark mr-1"></i> Annuler</button>' : ''}
+            ${relaunch ? '<button type="button" data-job-again class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600/60 text-slate-200 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-rotate-right mr-1"></i> Relancer</button>' : ''}
+            ${active ? '' : '<button type="button" data-job-remove aria-label="Retirer de l\'historique" title="Retirer de l\'historique" class="w-7 h-7 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-xmark"></i></button>'}
+          </div>
+        </div>
+        ${running ? `<div class="src-audio-bar"><div style="width:${Math.round((j.total ? j.done / j.total : 0) * 100)}%"></div></div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  /** Le set d'une analyse, tel que l'affiche la page (sans relire le lien : le champ de saisie n'est pas touché). */
+  const setOfJob = (j) => ({ kind: 'set', service: 'soundcloud', title: j.title, subtitle: j.subtitle || '', cover: j.cover || null,
+    duration: j.duration, source: '', tracks: [], audio: `soundcloud:track:${j.id}` });
+
+  /** Ouvre une ligne de l'historique sous la liste, sans toucher au lien du champ de saisie. */
+  async function openHistoryRow(r) {
+    const token = ++srcToken;
+    srcState(); srcProfile = null;
+    if (r.job && !r.input) { // analyse sans lien relisible : son résultat suffit
+      if (r.job.status !== 'running' && r.job.status !== 'queued') openResultFor = r.job.id;
+      showCollection(setOfJob(r.job)); shownKey = r.key; renderJobs(); return;
+    }
+    srcState({ loading: 'Ouverture…' });
+    try {
+      const { result } = r.via === 'open'
+        ? await api(`/api/import-sources/open?ref=${encodeURIComponent(r.input)}`)
+        : await api('/api/import-sources/inspect', { input: r.input });
+      if (token !== srcToken) return;
+      srcState();
+      if (r.job && r.job.status !== 'running' && r.job.status !== 'queued') openResultFor = r.job.id;
+      if (result.kind === 'profile') { showProfile(result); srcProfileKey = r.key; } else showCollection(result);
+      shownKey = r.key;
+      renderJobs();
+      $(result.kind === 'profile' ? 'src-profile' : 'src-collection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      pollJob(); // l'ouverture remonte la ligne en tête
+    } catch (err) {
+      if (token === srcToken) srcState({ error: err.message });
+    }
+  }
+
+  /** Affiche la zone « Reconnaître à l'écoute » pour un set SoundCloud (et reprend une analyse en cours ou déjà faite). */
+  async function showAudioBox(c) {
+    stopAudioPolling();
+    audioSet = c;
+    $('src-audio').classList.toggle('hidden', !c);
+    $('src-audio-start').dataset.again = '';
+    renderJobs(); // ligne affichée mise en évidence tout de suite
+    if (!c) { pollJob(); return; }
+    audioUi({ label: 'Reconnaître les morceaux à l\'écoute', text: audioIntro(c) });
+    try {
+      const { result } = await api(`/api/import-sources/recognize/${encodeURIComponent(audioId(c))}`);
+      if (audioSet !== c) return;
+      if (result.status !== 'running' && result.status !== 'queued' && openResultFor === result.id) { openResultFor = null; followAudio(c, result); return; }
+      if (result.status === 'running' || result.status === 'queued') followAudio(c, result);
+      else if (result.status === 'done') showColHint(false), audioUi({ label: 'Afficher le résultat de l\'analyse', text: `Ce set a déjà été analysé : ${plural(result.found, 'morceau reconnu', 'morceaux reconnus')}.` });
+      else if (result.status === 'interrupted' || result.status === 'error') followAudio(c, result);
+    } catch (err) { /* pas encore analysé : rien à reprendre */ }
+  }
+
+  async function startAudio(again) {
+    const c = audioSet;
+    if (!c) return;
+    $('src-audio-start').disabled = true;
+    try {
+      const { result } = await api('/api/import-sources/recognize', { ref: c.audio, again: again === true, deep: $('src-audio-deep').checked });
+      if (audioSet === c) followAudio(c, result);
+      pollJob(); // liste des analyses à jour (file d'attente)
+    } catch (err) {
+      if (audioSet === c) audioUi({ error: true, text: err.message });
+    } finally {
+      $('src-audio-start').disabled = false;
+    }
+  }
+
+  /** Suit l'analyse (toutes les 2 s) ; à la fin, la liste des morceaux reconnus remplace celle du set. */
+  function followAudio(c, job) {
+    stopAudioPolling();
+    if (audioSet !== c) return;
+    if (!root.isConnected) return; // page quittée : on arrête de suivre (l'analyse continue sur le serveur)
+    showColHint(job.status === 'cancelled'); // analyse lancée : l'invitation à la lancer disparaît
+    audioJob = stampJob(job);
+    if (job.status === 'running' || job.status === 'queued') {
+      if (job.status === 'queued') {
+        // En file : une seule écoute à la fois, celle-ci démarrera toute seule à son tour
+        audioUi({ running: true, text: `En attente${job.position > 1 ? ` (${job.position}e dans la file)` : ''} : l'analyse démarrera dès que celle en cours sera terminée. Tu peux coller un autre lien ou changer de page.` });
+      } else {
+        const found = job.found ? ` · ${plural(job.found, 'morceau reconnu', 'morceaux reconnus')}` : '';
+        const left = leftText(job);
+        audioUi({ running: true, progress: job.total ? job.done / job.total : 0, left, text: job.waiting || `Écoute en cours : ${job.done} / ${job.total} extraits${found}. Tu peux changer de page, l'analyse continue.` });
+      }
+      audioTimer = setTimeout(async () => {
+        try {
+          const { result } = await api(`/api/import-sources/recognize/${encodeURIComponent(job.id)}`);
+          followAudio(c, result);
+        } catch (err) { if (audioSet === c) audioUi({ error: true, text: err.message }); }
+      }, 2000);
+      return;
+    }
+    if (job.status === 'cancelled') { audioUi({ label: 'Reconnaître les morceaux à l\'écoute', text: 'Analyse annulée.' }); return; }
+    // Terminée (ou arrêtée par une erreur) : on affiche ce qui a été reconnu
+    if (job.tracks && job.tracks.length) {
+      showCollection({ ...c, tracks: job.tracks, source: 'audio', single: null, warning: job.warning || '' });
+    }
+    const doubts = job.found - (job.sure ?? job.found);
+    const summary = `${plural(job.found, 'morceau reconnu', 'morceaux reconnus')}${doubts ? ` dont ${doubts} à vérifier` : ''}, sur ${plural(job.total, 'extrait écouté', 'extraits écoutés')}.`;
+    if (job.status === 'interrupted') {
+      audioUi({ error: true, label: 'Relancer l\'analyse', text: `${job.error}${job.found ? ` Morceaux déjà reconnus : ${job.found}.` : ''}` });
+    } else if (job.status === 'error') {
+      audioUi({ error: true, label: 'Relancer l\'analyse', text: `Analyse arrêtée : ${job.error}${job.tracks && job.tracks.length ? ` Morceaux déjà reconnus : ${job.found}.` : ''}` });
+    } else {
+      audioUi({ label: 'Relancer l\'analyse', text: job.found ? `Analyse terminée : ${summary}${job.recovered ? ` L'écoute approfondie a reconnu ${plural(job.recovered, 'extrait de plus', 'extraits de plus')}.` : ''} Les passages non reconnus apparaissent en « ID ».` : `Analyse terminée : aucun morceau reconnu (${plural(job.total, 'extrait écouté', 'extraits écoutés')}).` });
+    }
+    $('src-audio-start').dataset.again = '1';
+  }
+
+  function renderSrcTracks() {
+    const showTime = srcTracks.some((t) => t.time);
+    $('src-tracks').innerHTML = srcTracks.map((t, i) => `
+      <label class="src-row ${t.unknown ? 'is-unknown' : ''}">
+        <input type="checkbox" data-src-i="${i}" ${srcSel.has(i) ? 'checked' : ''} class="w-4 h-4 accent-teal-500 shrink-0">
+        ${showTime ? `<span class="src-time">${escapeHtml(t.time || '')}</span>` : ''}
+        <span class="min-w-0 flex-1 text-sm" style="overflow-wrap:anywhere"><span class="text-slate-100">${escapeHtml(t.title)}</span>${t.artist ? `<span class="text-slate-400"> · ${escapeHtml(t.artist)}</span>` : ''}</span>
+        ${t.doubtful ? '<span class="src-doubt" title="Entendu sur un seul extrait, ou titre d\'un mix entier : peut-être une erreur de Shazam">à vérifier</span>' : ''}
+        ${t.duration && !showTime ? `<span class="src-dur">${fmtDur(t.duration)}</span>` : ''}
+      </label>`).join('');
+    syncSrcSel();
+  }
+
+  function syncSrcSel() {
+    const n = srcSel.size;
+    const all = $('src-all');
+    all.checked = n > 0 && n === srcTracks.length;
+    all.indeterminate = n > 0 && n < srcTracks.length;
+    $('src-count').textContent = `${n} / ${srcTracks.length} sélectionné${n > 1 ? 's' : ''}`;
+    $('src-add').disabled = n === 0;
+    $('src-add-label').textContent = n ? `Ajouter ${plural(n, 'morceau', 'morceaux')} à la liste d'import` : 'Ajouter à la liste d\'import';
+  }
+
+  /** Ajoute les morceaux cochés à la liste de l'onglet « Import par liste » (lignes « Artiste - Titre »), puis y bascule. */
+  function addSrcToList() {
+    const picked = srcTracks.filter((_, i) => srcSel.has(i));
+    if (!picked.length) return;
+    const area = $('batch-text');
+    const current = area.value.trim();
+    if (current && (/^[\[{]/.test(current) || /\.(json|csv|tsv)$/i.test(currentFileName))) {
+      window.showToast?.('La liste actuelle vient d\'un fichier CSV ou JSON : clique sur « Effacer la liste » dans l\'onglet Liste, puis ajoute ces morceaux.', 'warning');
+      return;
+    }
+    const lines = picked.map((t) => (t.artist ? `${t.artist} - ${t.title}` : t.title).replace(/\s+/g, ' ').trim());
+    area.value = (current ? `${current}\n` : '') + lines.join('\n');
+    currentFileName = '';
+    const changed = [];
+    if (!$('batch-split').checked) { $('batch-split').checked = true; changed.push('séparation « Artiste - Titre » activée'); }
+    if ($('batch-mode').value !== 'track') { $('batch-mode').value = 'track'; changed.push('type par défaut : Morceau'); }
+    analyse(area.value, '');
+    showTab('list');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.showToast?.(`${plural(picked.length, 'morceau ajouté', 'morceaux ajoutés')} à la liste${changed.length ? ` (${changed.join(', ')})` : ''} : vérifie l'aperçu, puis lance l'import.`, 'success');
+  }
+
+  $('src-input').addEventListener('input', () => {
+    clearTimeout(srcTimer);
+    srcTimer = setTimeout(() => srcInspect(false), 500);
+  });
+  $('src-input').addEventListener('paste', () => { clearTimeout(srcTimer); setTimeout(() => srcInspect(false), 0); });
+  $('src-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(srcTimer); srcInspect(true); } });
+  $('src-clear').addEventListener('click', () => { $('src-input').value = ''; srcToken++; srcInspect(false); $('src-input').focus(); });
+  $('src-lists').addEventListener('click', (e) => { const b = e.target.closest('[data-src-ref]'); if (b) srcOpen(b.dataset.srcRef); });
+  $('src-back').addEventListener('click', () => { srcToken++; srcState(); if (srcProfile) { showProfile(srcProfile); shownKey = srcProfileKey; renderJobs(); } });
+  $('src-tracks').addEventListener('change', (e) => {
+    const box = e.target.closest('[data-src-i]');
+    if (!box) return;
+    const i = Number(box.dataset.srcI);
+    if (box.checked) srcSel.add(i); else srcSel.delete(i);
+    syncSrcSel();
+  });
+  $('src-all').addEventListener('change', (e) => {
+    srcSel = e.target.checked ? new Set(srcTracks.map((_, i) => i)) : new Set();
+    renderSrcTracks();
+  });
+  $('src-add').addEventListener('click', addSrcToList);
+  $('src-col-close').addEventListener('click', closeCollection);
+  $('src-jobs-more').addEventListener('click', () => { historyAll = !historyAll; renderJobs(); });
+  $('src-jobs-list').addEventListener('click', async (e) => {
+    const rowEl = e.target.closest('[data-key]');
+    const row = rowEl && historyRows.find((r) => r.key === rowEl.dataset.key);
+    if (!row) return;
+    if (e.target.closest('[data-job-open]')) {
+      if (shownKey === row.key) closeCollection(); else openHistoryRow(row);
+    } else if (e.target.closest('[data-job-cancel]')) {
+      try { await api(`/api/import-sources/recognize/${encodeURIComponent(row.job.id)}/cancel`, {}); } catch (err) { window.showToast?.(err.message, 'error'); }
+      pollJob();
+    } else if (e.target.closest('[data-job-again]')) {
+      try {
+        await api('/api/import-sources/recognize', { ref: `soundcloud:track:${row.job.id}`, again: true, deep: row.job.deep !== false });
+        window.showToast?.('Analyse relancée.', 'success');
+      } catch (err) { window.showToast?.(err.message, 'error'); }
+      pollJob();
+    } else if (e.target.closest('[data-job-remove]')) {
+      try {
+        await api('/api/import-sources/history/remove', { key: row.key });
+        if (shownKey === row.key) closeCollection();
+      } catch (err) { window.showToast?.(err.message, 'error'); }
+      pollJob();
+    }
+  });
+  pollJob(); // analyse en cours ou récente (page rechargée, retour sur la page)
+  $('src-audio-start').addEventListener('click', (e) => {
+    // « Afficher le résultat » : l'analyse déjà faite est renvoyée telle quelle ; « Relancer » : nouvelle écoute
+    const again = e.currentTarget.dataset.again === '1';
+    startAudio(again);
+  });
+  $('src-audio-cancel').addEventListener('click', async () => {
+    const c = audioSet;
+    if (!c) return;
+    stopAudioPolling();
+    try { const { result } = await api(`/api/import-sources/recognize/${encodeURIComponent(audioId(c))}/cancel`, {}); followAudio(c, result); } catch (err) { audioUi({ error: true, text: err.message }); }
+    pollJob(); // l'analyse suivante de la file a pu démarrer
+  });
 
   // ===========================================================================
   // ENVOI DE FICHIERS DEPUIS L'ORDINATEUR

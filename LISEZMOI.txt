@@ -811,3 +811,199 @@ Fichier : public/views/downloads.html (seul : Ctrl+F5).
 Fichiers : public/views/settings.html ; themes/nuit-violette/ (dossier : theme.css + fonts/).
 SUPPRIMER l'ancien fichier themes/nuit-violette.css (le dossier le remplace ; s'il reste, les Réglages le signalent et utilisent le dossier).
 Pas de redémarrage : Ctrl+F5.
+
+=== 1.9.6 : Import, onglet « Playlists et sets » (bêta) ; accueil, recherche par lien automatique ===
+Fichiers : src/importSources.js (nouveau), scripts/test-import-sources.js (nouveau), src/routes.js, src/youtubeMusic.js,
+public/views/batch.html, public/views/home.html.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Tester un lien depuis le serveur : docker exec music-automation node scripts/test-import-sources.js <lien>
+Facultatif (playlists YouTube complètes, commentaires des sets YouTube) : docker exec music-automation npm install youtubei.js
+
+=== 1.9.6 : Import, barre d'onglets sur toute la largeur ===
+Fichier : public/views/batch.html (seul : Ctrl+F5).
+
+=== 1.9.6 : Réglages › Apparence, phrase obsolète sur les icônes retirée ===
+Fichier : public/views/settings.html (seul : Ctrl+F5).
+
+=== 1.9.6 : textes des Réglages réécrits ; « sélectionner » au lieu de « cocher » ; nombres alignés sur les titres (Téléchargements) ===
+Fichiers : public/views/settings.html, public/views/batch.html, public/views/downloads.html, public/views/home.html. Pas de redémarrage : Ctrl+F5.
+
+=== 1.9.6 : Import › Playlists et sets, reconnaissance à l'écoute d'un set SoundCloud (bêta, Shazam) ===
+Fichiers : src/setRecognition.js (nouveau), scripts/test-set-recognition.js (nouveau), src/importSources.js, src/routes.js,
+public/views/batch.html.
+1. Installer la bibliothèque d'empreintes (une fois) : docker exec music-automation npm install shazamio-core
+2. Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Test rapide depuis le serveur (5 extraits, environ 15 s) :
+  docker exec music-automation node scripts/test-set-recognition.js https://soundcloud.com/essaimparis/tribalism-roulita-full 5
+
+=== 1.9.6 : apparence par défaut, thème Nuit violette + couleur #E6B6FF (application et assistant d'installation) ===
+Fichiers : src/settingsStore.js, src/libraryProfiles.js, src/setupWizard.js, public/setup.html, public/views/settings.html, installer.sh.
+Le dossier themes/nuit-violette/ doit être présent (déjà fourni).
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Tes réglages actuels (thème et couleur déjà enregistrés) ne changent pas.
+
+=== 1.9.6 : mode clair par défaut (site et assistant d'installation) ===
+Fichiers : public/index.html, public/setup.html. Pas de redémarrage : Ctrl+F5.
+Un navigateur où tu as déjà choisi le mode sombre avec le bouton de l'en-tête le garde.
+
+=== 1.9.6 : reconnaissance à l'écoute, message précis si shazamio-core ne se charge pas ===
+Fichier : src/setRecognition.js. Redémarrage : docker restart music-automation (quand aucun téléchargement ne tourne).
+
+=== 1.9.6 : reconnaissance à l'écoute, résultats nettoyés (« à vérifier »), rythme de Shazam ; texte des boutons d'accent lisible ===
+Fichiers : src/setRecognition.js, public/views/batch.html, public/css/apple.css.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.6 : accueil, choix Grille / Liste qui glisse ===
+Fichiers : public/views/home.html, public/js/seg-slider.js, public/css/apple.css. Pas de redémarrage : Ctrl+F5.
+
+=== 1.9.6 : reconnaissance à l'écoute, « Écoute approfondie » (compense la vitesse du DJ) ===
+Fichiers : src/setRecognition.js, src/routes.js, scripts/test-set-recognition.js, public/views/batch.html.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Test : docker exec music-automation node scripts/test-set-recognition.js https://soundcloud.com/essaimparis/tribalism-roulita-full
+
+=== 1.9.6 : Échecs, « Relancer pour X essais » sur une sélection (essais accordés même si une relance tourne) ===
+Fichiers : src/downloader.js, src/routes.js, public/views/downloads.html.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.6 : reconnaissance à l'écoute, sauts (plus rapide) et temps restant sous la barre ===
+Fichiers : src/setRecognition.js, scripts/test-set-recognition.js, public/views/batch.html.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.6 : reconnaissance à l'écoute, mode « mesures » du script de test ===
+Fichiers : src/setRecognition.js, scripts/test-set-recognition.js. Redémarrage : docker restart music-automation (quand aucun téléchargement ne tourne).
+docker exec music-automation node scripts/test-set-recognition.js https://soundcloud.com/essaimparis/tribalism-roulita-full mesures rapide
+Puis envoyer le fichier data/set-mesures.json (dans le dossier de l'application sur le serveur).
+
+=== 1.9.6 : Import › Playlists et sets, set entier plus proposé à l'import ; bouton « Annuler l'analyse » ===
+Fichier : public/views/batch.html (seul : Ctrl+F5).
+
+=== 1.9.6 : Import › Playlists et sets, bandeau de l'analyse à l'écoute (reste visible si on efface le lien) ===
+Fichiers : src/setRecognition.js, src/routes.js, public/views/batch.html.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.6 : reconnaissance à l'écoute, analyses en file d'attente ; « Afficher » ne remplace plus le lien ===
+Fichiers : src/setRecognition.js, src/routes.js, public/views/batch.html.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.6 : Import › Playlists et sets, bouton « Réduire » / « Fermer » sur le set affiché ===
+Fichier : public/views/batch.html (seul : Ctrl+F5).
+
+=== 1.9.9 (vers la 2.0), étape 1 : mesures des lenteurs (recherches, affichage, pochettes, DNS) ===
+Fichiers : src/perfLog.js (nouveau), scripts/diag-reseau.js (nouveau), src/catalog.js, src/routes.js, src/index.js, public/views/home.html.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Lire les mesures : docker logs music-automation --since 30m 2>&1 | grep -E "⏱️|🖼️"
+Diagnostic réseau : docker exec music-automation node scripts/diag-reseau.js
+
+=== 1.9.9 (vers la 2.0), étape 1 (suite) : cache DNS, pochettes lentes, travailleurs Node.js ===
+Fichiers : src/dnsCache.js (nouveau), src/index.js, src/routes.js, src/perfLog.js, scripts/diag-reseau.js.
+Réglage conseillé : AdGuard Home › Paramètres DNS › Limite de taux à 0 (ou 200 au moins).
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+=== 1.9.9 (vers la 2.0), étape 2 : repli de qualité par profil, filtres et qualité en masse (Échecs), délai de frappe de l'accueil ===
+Fichiers : src/libraryProfiles.js, src/downloader.js, src/failedStore.js, src/routes.js, public/views/settings.html,
+public/views/downloads.html, public/views/home.html.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Aucun repli tant qu'il n'est pas choisi dans Réglages › Bibliothèque › Réglages du profil.
+
+=== 1.9.9 (vers la 2.0) : Échecs, pause des relances (pour mettre à jour sans relances qui repartent) ===
+Fichiers : src/downloader.js, src/routes.js, public/views/downloads.html. Redémarrage nécessaire, puis Ctrl+F5.
+Avant cette version : pour la même chose, décocher la relance automatique dans Réglages › Téléchargements, puis la réactiver après.
+
+
+=== 1.9.9 (vers la 2.0), étape 3 : historique des playlists et sets, durées des analyses, file d'attente et blocs repliables (Téléchargements) ===
+Fichiers : src/sourceHistory.js (nouveau), src/setRecognition.js, src/routes.js, src/downloader.js, public/views/batch.html,
+public/views/downloads.html, public/css/apple.css.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Nouveaux fichiers de données (créés tout seuls) : data/source-history.json, data/set-recognition.json.
+L'historique commence à se remplir à partir de cette version (les liens ouverts avant ne sont pas connus).
+
+=== 1.9.9 (vers la 2.0), étapes 4 à 7 : filigranes de site dans les tags, toast des relances, temps écoulé à la seconde, Grille / Liste, « Import par liste », INSTALLATION.txt ===
+Fichiers : src/trackTags.js, src/downloader.js, src/routes.js, public/views/batch.html, public/views/downloads.html,
+public/js/seg-slider.js, INSTALLATION.txt (nouveau, à la racine).
+Contient aussi l'étape 3 (si elle n'était pas encore installée) : voir la section précédente.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Vérifier le cas Funk Accelerator (tags du fichier déjà rangé, lecture seule) :
+  docker exec music-automation beet -c /app/beets-config.yaml ls -f '$albumartist | $artist | $album | $year | $track | $title | $path' "Funk Accelerator"
+
+=== 1.9.9 : repasse des dossiers mal rangés (sites, compilations, morceaux sans nom) ; pause des relances déplacée ===
+Fichiers : scripts/library-cleanup.js (nouveau), src/setRecognition.js, public/views/downloads.html.
+Redémarrage nécessaire (setRecognition.js) : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+
+Utilisation (quand aucun téléchargement ne tourne ; rien n'est modifié avant « apply --yes ») :
+  1) Essai sur un dossier :
+       docker exec -it music-automation node scripts/library-cleanup.js scan --only djsoundtop
+       docker exec -it music-automation node scripts/library-cleanup.js apply            (résumé seulement)
+       docker exec -it music-automation node scripts/library-cleanup.js apply --yes      (applique)
+     Annuler si besoin : docker exec -it music-automation node scripts/library-cleanup.js undo --yes
+  2) Tout : scan (sans --only), relire le rapport data/library-cleanup/plan-….txt, puis apply --yes.
+     Option --partout : cherche aussi dans toute la bibliothèque les fichiers aux tags pollués ou sans artiste ni titre.
+     Les morceaux « à vérifier » : relire, puis apply --yes --avec-douteux si tout est bon.
+Temps : environ 3 s par morceau à reconnaître par le son (limite de Shazam). Si Shazam fait patienter, le scan continue
+sans lui : relancer le scan plus tard reprend là où il s'était arrêté.
+
+=== Repasse : correctif après le premier essai (« Argument null: text was not provided ») ===
+Fichier : scripts/library-cleanup.js (seul : aucun redémarrage).
+Les 15 morceaux du premier essai n'ont pas bougé et leurs tags sont intacts ; ils étaient seulement sortis de la base de Beets.
+Relancer un scan (la reconnaissance Shazam déjà faite est gardée, et la recherche d'album sur Deezer est meilleure), puis apply --yes :
+ils seront rangés et réinscrits dans Beets.
+  docker exec -it music-automation node scripts/library-cleanup.js scan --only djsoundtop
+  docker exec -it music-automation node scripts/library-cleanup.js apply --yes
+
+=== Repasse : Deezer plus exigeant (remix / original, compilations) ===
+Fichier : scripts/library-cleanup.js (seul : aucun redémarrage).
+Pour refaire les 15 morceaux djsoundtop déjà rangés avec ce correctif :
+  docker exec -it music-automation node scripts/library-cleanup.js undo --yes                 (les remet comme avant)
+  docker exec -it music-automation node scripts/library-cleanup.js scan --only djsoundtop
+  docker exec -it music-automation node scripts/library-cleanup.js apply --yes
+
+=== Repasse : annulation plus sûre (« ENOTDIR: not a directory ») ===
+Fichier : scripts/library-cleanup.js (seul : aucun redémarrage).
+Avant de relancer « undo --yes », regarder ce qu'est /NAS/Musique/https___djsoundtop.com (un fichier ou un lien au lieu d'un dossier) :
+  docker exec music-automation ls -la /NAS/Musique/ | grep -i djsound
+
+=== Repasse : corrections après le passage complet (WAV/AIFF, FLAC, noms mal découpés, doublons) ===
+Fichier : scripts/library-cleanup.js (seul : aucun redémarrage).
+Pour refaire proprement les 137 morceaux du passage complet :
+  docker exec -it music-automation node scripts/library-cleanup.js undo --yes        (remet les 137 comme avant)
+  docker exec -it music-automation node scripts/library-cleanup.js scan
+  (relire les sections PROBABLE, À VÉRIFIER et DOUBLON du rapport)
+  docker exec -it music-automation node scripts/library-cleanup.js apply --yes
+
+=== Repasse : AcoustID en second avis (facultatif) ===
+Fichier : scripts/library-cleanup.js (seul : aucun redémarrage). fpcalc et ffmpeg (Chromaprint) sont déjà dans le conteneur.
+1) Créer une clé d'application (gratuite, usage non commercial) sur https://acoustid.org (« New application »).
+2) L'enregistrer sans qu'elle apparaisse à l'écran ni dans l'historique du terminal (colle-la puis Entrée) :
+     docker exec -it music-automation sh -c 'mkdir -p /app/data/library-cleanup; stty -echo; read k; stty echo; printf %s "$k" > /app/data/library-cleanup/acoustid.key; chmod 600 /app/data/library-cleanup/acoustid.key; echo OK'
+3) Relancer un scan : la première ligne doit dire « AcoustID : activé ».
+
+=== 1.9.9 : échecs en double réunis, traces dans les logs, bouton « Remonter en haut » ===
+Fichiers : src/failedStore.js, src/routes.js, public/views/downloads.html, public/index.html, public/css/apple.css,
+public/css/scroll-top.css (nouveau), public/js/scroll-top.js (nouveau).
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Retrouver l'histoire d'une demande en échec : docker logs music-automation 2>&1 | grep -E "📝|🎚️|🔗|🗑️" | grep -i "mot du titre"
+
+=== 1.9.9 : accueil à un seul champ, albums sans doublons, albums SoundCloud ===
+Fichiers : public/views/home.html, src/downloader.js, src/catalog.js, src/libraryLookup.js (nouveau).
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne), puis Ctrl+F5.
+Contient aussi tous les changements précédents de ce pack (si certains fichiers n'avaient pas été copiés : ton log montrait
+une ancienne version de downloader.js / catalog.js).
+
+=== 1.9.9 : SoundCloud après les autres sources (albums : Deezer d'abord) ===
+Fichiers : src/catalog.js, src/downloader.js.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne).
+Voir quelle liste a servi pour un album SoundCloud : docker logs music-automation 2>&1 | grep "🔁"
+
+=== 1.9.9 : place dans la file d'attente de la source (page Téléchargements) ===
+Fichier : src/downloader.js.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement ne tourne).
+Voir les places obtenues : docker logs music-automation 2>&1 | grep "📍"
+
+=== 1.9.9 : six thèmes rétro (clair et sombre), croix de la recherche centrée, texte des « Recherches en cours » retiré ===
+Fichiers :
+  themes/lecteur-lcd/, themes/lecteur-lcd-moderne/, themes/metal-2000/, themes/metal-2000-moderne/,
+  themes/neon-de-nuit/, themes/neon-de-nuit-moderne/        (6 dossiers NOUVEAUX : theme.css + fonts/ avec la licence)
+  public/views/home.html, public/css/style.css, public/views/downloads.html, public/index.html (v1.9.9)
+Aucun redémarrage : les thèmes sont relus à chaque ouverture des Réglages. Faire Ctrl+F5 dans le navigateur.
+Choisir un thème : Réglages › Apparence › Style de l'interface, groupe « Thèmes installés » ; le bouton soleil / lune
+passe de la variante claire à la sombre. Couleurs d'accentuation suggérées (Réglages › Apparence) :
+  Lecteur LCD #28FF5A · Lecteur LCD moderne #B6F36B · Métal 2000 (et moderne) #3468A0 · Néon de nuit (et moderne) #FF28DC

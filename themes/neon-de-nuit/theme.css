@@ -1,0 +1,194 @@
+/*
+ * @name        Néon de nuit
+ * @author      Music App
+ * @description Les skins néon des années 2000 : contours cyan et magenta lumineux, grille de fond, police pixel (Silkscreen)
+ * @base        classic
+ */
+
+/* Police Silkscreen (fichiers dans fonts/, licence SIL Open Font License : fonts/LICENCE-Silkscreen.txt) */
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/silkscreen-latin-ext-400-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/silkscreen-latin-400-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(fonts/silkscreen-latin-ext-700-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(fonts/silkscreen-latin-700-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* Texte courant lisible ; la police pixel est réservée aux titres et aux étiquettes */
+html:root[data-ui-theme] {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-pixel: 'Silkscreen', 'IBM Plex Mono', monospace;
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-xl: 0px;
+  --r-2xl: 0px;
+  --r-3xl: 0px;
+}
+
+/* Thème sombre (d'origine) : nuit noire, néons allumés */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --n-50: 250 250 255;
+  --n-100: 232 236 255;
+  --n-200: 205 212 240;
+  --n-300: 176 186 226;
+  --n-400: 136 148 196;
+  --n-500: 100 110 160;
+  --n-600: 66 70 120;
+  --n-700: 40 42 84;
+  --n-800: 24 22 52;
+  --n-900: 12 10 28;
+  --n-950: 4 3 12;
+  --fg: 236 242 255;
+  --sep: 40 42 84;
+  --shadow: 0 0 14px rgb(0 240 255 / 0.25);
+  --neon-1: 0 240 255;         /* cyan */
+  --neon-2: 255 40 220;        /* magenta */
+  --glow: 1;                   /* lueurs : 1 = allumées, 0 = éteintes */
+  --grid: 255 40 220;
+  --grid-alpha: 0.07;
+}
+
+/* Thème clair : néons sur fond pâle, couleurs saturées sans lueur (façon synthwave de jour) */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 6 4 20;
+  --n-100: 20 16 44;
+  --n-200: 36 30 70;
+  --n-300: 56 48 96;
+  --n-400: 88 80 128;
+  --n-500: 128 120 164;
+  --n-600: 196 186 226;
+  --n-700: 222 212 246;
+  --n-800: 238 232 252;
+  --n-900: 252 250 255;
+  --n-950: 244 239 255;
+  --fg: 16 10 40;
+  --sep: 196 186 226;
+  --shadow: 4px 4px 0 rgb(var(--neon-2) / 0.35);
+  --neon-1: 0 150 190;
+  --neon-2: 210 0 170;
+  --glow: 0;
+  --grid: 120 60 220;
+  --grid-alpha: 0.08;
+}
+
+/* --- Fond : grille fine --------------------------------------------------------------------------------------------- */
+html[data-ui-theme] body {
+  background-color: rgb(var(--n-950)) !important;
+  background-image:
+    linear-gradient(rgb(var(--grid) / var(--grid-alpha)) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--grid) / var(--grid-alpha)) 1px, transparent 1px) !important;
+  background-size: 32px 32px;
+  background-attachment: fixed;
+}
+
+/* --- Panneaux : contour cyan lumineux (lueur atténuée sur les grandes surfaces) -------------------------------------- */
+html[data-ui-theme] .glass,
+html[data-ui-theme] .album-accordion,
+html[data-ui-theme] .empty-state,
+html[data-ui-theme] #failures-list > div,
+html[data-ui-theme] .download-toast,
+html[data-ui-theme] .rounded-3xl.border,
+html[data-ui-theme] .dl-tabs {
+  background-color: rgb(var(--n-900) / 0.92) !important;
+  border: 1px solid rgb(var(--neon-1) / 0.85) !important;
+  border-radius: 0 !important;
+  box-shadow: 0 0 calc(var(--glow) * 8px) rgb(var(--neon-1) / 0.35), inset 0 0 calc(var(--glow) * 10px) rgb(var(--neon-1) / 0.10) !important;
+}
+html:root[data-ui-theme][data-theme="light"] :is(.glass, .album-accordion, .empty-state, #failures-list > div, .download-toast, .rounded-3xl.border) {
+  border-width: 2px !important;
+  box-shadow: 4px 4px 0 rgb(var(--neon-2) / 0.30) !important;
+}
+html[data-ui-theme] .glass-hover:hover { border-color: rgb(var(--neon-2)) !important; }
+
+/* --- Boutons : contour néon ----------------------------------------------------------------------------------------- */
+html[data-ui-theme] .filter-btn,
+html[data-ui-theme] .raw-mode-btn,
+html[data-ui-theme] button[class*="bg-slate-8"],
+html[data-ui-theme] button[class*="bg-zinc-8"],
+html[data-ui-theme] :is(button, a, label)[class*="border-slate-6"],
+html[data-ui-theme] :is(button, a, label)[class*="border-slate-7"] {
+  border: 1px solid rgb(var(--neon-1) / 0.6) !important;
+  border-radius: 0 !important;
+}
+
+/* --- Champs : écran noir, contour magenta --------------------------------------------------------------------------- */
+html[data-ui-theme] input:not([type]),
+html[data-ui-theme] input[type="text"],
+html[data-ui-theme] input[type="search"],
+html[data-ui-theme] input[type="email"],
+html[data-ui-theme] input[type="password"],
+html[data-ui-theme] input[type="number"],
+html[data-ui-theme] input[type="url"],
+html[data-ui-theme] select,
+html[data-ui-theme] textarea {
+  background-color: rgb(var(--n-950)) !important;
+  border: 1px solid rgb(var(--neon-2) / 0.9) !important;
+  border-radius: 0 !important;
+  box-shadow: 0 0 calc(var(--glow) * 8px) rgb(var(--neon-2) / 0.45) !important;
+  caret-color: rgb(var(--neon-2));
+}
+html:root[data-ui-theme][data-theme="light"] :is(input:not([type]), input[type="text"], input[type="search"], select, textarea) {
+  background-color: rgb(255 255 255) !important;
+  border-width: 2px !important;
+}
+html[data-ui-theme] #search-input ~ i,
+html[data-ui-theme] .fa-magnifying-glass.absolute { color: rgb(var(--neon-2)) !important; }
+
+/* --- Titres : police pixel, néons --------------------------------------------------------------------------------- */
+html[data-ui-theme] h1,
+html[data-ui-theme] .section-title,
+html[data-ui-theme] #app-name,
+html[data-ui-theme] .status-badge {
+  font-family: var(--font-pixel) !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.02em;
+}
+html[data-ui-theme] h1,
+html[data-ui-theme] #app-name {
+  color: rgb(var(--neon-2)) !important;
+  text-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--neon-2) / 0.8);
+}
+html[data-ui-theme] h1 { font-size: 1.7rem !important; }
+html[data-ui-theme] .section-title {
+  color: rgb(var(--neon-1)) !important;
+  text-shadow: 0 0 calc(var(--glow) * 8px) rgb(var(--neon-1) / 0.7);
+  text-transform: uppercase;
+}
+html[data-ui-theme] .status-badge { font-size: 0.7rem !important; border-radius: 0 !important; }
+
+/* --- En-tête : ligne magenta ------------------------------------------------------------------------------------- */
+html[data-ui-theme] #app-header {
+  background: rgb(var(--n-950) / 0.92) !important;
+  border-bottom: 1px solid rgb(var(--neon-2)) !important;
+  box-shadow: 0 0 calc(var(--glow) * 12px) rgb(var(--neon-2) / 0.5);
+}
+html:root[data-ui-theme][data-theme="light"] #app-header { border-bottom-width: 2px !important; }
+
+html[data-ui-theme] * { scrollbar-color: rgb(var(--neon-2) / 0.6) rgb(var(--n-950)); }
+html[data-ui-theme] ::selection { background: rgb(var(--neon-2)); color: rgb(255 255 255); }

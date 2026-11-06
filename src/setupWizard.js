@@ -64,7 +64,7 @@ function start() {
 // Filtre de toutes les requêtes HTTP (placé avant l'authentification)
 // -----------------------------------------------------------------------------
 
-const PUBLIC_ASSET = /^\/(css|js|fonts|vendor|assets)\//;
+const PUBLIC_ASSET = /^\/(css|js|fonts|vendor|assets|themes)\//; // themes/ : police du thème par défaut, pour la page d'installation
 
 function gate(req, res, next) {
   const p = req.path;
@@ -74,6 +74,8 @@ function gate(req, res, next) {
   }
   if (p === '/setup' || p === '/setup.html') return res.sendFile(SETUP_PAGE);
   if (p.startsWith('/api/setup/') || PUBLIC_ASSET.test(p) || p === '/favicon.ico') return next();
+  // Icônes dans la couleur par défaut (logo de la page d'installation) : cette couleur seulement, pas n'importe laquelle
+  if (p.startsWith(`/api/icons/${settings.getAccent().slice(1)}/`)) return next();
   if (p.startsWith('/api/')) return res.status(503).json({ error: 'Installation à terminer : ouvre le site pour la faire.', setupRequired: true });
   return res.redirect('/setup');
 }

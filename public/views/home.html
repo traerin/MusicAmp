@@ -23,31 +23,23 @@
     <!-- Barre de Recherche, Filtres & Vue -->
     <section class="glass p-4 sm:p-6 rounded-2xl shadow-2xl mb-8 flex flex-col gap-4">
       
-      <!-- Toggle Mode de Recherche -->
-      <div class="flex justify-center mb-2">
-        <div class="seg bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 inline-flex relative w-full max-w-sm">
-          <div id="toggle-slider" class="absolute top-1 bottom-1 left-1 bg-teal-600 rounded-lg transition-transform duration-300 w-[calc(50%-4px)]"></div>
-          <button type="button" id="mode-text-btn" class="relative z-10 flex-1 py-2 rounded-lg text-sm font-semibold text-onacc transition-colors">
-            <i class="fa-solid fa-keyboard mr-1"></i> Texte
-          </button>
-          <button type="button" id="mode-url-btn" class="relative z-10 flex-1 py-2 rounded-lg text-sm font-semibold text-slate-400 hover:text-white transition-colors">
-            <i class="fa-solid fa-link mr-1"></i> URL
-          </button>
-        </div>
-      </div>
-
-      <!-- RECHERCHE PAR TEXTE -->
+      <!-- RECHERCHE : un seul champ. Du texte lance une recherche ; un lien (Spotify, Deezer, YouTube…) est lu, puis cherché.
+           L'icône passe de la loupe à la chaîne quand un lien est reconnu. -->
       <div id="text-input-container" class="relative w-full transition-opacity">
-        <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+        <i id="search-icon" class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true"></i>
         <input 
           type="text" 
           id="search-input" 
-          placeholder="Tape un nom d'artiste, album, morceau..." 
+          enterkeyhint="search"
+          aria-label="Rechercher, ou coller un lien"
+          placeholder="Artiste, titre, album… ou colle un lien (Spotify, Deezer, YouTube…)" 
           class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl pl-11 pr-10 py-3.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
           autocomplete="off"
         >
-        <span id="clearSearchBtn" class="clear-icon" aria-label="Vider la recherche">&times;</span>
+        <span id="clearSearchBtn" class="clear-icon" role="button" aria-label="Vider la recherche"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>
       </div>
+      <!-- Lien non pris en charge, ou adresse incomplète : explication ici -->
+      <p id="url-hint" class="hidden -mt-2 text-xs text-amber-400 px-1" role="status" aria-live="polite"></p>
 
       <!-- RECHERCHE AVANCÉE (mode texte uniquement) : champs séparés, tri et filtre strict -->
       <div id="advanced-container" class="flex flex-col gap-3">
@@ -170,25 +162,7 @@
         </div>
       </div>
 
-      <!-- RECHERCHE PAR URL -->
-      <div id="url-input-container" class="hidden gap-2 sm:gap-3 w-full transition-opacity">
-        <div class="relative flex-1">
-          <i class="fa-solid fa-link absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
-          <input 
-            type="url" 
-            id="url-input" 
-            placeholder="Saisissez votre URL (Spotify, Deezer, YouTube, Bandcamp, Shazam...)" 
-            class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl pl-11 pr-10 py-3.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
-            autocomplete="off"
-          >
-          <span id="clearUrlBtn" class="clear-icon" aria-label="Vider l'URL">&times;</span>
-        </div>
-        <button type="button" id="url-search-btn" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 sm:px-6 py-3.5 rounded-xl font-semibold transition active:scale-95 flex items-center gap-2">
-          <i class="fa-solid fa-magnifying-glass"></i> <span class="hidden sm:inline">Rechercher</span>
-        </button>
-      </div>
-
-      <!-- Plateformes, filtres et vues (communs aux deux modes) -->
+      <!-- Plateformes, filtres et vues (texte et liens : un lien est lu puis cherché sur ces mêmes sources) -->
       <div class="flex flex-col gap-3 mt-2">
         <!-- Plateformes : grille sur 2 colonnes sur mobile (les boutons ne tiennent pas sur une ligne), une rangée sur PC. Chaque bouton active / désactive la source. -->
         <div id="sources-row" class="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
@@ -217,11 +191,11 @@
             </button>
           </div>
 
-          <div class="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 flex-shrink-0">
-            <button type="button" id="btn-view-grid" title="Affichage en Grille" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-onacc transition">
+          <div class="view-seg flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 flex-shrink-0" role="tablist" aria-label="Affichage des résultats">
+            <button type="button" id="btn-view-grid" role="tab" aria-selected="true" title="Affichage en Grille" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-onacc transition">
               <i class="fa-solid fa-border-all sm:mr-1"></i><span class="hidden sm:inline"> Grille</span>
             </button>
-            <button type="button" id="btn-view-list" title="Affichage en Liste" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">
+            <button type="button" id="btn-view-list" role="tab" aria-selected="false" title="Affichage en Liste" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">
               <i class="fa-solid fa-list sm:mr-1"></i><span class="hidden sm:inline"> Liste</span>
             </button>
           </div>
@@ -236,6 +210,8 @@
     </div>
 
     <!-- Résultats (cartes en grille ou lignes en liste, selon le mode d'affichage) -->
+    <!-- Temps de chargement de la dernière recherche (en haut : le bas de la liste se recharge sans fin au défilement) -->
+    <p id="search-timing" class="hidden mb-2 text-[11px] text-slate-500" style="font-variant-numeric: tabular-nums"></p>
     <!-- Bandeau « recherche relancée sur une version nettoyée » (rempli par search()) -->
     <div id="search-notice" class="hidden mb-3 rounded-xl border border-slate-700/60 bg-slate-900/60 px-4 py-3 text-sm text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
       <i class="fa-solid fa-wand-magic-sparkles text-teal-400"></i>
@@ -302,7 +278,7 @@
     const SOURCE_ON = SOURCE_BASE + 'bg-teal-600/20 text-teal-300 border-teal-500/60 [@media(hover:hover)]:hover:bg-teal-600/30';
     const SOURCE_OFF = SOURCE_BASE + 'bg-slate-800 text-slate-500 border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 [@media(hover:hover)]:hover:text-white';
 
-    const SESSION_KEYS = ['lastQuery', 'lastFilter', 'lastSearchState', 'lastSearchResults', 'lastAdvanced', 'lastElectro'];
+    const SESSION_KEYS = ['lastQuery', 'lastFilter', 'lastSearchState', 'lastSearchResults', 'lastAdvanced', 'lastElectro', 'lastLink'];
     const UNKNOWN_ARTIST = 'Artiste inconnu';
 
     const searchInput = $('search-input');
@@ -312,8 +288,7 @@
     const loaderText = $('loader-text');
     const sentinel = $('scroll-sentinel');
     const filterBtns = document.querySelectorAll('.filter-btn');
-    const urlInput = $('url-input');
-    const clearUrlBtn = $('clearUrlBtn');
+    const urlInput = searchInput; // un seul champ : texte ou lien
     // Champs de la recherche avancée : texte / liste -> valeur ; la case « officielles » est traitée à part
     const ADV_IDS = { artist: 'sf-artist', title: 'sf-track', album: 'sf-album', label: 'sf-label',
       yearFrom: 'sf-year-from', yearTo: 'sf-year-to', kind: 'sf-kind', live: 'sf-live',
@@ -362,11 +337,11 @@
     let searchHint = null; // { artist, title } quand la recherche vient d'un lien analysé : aide à relancer une recherche sans résultat
     let currentType = 'all';
     let currentView = getPref('preferred_view_mode', 'grid');
-    let activeMode = getPref('activeSearchMode', 'text');
     let isLoading = false;
     let searchToken = 0; // numéro de la dernière recherche lancée : les réponses plus anciennes sont ignorées
     let activeSources = loadActiveSources();
     let debounceTimer = null;
+    let searchAbort = null; // recherche en cours (abandonnée si une nouvelle commence)
     let advancedOn = getPref('advancedSearch', '0') === '1';
     let electroOn = getPref('electroSearch', '0') === '1' && !advancedOn; // mode électro (exclusif avec la recherche avancée)
     const specialSearch = () => advancedOn || electroOn; // une recherche « par champs » : les plateformes et le texte libre ne s'appliquent pas
@@ -465,16 +440,18 @@
     const getActiveItems = () => applyAdvancedOptions(searchState.items[currentType] || searchState.items.all);
 
     // =========================================================================
-    // 2. MODE DE RECHERCHE : TEXTE / URL
+    // 2. CHAMP DE RECHERCHE (texte ou lien)
     // =========================================================================
 
     function toggleClearButton() {
-      clearSearchBtn.style.display = searchInput.value.trim() ? 'block' : 'none';
+      clearSearchBtn.style.display = searchInput.value.trim() ? 'flex' : 'none';
     }
 
-    /** En mode URL : croix visible seulement si le champ est rempli. */
-    function toggleUrlButtons() {
-      clearUrlBtn.style.display = urlInput.value.trim() ? 'block' : 'none';
+    /** Icône du champ : chaîne quand le contenu est un lien, loupe sinon. */
+    function setFieldIcon(isLink) {
+      const icon = $('search-icon');
+      icon.classList.toggle('fa-link', isLink);
+      icon.classList.toggle('fa-magnifying-glass', !isLink);
     }
 
     function renderWelcome() {
@@ -482,7 +459,7 @@
       resultsContainer.innerHTML = `
         <div class="col-span-full text-center py-12 text-slate-500 glass rounded-2xl">
           <i class="fa-solid fa-compact-disc text-5xl mb-3 text-slate-600"></i>
-          <p>Commence à taper ou colle une URL pour chercher de la musique.</p>
+          <p>Tape un artiste, un titre ou un album, ou colle un lien, pour chercher de la musique.</p>
         </div>`;
     }
 
@@ -498,36 +475,6 @@
       searchState = newSearchState();
       try { SESSION_KEYS.forEach((key) => sessionStorage.removeItem(key)); } catch (e) { /* ignoré */ }
       renderWelcome();
-    }
-
-    function switchSearchMode(mode, reset = true) {
-      activeMode = mode;
-      setPref('activeSearchMode', mode);
-
-      if (reset) {
-        searchInput.value = '';
-        urlInput.value = '';
-        setAdvancedFields();
-        setElectroFields();
-        toggleClearButton();
-        toggleUrlButtons();
-        resetSearchResults();
-      }
-
-      const isText = mode === 'text';
-      $('toggle-slider').style.transform = isText ? 'translateX(0)' : 'translateX(100%)';
-
-      [['mode-text-btn', isText], ['mode-url-btn', !isText]].forEach(([id, active]) => {
-        $(id).classList.toggle('text-onacc', active);
-        $(id).classList.toggle('text-slate-400', !active);
-      });
-
-      $('text-input-container').classList.toggle('hidden', !isText || specialSearch());
-      $('text-input-container').classList.toggle('relative', isText);
-      $('advanced-container').classList.toggle('hidden', !isText);
-      $('url-input-container').classList.toggle('hidden', isText);
-      $('url-input-container').classList.toggle('flex', !isText);
-      if (!isText) toggleUrlButtons();
     }
 
     /**
@@ -931,7 +878,8 @@
       // Les plateformes ne s'appliquent pas aux recherches par champs (avancée : MusicBrainz seul ; électro : sources fixes).
       // « display » en ligne : la classe « hidden » ne suffit pas, « sm:flex » de la rangée l'emporte sur grand écran.
       $('sources-row').style.display = specialSearch() ? 'none' : '';
-      $('text-input-container').classList.toggle('hidden', specialSearch() || activeMode !== 'text');
+      $('text-input-container').classList.toggle('hidden', specialSearch());
+      if (specialSearch()) setUrlHint('');
       $('sf-toggle-label').textContent = on ? 'Recherche simple' : 'Recherche avancée';
       $('sf-toggle').setAttribute('aria-expanded', on);
       $('el-toggle-label').textContent = electroOn ? 'Recherche simple' : 'Mode électro';
@@ -1018,6 +966,9 @@
 
       $('btn-view-grid').className = view === 'grid' ? VIEW_ON : VIEW_OFF;
       $('btn-view-list').className = view === 'list' ? VIEW_ON : VIEW_OFF;
+      // aria-selected : le repère de couleur glisse vers le bouton choisi (js/seg-slider.js)
+      $('btn-view-grid').setAttribute('aria-selected', String(view === 'grid'));
+      $('btn-view-list').setAttribute('aria-selected', String(view === 'list'));
 
       // On ne redessine que s'il y a quelque chose à montrer : cela préserve le message d'accueil
       const items = getActiveItems();
@@ -1306,7 +1257,7 @@
       const names = { bpm: 'BPM', key: 'tonalité', genre: 'genre', label: 'label' };
       const hidden = info?.hidden || {};
       const unknown = Object.entries(hidden).filter(([, v]) => v.unknown > 0).map(([k, v]) => `${v.unknown} sans ${names[k]} connu`);
-      if (unknown.length) lines.push(`Masqués faute d'information : ${unknown.join(', ')}. Décoche « Masquer les morceaux dont l'info est inconnue » pour les voir.`);
+      if (unknown.length) lines.push(`Masqués faute d'information : ${unknown.join(', ')}. Désactive « Masquer les morceaux dont l'info est inconnue » pour les voir.`);
       const sourceNames = { deezer: 'Deezer', beatport: 'Beatport', musicbrainz: 'MusicBrainz' };
       const failed = Object.entries(info?.sources || {}).filter(([, v]) => !v.ok).map(([k]) => sourceNames[k] || k);
       if (failed.length) lines.push(`Sans réponse : ${failed.join(', ')}.${failed.includes('Beatport') ? ' Sans Beatport, le BPM et la tonalité manquent pour beaucoup de morceaux.' : ''}`);
@@ -1413,7 +1364,12 @@
         searchState = newSearchState(cleanQuery);
         resultsContainer.innerHTML = '';
         showSearchNotice(null);
+        $('search-timing')?.classList.add('hidden');
       }
+      const timing = isNewSearch ? { start: performance.now() } : null; // mesures de la recherche (diagnostic des lenteurs)
+      // Nouvelle recherche : celle d'avant, devenue inutile, est abandonnée (le navigateur libère sa connexion tout de suite)
+      if (isNewSearch) { if (searchAbort) searchAbort.abort(); searchAbort = new AbortController(); }
+      const signal = searchAbort ? searchAbort.signal : undefined;
 
       try {
         // « sources » n'est envoyé que si une plateforme est désactivée
@@ -1439,8 +1395,9 @@
           const hintParam = searchHint && isNewSearch ? `&artist=${encodeURIComponent(searchHint.artist)}&title=${encodeURIComponent(searchHint.title)}` : '';
           url = `/api/search?q=${encodeURIComponent(currentQuery)}&type=${type}&offset=${searchState.offsets[type]}${sourcesParam}${hintParam}`;
         }
-        const response = await fetch(url);
+        const response = await fetch(url, { signal });
         const data = await response.json();
+        if (timing) timing.response = performance.now();
         if (token !== searchToken) return; // une recherche plus récente a pris le relais
         if (specialSearch() && !response.ok) {
           searchState.hasMore[type] = false;
@@ -1456,6 +1413,7 @@
           if (specialSearch() && type === 'all') { searchState.hasMore.album = false; searchState.hasMore.track = false; }
           saveSession();
           renderResults(getActiveItems());
+          if (timing) reportSearchTiming(timing, data, token);
         } else {
           searchState.hasMore[type] = false;
           if (isNewSearch) {
@@ -1464,7 +1422,7 @@
           }
         }
       } catch (err) {
-        console.error('Erreur réseau lors de la recherche :', err);
+        if (err.name !== 'AbortError') console.error('Erreur réseau lors de la recherche :', err); // abandonnée : remplacée par une plus récente
       } finally {
         if (token === searchToken) {
           isLoading = false;
@@ -1473,6 +1431,51 @@
           loadNextPageIfSentinelVisible();
         }
       }
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Temps de chargement d'une recherche : affiché en haut des résultats, et envoyé au serveur (logs ⏱️ « Affichage »).
+    // Mesures réelles du navigateur : réponse reçue (serveur + réseau + attente), rendu de la liste, puis pochettes visibles.
+    // -----------------------------------------------------------------------------------------------------------------
+    const fmtMs = (v) => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1).replace('.', ',')} s`);
+    const deviceKind = () => (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 'mobile' : 'ordinateur');
+    const browserName = () => { const u = navigator.userAgent; return /Edg\//.test(u) ? 'Edge' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'autre'; };
+
+    function reportSearchTiming(timing, data, token) {
+      // Rendu : deux images d'animation après l'insertion = la liste est réellement peinte à l'écran
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (token !== searchToken) return;
+        const now = performance.now();
+        const responseMs = timing.response - timing.start;
+        const renderMs = now - timing.response;
+        const totalMs = now - timing.start;
+        const perf = data.perf || null;
+        const sources = perf && perf.rounds && perf.rounds[0] ? perf.rounds[0].sources : [];
+        const slowest = sources.reduce((a, b) => (!a || b.ms > a.ms ? b : a), null);
+        const line = $('search-timing');
+        if (line) {
+          const server = perf ? ` · serveur ${fmtMs(perf.serverMs)}${slowest && sources.length > 1 ? ` (plus lente : ${slowest.label.replace(/ \(.*\)$/, '')} ${fmtMs(slowest.ms)}${slowest.error ? `, ${slowest.error}` : ''})` : ''}` : '';
+          line.textContent = `Affiché en ${fmtMs(totalMs)}${server} · réseau ${fmtMs(Math.max(0, responseMs - (perf ? perf.serverMs : 0)))} · rendu ${fmtMs(renderMs)}`;
+          line.title = sources.map((s) => `${s.label} : ${fmtMs(s.ms)}${s.error ? ` (${s.error})` : ` (${s.count})`}`).join('\n');
+          line.classList.remove('hidden');
+        }
+        // Pochettes visibles à l'écran : temps jusqu'à ce qu'elles soient toutes chargées (au plus 15 s d'attente)
+        const visible = [...resultsContainer.querySelectorAll('img')].filter((img) => { const r = img.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+        const pending = () => visible.filter((img) => !img.complete);
+        const send = (coversMs) => {
+          const failed = visible.filter((img) => img.complete && !img.naturalWidth).length;
+          fetch('/api/perf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+            query: currentQuery, results: (data.results || []).length, device: deviceKind(), browser: browserName(),
+            responseMs, serverMs: perf ? perf.serverMs : null, renderMs, totalMs, coversMs, coversPending: pending().length, coversFailed: failed
+          }) }).catch(() => {});
+        };
+        let waited = 0;
+        const check = () => {
+          if (!pending().length || waited >= 15000) { send(performance.now() - timing.start); return; }
+          waited += 250; setTimeout(check, 250);
+        };
+        check();
+      }));
     }
 
     /** Charge la suite si la sentinelle (bas de liste) est visible. */
@@ -1485,8 +1488,10 @@
 
     /** Recherche par lien (Spotify, Deezer, YouTube…) : le serveur en extrait « artiste titre », puis on cherche. */
     async function analyzeAndSearchUrl() {
-      const url = urlInput.value.trim();
+      const url = linkOf(urlInput.value);
       if (!url || isLoading) return;
+      clearTimeout(debounceTimer);
+      try { sessionStorage.setItem('lastLink', url); } catch (e) { /* ignoré */ }
 
       isLoading = true;
       loader.classList.remove('hidden');
@@ -1635,24 +1640,38 @@
 
     $('slskd-sleep-btn').addEventListener('click', toggleSlskdSleep);
 
-    // --- Mode texte / URL ---
-    $('mode-text-btn').addEventListener('click', () => { if (activeMode !== 'text') switchSearchMode('text'); });
-    $('mode-url-btn').addEventListener('click', () => { if (activeMode !== 'url') switchSearchMode('url'); });
-
-    // --- Recherche par texte (déclenchée 400 ms après la dernière frappe) ---
+    // --- Recherche par texte (déclenchée 700 ms après la dernière frappe) ---
+    // 700 ms : laisse finir un mot tapé sur téléphone (environ 0,5 s entre deux lettres) ; avant (400 ms), chaque lettre ou
+    // presque lançait une recherche et ses dizaines de pochettes, et la recherche finale attendait derrière (mesuré sur iPhone).
+    // Un lien (voir linkOf plus bas) prend un autre chemin : il est lu par le serveur, puis cherché.
     searchInput.addEventListener('input', () => {
       toggleClearButton();
       clearTimeout(debounceTimer);
+      clearTimeout(urlCheckTimer);
+      const link = linkOf(searchInput.value);
+      setFieldIcon(Boolean(link));
+      if (link) {
+        // Lien : collage tout de suite (voir « paste ») ; frappe au clavier : courte pause, le lien n'est pas encore complet
+        urlCheckTimer = setTimeout(() => checkUrlInput(), 450);
+        return;
+      }
+      setUrlHint('');
+      lastAutoUrl = '';
+      try { sessionStorage.removeItem('lastLink'); } catch (e) { /* ignoré */ }
       debounceTimer = setTimeout(() => {
         const q = searchInput.value.trim();
         searchHint = null; // saisie à la main : plus d'indice issu d'un lien
         if (q) search(q, currentType, true);
         else clearSearchBtn.click();
-      }, 400);
+      }, 700);
     });
 
     clearSearchBtn.addEventListener('click', () => {
       searchInput.value = '';
+      lastAutoUrl = '';
+      clearTimeout(urlCheckTimer);
+      setUrlHint('');
+      setFieldIcon(false);
       toggleClearButton();
       currentType = 'all';
       setActiveFilter('all');
@@ -1720,15 +1739,73 @@
     });
 
     // --- Recherche par URL ---
-    $('url-search-btn').addEventListener('click', analyzeAndSearchUrl);
-    urlInput.addEventListener('input', toggleUrlButtons);
-    urlInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') analyzeAndSearchUrl(); });
+    // Plus de bouton « Rechercher » : la recherche part toute seule dès qu'un lien pris en charge est collé (ou tapé).
+    // Liens pris en charge : ceux que le serveur sait lire (voir src/metadata.js, fromUrl).
+    const URL_PLATFORMS = [
+      ['youtube.com', 'youtu.be', 'youtube-nocookie.com'], ['deezer.com', 'deezer.page.link'], ['spotify.com', 'spotify.link'],
+      ['music.apple.com', 'itunes.apple.com'], ['bandcamp.com'], ['shazam.com', 'shz.am'], ['soundcloud.com'], ['tidal.com'], ['qobuz.com'], ['beatport.com']
+    ];
+    const URL_PLATFORM_NAMES = 'YouTube, Deezer, Spotify, Apple Music, Bandcamp, Shazam, SoundCloud, TIDAL, Qobuz, Beatport';
+    var lastAutoUrl = '';   // (var : utilisé plus haut, dans l'écouteur du champ)
+    var urlCheckTimer = null;
 
-    clearUrlBtn.addEventListener('click', () => {
-      urlInput.value = '';
-      resetSearchResults(); // la croix efface aussi les résultats affichés, comme celle de la recherche texte
-      urlInput.focus();
-      urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+    /**
+     * Le contenu du champ est-il un lien ? Renvoie le lien complet, sinon null (c'est alors une recherche texte).
+     * Lien : « https://… », « spotify:track:… », ou une adresse sans « https:// » mais avec un chemin (« open.spotify.com/track/… »,
+     * « www.deezer.com/fr/album/… »). Un texte comme « will.i.am », « D.I.S.C.O » ou « deadmau5.com » (sans chemin) reste du texte.
+     */
+    function linkOf(value) {
+      const v = String(value || '').trim();
+      if (!v || /\s/.test(v)) return null;
+      if (/^spotify:(track|album|artist|playlist):\w+/i.test(v) || /^https?:\/\//i.test(v)) return v;
+      if (/^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*$/i.test(v)) return `https://${v}`;
+      return null;
+    }
+
+    /** 'ok' (lien pris en charge), 'unsupported' (lien d'un autre site), 'not-url' (pas une adresse web), '' (vide). */
+    function urlKind(value) {
+      const text = linkOf(value) || String(value || '').trim();
+      if (!text) return '';
+      if (/^spotify:(track|album|artist|playlist):\w+/.test(text)) return 'ok';
+      let host = '';
+      try {
+        const u = new URL(text);
+        if (!/^https?:$/.test(u.protocol)) return 'not-url';
+        host = u.hostname.toLowerCase();
+      } catch (e) { return 'not-url'; }
+      const known = URL_PLATFORMS.some((domains) => domains.some((d) => host === d || host.endsWith(`.${d}`)));
+      return known ? 'ok' : 'unsupported';
+    }
+
+    function setUrlHint(text) {
+      const hint = $('url-hint');
+      hint.textContent = text;
+      hint.classList.toggle('hidden', !text);
+    }
+
+    /** Vérifie le lien saisi : lance la recherche s'il est pris en charge (une seule fois par lien), sinon explique pourquoi. */
+    function checkUrlInput({ force = false } = {}) {
+      const value = linkOf(urlInput.value);
+      if (!value) return; // redevenu du texte entre-temps : la recherche texte s'en charge
+      const kind = urlKind(value);
+      if (kind === 'ok') {
+        setUrlHint('');
+        if (force || value !== lastAutoUrl) { lastAutoUrl = value; analyzeAndSearchUrl(); }
+        return;
+      }
+      lastAutoUrl = '';
+      if (kind === 'unsupported') setUrlHint(`Ce lien n'est pas pris en charge. Liens acceptés : ${URL_PLATFORM_NAMES}.`);
+      else if (kind === 'not-url') setUrlHint('Ce n\'est pas un lien : colle une adresse complète qui commence par https://');
+      else setUrlHint('');
+    }
+
+    // Lien collé : recherche tout de suite (l'écouteur « input » a déjà mis l'icône à jour)
+    urlInput.addEventListener('paste', () => {
+      setTimeout(() => { if (linkOf(urlInput.value)) { clearTimeout(urlCheckTimer); checkUrlInput(); } }, 0);
+    });
+    // Entrée sur un lien : relance la recherche du même lien (ex. après une erreur)
+    urlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && linkOf(urlInput.value)) { e.preventDefault(); clearTimeout(urlCheckTimer); checkUrlInput({ force: true }); }
     });
 
     // --- Plateformes ---
@@ -1775,7 +1852,7 @@
     window.homeObserver.observe(sentinel);
 
     // --- Démarrage : affichage selon les préférences, puis restauration de la dernière recherche ---
-    switchSearchMode(activeMode, false);
+    try { localStorage.removeItem('activeSearchMode'); } catch (e) { /* ancien choix Texte / URL : plus utilisé */ }
     populateCountries();
     const refreshSearchableSelects = [advInputs.country, advInputs.tag].map(makeSearchableSelect);
     applyAdvancedMode(advancedOn, false); // affiche aussi le panneau électro si ce mode est actif
@@ -1810,7 +1887,10 @@
       }
 
       currentQuery = savedQuery;
-      searchInput.value = savedQuery;
+      let savedLink = null;
+      try { savedLink = sessionStorage.getItem('lastLink'); } catch (e) { /* ignoré */ }
+      searchInput.value = savedLink || savedQuery; // recherche partie d'un lien : c'est le lien qu'on retrouve dans le champ
+      if (savedLink) { lastAutoUrl = savedLink; setFieldIcon(true); }
       try {
         const adv = JSON.parse(sessionStorage.getItem('lastAdvanced') || 'null');
         if (adv) setAdvancedFields(adv);

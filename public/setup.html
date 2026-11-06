@@ -4,26 +4,33 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Installation · Music App</title>
-  <link rel="icon" href="/assets/favicon-32.png">
+  <link rel="icon" href="/api/icons/e6b6ff/favicon-32.png">
   <link rel="stylesheet" href="/css/fonts.css">
   <!-- Assistant d'installation : page autonome (le reste du site n'est pas encore utilisable). Serveur : src/setupWizard.js -->
   <style>
+    /* Couleurs du thème par défaut de l'application (Nuit violette, accent #E6B6FF) ; police Plus Jakarta Sans (themes/nuit-violette/fonts) */
+    @font-face { font-family: 'Plus Jakarta Sans Variable'; font-style: normal; font-display: swap; font-weight: 200 800;
+      src: url(/themes/nuit-violette/fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2-variations');
+      unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+    @font-face { font-family: 'Plus Jakarta Sans Variable'; font-style: normal; font-display: swap; font-weight: 200 800;
+      src: url(/themes/nuit-violette/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2) format('woff2-variations');
+      unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
     :root {
-      --bg: #f4f3f0; --card: #ffffff; --line: #e2e0da; --text: #1d1d1f; --muted: #6b6b70; --soft: #f0efeb;
-      --acc: #e8590c; --acc-ink: #ffffff; --acc-soft: #fff1e8; --ok: #15803d; --ok-soft: #e9f8ee; --err: #b91c1c; --err-soft: #fdeeee; --warn: #b45309; --warn-soft: #fff6e5;
+      --bg: #f0e1ff; --card: #fbf7ff; --line: #dcc8f2; --text: #280050; --muted: #6a5785; --soft: #f4ebff;
+      --acc: #e6b6ff; --acc-ink: #280050; --acc-soft: #f1defd; --step: #b46ee6; --ok: #15803d; --ok-soft: #e9f8ee; --err: #b91c1c; --err-soft: #fdeeee; --warn: #b45309; --warn-soft: #fff6e5;
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
-        --bg: #161719; --card: #1f2023; --line: #33353a; --text: #ececee; --muted: #a0a1a8; --soft: #26282c;
-        --acc: #ff7a33; --acc-ink: #1a0d05; --acc-soft: #3a2416; --ok: #4ade80; --ok-soft: #13291b; --err: #f87171; --err-soft: #2e1616; --warn: #fbbf24; --warn-soft: #2e2410;
+        --bg: #1e0a3c; --card: #2c1253; --line: #45286e; --text: #fff0c8; --muted: #bba6d4; --soft: #361a62;
+        --acc: #e6b6ff; --acc-ink: #1e0a3c; --acc-soft: #3d1f63; --step: #e6b6ff; --ok: #4ade80; --ok-soft: #13291b; --err: #f87171; --err-soft: #2e1616; --warn: #fbbf24; --warn-soft: #2e2410;
       }
     }
     :root[data-theme="dark"] {
-      --bg: #161719; --card: #1f2023; --line: #33353a; --text: #ececee; --muted: #a0a1a8; --soft: #26282c;
-      --acc: #ff7a33; --acc-ink: #1a0d05; --acc-soft: #3a2416; --ok: #4ade80; --ok-soft: #13291b; --err: #f87171; --err-soft: #2e1616; --warn: #fbbf24; --warn-soft: #2e2410;
+      --bg: #1e0a3c; --card: #2c1253; --line: #45286e; --text: #fff0c8; --muted: #bba6d4; --soft: #361a62;
+      --acc: #e6b6ff; --acc-ink: #1e0a3c; --acc-soft: #3d1f63; --step: #e6b6ff; --ok: #4ade80; --ok-soft: #13291b; --err: #f87171; --err-soft: #2e1616; --warn: #fbbf24; --warn-soft: #2e2410;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.5; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: "Plus Jakarta Sans Variable", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.5; }
     .wrap { max-width: 680px; margin: 0 auto; padding: 28px 16px 60px; }
     .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
     .brand img { width: 34px; height: 34px; }
@@ -31,8 +38,8 @@
     .brand span { color: var(--muted); font-size: 13px; }
     .steps { display: flex; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; }
     .steps li { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
-    .steps li.done { background: var(--acc); opacity: .55; }
-    .steps li.now { background: var(--acc); }
+    .steps li.done { background: var(--step, var(--acc)); opacity: .55; }
+    .steps li.now { background: var(--step, var(--acc)); }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
     h1 { font-size: 20px; margin: 0 0 4px; }
     .lead { color: var(--muted); margin: 0 0 18px; font-size: 14px; }
@@ -71,12 +78,13 @@
     @media (max-width: 520px) { .row { flex-wrap: wrap; } .row > input { flex: 1 1 100%; } .row > .btn { flex: 1; } .card { padding: 18px; } }
   </style>
   <script>
-    try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* ignoré */ }
+    // Clair par défaut, comme le site ; sombre seulement si ce choix a été fait sur le site (même mémoire du navigateur)
+    (function () { let t = null; try { t = localStorage.getItem('theme'); } catch (e) { /* ignoré */ } document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'; })();
   </script>
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><img src="/assets/logo.svg" alt=""><div><b>Music App</b><br><span>Installation</span></div></div>
+  <div class="brand"><img src="/api/icons/e6b6ff/logo.svg" onerror="this.onerror=null;this.src='/assets/logo.svg'" alt=""><div><b>Music App</b><br><span>Installation</span></div></div>
   <ol class="steps" id="steps" aria-hidden="true"></ol>
 
   <!-- 0. CODE -->

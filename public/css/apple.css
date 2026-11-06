@@ -81,6 +81,9 @@ html:not([data-style="apple"]) [role="tablist"].seg > .seg-thumb { bottom: -1px;
 html:not([data-style="apple"]) [role="tablist"].seg.seg-animated > .seg-on { border-bottom-color: transparent; }
 html:not([data-style="apple"]) .dl-tabs > .seg-thumb { top: 4px; height: calc(100% - 8px); border-radius: 9px; background: rgb(var(--n-800)); }
 html:not([data-style="apple"]) .dl-tabs.seg-animated > .dl-tab[aria-selected="true"] { background: transparent; }
+/* Accueil, Grille / Liste : repère plein de la couleur d'accentuation (tous les styles) ; le bouton choisi n'a plus son propre fond */
+.view-seg > .seg-thumb { background: rgb(var(--acc-600)); }
+.view-seg.seg-animated > [aria-selected="true"] { background-color: transparent !important; box-shadow: none !important; }
 
 /* ============================================================================================================
  * APPLE
@@ -199,7 +202,7 @@ html[data-style="apple"] .section-title {
   font-weight: 700 !important;
   color: rgb(var(--fg)) !important;
 }
-html[data-style="apple"] .section-title > i { display: none; }
+html[data-style="apple"] .section-title > i:not(.section-chevron) { display: none; }
 html[data-style="apple"] .section-count { font-size: 13px !important; color: rgb(var(--n-400)) !important; }
 
 html[data-style="apple"] ::selection { background: rgb(var(--acc-500) / 0.35); color: inherit; }
@@ -484,6 +487,7 @@ html[data-style="apple"] .fixed.inset-0[class*="bg-black"] > div:first-child {
 /* Notifications de téléchargement, bouton des téléchargements, lecteur d'aperçu, sélecteur de couleur : verre liquide */
 html[data-style="apple"] .download-toast,
 html[data-style="apple"] #mobile-toast-toggle,
+html[data-style="apple"] #scroll-top-btn,
 html[data-style="apple"] .preview-player-bar,
 html[data-style="apple"] #accent-pop {
   background: var(--material) !important;
@@ -510,7 +514,8 @@ html[data-style="apple"] .player-close-btn {
 html[data-style="apple"] .player-close-btn:hover { background: rgb(255 255 255 / 0.18) !important; color: rgb(var(--fg)) !important; }
 html[data-style="apple"][data-theme="light"] .player-close-btn { background: rgb(0 0 0 / 0.06) !important; }
 html[data-style="apple"][data-theme="light"] .player-close-btn:hover { background: rgb(0 0 0 / 0.12) !important; }
-html[data-style="apple"] #mobile-toast-toggle { border-radius: 9999px !important; }
+html[data-style="apple"] #mobile-toast-toggle,
+html[data-style="apple"] #scroll-top-btn { border-radius: 9999px !important; }
 html[data-style="apple"] .download-toast { border-radius: 22px !important; animation: apple-slide-up 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
 html[data-style="apple"] #accent-pop { border-radius: 18px !important; }
 html[data-style="apple"] #accent-pop[style*="block"] { animation: apple-pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1); transform-origin: top left; }
@@ -783,3 +788,7 @@ html[data-ui-theme] .font-sans { font-family: var(--font-sans); }
 html[data-ui-theme] .font-mono { font-family: var(--font-mono); }
 /* Style de départ Apple : sa police (--font-apple) suit aussi --font-sans du thème */
 html:root[data-ui-theme][data-style] { --font-apple: var(--font-sans); }
+
+/* Boutons pleins de la couleur d'accentuation écrits « text-white » (Import, Téléchargements) : texte de la couleur calculée
+   pour rester lisible sur l'accent (--onacc : foncé sur une couleur claire comme le lilas #E6B6FF, blanc sur une couleur foncée) */
+.bg-teal-600.text-white, .bg-teal-500.text-white { color: rgb(var(--onacc)); }

@@ -509,10 +509,10 @@ function getSearchSources() {
 const getBraveSearchKey = () => (typeof data.braveSearchKey === 'string' && data.braveSearchKey) || String(process.env.BRAVE_SEARCH_API_KEY || '').trim();
 const braveKeySource = () => (typeof data.braveSearchKey === 'string' && data.braveSearchKey ? 'interface' : (process.env.BRAVE_SEARCH_API_KEY ? 'environnement' : 'aucune'));
 
-/** Couleur d'accentuation choisie dans Réglages > Apparence (« #rrggbb »), ou null = orange d'origine. */
-const DEFAULT_ACCENT = '#ff6a1f';
+/** Couleur d'accentuation (Réglages > Apparence, « #rrggbb ») : celle choisie, sinon le violet par défaut (va avec le thème Nuit violette). */
+const DEFAULT_ACCENT = '#e6b6ff';
 function getAccent() {
-  return typeof data.accent === 'string' && /^#[0-9a-f]{6}$/.test(data.accent) ? data.accent : null;
+  return typeof data.accent === 'string' && /^#[0-9a-f]{6}$/.test(data.accent) ? data.accent : DEFAULT_ACCENT;
 }
 
 /**
@@ -524,7 +524,7 @@ const UI_STYLES = Object.freeze([
   { id: 'apple', label: 'Apple' },
   { id: 'classic', label: 'Classique' }
 ]);
-const DEFAULT_UI_STYLE = 'apple';
+const DEFAULT_UI_STYLE = 'theme:nuit-violette'; // thème installé fourni avec l'application (themes/nuit-violette) ; absent : style Apple
 function getUiStyle() {
   // Thème installé (« theme:… », dossier themes/, voir src/themes.js) : gardé même si son fichier a disparu
   // (il revient tel quel si le fichier est remis ; en attendant, le style Apple s'applique et les Réglages le signalent)
@@ -871,7 +871,7 @@ function update(patch) {
       let hex = patch.accent.trim().replace(/^#/, '').toLowerCase();
       if (/^[0-9a-f]{3}$/.test(hex)) hex = hex.split('').map((c) => c + c).join('');
       if (!/^[0-9a-f]{6}$/.test(hex)) throw new SettingsError('Couleur invalide : saisis un code comme #FF6A1F (6 chiffres ou lettres de A à F).');
-      next.accent = `#${hex}`;
+      if (`#${hex}` === DEFAULT_ACCENT) delete next.accent; else next.accent = `#${hex}`;
     }
     changed.push('couleur d\'accentuation');
   }

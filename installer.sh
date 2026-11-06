@@ -131,6 +131,8 @@ EOF
 chmod 600 slskd/slskd.yml
 
 mkdir -p themes # thèmes de l'interface (le modèle _exemple.css y est déjà s'il vient du projet)
+# Thème par défaut de l'application (Nuit violette, couleur #E6B6FF) : fourni dans themes/nuit-violette
+[ -f themes/nuit-violette/theme.css ] || say "  ⚠️  Thème par défaut absent (themes/nuit-violette/theme.css) : l'interface utilisera le style Apple. Copie le dossier themes/ du projet pour l'avoir."
 cat > docker-compose.yml <<EOF
 # Généré par installer.sh le $(date '+%d/%m/%Y à %H:%M'). Projet Docker séparé (« music-app ») : n'interfère avec aucun autre compose.
 # Pour changer le port ou le dossier de la bibliothèque : modifie les lignes marquées ◀, puis « docker compose up -d ».

@@ -34,6 +34,27 @@ const orEmpty = (label, promise) =>
     return [];
   });
 
+/** Délai dépassé (axios, ou message d'une bibliothèque) ? */
+const isTimeout = (err) => err && (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT' || /timeout|délai/i.test(String(err.message || '')));
+
+/**
+ * Comme orEmpty, en mesurant la source (durée, nombre de résultats, erreur ou délai dépassé) dans `perf.sources`.
+ * Sert au diagnostic des lenteurs : une ligne de log par recherche, et le détail renvoyé à la page.
+ */
+function timedSource(label, promise, perf) {
+  const started = Date.now();
+  const entry = { label, ms: 0, count: 0, error: '' };
+  if (perf) perf.sources.push(entry);
+  return promise
+    .then((list) => { entry.count = Array.isArray(list) ? list.length : 0; return list; })
+    .catch((err) => {
+      entry.error = isTimeout(err) ? 'délai dépassé' : (err.response ? `HTTP ${err.response.status}` : (err.code || 'erreur'));
+      log(`⚠️ Erreur ${label} : ${err.message}`);
+      return [];
+    })
+    .finally(() => { entry.ms = Date.now() - started; });
+}
+
 // =============================================================================
 // SOUNDCLOUD : récupération automatique du client_id
 // =============================================================================
@@ -249,6 +270,24 @@ async function searchSoundCloudTracks(q, clientId, offset) {
   });
 }
 
+/**
+ * Noms d'un set (album ou playlist) SoundCloud. Les albums sont souvent titrés « Titre - Artiste » (et non « Artiste -
+ * Titre » comme les morceaux) : si la partie droite correspond au compte qui publie (ou à l'artiste déclaré) et pas la
+ * gauche, les deux sont inversées. Ex. « HEAVY IS THE CROWN - Anderson .Paak & Cordae » publié par « Anderson .Paak ».
+ */
+function soundCloudSetNames(item) {
+  const names = soundCloudNames({ ...item, title: item.title || 'Playlist inconnue' });
+  const owners = [item.user?.username, item.user?.full_name, item.publisher_metadata?.artist].map(norm).filter((o) => o && o.length >= 3);
+  const holds = (text) => {
+    const words = new Set(norm(text).split(' '));
+    return owners.some((o) => o.split(' ').every((w) => words.has(w)));
+  };
+  if (names.artist && names.title && holds(names.title) && !holds(names.artist)) {
+    return { ...names, artist: names.title, title: names.artist };
+  }
+  return names;
+}
+
 /** Playlists SoundCloud (présentées comme des « albums »). */
 async function searchSoundCloudSets(q, clientId, offset) {
   const res = await axios.get('https://api-v2.soundcloud.com/search/playlists', {
@@ -260,7 +299,7 @@ async function searchSoundCloudSets(q, clientId, offset) {
     id: `sc_set_${item.id}`,
     type: 'album',
     source: 'soundcloud',
-    ...soundCloudNames({ ...item, title: item.title || 'Playlist inconnue' }),
+    ...soundCloudSetNames(item),
     year: yearOf(item.created_at),
     cover: getCachedCoverUrl(soundCloudCover(item)),
     preview: null
@@ -414,7 +453,9 @@ function mergeAndRank(rawResults, query) {
     else if (musicbrainz?.artistId) artistRef = { id: musicbrainz.artistId, source: 'musicbrainz' };
 
     let score = Math.max(...queries.map((candidate) => calculateScore(main, candidate)));
-    if (main.source === 'soundcloud' || main.isVideo) score *= 0.8; // sources au titre « sale »
+    // Sources au titre « sale » : vidéos, puis SoundCloud en dernier (à pertinence égale, toute autre source passe avant)
+    if (main.source === 'soundcloud') score *= 0.75;
+    else if (main.isVideo) score *= 0.8;
 
     return {
       ...main,
@@ -435,7 +476,7 @@ function mergeAndRank(rawResults, query) {
  * Interroge les sources demandées en parallèle et renvoie les résultats BRUTS (non regroupés).
  * `queries` : texte de recherche, avec si besoin une syntaxe propre à Deezer / MusicBrainz ({ text, deezer?, musicbrainz? }).
  */
-async function collectRaw(queries, { type = 'all', offset = 0, sources } = {}) {
+async function collectRaw(queries, { type = 'all', offset = 0, sources, perf } = {}) {
   const q = typeof queries === 'string' ? { text: queries } : queries;
   const index = parseInt(offset, 10) || 0;
   const allowed = sources
@@ -447,32 +488,39 @@ async function collectRaw(queries, { type = 'all', offset = 0, sources } = {}) {
   log(`🔍 Recherche unifiée pour : "${q.text}" (sources: ${allowed.join(', ')}, type: ${type})`);
 
   const tasks = [];
+  // Mesure de chaque source (perf : un « tour » de recherche, voir smartSearch) ; sans perf, comportement d'origine
+  const round = perf ? { text: q.text, sources: [], ms: 0 } : null;
+  if (perf) perf.rounds.push(round);
+  const roundStart = Date.now();
+  const timed = (label, promise) => (round ? timedSource(label, promise, round) : orEmpty(label, promise));
 
   if (allowed.includes('musicbrainz')) {
-    tasks.push(orEmpty('MusicBrainz', searchMusicBrainz(q.musicbrainz || q.text, type)));
+    tasks.push(timed('MusicBrainz', searchMusicBrainz(q.musicbrainz || q.text, type)));
   }
 
   if (allowed.includes('soundcloud')) {
-    if (wantTracks) tasks.push(orEmpty('SoundCloud (Track)', withSoundCloudClientId((id) => searchSoundCloudTracks(q.text, id, index))));
-    if (wantAlbums) tasks.push(orEmpty('SoundCloud (Sets)', withSoundCloudClientId((id) => searchSoundCloudSets(q.text, id, index))));
+    if (wantTracks) tasks.push(timed('SoundCloud (Track)', withSoundCloudClientId((id) => searchSoundCloudTracks(q.text, id, index))));
+    if (wantAlbums) tasks.push(timed('SoundCloud (Sets)', withSoundCloudClientId((id) => searchSoundCloudSets(q.text, id, index))));
   }
 
   // YouTube Music : morceaux (+ vidéos si activées dans les Réglages), première page seulement (voir youtubeMusic.js)
   if (allowed.includes('youtubemusic') && wantTracks) {
-    tasks.push(orEmpty('YouTube Music', searchYouTubeMusic(q.text, index, settings.getYoutubeSettings())));
+    tasks.push(timed('YouTube Music', searchYouTubeMusic(q.text, index, settings.getYoutubeSettings())));
   }
 
   // Bandcamp et Beatport : pas d'API, pages du site lues (voir bandcamp.js / beatport.js) ; désactivables dans les Réglages
   const searchSources = settings.getSearchSources();
-  if (allowed.includes('bandcamp') && searchSources.bandcamp && wantTracks) tasks.push(orEmpty('Bandcamp', searchBandcamp(q.text, index)));
-  if (allowed.includes('beatport') && searchSources.beatport && wantTracks) tasks.push(orEmpty('Beatport', searchBeatport(q.text, index)));
+  if (allowed.includes('bandcamp') && searchSources.bandcamp && wantTracks) tasks.push(timed('Bandcamp', searchBandcamp(q.text, index)));
+  if (allowed.includes('beatport') && searchSources.beatport && wantTracks) tasks.push(timed('Beatport', searchBeatport(q.text, index)));
 
   if (allowed.includes('deezer')) {
-    if (wantTracks) tasks.push(orEmpty('Deezer (Track)', searchDeezerTracks(q.deezer || q.text, index)));
-    if (wantAlbums) tasks.push(orEmpty('Deezer (Album)', searchDeezerAlbums(q.deezer || q.text, index)));
+    if (wantTracks) tasks.push(timed('Deezer (Track)', searchDeezerTracks(q.deezer || q.text, index)));
+    if (wantAlbums) tasks.push(timed('Deezer (Album)', searchDeezerAlbums(q.deezer || q.text, index)));
   }
 
-  return (await Promise.all(tasks)).flat().filter(Boolean);
+  const out = (await Promise.all(tasks)).flat().filter(Boolean);
+  if (round) round.ms = Date.now() - roundStart;
+  return out;
 }
 
 /** Recherche unifiée simple : toutes les sources demandées, résultats regroupés et triés. */
@@ -507,7 +555,9 @@ function hintFromSoundCloud(q, raw) {
  *   `info` est renseigné seulement quand une version nettoyée a été utilisée : l'interface le signale à l'utilisateur.
  */
 async function smartSearch(q, { type = 'all', offset = 0, sources, hint = {} } = {}) {
-  const raw = await collectRaw(q, { type, offset, sources });
+  const started = Date.now();
+  const perf = { rounds: [] }; // mesures : chaque tour de recherche (sources, durées), puis le regroupement
+  const raw = await collectRaw(q, { type, offset, sources, perf });
 
   const allowed = sources ? sources.split(',').map((s) => s.trim().toLowerCase()) : DEFAULT_SOURCES;
   const official = allowed.filter((name) => name !== 'soundcloud');
@@ -519,7 +569,7 @@ async function smartSearch(q, { type = 'all', offset = 0, sources, hint = {} } =
   if (firstPage && curated.length > 0 && !raw.some((item) => item.source === 'deezer' || item.source === 'musicbrainz')) {
     const effectiveHint = hint.artist && hint.title ? hint : hintFromSoundCloud(q, raw);
     for (const variant of catalogVariants(q, effectiveHint)) {
-      const extra = await collectRaw(variant, { type, offset: 0, sources: official.join(',') });
+      const extra = await collectRaw(variant, { type, offset: 0, sources: official.join(','), perf });
       if (extra.length > 0) {
         raw.push(...extra);
         // Même texte que la saisie (seule la syntaxe de recherche change) : rien à signaler à l'utilisateur
@@ -531,7 +581,15 @@ async function smartSearch(q, { type = 'all', offset = 0, sources, hint = {} } =
     }
   }
 
-  return { results: mergeAndRank(raw, info ? [q, info.used] : [q]), info };
+  const sourcesMs = Date.now() - started;
+  const mergeStart = Date.now();
+  const results = mergeAndRank(raw, info ? [q, info.used] : [q]);
+  perf.mergeMs = Date.now() - mergeStart;
+  perf.sourcesMs = sourcesMs;
+  perf.serverMs = Date.now() - started;
+  perf.rawCount = raw.length;
+  perf.dns = require('./perfLog').dnsSince(started); // résolutions DNS pendant cette recherche (diagnostic)
+  return { results, info, perf };
 }
 
 // =============================================================================
@@ -561,6 +619,8 @@ async function pickReleaseOfGroup(groupId) {
  * Un id numérique vient de Deezer, un UUID de MusicBrainz.
  */
 async function fetchAlbumDetails(id) {
+  const set = /^sc_set_(\d+)$/.exec(String(id));
+  if (set) return fetchSoundCloudSetDetails(set[1]);
   if (/^\d+$/.test(id)) {
     const { data } = await axios.get(`https://api.deezer.com/album/${id}`);
     if (data.error) throw new Error('Album introuvable sur Deezer');
@@ -612,6 +672,126 @@ async function fetchAlbumDetails(id) {
     })) || []
   };
 }
+
+/**
+ * Album / playlist SoundCloud et ses pistes (un « album » des résultats dont l'id commence par sc_set_). L'API ne détaille
+ * que les premières pistes d'un set : les autres sont redemandées par paquets de 50.
+ */
+async function fetchSoundCloudSetDetails(setId) {
+  return withSoundCloudClientId(async (clientId) => {
+    const get = (url, params = {}) => axios.get(url, { params: { ...params, client_id: clientId }, timeout: 15000 }).then((r) => r.data);
+    const data = await get(`https://api-v2.soundcloud.com/playlists/${setId}`);
+    const list = Array.isArray(data?.tracks) ? data.tracks : [];
+    const full = new Map(list.filter((t) => t && t.title).map((t) => [t.id, t]));
+    const missing = list.filter((t) => t && !t.title && t.id).map((t) => t.id);
+    for (let i = 0; i < missing.length; i += 50) {
+      const batch = await get('https://api-v2.soundcloud.com/tracks', { ids: missing.slice(i, i + 50).join(',') });
+      (Array.isArray(batch) ? batch : []).forEach((t) => full.set(t.id, t));
+    }
+    const names = soundCloudSetNames(data || {});
+    return {
+      id: `sc_set_${setId}`,
+      title: names.title,
+      artist: names.artist || 'Artiste inconnu',
+      artistId: null,
+      year: yearOf(data?.release_date || data?.created_at) || 'N/A',
+      cover: getCachedCoverUrl(soundCloudCover(data || {})),
+      tracks: list.map((t) => full.get(t.id)).filter(Boolean).map((t, idx) => ({
+        index: idx + 1,
+        title: soundCloudNames(t).title,
+        duration: t.duration ? Math.round(t.duration / 1000) : null,
+        preview: null
+      }))
+    };
+  }, [401, 403]);
+}
+
+/**
+ * Albums Deezer qui correspondent nettement à cet artiste et ce titre (essayés dans les deux ordres : sur SoundCloud, un album
+ * est parfois titré « Titre - Artiste »). Titre quasi identique ET même artiste : « Heavy Is The Crown » de Daughtry n'est pas
+ * celui de Sylosis. Les éditions (Deluxe, Remaster…) sont toutes gardées : le choix se fait ensuite (pickDeezerEdition).
+ * @returns {Promise<{id: number, score: number, exact: number, nbTracks: number}[]>} vide si aucun
+ */
+async function findDeezerAlbumCandidates(artist, title) {
+  const clean = (v) => String(v || '').replace(/"/g, '').trim();
+  const strip = (v) => norm(String(v || '').replace(/\s*[([](?:deluxe|expanded|remaster(?:ed)?|edition|explicit|bonus)[^)\]]*[)\]]/gi, ''));
+  const pairs = [[artist, title], [title, artist]].filter(([a, t]) => clean(a) && clean(t));
+  for (const [a, t] of pairs) {
+    for (const q of [`artist:"${clean(a)}" album:"${clean(t)}"`, `${clean(a)} ${clean(t)}`]) {
+      let list = [];
+      try { ({ data: { data: list = [] } = {} } = await axios.get('https://api.deezer.com/search/album', { params: { q, limit: 10 }, timeout: 8000 })); } catch (e) { continue; }
+      const found = [];
+      for (const d of list || []) {
+        const sTitle = fuzzball.token_sort_ratio(strip(d.title), strip(t));
+        const sArtist = fuzzball.token_set_ratio(norm(d.artist?.name), norm(a));
+        if (sTitle < 90 || sArtist < 85 || found.some((f) => f.id === d.id)) continue;
+        // exact : titre complet, édition comprise (l'édition « standard » l'emporte à égalité)
+        found.push({ id: d.id, score: sTitle + sArtist, exact: fuzzball.token_sort_ratio(norm(d.title), norm(t)), nbTracks: d.nb_tracks || 0 });
+      }
+      if (found.length) return found;
+    }
+  }
+  return [];
+}
+
+/**
+ * Édition à prendre parmi les candidats : celle dont le nombre de pistes est le plus proche de la liste SoundCloud, sans être
+ * plus courte (pas une Deluxe à 20 pistes pour un album de 9) ; sans liste SoundCloud, la meilleure correspondance.
+ */
+function pickDeezerEdition(cands, target) {
+  const byMatch = (x, y) => (y.score - x.score) || (y.exact - x.exact);
+  if (!target) return [...cands].sort(byMatch)[0] || null;
+  const enough = cands.filter((c) => c.nbTracks >= target);
+  const pool = enough.length ? enough : cands;
+  return [...pool].sort((x, y) => (Math.abs(x.nbTracks - target) - Math.abs(y.nbTracks - target)) || byMatch(x, y))[0] || null;
+}
+
+/** Le même album sur Deezer (liste complète des pistes), ou null. */
+async function findDeezerAlbum(artist, title, target = 0) {
+  const best = pickDeezerEdition(await findDeezerAlbumCandidates(artist, title), target);
+  if (!best) return null;
+  try { return await fetchAlbumDetails(String(best.id)); } catch (e) { return null; }
+}
+
+/**
+ * Liste des pistes d'un album publié sur SoundCloud. SoundCloud passe APRÈS Deezer : un « album » SoundCloud est une playlist
+ * du compte qui le publie (pistes manquantes, ordre et titres approximatifs). Règle :
+ *   - le même album existe nettement sur Deezer avec au moins autant de pistes : liste officielle de Deezer ;
+ *   - sinon (absent de Deezer, ou version SoundCloud plus longue : bonus, inédits) : liste SoundCloud ;
+ *   - SoundCloud ne répond pas : Deezer s'il correspond, sinon l'erreur de SoundCloud.
+ * Le choix est noté dans `details.fallback` (pour le log).
+ */
+async function fetchSoundCloudAlbumWithFallback(id, { artist, title } = {}) {
+  let scError = null;
+  const scP = fetchAlbumDetails(id).catch((err) => { scError = err; return null; });
+  // Recherche Deezer en même temps quand l'artiste et le titre sont connus (sinon, ceux lus chez SoundCloud)
+  const early = artist && title ? findDeezerAlbumCandidates(artist, title) : null;
+  const sc = await scP;
+  const a = artist || sc?.artist || '';
+  const t = title || sc?.title || '';
+  const cands = early ? await early : (a && t ? await findDeezerAlbumCandidates(a, t) : []);
+  const scCount = sc?.tracks?.length || 0;
+  const best = pickDeezerEdition(cands, scCount);
+  let dz = null;
+  if (best && (!scCount || best.nbTracks >= scCount || !best.nbTracks)) {
+    try { dz = await fetchAlbumDetails(String(best.id)); } catch (e) { dz = null; }
+  }
+  if (dz?.tracks?.length && dz.tracks.length >= scCount) {
+    const why = !scCount ? 'liste SoundCloud indisponible : liste officielle de Deezer'
+      : dz.tracks.length > scCount ? `liste SoundCloud incomplète (${scCount} piste(s)) : liste officielle de Deezer (${dz.tracks.length})`
+        : `liste officielle de Deezer préférée à celle de SoundCloud (${scCount} pistes)`;
+    return { ...dz, fallback: why };
+  }
+  if (sc) {
+    return best && scCount
+      ? { ...sc, fallback: `liste SoundCloud gardée (${scCount} pistes) : l'album Deezer en a moins, autre édition` }
+      : sc;
+  }
+  throw scError || new Error('Album introuvable');
+}
+
+/** Service qui fournit la liste des pistes d'un album, selon son identifiant (pour les messages). */
+const albumDetailsSource = (id) => (/^sc_set_/.test(String(id)) ? 'SoundCloud' : /^\d+$/.test(String(id)) ? 'Deezer' : 'MusicBrainz');
 
 // =============================================================================
 // FICHE ARTISTE
@@ -733,5 +913,7 @@ module.exports = {
   getArtistProfileByName,
   searchAllSources,
   fetchAlbumDetails,
+  fetchSoundCloudAlbumWithFallback,
+  albumDetailsSource,
   getArtistProfile
 };

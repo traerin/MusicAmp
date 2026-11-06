@@ -2,6 +2,7 @@
  * Onglets « qui glissent » : quand on change d'onglet, le repère de l'onglet actif glisse jusqu'au nouveau au lieu de sauter.
  *   - Réglages (sections), Import par lot (Liste / Envoyer des fichiers) : conteneurs [role="tablist"].seg
  *   - Téléchargements (Téléchargements / Échecs) : .dl-tabs
+ *   - Accueil, choix Grille / Liste : .view-seg (repère de la couleur d'accentuation, même forme que les boutons)
  * (Le choix Texte / URL de l'accueil a son propre curseur, #toggle-slider, géré par home.html.)
  *
  * Un repère (.seg-thumb) est ajouté au conteneur puis placé sous l'onglet actif (classe .seg-on ou aria-selected="true") ;
@@ -9,7 +10,7 @@
  * Rien à faire dans les pages : les changements d'onglet sont repérés automatiquement (MutationObserver).
  */
 (function () {
-  var SELECTOR = '[role="tablist"].seg, .dl-tabs';
+  var SELECTOR = '[role="tablist"].seg, .dl-tabs, .view-seg';
 
   function activeTab(container) {
     for (var i = 0; i < container.children.length; i++) {
@@ -42,6 +43,16 @@
     var move = 'translateX(' + tab.offsetLeft + 'px)';
     var width = tab.offsetWidth + 'px';
     if (thumb.style.transform === move && thumb.style.width === width && thumb.style.opacity === '1') return;
+    if (container.classList.contains('view-seg')) {
+      // Grille / Liste : le repère prend exactement la place du bouton ; ses bouts suivent l'arrondi du cadre (même centre de
+      // courbure : arrondi du cadre moins l'écart entre le cadre et le bouton), quel que soit le style ou le thème
+      thumb.style.top = tab.offsetTop + 'px';
+      thumb.style.height = tab.offsetHeight + 'px';
+      var cs = getComputedStyle(container);
+      var outer = parseFloat(cs.borderTopLeftRadius) || 0;
+      var inset = (parseFloat(cs.borderTopWidth) || 0) + tab.offsetTop;
+      thumb.style.borderRadius = Math.max(2, Math.min(outer - inset, tab.offsetHeight / 2)) + 'px';
+    }
     if (!animate) thumb.style.transition = 'none';
     thumb.style.transform = move;
     thumb.style.width = width;

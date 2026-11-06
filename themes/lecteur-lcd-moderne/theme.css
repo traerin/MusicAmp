@@ -1,0 +1,182 @@
+/*
+ * @name        Lecteur LCD moderne
+ * @author      Music App
+ * @description L'écran LCD revisité : graphite, angles doux, écran vert lumineux, chiffres en JetBrains Mono
+ * @base        apple
+ */
+
+/* Police JetBrains Mono (fichiers dans fonts/, licence SIL Open Font License : fonts/LICENCE-JetBrains-Mono.txt) */
+@font-face {
+  font-family: 'JetBrains Mono Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url(fonts/jetbrains-mono-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url(fonts/jetbrains-mono-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+html:root[data-ui-theme] {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-xl: 12px;
+  --r-2xl: 14px;
+  --r-3xl: 18px;
+}
+
+/* Thème sombre (d'origine) : graphite, écran éteint, caractères vert citron */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --n-50: 250 251 252;
+  --n-100: 236 239 242;
+  --n-200: 214 219 224;
+  --n-300: 186 192 199;
+  --n-400: 139 147 156;
+  --n-500: 104 112 121;
+  --n-600: 70 76 84;
+  --n-700: 45 50 57;
+  --n-800: 33 37 43;
+  --n-900: 24 27 32;
+  --n-950: 14 16 19;
+  --fg: 234 238 241;
+  --sep: 45 50 57;
+  --lcd: 182 243 107;
+  --screen-bg: 7 13 9;          /* écran éteint */
+  --screen-fg: 182 243 107;     /* caractères allumés */
+  --screen-dim: 92 130 62;
+  --screen-glow: 0.45;          /* halo des caractères (0 = aucun) */
+  --shadow: 0 12px 32px rgb(0 0 0 / 0.55);
+  --material: rgb(20 23 27 / 0.78);
+  --glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  --glass-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  --card: rgb(22 25 30 / 0.92);
+  --card-hover: rgb(30 34 40 / 0.95);
+  --card-edge: inset 0 1px 0 rgb(255 255 255 / 0.08), inset 0 -2px 0 rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.05);
+  --card-shadow: 0 10px 24px rgb(0 0 0 / 0.35);
+  --seg-glass: rgb(255 255 255 / 0.08);
+  --seg-glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  --seg-thumb: 45 50 57;
+  --ambient-1: rgb(182 243 107 / 0.07);
+  --ambient-2: rgb(80 200 180 / 0.06);
+  --ambient-3: transparent;
+}
+
+/* Thème clair : écran à encre sur fond papier gris-vert (liseuse), caractères vert sapin */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 8 10 8;
+  --n-100: 22 26 22;
+  --n-200: 38 44 38;
+  --n-300: 58 66 58;
+  --n-400: 92 102 92;
+  --n-500: 128 138 128;
+  --n-600: 182 190 180;
+  --n-700: 210 216 207;
+  --n-800: 226 231 223;
+  --n-900: 246 248 243;
+  --n-950: 232 236 228;
+  --fg: 18 22 18;
+  --sep: 120 130 118;
+  --lcd: 62 110 18;
+  --screen-bg: 198 212 164;
+  --screen-fg: 24 42 12;
+  --screen-dim: 82 104 58;
+  --screen-glow: 0;
+  --shadow: 0 10px 28px rgb(20 40 10 / 0.10);
+  --material: rgb(246 248 243 / 0.8);
+  --glass-edge: inset 0 0 0 1px rgb(255 255 255 / 0.7), 0 0 0 0.5px rgb(0 0 0 / 0.08);
+  --glass-shadow: 0 8px 24px rgb(20 40 10 / 0.08);
+  --card: rgb(250 251 248 / 0.92);
+  --card-hover: rgb(255 255 255 / 0.98);
+  --card-edge: inset 0 1px 0 rgb(255 255 255 / 0.9), inset 0 -2px 0 rgb(20 40 10 / 0.08), inset 0 0 0 1px rgb(0 0 0 / 0.06);
+  --card-shadow: 0 6px 18px rgb(20 40 10 / 0.07);
+  --seg-glass: rgb(255 255 255 / 0.95);
+  --seg-glass-edge: inset 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.08);
+  --seg-thumb: 255 255 255;
+  --ambient-1: rgb(120 180 60 / 0.10);
+  --ambient-2: rgb(60 160 140 / 0.06);
+  --ambient-3: transparent;
+}
+
+/* --- L'ÉCRAN LCD, la signature du thème : barre de recherche, champs, nom de l'application ---------------------------
+ * Comme sur l'original, mais arrondi : fond d'écran éteint, caractères allumés avec un léger halo, lignes de balayage fines */
+html[data-ui-theme] input:not([type]),
+html[data-ui-theme] input[type="text"],
+html[data-ui-theme] input[type="search"],
+html[data-ui-theme] input[type="email"],
+html[data-ui-theme] input[type="password"],
+html[data-ui-theme] input[type="number"],
+html[data-ui-theme] input[type="url"],
+html[data-ui-theme] select,
+html[data-ui-theme] textarea {
+  background-color: rgb(var(--screen-bg)) !important;
+  background-image: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.10) 0 1px, transparent 1px 3px) !important;
+  color: rgb(var(--screen-fg)) !important;
+  caret-color: rgb(var(--screen-fg));
+  font-family: var(--font-mono) !important;
+  text-shadow: 0 0 6px rgb(var(--screen-fg) / var(--screen-glow));
+  border: 0 !important;
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(var(--screen-fg) / 0.12), 0 1px 0 rgb(255 255 255 / 0.05) !important;
+}
+html[data-ui-theme] select { background-image: none !important; }
+html[data-ui-theme] :is(input, textarea)::placeholder { color: rgb(var(--screen-dim)) !important; text-shadow: none; opacity: 1; }
+html[data-ui-theme] #search-input { font-size: 1.15rem !important; font-weight: 500; letter-spacing: 0.02em; }
+html[data-ui-theme] #search-input ~ .clear-icon,
+html[data-ui-theme] #search-input ~ i,
+html[data-ui-theme] .fa-magnifying-glass.absolute { color: rgb(var(--screen-dim)) !important; }
+
+html[data-ui-theme] #app-header a[href="/"] {
+  font-family: var(--font-mono) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.03em;
+  background: rgb(var(--screen-bg)) repeating-linear-gradient(0deg, rgb(0 0 0 / 0.10) 0 1px, transparent 1px 3px);
+  color: rgb(var(--screen-fg)) !important;
+  text-shadow: 0 0 8px rgb(var(--screen-fg) / var(--screen-glow));
+  padding: 0.15rem 0.75rem 0.15rem 0.45rem;
+  border-radius: 12px;
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(var(--screen-fg) / 0.12);
+}
+html[data-ui-theme] #app-header a[href="/"] svg { height: 1.7rem; width: auto; }
+@media (max-width: 639px) {
+  html[data-ui-theme] #app-header a[href="/"] { padding: 0.1rem 0.6rem 0.1rem 0.35rem; }
+}
+
+/* --- Barre de l'en-tête : fines rainures, comme la barre de titre d'origine ------------------------------------------ */
+html[data-ui-theme] #app-header {
+  background-image: repeating-linear-gradient(0deg, rgb(255 255 255 / 0.025) 0 1px, transparent 1px 3px) !important;
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+/* --- Titres : chiffres d'écran, rubriques allumées en vert ---------------------------------------------------------- */
+html[data-ui-theme] h1,
+html[data-ui-theme] .section-title,
+html[data-ui-theme] .status-badge,
+html[data-ui-theme] .album-meta {
+  font-family: var(--font-mono) !important;
+}
+html[data-ui-theme] h1 { font-weight: 600 !important; letter-spacing: -0.02em; }
+html[data-ui-theme] .section-title {
+  font-weight: 600 !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase !important;
+  font-size: 1rem !important;
+  color: rgb(var(--lcd)) !important;
+  text-shadow: 0 0 8px rgb(var(--lcd) / var(--screen-glow));
+}
+html[data-ui-theme] .section-title::after {
+  /* petit indicateur d'écran : trois segments allumés */
+  content: ''; align-self: center; width: 22px; height: 4px; margin-left: 2px; border-radius: 1px;
+  background: linear-gradient(90deg, rgb(var(--lcd)) 0 30%, transparent 30% 35%, rgb(var(--lcd)) 35% 65%, transparent 65% 70%, rgb(var(--lcd) / 0.35) 70% 100%);
+}
+html[data-ui-theme] .status-badge { letter-spacing: 0.02em; }
+html[data-ui-theme] .album-meta { font-size: 0.75rem !important; }
+
+html[data-ui-theme] ::selection { background: rgb(var(--lcd)); color: rgb(var(--n-950)); }
+html:root[data-ui-theme][data-theme="light"] ::selection { color: rgb(255 255 255); }

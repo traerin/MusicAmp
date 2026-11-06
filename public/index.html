@@ -11,14 +11,12 @@
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <meta name="theme-color" content="#161719">
 
-  <!-- Thème clair / sombre : posé AVANT l'affichage pour éviter un flash. Choix mémorisé, sinon réglage de l'appareil. -->
+  <!-- Thème clair / sombre : posé AVANT l'affichage pour éviter un flash. Choix mémorisé (bouton de l'en-tête), sinon clair. -->
   <script>
     (function () {
       var theme = null;
       try { theme = localStorage.getItem('theme'); } catch (e) { /* stockage indisponible */ }
-      if (theme !== 'light' && theme !== 'dark') {
-        theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-      }
+      if (theme !== 'light' && theme !== 'dark') theme = 'light'; // par défaut : clair (quel que soit le réglage de l'appareil)
       document.documentElement.setAttribute('data-theme', theme);
     })();
     /* Style de l'interface (Réglages > Apparence : Apple, Classique…) : posé AVANT l'affichage, comme le thème.
@@ -142,6 +140,7 @@
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/download-toast.css">
   <link rel="stylesheet" href="/css/preview-player.css">
+  <link rel="stylesheet" href="/css/scroll-top.css">
   <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <!-- Mobile uniquement (< 640 px) : l'en-tête passe en barre fixe EN BAS, sous le lecteur et le bouton des téléchargements,
        et les liens se rangent dans un menu « sandwich ». Au-delà, rien ne change. -->
@@ -221,7 +220,7 @@
         <span id="app-name" style="min-width:0; overflow:hidden; text-overflow:ellipsis;">Music App</span>
       </a>
         <!-- Version (texte simple, non cliquable) -->
-        <span class="mb-[7px] sm:mb-[5px] text-[10px] sm:text-xs font-medium leading-none text-zinc-400 select-none">v1.9.6</span>
+        <span class="mb-[7px] sm:mb-[5px] text-[10px] sm:text-xs font-medium leading-none text-zinc-400 select-none">v1.9.9</span>
       </div>
       
       <nav class="nav-desktop flex items-center gap-2 sm:gap-4" style="flex-shrink:0">
@@ -302,6 +301,7 @@
   <script src="/js/hls.min.js"></script>            <!-- hls.js : extraits SoundCloud -->
   <script src="/js/preview-player.js"></script>     <!-- lecteur d'extraits (utilise MusicUI et hls.js) -->
   <script src="/js/theme.js"></script>              <!-- bouton clair / sombre -->
+  <script src="/js/scroll-top.js"></script>         <!-- bouton « Remonter en haut » (ordinateur) -->
   <script src="/js/router.js"></script>             <!-- routeur : affiche la vue (doit rester en dernier) -->
 
 </body>

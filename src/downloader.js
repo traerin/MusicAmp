@@ -348,7 +348,8 @@ function deriveTitle(searchText, artist) {
  */
 const OFFICIAL_TRACKS_ATTEMPTS = 3;
 const OFFICIAL_TRACKS_DELAY_MS = 3000;
-const TRACKS_UNAVAILABLE_MSG = 'Impossible de récupérer la liste des pistes (Deezer injoignable), réessaie dans un instant';
+/** Message quand la liste des pistes n'a pas pu être lue : nomme le service interrogé (Deezer, MusicBrainz ou SoundCloud). */
+const tracksUnavailableMsg = (service = 'catalogue') => `Impossible de récupérer la liste des pistes (${service} ne répond pas), réessaie dans un instant`;
 
 async function resolveOfficialTracks(source, meta, mode) {
   let tracks = source.officialTracks;
@@ -360,7 +361,11 @@ async function resolveOfficialTracks(source, meta, mode) {
       log(`ℹ️ officialTracks non fourni. Récupération des pistes officielles pour l'album ID ${albumId}...`);
       for (let attempt = 1; attempt <= OFFICIAL_TRACKS_ATTEMPTS; attempt++) {
         try {
-          const details = await fetchAlbumDetails(albumId);
+          // Album SoundCloud : repli sur la liste officielle de Deezer si SoundCloud ne la donne pas ou la donne incomplète
+          const details = /^sc_set_/.test(String(albumId))
+            ? await require('./catalog').fetchSoundCloudAlbumWithFallback(albumId, { artist: meta.artist, title: meta.title || meta.album })
+            : await fetchAlbumDetails(albumId);
+          if (details?.fallback) log(`🔁 Album « ${meta.title || details.title} » : ${details.fallback} (« ${details.artist} - ${details.title} »).`);
           if (details?.tracks?.length) {
             tracks = details.tracks;
             meta.tracks = tracks;
@@ -372,7 +377,9 @@ async function resolveOfficialTracks(source, meta, mode) {
           }
           log(`⚠️ Aucune piste officielle renvoyée pour ID ${albumId} (essai ${attempt}/${OFFICIAL_TRACKS_ATTEMPTS}).`);
         } catch (err) {
-          log(`⚠️ Impossible de récupérer les pistes officielles pour ID ${albumId} (essai ${attempt}/${OFFICIAL_TRACKS_ATTEMPTS}): ${err.message}`);
+          log(`⚠️ Impossible de récupérer les pistes officielles chez ${require('./catalog').albumDetailsSource(albumId)} pour ID ${albumId} (essai ${attempt}/${OFFICIAL_TRACKS_ATTEMPTS}): ${err.message}`);
+          // Demande refusée (400 / 404) : inutile de réessayer, la réponse sera la même
+          if ([400, 404].includes(err.response?.status)) break;
         }
         if (attempt < OFFICIAL_TRACKS_ATTEMPTS) await sleep(OFFICIAL_TRACKS_DELAY_MS);
       }
@@ -733,6 +740,33 @@ function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords =
   const note = qualityMode === 'greater' && formats && [...found].some((c) => /^(FLAC|ALAC|WAV|AIFF)$/.test(c))
     ? ' (formats sans perte acceptés : Réglages › Bibliothèque)' : '';
   return `Le morceau existe mais pas en ${wanted}${note} : disponible en ${[...found].join(', ')}. Essaie l'autre bouton de qualité.`;
+}
+
+/**
+ * Qualités réellement disponibles pour un morceau : parmi les fichiers au bon nom (quelle que soit la file d'attente), lesquels
+ * sont en Lossless accepté par le profil (greater), en MP3 320 (exact), ou en dessous (lower). Un débit inconnu compte comme
+ * « lower » : c'est ainsi que le traite le choix du fichier (checkQualityMatch), jamais comme du 320 ni du Lossless. Un fichier
+ * sans perte dans un format refusé par le profil n'est pas compté (il ne serait jamais téléchargé).
+ * Sert aux filtres de la page Échecs (« qualité supérieure / inférieure disponible »).
+ * @returns {string[]} sous-ensemble ordonné de ['greater', 'exact', 'lower']
+ */
+function availableQualities(responses, { cleanTargetTitle, matchWords = null, requireWords = null, versionWords = null, formats = null }) {
+  const found = new Set();
+  for (const f of iterateAudioFiles(responses, Infinity)) {
+    if (!trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords })) continue;
+    const bitrate = f.bitrate > 2000 ? Math.round(f.bitrate / 1000) : f.bitrate;
+    if (f.isLossless) { if (!formats || formats.includes(String(f.codec).toLowerCase())) found.add('greater'); } else found.add(bitrate === 320 ? 'exact' : 'lower');
+  }
+  return ['greater', 'exact', 'lower'].filter((q) => found.has(q));
+}
+
+/** Qualités à essayer pour une demande : la qualité demandée, puis le repli réglé dans son profil (voir libraryProfiles.qualityChainFor). */
+const qualityChainOf = (payload, requested) => libraryProfiles.qualityChainFor(payload.profileId, requested);
+
+/** Note un repli de qualité dans les logs et dans « Recherches en cours ». */
+function noteQualityFallback(requested, used, what) {
+  log(`↘️ Rien en ${QUALITY_LABELS[requested] || requested} : ${what} pris en ${QUALITY_LABELS[used] || used} (repli de qualité du profil, sans nouvelle recherche).`);
+  activity.step({ tone: 'info', text: `Repli de qualité : ${QUALITY_LABELS[used] || used}`, detail: `Rien en ${QUALITY_LABELS[requested] || requested} ; repli réglé dans le profil de bibliothèque.` });
 }
 
 function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, maxQueue, formats = null }) {
@@ -1156,7 +1190,7 @@ function savePartial(key, job) {
   const all = readPartials();
   all[key] = {
     title: job.meta?.title || '',
-    files: job.slots.map((s, i) => (s.status === 'completed' && s.localPath ? { slot: i, index: s.index, path: s.localPath, username: s.username || '' } : null)).filter(Boolean),
+    files: job.slots.map((s, i) => (s.status === 'completed' && s.localPath && !s.fromLibrary ? { slot: i, index: s.index, path: s.localPath, username: s.username || '' } : null)).filter(Boolean),
     codec: job.codec || '',
     tracks: (job.officialTracks || []).map((t, i) => ({ index: t.index || i + 1, title: t.title })), // la relance n'a pas besoin de Deezer
     updatedAt: new Date().toISOString()
@@ -1345,7 +1379,7 @@ async function launchPart(job, part) {
 }
 
 /** Démarre un album suivi piste par piste. `have` = pistes déjà présentes (essai précédent). */
-async function startAlbumJob({ plan, pool, officialTracks, meta, qualityMode, searchQuery, payload, have, haveUsers = new Map(), codec }) {
+async function startAlbumJob({ plan, pool, officialTracks, meta, qualityMode, searchQuery, payload, have, haveUsers = new Map(), codec, fromLibrary = new Set() }) {
   const job = {
     job: true,
     mode: 'album',
@@ -1366,12 +1400,12 @@ async function startAlbumJob({ plan, pool, officialTracks, meta, qualityMode, se
   };
   job.albumId = job.jobId;
   setSearchQuery(job, searchQuery);
-  for (const [i, p] of have) Object.assign(job.slots[i], { status: 'completed', localPath: p, preloaded: true, username: haveUsers.get(i) || '' });
+  for (const [i, p] of have) Object.assign(job.slots[i], { status: 'completed', localPath: p, preloaded: true, username: haveUsers.get(i) || '', fromLibrary: fromLibrary.has(i) });
 
   let launched = 0;
   for (const part of plan.parts) if (await launchPart(job, part)) launched++;
   const sources = plan.parts.map((p) => p.username).join(', ');
-  if (plan.parts.length) log(`🚀 Album « ${jobLabel(job)} » : ${officialTracks.length - have.size} piste(s) demandée(s) chez ${sources}${have.size ? ` (${have.size} déjà reçue(s) lors d'un essai précédent)` : ''}${plan.parts.length > 1 ? ` — album réuni à partir de ${plan.parts.length} sources` : ''}.`);
+  if (plan.parts.length) log(`🚀 Album « ${jobLabel(job)} » : ${officialTracks.length - have.size} piste(s) demandée(s) chez ${sources}${have.size - fromLibrary.size ? ` (${have.size - fromLibrary.size} déjà reçue(s) lors d'un essai précédent)` : ''}${fromLibrary.size ? ` (${fromLibrary.size} déjà dans la bibliothèque)` : ''}${plan.parts.length > 1 ? ` — album réuni à partir de ${plan.parts.length} sources` : ''}.`);
   if (plan.parts.length) {
     const plural = (n) => `${n} piste${n > 1 ? 's' : ''}`;
     activity.step(plan.parts.length > 1
@@ -1536,6 +1570,15 @@ async function finalizeJob(job, missing) {
       used.add(name.toLowerCase());
       const dest = path.join(staging, name);
       try {
+        if (s.fromLibrary) {
+          // Piste déjà dans la bibliothèque : déplacée avec les autres (pas copiée : rangée au même endroit, Beets en ferait un
+          // « .1 ») ; remise à sa place si l'album ne peut pas être rangé
+          s.libraryOriginal = s.localPath;
+          await fs.move(s.localPath, dest, { overwrite: false });
+          s.localPath = dest;
+          applyAlbumTags(dest, { album: job.meta?.title, albumArtist: job.meta?.artist, year: job.meta?.year, track: s.index, trackCount: job.slots.length, title: s.title, artist: job.meta?.artist });
+          continue;
+        }
         sourceDirs.add(path.dirname(s.localPath));
         await fs.move(s.localPath, dest, { overwrite: true });
         s.localPath = dest;
@@ -1545,8 +1588,27 @@ async function finalizeJob(job, missing) {
       }
     }
     log(`💿 Album « ${jobLabel(job)} » réuni (${present.length}/${job.slots.length} pistes${missing.length ? `, ${missing.length} manquante(s)` : ''}) : tags d'album alignés sur la liste officielle, lancement de Beets...`);
+    // Pistes venues de la bibliothèque : leurs lignes Beets sont retirées d'abord (sinon Beets prendrait l'album pour un doublon)
+    const originals = job.slots.filter((s) => s.fromLibrary && s.libraryOriginal).map((s) => s.libraryOriginal);
+    const albumProfile = libraryProfiles.byId(job.profileId) || libraryProfiles.current();
+    if (originals.length) await post.runBeetsExclusive(() => require('./libraryLookup').forgetInBeets(originals, albumProfile));
     imported = await processWithBeets({ ...first, mode: 'album', parentDir: path.join(post.STAGING_DIR, job.jobId), album: job.meta?.title || '', meta: { ...job.meta, album: job.meta?.title || '' } });
     for (const dir of sourceDirs) await post.removeIfNoAudioLeft(dir);
+    if (originals.length) {
+      const lookup = require('./libraryLookup');
+      if (imported?.imported) {
+        log(`📚 Album « ${jobLabel(job)} » : ${originals.length} piste(s) qui étai(en)t déjà dans la bibliothèque l'ont rejoint (pas de doublon).`);
+        for (const file of originals) await lookup.cleanupOldFolder(file, albumProfile).catch(() => {});
+      } else {
+        // Album non rangé : chaque piste venue de la bibliothèque retrouve sa place d'origine
+        for (const s of job.slots.filter((x) => x.fromLibrary && x.libraryOriginal)) {
+          if (await fs.pathExists(s.localPath) && !(await fs.pathExists(s.libraryOriginal))) {
+            await fs.move(s.localPath, s.libraryOriginal).catch((err) => log(`⚠️ ${s.libraryOriginal} non remis en place : ${err.message} (fichier dans ${s.localPath}).`));
+          }
+        }
+        log(`⚠️ Album « ${jobLabel(job)} » non rangé : les ${originals.length} piste(s) qui étai(en)t déjà dans la bibliothèque y sont remises (absentes de la base de Beets jusqu'au prochain import).`);
+      }
+    }
   }
 
   tracks.forEach((t) => { t.beetsProcessing = false; t.libraryFiles = t === tracks[0] ? (imported?.files || []) : []; });
@@ -1658,8 +1720,9 @@ async function performAutoDownload(searchId, payload = {}) {
 
   const rawAlbum = mode === 'album' && Boolean(payload.rawAlbum); // texte libre : pas de liste officielle des pistes
   if (mode === 'album' && !officialTracks.length && !rawAlbum) {
-    log(`❌ ${TRACKS_UNAVAILABLE_MSG}`);
-    return { success: false, message: TRACKS_UNAVAILABLE_MSG };
+    const msg = tracksUnavailableMsg(require('./catalog').albumDetailsSource(meta.id || meta.deezerId || payload.albumId || payload.id || ''));
+    log(`❌ ${msg}`);
+    return { success: false, message: msg };
   }
 
   log(`⬇️ Analyse et sélection Soulseek (${mode.toUpperCase()}, qualité: ${qualityMode}) pour l'ID : ${searchId}`);
@@ -1709,13 +1772,24 @@ async function performAutoDownload(searchId, payload = {}) {
     // Un seul classement (et un seul tableau des candidats dans les logs) : la source choisie ET ses sources de secours
     const checked = await recheckWhileSearching(searchId, responses, (r) => { const sel = selectBestTrack(r, trackOptions); return sel.best ? sel : null; });
     responses = checked.responses;
-    const selection = checked.found;
+    let selection = checked.found;
+    // Repli de qualité (réglé par profil) : mêmes réponses de la même recherche, qualités suivantes de la chaîne, une seule fois
+    let usedQuality = qualityMode;
+    if (!(selection && selection.best)) {
+      for (const q of qualityChainOf(payload, qualityMode).slice(1)) {
+        const sel = selectBestTrack(responses, { ...trackOptions, qualityMode: q });
+        if (sel.best) { selection = sel; usedQuality = q; noteQualityFallback(qualityMode, q, 'morceau'); break; }
+      }
+    }
     const best = selection && selection.best;
     if (!best) {
       const why = explainNoTrack(responses, trackOptions);
-      log(`❌ Aucun fichier ne contient "${title}"${requireWords.length ? ` de « ${artist} »` : ''} dans son nom avec la qualité "${qualityMode}".${why ? ` ${why}` : ''}`);
+      const available = availableQualities(responses, trackOptions);
+      const chain = qualityChainOf(payload, qualityMode);
+      const triedNote = chain.length > 1 ? ` (repli essayé : ${chain.map((q) => QUALITY_LABELS[q] || q).join(' → ')})` : '';
+      log(`❌ Aucun fichier ne contient "${title}"${requireWords.length ? ` de « ${artist} »` : ''} dans son nom avec la qualité "${qualityMode}"${triedNote}.${why ? ` ${why}` : ''}`);
       activity.step({ tone: 'warn', text: 'Aucun fichier ne convient', detail: why || `Aucun nom de fichier ne contient « ${title} »${requireWords.length ? ` de « ${artist} »` : ''} en ${QUALITY_LABELS[qualityMode] || qualityMode}.` });
-      return { success: false, code: 'NO_MATCH', message: why || `Aucun morceau correspondant à "${title}" trouvé.`, explained: Boolean(why) };
+      return { success: false, code: 'NO_MATCH', message: why || `Aucun morceau correspondant à "${title}" trouvé.`, explained: Boolean(why), available };
     }
 
     const trackMeta = {
@@ -1730,12 +1804,13 @@ async function performAutoDownload(searchId, payload = {}) {
     // alternatives : sources de secours (mêmes réponses, même classement), utilisées tout de suite si celle-ci échoue
     const { alternatives = [] } = selection;
     const albumMetadata = {
-      mode: 'track', meta: trackMeta, qualityMode, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId, queueKind,
+      mode: 'track', meta: trackMeta, qualityMode: usedQuality, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId, queueKind,
+      ...(usedQuality !== qualityMode ? { requestedQuality: qualityMode } : {}), // repli : qualité demandée au départ
       alternatives: alternatives.filter((c) => String(c.username).toLowerCase() !== String(best.username).toLowerCase())
     };
     setSearchQuery(albumMetadata, searchQuery);
 
-    const used = await launchWithAlternatives('track', best, { meta: trackMeta, qualityMode, searchQuery, albumMetadata });
+    const used = await launchWithAlternatives('track', best, { meta: trackMeta, qualityMode: usedQuality, searchQuery, albumMetadata });
 
     log(`🚀 Téléchargement démarré pour : ${used.cleanFilename}${albumMetadata.alternatives.length ? ` (${albumMetadata.alternatives.length} source(s) de secours en réserve)` : ''}`);
     const spare = albumMetadata.alternatives.length;
@@ -1746,18 +1821,53 @@ async function performAutoDownload(searchId, payload = {}) {
   // --- ALBUM AVEC LISTE OFFICIELLE : suivi piste par piste (assemblage, reprise des pistes manquantes) ---
   if (!rawAlbum && officialTracks.length) {
     const { have, haveUsers, codec: keptCodec } = await loadPartial(payload.failureKey, officialTracks.length);
+    // Pistes déjà dans la bibliothèque (ex. un morceau de l'album téléchargé seul avant) : pas retéléchargées, elles
+    // rejoindront l'album au rangement (voir finalizeJob et libraryLookup.js)
+    const fromLibrary = new Set();
+    try {
+      const profile = libraryProfiles.byId(payload.profileId) || libraryProfiles.current();
+      const lookup = require('./libraryLookup');
+      const { found, weaker } = await lookup.albumTracksInLibrary({ artist: meta.artist || artist, album: meta.title || '',
+        tracks: officialTracks.filter((_, i) => !have.has(i)).map((t) => t), qualityMode, profile });
+      // (found est indexé sur la liste filtrée : on revient aux numéros de la liste complète)
+      const free = officialTracks.map((_, i) => i).filter((i) => !have.has(i));
+      for (const [k, file] of found) { have.set(free[k], file); haveUsers.set(free[k], 'bibliothèque'); fromLibrary.add(free[k]); }
+      if (fromLibrary.size) {
+        const titles = [...fromLibrary].map((i) => officialTracks[i].title);
+        log(`📚 ${fromLibrary.size} piste(s) de cet album déjà dans la bibliothèque, pas retéléchargée(s) : ${titles.join(', ')}.`);
+        activity.step({ tone: 'info', text: `${fromLibrary.size} piste${fromLibrary.size > 1 ? 's' : ''} déjà dans la bibliothèque`, detail: `${titles.join(', ')} : ${fromLibrary.size > 1 ? 'elles rejoindront' : 'elle rejoindra'} l'album, sans être retéléchargée${fromLibrary.size > 1 ? 's' : ''}.` });
+      }
+      if (weaker.length) log(`ℹ️ Déjà dans la bibliothèque, mais dans une qualité inférieure à celle demandée (téléchargée(s) quand même ; l'ancien exemplaire reste) : ${weaker.join(', ')}.`);
+    } catch (err) { log(`⚠️ Pistes déjà dans la bibliothèque : ${err.message}`); }
+    if (fromLibrary.size === officialTracks.length) {
+      // Tout l'album est déjà là : rien à télécharger, rien à déplacer
+      log(`📚 Album « ${meta.title || ''} » : toutes ses pistes sont déjà dans la bibliothèque. Rien à télécharger.`);
+      activity.step({ tone: 'ok', text: 'Album déjà complet dans la bibliothèque', detail: 'Rien à télécharger.' });
+      const entry = payload.failureKey ? failures.findByKey(payload.failureKey) : null;
+      if (entry) failures.resolve({ id: entry.id });
+      return { success: true, message: 'Toutes les pistes de cet album sont déjà dans la bibliothèque : rien à télécharger.' };
+    }
     if (have.size === officialTracks.length) {
       // Toutes les pistes avaient déjà été reçues (ex. une piste manquante arrivée entre-temps) : rangement direct
-      const job = await startAlbumJob({ plan: { parts: [], codec: keptCodec }, pool: [], officialTracks, meta, qualityMode, searchQuery: typedQuery || meta.title || '', payload, have, haveUsers, codec: keptCodec });
+      const job = await startAlbumJob({ plan: { parts: [], codec: keptCodec }, pool: [], officialTracks, meta, qualityMode, searchQuery: typedQuery || meta.title || '', payload, have, haveUsers, codec: keptCodec, fromLibrary });
       await checkJobState(job);
       return { success: true, message: 'Album complet avec les pistes déjà reçues : rangement.', albumId: job.jobId };
     }
-    if (have.size) log(`♻️ ${have.size} piste(s) de cet album déjà reçue(s) lors d'un essai précédent : seules les ${officialTracks.length - have.size} autre(s) seront cherchées.`);
-    if (have.size) activity.step({ tone: 'info', text: `${have.size} piste${have.size > 1 ? 's' : ''} déjà reçue${have.size > 1 ? 's' : ''} lors d'un essai précédent`, detail: `Seules les ${officialTracks.length - have.size} autres sont cherchées.` });
+    const keptBefore = have.size - fromLibrary.size; // pistes reçues lors d'un essai précédent (hors bibliothèque)
+    if (keptBefore) log(`♻️ ${keptBefore} piste(s) de cet album déjà reçue(s) lors d'un essai précédent : seules les ${officialTracks.length - have.size} autre(s) seront cherchées.`);
+    if (keptBefore) activity.step({ tone: 'info', text: `${keptBefore} piste${keptBefore > 1 ? 's' : ''} déjà reçue${keptBefore > 1 ? 's' : ''} lors d'un essai précédent`, detail: `Seules les ${officialTracks.length - have.size} autres sont cherchées.` });
     const planOptions = { qualityMode, officialTracks, formats: losslessFormats, have: new Set(have.keys()), maxSources: settings.getAlbumSettings().maxSources, codec: keptCodec, queueKind };
     const checkedPlan = await recheckWhileSearching(searchId, responses, (r) => planAlbum(r, planOptions).best);
     responses = checkedPlan.responses;
-    const planned = planAlbum(responses, planOptions);
+    let planned = planAlbum(responses, planOptions);
+    // Repli de qualité (réglé par profil), seulement si aucune piste n'a encore été reçue : jamais un album à moitié Lossless, à moitié MP3
+    let usedQuality = qualityMode;
+    if (!planned.best && have.size === 0) {
+      for (const q of qualityChainOf(payload, qualityMode).slice(1)) {
+        const p2 = planAlbum(responses, { ...planOptions, qualityMode: q });
+        if (p2.best) { planned = p2; usedQuality = q; noteQualityFallback(qualityMode, q, 'album'); break; }
+      }
+    }
     if (planned.code === 'NO_ALBUM_FOLDER') {
       log('❌ Aucun dossier d\'album ne correspond aux critères de qualité.');
       activity.step({ tone: 'warn', text: 'Aucun dossier d\'album dans la qualité demandée', detail: QUALITY_LABELS[qualityMode] || qualityMode });
@@ -1775,18 +1885,26 @@ async function performAutoDownload(searchId, payload = {}) {
     }
     const albumTitle = meta.title || payload.title || planned.best.parts[0].folderName;
     const searchQuery = typedQuery || (artist ? `${artist} ${albumTitle}`.trim() : albumTitle);
-    const job = await startAlbumJob({ plan: planned.best, pool: planned.pool, officialTracks, meta, qualityMode, searchQuery, payload, have, haveUsers, codec: keptCodec });
+    const job = await startAlbumJob({ plan: planned.best, pool: planned.pool, officialTracks, meta, qualityMode: usedQuality, searchQuery, payload, have, haveUsers, codec: keptCodec, fromLibrary });
     const users = [...new Set(planned.best.parts.map((p) => p.username))];
-    return { success: true, message: users.length > 1 ? `Album réuni à partir de ${users.length} sources, en cours de téléchargement` : `Album en cours de téléchargement chez ${users[0]}`, albumId: job.jobId };
+    const already = fromLibrary.size ? ` (${officialTracks.length - have.size} piste${officialTracks.length - have.size > 1 ? 's' : ''} sur ${officialTracks.length} : ${fromLibrary.size} déjà dans la bibliothèque)` : '';
+    return { success: true, message: `${users.length > 1 ? `Album réuni à partir de ${users.length} sources, en cours de téléchargement` : `Album en cours de téléchargement chez ${users[0]}`}${already}`, albumId: job.jobId };
   }
 
   // --- ALBUM (texte libre, ou liste officielle absente) : tout ou rien, comme avant ---
-  const pickAlbum = (r) => (rawAlbum
-    ? selectBestAlbumByWords(r, { qualityMode, words: wordsOf(typedQuery), formats: losslessFormats, queueKind })
-    : selectBestAlbum(r, { qualityMode, officialTracks, formats: losslessFormats, queueKind }));
+  const pickAlbum = (r, q = qualityMode) => (rawAlbum
+    ? selectBestAlbumByWords(r, { qualityMode: q, words: wordsOf(typedQuery), formats: losslessFormats, queueKind })
+    : selectBestAlbum(r, { qualityMode: q, officialTracks, formats: losslessFormats, queueKind }));
   const checkedAlbum = await recheckWhileSearching(searchId, responses, (r) => pickAlbum(r).best);
   responses = checkedAlbum.responses;
-  const selection = pickAlbum(responses);
+  let selection = pickAlbum(responses);
+  let usedAlbumQuality = qualityMode;
+  if (!selection.best) {
+    for (const q of qualityChainOf(payload, qualityMode).slice(1)) {
+      const sel = pickAlbum(responses, q);
+      if (sel.best) { selection = sel; usedAlbumQuality = q; noteQualityFallback(qualityMode, q, 'album'); break; }
+    }
+  }
 
   if (selection.code === 'NO_ALBUM_FOLDER') {
     log('❌ Aucun dossier d\'album ne correspond aux critères de qualité.');
@@ -1812,7 +1930,8 @@ async function performAutoDownload(searchId, payload = {}) {
     mode: 'album',
     meta: albumMeta,
     officialTracks,
-    qualityMode,
+    qualityMode: usedAlbumQuality,
+    ...(usedAlbumQuality !== qualityMode ? { requestedQuality: qualityMode } : {}),
     parentDir: best.folderName,
     albumId: best.albumId,
     failureKey: payload.failureKey,
@@ -1823,7 +1942,7 @@ async function performAutoDownload(searchId, payload = {}) {
   };
   setSearchQuery(albumMetadata, searchQuery);
 
-  const used = await launchWithAlternatives('album', best, { meta: albumMeta, qualityMode, searchQuery, albumMetadata });
+  const used = await launchWithAlternatives('album', best, { meta: albumMeta, qualityMode: usedAlbumQuality, searchQuery, albumMetadata });
 
   log(`🚀 Téléchargement de l'album démarré (${used.matchedFiles.length} pistes)${albumMetadata.alternatives.length ? ` (${albumMetadata.alternatives.length} source(s) de secours en réserve)` : ''}.`);
   const spareAlbums = albumMetadata.alternatives.length;
@@ -1928,6 +2047,8 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
   request.profileId = profileId;
   let last = await performAutoDownload(searchId, base);
   let usedQuery = original;
+  // Qualités vues pour ce morceau sur toutes les recherches (texte d'origine et variantes) : gardées avec l'échec (filtres)
+  const seenQualities = new Set(last.available || []);
   let explained = last.explained ? last.message : ''; // explication précise d'un essai (« existe mais pas en FLAC ») à garder si les essais suivants ne trouvent rien
 
   if (!last.success && RETRYABLE_CODES.has(last.code) && (mode === 'track' || mode === 'album')) {
@@ -1961,6 +2082,7 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
           matchWordsText: mode === 'track' && byWords && !request.artist ? original : undefined
         });
         usedQuery = variant.text;
+        (last.available || []).forEach((q) => seenQualities.add(q));
         if (last.explained && !explained) explained = last.message;
         if (last.success) break;
       } catch (err) {
@@ -1981,7 +2103,9 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
   if (explained && RETRYABLE_CODES.has(last.code)) last = { ...last, code: 'NO_MATCH', message: explained };
 
   if (RETRYABLE_CODES.has(last.code)) {
-    const entry = failures.record(request, { message: last.message, code: last.code, retryOf: payload.retryOf || null });
+    // available : qualités trouvées (morceaux seulement ; null = inconnu, ex. album) ; aucun résultat Soulseek = liste vide
+    const available = last.code === 'NO_RESULTS' && !seenQualities.size ? [] : (mode === 'track' ? ['greater', 'exact', 'lower'].filter((q) => seenQualities.has(q)) : null);
+    const entry = failures.record(request, { message: last.message, code: last.code, retryOf: payload.retryOf || null, available });
     if (io && last.code === 'NO_RESULTS') io.emit('download_no_results', { query: original, meta: request.meta });
     return { ...last, failureId: entry.id, attempts: entry.attempts, nextAttemptAt: failures.nextAttemptAt(entry) };
   }
@@ -2031,6 +2155,28 @@ async function retryFailure(id) {
 let retryTimer = null;
 let retryRunning = false;
 
+/**
+ * Pause des relances (bouton de la page Échecs) : plus aucune relance automatique ni groupée ne démarre ; celles déjà lancées
+ * se terminent, et les téléchargements en cours continuent. Gardée dans data/retry-pause.json : la pause tient après un
+ * redémarrage (le but : mettre à jour l'application sans relances qui repartent, puis reprendre).
+ */
+const RETRY_PAUSE_FILE = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'retry-pause.json');
+let retryPause = (() => {
+  try { const d = JSON.parse(fs.readFileSync(RETRY_PAUSE_FILE, 'utf8')); return d && d.paused ? { paused: true, since: Number(d.since) || Date.now() } : null; } catch (e) { return null; }
+})();
+const retriesPaused = () => Boolean(retryPause);
+function setRetriesPaused(paused) {
+  retryPause = paused ? { paused: true, since: retryPause ? retryPause.since : Date.now() } : null;
+  try {
+    if (retryPause) fs.writeFileSync(RETRY_PAUSE_FILE, JSON.stringify(retryPause)); else fs.rmSync(RETRY_PAUSE_FILE, { force: true });
+  } catch (err) { log(`⚠️ Pause des relances : état impossible à enregistrer (${err.message}).`); }
+  if (paused) pendingBulk = null; // relance mise en file : abandonnée
+  log(paused ? '⏸️ Relances des échecs en pause : celles en cours se terminent, aucune nouvelle ne démarre (les téléchargements continuent).' : '▶️ Relances des échecs reprises.');
+  if (io) io.emit('failures_updated', { count: failures.count() });
+  return getRetryPauseState();
+}
+const getRetryPauseState = () => ({ paused: Boolean(retryPause), since: retryPause ? retryPause.since : null });
+
 /** Nombre de relances menées en même temps : le réglage « Recherches en parallèle » de l'import par lot (3 par défaut). */
 const retryConcurrency = () => Math.max(1, Math.min(5, settings.getBatchSettings().concurrency || 1));
 
@@ -2046,6 +2192,7 @@ async function runRetryPool(ids, onDone = () => {}) {
   let stoppedOffline = false;
   const worker = async () => {
     while (!stoppedOffline && next < ids.length) {
+      if (retriesPaused()) break; // pause demandée : les essais déjà lancés se terminent, les autres attendent la reprise
       const id = ids[next++];
       let result = null;
       try {
@@ -2103,7 +2250,7 @@ function startFailureRetries() {
   if (retryTimer) return;
   retryTimer = setInterval(async () => {
     try { releaseStuckFailures(); } catch (err) { log(`⚠️ Vérification des échecs « en cours » : ${err.message}`); }
-    if (retryRunning) return;
+    if (retryRunning || retriesPaused()) return;
     const due = failures.due().map((e) => e.id);
     if (!due.length) return;
     retryRunning = true;
@@ -2113,6 +2260,7 @@ function startFailureRetries() {
       log(`⚠️ Relance automatique des échecs : ${err.message}`);
     } finally {
       retryRunning = false;
+      startPendingBulk().catch(() => {}); // relance demandée depuis la page pendant celle-ci
     }
   }, SCHEDULER_INTERVAL_MS);
   if (retryTimer.unref) retryTimer.unref();
@@ -2136,18 +2284,56 @@ function getBulkRetryState() {
  * @returns {Promise<{started: boolean, count?: number, message?: string}>}
  */
 async function retryFailures(onlyIds = null, { attempts = 0 } = {}) {
-  if (bulkRetry) return { started: false, message: 'Une relance est déjà en cours.' };
-  if (retryRunning) return { started: false, message: 'La relance automatique est en cours : réessaie dans une minute.' };
-  if (!isSoulseekOnline(await getSoulseekState())) return { started: false, message: 'Soulseek n\'est pas connecté : réessaie quand il le sera.' };
+  if (retriesPaused()) return { started: false, message: 'Les relances sont en pause : clique sur « Reprendre les relances » d\'abord.' };
   const wanted = onlyIds ? new Set(onlyIds) : null;
-  const ids = failures.list().filter((f) => f.status === 'waiting' && (!wanted || wanted.has(f.id))).map((f) => f.id);
-  if (ids.length === 0) return { started: false, message: onlyIds ? 'Aucune des demandes cochées ne peut être relancée maintenant.' : 'Aucun échec à relancer.' };
+  const all = failures.list();
+  const pool = all.filter((f) => !wanted || wanted.has(f.id));
+  // Pour le résumé affiché : ce qui est laissé de côté, et pourquoi (rien n'est deviné : état réel de chaque demande)
+  const planned = new Set([
+    ...(bulkRetry ? bulkRetry.ids.filter((id) => !bulkRetry.finished.has(id)) : []),
+    ...(pendingBulk ? pendingBulk.ids : [])
+  ]);
+  const skipped = {
+    trying: pool.filter((f) => f.status === 'retrying').length,         // essai en cours
+    downloading: pool.filter((f) => f.status === 'downloading').length, // source trouvée, téléchargement en cours
+    planned: pool.filter((f) => f.status === 'waiting' && planned.has(f.id)).length, // déjà prévue (relance en cours ou en file)
+    missing: wanted ? [...wanted].filter((id) => !all.some((f) => f.id === id)).length : 0 // retirée entre-temps
+  };
+  const ids = pool.filter((f) => f.status === 'waiting' && !planned.has(f.id)).map((f) => f.id);
+  if (ids.length === 0) return { started: false, skipped, message: onlyIds ? 'Aucune des demandes sélectionnées ne peut être relancée maintenant.' : 'Aucun échec à relancer.' };
+  // Essais accordés TOUT DE SUITE, même si la relance ne peut pas partir maintenant : ces demandes ne sont plus « épuisées »
+  // (avant, un refus « relance automatique en cours » laissait tout tel quel, sans que rien ne change)
   if (attempts) ids.forEach((id) => failures.allowMoreAttempts(id, attempts));
+  const forEach = attempts ? ` (${attempts} essai${attempts > 1 ? 's' : ''}${ids.length > 1 ? ' chacune' : ''})` : '';
 
+  // Une relance tourne déjà (automatique, ou lancée depuis la page) : celle-ci est mise en file et partira juste après
+  if (bulkRetry || retryRunning) {
+    pendingBulk = { ids: [...new Set([...(pendingBulk ? pendingBulk.ids : []), ...ids])], all: !onlyIds && (!pendingBulk || pendingBulk.all) };
+    log(`🔁 Relance de ${ids.length} échec(s)${forEach} mise en file : elle partira dès que la relance en cours sera terminée.`);
+    if (io) io.emit('failures_updated', { count: failures.count() });
+    return { started: true, queued: true, count: ids.length, skipped, message: `${ids.length} demande${ids.length > 1 ? 's' : ''}${forEach} : relance mise en file, elle partira dès que la relance en cours sera terminée.` };
+  }
+  let online = false;
+  try { online = isSoulseekOnline(await getSoulseekState()); } catch (err) { online = false; } // slskd injoignable = déconnecté
+  if (!online) {
+    if (io) io.emit('failures_updated', { count: failures.count() });
+    return attempts
+      ? { started: false, applied: true, count: ids.length, skipped, message: `Essais accordés à ${ids.length} demande${ids.length > 1 ? 's' : ''}${forEach}, mais Soulseek n'est pas connecté : elle${ids.length > 1 ? 's' : ''} ser${ids.length > 1 ? 'ont' : 'a'} relancée${ids.length > 1 ? 's' : ''} automatiquement quand il le sera.` }
+      : { started: false, skipped, message: 'Soulseek n\'est pas connecté : réessaie quand il le sera.' };
+  }
+  launchBulk(ids, { label: onlyIds ? 'des échecs cochés' : 'de tous les échecs', attempts });
+  return { started: true, count: ids.length, skipped };
+}
+
+/** Relance demandée pendant qu'une autre tournait : { ids, all } ou null. */
+let pendingBulk = null;
+
+/** Lance la relance en tâche de fond (plusieurs à la fois), puis celle mise en file s'il y en a une. */
+function launchBulk(ids, { label, attempts = 0 }) {
   retryRunning = true;
   bulkRetry = { ids, finished: new Set() };
   if (io) io.emit('failures_updated', { count: failures.count() });
-  log(`🔁 Relance ${onlyIds ? 'des échecs cochés' : 'de tous les échecs'} (${ids.length}${attempts ? `, pour ${attempts} essai${attempts > 1 ? 's' : ''} chacun` : ''}), ${retryConcurrency()} à la fois.`);
+  log(`🔁 Relance ${label} (${ids.length}${attempts ? `, pour ${attempts} essai${attempts > 1 ? 's' : ''} chacun` : ''}), ${retryConcurrency()} à la fois.`);
   (async () => {
     let found = 0;
     try {
@@ -2164,9 +2350,23 @@ async function retryFailures(onlyIds = null, { attempts = 0 } = {}) {
       bulkRetry = null;
       log(`✅ Relance terminée : ${found} source(s) trouvée(s) sur ${ids.length}.`);
       if (io) io.emit('failures_updated', { count: failures.count() });
+      startPendingBulk();
     }
   })();
-  return { started: true, count: ids.length };
+}
+
+/** Lance la relance mise en file (appelé quand la relance automatique ou celle de la page se termine). */
+async function startPendingBulk() {
+  if (!pendingBulk || bulkRetry || retryRunning || retriesPaused()) return;
+  const { ids: wanted, all } = pendingBulk;
+  pendingBulk = null;
+  const ids = wanted.filter((id) => failures.get(id)?.status === 'waiting');
+  if (!ids.length) return;
+  try {
+    if (!isSoulseekOnline(await getSoulseekState())) { log('⚠️ Relance mise en file abandonnée : Soulseek n\'est pas connecté (la relance automatique prendra le relais).'); return; }
+  } catch (err) { return; }
+  if (bulkRetry || retryRunning) { pendingBulk = { ids, all }; return; }
+  launchBulk(ids, { label: all ? 'de tous les échecs (mise en file)' : 'des échecs cochés (mise en file)' });
 }
 
 /** « Tout relancer » : réessaie tous les échecs en attente. */
@@ -2217,7 +2417,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
   };
 
   if (mode === 'album' && !officialTracks.length && !rawAlbum) {
-    return retryLater(`⚠️ ${TRACKS_UNAVAILABLE_MSG}.`);
+    return retryLater(`⚠️ ${tracksUnavailableMsg(require('./catalog').albumDetailsSource(albumMetadata.meta?.id || albumMetadata.meta?.deezerId || ''))}.`);
   }
 
   try {
@@ -2492,6 +2692,8 @@ function scanTransfers(downloads, now) {
     // Avancement en octets pour l'affichage (la vitesse est calculée par groupe : voir sampleGroupSpeeds)
     if (Number(fileTransfer.size) > 0) tracked.totalBytes = Number(fileTransfer.size);
     tracked.bytes = state.startsWith('Completed, Succeeded') ? (tracked.totalBytes || bytesTransferred) : bytesTransferred;
+    noteTransferState(tracked, fileTransfer);
+    if (String(state).startsWith('Queued')) askQueuePlace(tracked, fileTransfer, now);
 
     // En file d'attente chez la source (« Queued ») : on patiente jusqu'au délai réglé (Réglages › Téléchargements, 90 s par défaut,
     // comme avant), puis source suivante. Les 90 s sans progression ne comptent qu'une fois le téléchargement démarré.
@@ -2528,6 +2730,43 @@ function scanTransfers(downloads, now) {
   }
 
   return { failures, completions };
+}
+
+/**
+ * État du transfert chez slskd, pour la page Téléchargements : « en file d'attente chez la source » (Queued, rien reçu) ou
+ * « en cours ». La place dans la file (placeInQueue) n'est gardée que si slskd la donne : jamais devinée.
+ */
+function noteTransferState(tracked, file) {
+  const state = String(file.state || '');
+  tracked.transferQueued = state.startsWith('Queued');
+  const place = Number(file.placeInQueue);
+  if (Number.isFinite(place) && place > 0) tracked.knownPlace = place;
+  tracked.placeInQueue = tracked.transferQueued && tracked.knownPlace > 0 ? tracked.knownPlace : null;
+}
+
+/**
+ * slskd ne connaît la place dans la file que si on la demande à la source (message « PlaceInQueue » du protocole Soulseek,
+ * comme le fait Nicotine+) : GET /transfers/downloads/{user}/{id}/position. Demandée à l'entrée dans la file, puis toutes les
+ * 2 minutes (5 minutes si la source n'a pas répondu), jamais plus de 3 demandes à la fois. Sans réponse : « En file », sans place.
+ */
+const QUEUE_PLACE_EVERY_MS = 2 * 60 * 1000;
+const QUEUE_PLACE_RETRY_MS = 5 * 60 * 1000;
+let queuePlaceInFlight = 0;
+function askQueuePlace(tracked, file, now = Date.now()) {
+  if (!file?.id || !tracked.username || queuePlaceInFlight >= 3) return;
+  if (tracked.queuePlaceNextAt && now < tracked.queuePlaceNextAt) return;
+  tracked.queuePlaceNextAt = now + QUEUE_PLACE_EVERY_MS;
+  queuePlaceInFlight += 1;
+  slskdApi.get(`/api/v0/transfers/downloads/${encodeURIComponent(tracked.username)}/${encodeURIComponent(file.id)}/position`, { timeout: 30000 })
+    .then(({ data }) => {
+      const place = Number(typeof data === 'object' && data !== null ? data.placeInQueue : data);
+      if (!Number.isFinite(place) || place <= 0) return;
+      if (!tracked.knownPlace) log(`📍 ${tracked.filename} : place ${place} dans la file de ${tracked.username}.`);
+      tracked.knownPlace = place;
+      if (tracked.transferQueued) tracked.placeInQueue = place;
+    })
+    .catch(() => { tracked.queuePlaceNextAt = Date.now() + QUEUE_PLACE_RETRY_MS; }) // source qui ne répond pas : on réessaie plus tard
+    .finally(() => { queuePlaceInFlight -= 1; });
 }
 
 /** Traite les échecs : un seul traitement par album / morceau en échec. */
@@ -2769,6 +3008,7 @@ async function refreshProgress() {
       if (Number(file.size) > 0) tracked.totalBytes = Number(file.size);
       const done = String(file.state).startsWith('Completed, Succeeded');
       tracked.bytes = done ? (tracked.totalBytes || file.bytesTransferred || 0) : (file.bytesTransferred || 0);
+      noteTransferState(tracked, file);
     }
 
     sampleGroupSpeeds(now);
@@ -3035,7 +3275,10 @@ function getFormattedDownloadsState() {
       status: track.status || 'downloading',
       progress: track.progress || 0,
       bytes: track.bytes || 0,
-      totalBytes: track.totalBytes || track.expectedBytes || 0
+      totalBytes: track.totalBytes || track.expectedBytes || 0,
+      // En file d'attente chez la source (rien reçu) ; place dans sa file seulement si slskd la donne
+      queued: track.status === 'downloading' && track.transferQueued === true && !(track.bytes > 0),
+      placeInQueue: track.status === 'downloading' && track.transferQueued === true ? (track.placeInQueue || null) : null
     });
     if (track.beetsProcessing) processingGroups.add(groupId);
     archivedGroups.set(groupId, (archivedGroups.get(groupId) ?? true) && Boolean(track.archived));
@@ -3061,6 +3304,11 @@ function getFormattedDownloadsState() {
     }
     group.speed = finished === total ? 0 : (groupSpeeds.get(group.id) || 0); // octets/s : débit réel du téléchargement (voir sampleGroupSpeeds)
     if (finished === total) group.status = processingGroups.has(group.id) ? 'processing' : 'completed';
+    // En file : tous les morceaux restants attendent chez la source et rien n'arrive. Place : la plus proche connue.
+    const waiting = group.tracks.filter((t) => !['completed', 'failed', 'error'].includes(t.status));
+    group.queued = group.status === 'downloading' && waiting.length > 0 && waiting.every((t) => t.queued) && !(group.speed > 0);
+    const places = waiting.map((t) => t.placeInQueue).filter((p) => Number.isFinite(p));
+    group.placeInQueue = group.queued && places.length ? Math.min(...places) : null;
 
     // Bouton « Supprimer » : seulement si tout est terminé, importé et que l'on sait où sont les fichiers
     group.fileCount = libraryFileCounts.get(group.id) || 0;
@@ -3077,6 +3325,9 @@ function getFormattedDownloadsState() {
 }
 
 module.exports = {
+  retriesPaused,
+  setRetriesPaused,
+  getRetryPauseState,
   versionWordsOf,
   slskdApi,
   setSocketServer,

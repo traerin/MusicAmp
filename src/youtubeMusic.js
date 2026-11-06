@@ -149,4 +149,4 @@ async function searchYouTubeMusic(q, offset = 0, { videos = false } = {}) {
 /** Pour les tests : remplace le client youtubei.js. */
 const __setClientForTests = (client) => { clientPromise = Promise.resolve(client); };
 
-module.exports = { searchYouTubeMusic, toTrack, toVideoTrack, __setClientForTests };
+module.exports = { searchYouTubeMusic, toTrack, toVideoTrack, getClient, __setClientForTests }; // getClient : aussi utilisé par importSources.js

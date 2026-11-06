@@ -1,0 +1,194 @@
+/*
+ * @name        Métal 2000
+ * @author      Music App
+ * @description Les lecteurs chromés des années 2000 : aluminium brossé, reflets, écran bleu, police Exo 2
+ * @base        classic
+ */
+
+/* Police Exo 2 (fichiers dans fonts/, licence SIL Open Font License : fonts/LICENCE-Exo-2.txt) */
+@font-face {
+  font-family: 'Exo 2 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(fonts/exo-2-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Exo 2 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(fonts/exo-2-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+html:root[data-ui-theme] {
+  --font-sans: Tahoma, Verdana, 'Segoe UI', 'Inter', system-ui, sans-serif;
+  --font-display: 'Exo 2 Variable', 'Inter', sans-serif;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 14px;
+  --r-2xl: 18px;
+  --r-3xl: 22px;
+}
+
+/* Thème clair (d'origine) : aluminium, écran bleu ciel */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 8 12 18;
+  --n-100: 20 26 34;
+  --n-200: 36 44 54;
+  --n-300: 52 60 72;
+  --n-400: 78 88 100;
+  --n-500: 112 120 132;
+  --n-600: 150 156 166;
+  --n-700: 168 174 184;
+  --n-800: 214 218 224;
+  --n-900: 226 229 234;
+  --n-950: 190 195 203;
+  --fg: 14 20 28;
+  --sep: 140 148 160;
+  --shadow: 0 6px 18px rgb(30 40 60 / 0.25);
+  --brush-1: 196 201 209;      /* stries de l'aluminium */
+  --brush-2: 210 214 221;
+  --panel-1: 234 236 240;      /* panneaux : dégradé du haut vers le bas */
+  --panel-2: 206 210 217;
+  --chrome-hi: 255 255 255;    /* arête éclairée */
+  --chrome-lo: 112 120 134;    /* arête dans l'ombre */
+  --screen-bg: 168 204 232;    /* écran bleu */
+  --screen-fg: 10 40 72;
+  --screen-dim: 60 96 130;
+  --title-1: 70 84 104;        /* titres : métal bleuté */
+  --title-2: 20 30 44;
+}
+
+/* Thème sombre : métal anthracite, écran bleu nuit */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --n-50: 250 251 253;
+  --n-100: 232 235 240;
+  --n-200: 210 215 222;
+  --n-300: 184 190 199;
+  --n-400: 148 156 168;
+  --n-500: 112 120 132;
+  --n-600: 84 90 102;
+  --n-700: 70 76 88;
+  --n-800: 58 63 73;
+  --n-900: 48 52 61;
+  --n-950: 30 33 39;
+  --fg: 236 240 245;
+  --sep: 78 84 96;
+  --shadow: 0 8px 22px rgb(0 0 0 / 0.5);
+  --brush-1: 34 37 44;
+  --brush-2: 42 46 54;
+  --panel-1: 64 69 80;
+  --panel-2: 44 48 56;
+  --chrome-hi: 130 138 152;
+  --chrome-lo: 12 14 18;
+  --screen-bg: 10 30 52;
+  --screen-fg: 130 210 255;
+  --screen-dim: 70 130 176;
+  --title-1: 250 252 255;
+  --title-2: 196 208 224;
+}
+
+/* --- Fond : aluminium brossé ------------------------------------------------------------------------------------- */
+html[data-ui-theme] body {
+  background-color: rgb(var(--n-950)) !important;
+  background-image: repeating-linear-gradient(0deg, rgb(var(--brush-1)) 0 1px, rgb(var(--brush-2)) 1px 3px) !important;
+  background-attachment: fixed;
+}
+
+/* --- Panneaux chromés : dégradé, arêtes claire et sombre, grands arrondis ---------------------------------------- */
+html[data-ui-theme] .glass,
+html[data-ui-theme] .album-accordion,
+html[data-ui-theme] .empty-state,
+html[data-ui-theme] #failures-list > div,
+html[data-ui-theme] .download-toast,
+html[data-ui-theme] .rounded-3xl.border {
+  background: linear-gradient(180deg, rgb(var(--panel-1)), rgb(var(--panel-2))) !important;
+  border: 1px solid rgb(var(--chrome-lo)) !important;
+  box-shadow: inset 0 1px 0 rgb(var(--chrome-hi)), inset 0 -1px 0 rgb(var(--chrome-lo) / 0.5), var(--shadow) !important;
+}
+html[data-ui-theme] .glass-hover:hover { filter: brightness(1.04); }
+html[data-ui-theme] .dl-tabs {
+  background: rgb(var(--n-950) / 0.6) !important;
+  border: 1px solid rgb(var(--chrome-lo)) !important;
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.25) !important;
+}
+
+/* --- En-tête : barre de chrome ------------------------------------------------------------------------------------ */
+html[data-ui-theme] #app-header {
+  background: linear-gradient(180deg, rgb(var(--panel-1)) 0%, rgb(var(--panel-2)) 55%, rgb(var(--n-950)) 100%) !important;
+  border-bottom: 1px solid rgb(var(--chrome-lo)) !important;
+  box-shadow: inset 0 1px 0 rgb(var(--chrome-hi)), 0 2px 8px rgb(0 0 0 / 0.2);
+  backdrop-filter: none !important;
+}
+
+/* --- Boutons ronds et brillants ------------------------------------------------------------------------------------ */
+html[data-ui-theme] .filter-btn,
+html[data-ui-theme] .raw-mode-btn,
+html[data-ui-theme] button[class*="bg-slate-8"],
+html[data-ui-theme] button[class*="bg-zinc-8"],
+html[data-ui-theme] button[class*="bg-slate-7"],
+html[data-ui-theme] :is(button, a, label)[class*="border-slate-6"],
+html[data-ui-theme] :is(button, a, label)[class*="border-slate-7"] {
+  border-radius: 999px !important;
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0) 55%, rgb(0 0 0 / 0.08)) !important;
+  box-shadow: inset 0 1px 0 rgb(var(--chrome-hi)), 0 1px 2px rgb(0 0 0 / 0.3) !important;
+}
+html[data-ui-theme] button[class*="bg-teal-"],
+html[data-ui-theme] button[class*="bg-emerald-"],
+html[data-ui-theme] .btn-download {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.45), rgb(255 255 255 / 0) 50%, rgb(0 0 0 / 0.1)) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 1px 3px rgb(0 0 0 / 0.3) !important;
+}
+
+/* --- Écran bleu : champs de saisie -------------------------------------------------------------------------------- */
+html[data-ui-theme] input:not([type]),
+html[data-ui-theme] input[type="text"],
+html[data-ui-theme] input[type="search"],
+html[data-ui-theme] input[type="email"],
+html[data-ui-theme] input[type="password"],
+html[data-ui-theme] input[type="number"],
+html[data-ui-theme] input[type="url"],
+html[data-ui-theme] select,
+html[data-ui-theme] textarea {
+  background-color: rgb(var(--screen-bg)) !important;
+  color: rgb(var(--screen-fg)) !important;
+  caret-color: rgb(var(--screen-fg));
+  border: 1px solid rgb(var(--chrome-lo)) !important;
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.35), 0 1px 0 rgb(var(--chrome-hi)) !important;
+}
+html[data-ui-theme] :is(input, textarea)::placeholder { color: rgb(var(--screen-dim)) !important; opacity: 1; }
+html[data-ui-theme] #search-input { font-family: var(--font-display) !important; font-weight: 600; font-size: 1.15rem !important; }
+html[data-ui-theme] #search-input ~ .clear-icon,
+html[data-ui-theme] .fa-magnifying-glass.absolute { color: rgb(var(--screen-dim)) !important; }
+
+/* --- Titres : Exo 2, reflet métallique ---------------------------------------------------------------------------- */
+html[data-ui-theme] h1,
+html[data-ui-theme] .section-title,
+html[data-ui-theme] .album-title,
+html[data-ui-theme] #app-header a[href="/"] {
+  font-family: var(--font-display) !important;
+}
+html[data-ui-theme] h1,
+html[data-ui-theme] #app-name {
+  font-weight: 800 !important;
+  font-style: italic;
+  letter-spacing: 0.01em;
+  background: linear-gradient(180deg, rgb(var(--title-1)) 0%, rgb(var(--title-2)) 60%, rgb(var(--title-1)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  padding-right: 0.15em; /* l'italique déborde à droite */
+}
+html[data-ui-theme] .section-title {
+  font-weight: 700 !important;
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+html[data-ui-theme] .album-title { font-weight: 700 !important; }
+html[data-ui-theme] .status-badge { border-radius: 999px !important; }
+
+html[data-ui-theme] ::selection { background: rgb(var(--screen-bg)); color: rgb(var(--screen-fg)); }

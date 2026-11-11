@@ -7,7 +7,7 @@ slskd.yml
 
 # --- Données de l'application (réglages, mots de passe, jetons, historique) ---
 data/
-downloads/
+/downloads/
 slskd/
 src/telegram_sessions.json
 *.illisible-*

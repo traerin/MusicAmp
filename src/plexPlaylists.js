@@ -294,7 +294,7 @@ async function doAdd(files, target) {
   for (let attempt = 0; missing.length > 0 && attempt < RESCAN_DELAYS_MS.length; attempt++) {
     if (attempt === 0) {
       log(`[Plex] ${missing.length} fichier(s) pas encore connu(s) de Plex : nouveau scan de la bibliothèque, puis nouvel essai.`);
-      await require('./postProcess').triggerPlexScan(profile);
+      await require('./postProcess').triggerLibraryScan(profile);
     }
     await new Promise((resolve) => setTimeout(resolve, RESCAN_DELAYS_MS[attempt]));
     missing = await lookup(missing);
@@ -364,4 +364,4 @@ async function listMusicSections() {
     .map((d) => ({ id: String(d.key), title: d.title || `Bibliothèque ${d.key}`, locations: (d.Location || []).map((l) => l.path).filter(Boolean) }));
 }
 
-module.exports = { isConfigured, listPlaylists, listMusicSections, addFilesToPlaylist, _internals: { segments, commonTail, titleGuess, pickMatch } };
+module.exports = { isConfigured, listPlaylists, listMusicSections, addFilesToPlaylist, _internals: { segments, commonTail, titleGuess, pickMatch, searchVariants, AUDIO_EXT, MAX_FILES } };

@@ -124,7 +124,7 @@ html:root[data-ui-theme][data-theme="light"] :is(.glass, .album-accordion, .empt
   border-width: 2px !important;
   box-shadow: 4px 4px 0 rgb(var(--neon-2) / 0.30) !important;
 }
-html[data-ui-theme] .glass-hover:hover { border-color: rgb(var(--neon-2)) !important; }
+@media (hover: hover) { html[data-ui-theme] .glass-hover:hover { border-color: rgb(var(--neon-2)) !important; } }
 
 /* --- Boutons : contour néon ----------------------------------------------------------------------------------------- */
 html[data-ui-theme] .filter-btn,

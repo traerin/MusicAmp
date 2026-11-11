@@ -51,8 +51,8 @@ html:not([data-style="apple"]) [role="tablist"].seg > [role="tab"] {
   color: rgb(var(--n-400));
   background: transparent;
 }
-html:not([data-style="apple"]) #batch-view [role="tablist"].seg > [role="tab"] { padding: 0.5rem 1rem; }  /* Import par lot : un peu moins haut, comme avant */
-html:not([data-style="apple"]) [role="tablist"].seg > [role="tab"]:hover { color: rgb(var(--fg)); }
+html:not([data-style="apple"]) #batch-view [role="tablist"].seg > [role="tab"] { padding: 0.5rem 1rem; }  @media (hover: hover) { /* Import par lot : un peu moins haut, comme avant */
+html:not([data-style="apple"]) [role="tablist"].seg > [role="tab"]:hover { color: rgb(var(--fg)); } }
 html:not([data-style="apple"]) [role="tablist"].seg > .seg-on { color: rgb(var(--fg)); border-bottom-color: rgb(var(--acc-500)); }
 
 /* --- Lecteur sur téléphone (tous les styles) : artiste et titre l'un sous l'autre ; un texte trop long est coupé à droite
@@ -221,7 +221,7 @@ html[data-style="apple"] .glass, html[data-style="apple"] .album-accordion, html
 /* Cartes de la liste des échecs */
 html[data-style="apple"] #failures-list > div { border-color: transparent !important; border-radius: 14px !important; }
 html[data-style="apple"] .glass { background: rgb(var(--n-900)); }
-html[data-style="apple"] .glass-hover:hover { background: rgb(var(--n-800)); border-color: transparent; }
+@media (hover: hover) { html[data-style="apple"] .glass-hover:hover { background: rgb(var(--n-800)); border-color: transparent; } }
 html[data-style="apple"] .accordion-content { background: rgb(var(--n-900)) !important; border-top: 1px solid rgb(var(--sep) / 0.35) !important; }
 html[data-style="apple"] .track-row, html[data-style="apple"] .history-file-row { border-bottom-color: rgb(var(--sep) / 0.3) !important; }
 html[data-style="apple"] .album-title { font-weight: 600; letter-spacing: -0.015em; }
@@ -374,7 +374,7 @@ html[data-style="apple"] .filter-btn, html[data-style="apple"] .raw-mode-btn { b
 /* --- Boutons -------------------------------------------------------------------------------------------------- */
 :root[data-style="apple"] { --btn-radius: 9999px; }
 html[data-style="apple"] .btn-download { font-weight: 600; }
-html[data-style="apple"] .btn-download:hover { transform: none; }
+@media (hover: hover) { html[data-style="apple"] .btn-download:hover { transform: none; } }
 
 /* --- Champs de saisie « remplis » (sans bordure, fond gris), anneau de la couleur d'accent au focus ---------- */
 html[data-style="apple"] input[type="text"], html[data-style="apple"] input[type="search"], html[data-style="apple"] input[type="password"], html[data-style="apple"] input[type="number"], html[data-style="apple"] input[type="url"], html[data-style="apple"] input[type="email"],
@@ -511,9 +511,9 @@ html[data-style="apple"] .player-close-btn {
   box-shadow: none !important;
   color: rgb(var(--n-300)) !important;
 }
-html[data-style="apple"] .player-close-btn:hover { background: rgb(255 255 255 / 0.18) !important; color: rgb(var(--fg)) !important; }
+@media (hover: hover) { html[data-style="apple"] .player-close-btn:hover { background: rgb(255 255 255 / 0.18) !important; color: rgb(var(--fg)) !important; } }
 html[data-style="apple"][data-theme="light"] .player-close-btn { background: rgb(0 0 0 / 0.06) !important; }
-html[data-style="apple"][data-theme="light"] .player-close-btn:hover { background: rgb(0 0 0 / 0.12) !important; }
+@media (hover: hover) { html[data-style="apple"][data-theme="light"] .player-close-btn:hover { background: rgb(0 0 0 / 0.12) !important; } }
 html[data-style="apple"] #mobile-toast-toggle,
 html[data-style="apple"] #scroll-top-btn { border-radius: 9999px !important; }
 html[data-style="apple"] .download-toast { border-radius: 22px !important; animation: apple-slide-up 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
@@ -693,15 +693,15 @@ html[data-style="apple"] #settings-view > p.rounded-xl {
   border-color: transparent !important;
   box-shadow: var(--card-edge), var(--card-shadow) !important;
 }
-html[data-style="apple"] .glass-hover:hover { background: var(--card-hover) !important; }
+@media (hover: hover) { html[data-style="apple"] .glass-hover:hover { background: var(--card-hover) !important; } }
 /* L'intérieur des cartes repliables prend le verre de sa carte (plus d'aplat opaque) */
 html[data-style="apple"] .accordion-header,
 html[data-style="apple"] .history-header,
 html[data-style="apple"] .accordion-content { background: transparent !important; }
-html[data-style="apple"] .accordion-header:hover,
-html[data-style="apple"] .history-header:hover { background: rgb(255 255 255 / 0.04) !important; }
-html[data-style="apple"][data-theme="light"] .accordion-header:hover,
-html[data-style="apple"][data-theme="light"] .history-header:hover { background: rgb(0 0 0 / 0.03) !important; }
+@media (hover: hover) { html[data-style="apple"] .accordion-header:hover,
+html[data-style="apple"] .history-header:hover { background: rgb(255 255 255 / 0.04) !important; } }
+@media (hover: hover) { html[data-style="apple"][data-theme="light"] .accordion-header:hover,
+html[data-style="apple"][data-theme="light"] .history-header:hover { background: rgb(0 0 0 / 0.03) !important; } }
 
 /* Onglets segmentés et pastilles d'état : verre aussi */
 html[data-style="apple"] .seg,

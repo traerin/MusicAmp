@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { log } = require('./logger');
+const { transition, afterRestart } = require('./stateMachines'); // états : voir src/stateMachines.js
 const settings = require('./settingsStore');
 const { norm } = require('./trackNames');
 
@@ -33,9 +34,9 @@ function load() {
     // un essai « en cours » au moment d'un arrêt de l'appli ne peut plus l'être : on le remet en attente
     return Array.isArray(parsed)
       ? parsed.filter((e) => e && typeof e.id === 'string').map((e) => {
-        if (e.status !== 'retrying' && e.status !== 'downloading') return e;
+        if (afterRestart('failure', e.status) === e.status) return e;
         const { downloadKey, downloadingSince, ...rest } = e; // (plus de téléchargement en cours après un redémarrage)
-        return { ...rest, status: 'waiting' };
+        return { ...rest, status: afterRestart('failure', e.status) };
       })
       : [];
   } catch (err) {
@@ -158,9 +159,13 @@ function record(request, { message = '', code = '', retryOf = null, available } 
   entry.code = code;
   // Qualités trouvées au dernier essai (['greater','exact','lower'] ; [] = rien ; absent = inconnu) : filtres de la page Échecs
   if (Array.isArray(available)) entry.available = QUALITY_MODES.filter((q) => available.includes(q)); else delete entry.available;
-  entry.status = 'waiting';
+  transition('failure', entry, 'waiting');
   clearDownloadMarks(entry);
   persist();
+  require('./plugins').emit('download:failed', { // plugins : une recherche n'a rien donné (elle sera réessayée plus tard)
+    mode: entry.mode, artist: entry.artist, title: entry.title, album: entry.album, query: entry.query,
+    message: entry.lastMessage, attempts: entry.attempts, origin: entry.origin
+  });
   return entry;
 }
 
@@ -174,7 +179,7 @@ const findByKey = (key) => entries.find((e) => e.key === key) || null;
 function markDownloading({ id, key } = {}) {
   const entry = (id && get(id)) || (key && findByKey(key)) || null;
   if (!entry) return null;
-  entry.status = 'downloading';
+  transition('failure', entry, 'downloading');
   entry.lastMessage = 'Source trouvée : téléchargement en cours.';
   // Clé du téléchargement lancé : elle peut différer de celle de l'entrée (ex. texte de recherche modifié à la main).
   // C'est par elle que la fin du téléchargement retrouve l'entrée (finishDownloading).
@@ -203,7 +208,7 @@ function releaseStuckDownloads(isAlive, graceMs) {
     if (entry.status !== 'downloading') continue;
     if (now - (entry.downloadingSince || entry.lastAttemptAt || 0) < graceMs) continue;
     if (isAlive(entry)) continue;
-    entry.status = 'waiting';
+    transition('failure', entry, 'waiting');
     entry.lastMessage = 'Le téléchargement s\'est arrêté sans aboutir : nouvel essai prévu.';
     clearDownloadMarks(entry);
     released.push(entry);
@@ -224,7 +229,7 @@ function finishDownloading(key, { done = true, quality = '' } = {}) {
     resolvedLog.push({ profileId, mode: entry.mode, artist: entry.artist, title: entry.title, album: entry.album, query: entry.query, qualityMode: entry.qualityMode, attempts: (entry.attempts || 0) + 1, quality: String(quality || '').slice(0, 40), resolvedAt: Date.now() });
     persistResolved();
   } else if (entry.status === 'downloading') {
-    entry.status = 'waiting';
+    transition('failure', entry, 'waiting');
     clearDownloadMarks(entry);
   }
   persist();
@@ -320,7 +325,7 @@ function updateProfile(id, profileId) {
 function setStatus(id, status) {
   const entry = get(id);
   if (!entry) return;
-  entry.status = status;
+  transition('failure', entry, status);
   persist();
 }
 

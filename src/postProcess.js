@@ -4,9 +4,8 @@
  *   2. l'importer dans la bibliothèque avec Beets,
  *   3. (secours) le déplacer à la main si Beets ne l'a pas fait,
  *   4. nettoyer le dossier temporaire,
- *   5. déclencher un scan Plex et prévenir l'utilisateur sur Telegram.
+ *   5. déclencher un scan Plex / Jellyfin (selon le profil) et prévenir l'utilisateur sur Telegram.
  */
-const axios = require('axios');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs-extra');
@@ -19,25 +18,160 @@ const { sendTelegramMessage } = require('./telegramBot');
 
 const execFileAsync = promisify(execFile);
 
-const profiles = require('./libraryProfiles'); // bibliothèque Plex + dossier + config Beets du profil actif
+const profiles = require('./libraryProfiles'); // bibliothèque (Plex ou Jellyfin) + dossier + config Beets du profil actif
+const mediaServer = require('./mediaServer'); // Plex ou Jellyfin, selon le profil
 const AUDIO_FILE_REGEX = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg)$/i;
 const SINGLE_TRACK_DIRS = ['SingleTracks', 'Singles']; // noms « génériques », pas de vrai dossier d'album
 
 // =============================================================================
-// PLEX
+// SERVEUR MULTIMÉDIA (Plex ou Jellyfin, selon le profil : voir mediaServer.js)
 // =============================================================================
 
-/** Demande à Plex de rescanner la bibliothèque musicale du profil actif (ignoré si Plex n'est pas configuré). */
-async function triggerPlexScan(profile = profiles.current()) {
-  if (!config.PLEX_URL || !config.PLEX_TOKEN) return false;
+/**
+ * Demande au serveur multimédia du profil (Plex ou Jellyfin) de rescanner sa bibliothèque musicale (ignoré s'il n'est pas configuré).
+ *
+ * Plex ignore une demande de scan qui arrive pendant qu'il scanne déjà cette bibliothèque. Quand deux albums se
+ * terminent presque en même temps, le second scan demandé était donc perdu et l'album n'apparaissait pas dans Plex.
+ * D'où le « scan de rattrapage » : si un scan est en cours, ou si un autre a été demandé il y a peu, on attend que
+ * le serveur ait fini puis on relance un seul scan, qui trouve tout ce qui est arrivé entre-temps. Même chose pour Jellyfin.
+ */
+const CATCH_UP = {
+  recentMs: 10 * 60 * 1000, // au-delà de 10 min, un scan demandé avant est forcément fini
+  checkEveryMs: Number(process.env.PLEX_CATCHUP_CHECK_MS) || 20 * 1000, // on regarde toutes les 20 s si le serveur a fini
+  maxWaitMs: 30 * 60 * 1000 // au-delà, on relance quand même
+};
+const lastScanAt = new Map(); // « serveur:bibliothèque » -> heure du dernier scan demandé
+const catchUpPending = new Set(); // bibliothèques qui ont déjà un scan de rattrapage prévu
+
+/** Bibliothèque visée par un profil : { server, label, id, key, backend }. */
+function scanTarget(profile) {
+  const server = mediaServer.serverOf(profile);
+  // Navidrome scanne toutes ses bibliothèques à la fois : un seul scan (et un seul rattrapage) pour tous ses profils
+  const key = server === 'navidrome' ? 'navidrome:*' : `${server}:${profile.sectionId}`;
+  return { server, label: mediaServer.labelOf(server), id: profile.sectionId, key, backend: mediaServer.backend(server) };
+}
+
+/** Attend la fin du scan en cours, puis relance un scan (un seul par bibliothèque, même si plusieurs albums arrivent). */
+function scheduleCatchUp(target) {
+  if (catchUpPending.has(target.key)) return;
+  catchUpPending.add(target.key);
+  const startedAt = Date.now();
+  const tick = async () => {
+    const scanning = await target.backend.isScanning(target.id);
+    if (scanning !== false && Date.now() - startedAt < CATCH_UP.maxWaitMs) { setTimeout(tick, CATCH_UP.checkEveryMs).unref?.(); return; }
+    catchUpPending.delete(target.key); // avant le scan : un album qui arrive pendant ce scan en prévoira un autre
+    lastScanAt.set(target.key, Date.now());
+    try {
+      await target.backend.requestScan(target.id);
+      log(`[${target.label}] Scan de rattrapage déclenché (des albums sont arrivés pendant le scan précédent).`);
+    } catch (err) {
+      log(`[${target.label}] Erreur lors du scan de rattrapage : ${err.message}`);
+    }
+  };
+  setTimeout(tick, CATCH_UP.checkEveryMs).unref?.();
+}
+
+/**
+ * Durée d'un scan, mesurée sur les scans précédents (le serveur dit quand il a fini) : sert à regrouper les scans (voir scanAfterImports).
+ * Une minute tant qu'aucun scan n'a été mesuré. Une mesure par serveur (Plex et Jellyfin ne scannent pas à la même vitesse).
+ */
+const scanDurations = new Map(); // serveur -> durée (ms)
+const scanDurationOf = (server) => scanDurations.get(server) || 60 * 1000;
+const measuring = new Set();
+function measureScan(target) {
+  if (measuring.has(target.key)) return;
+  measuring.add(target.key);
+  const startedAt = Date.now();
+  let seen = false; // le serveur met parfois une seconde à signaler le scan
+  const tick = async () => {
+    const scanning = await target.backend.isScanning(target.id);
+    if (scanning === true) seen = true;
+    const elapsed = Date.now() - startedAt;
+    if (scanning === null || elapsed > CATCH_UP.maxWaitMs || (!seen && elapsed > 15000)) { measuring.delete(target.key); return; }
+    if (scanning) { setTimeout(tick, 5000).unref?.(); return; }
+    measuring.delete(target.key);
+    scanDurations.set(target.server, Math.round(scanDurationOf(target.server) * 0.5 + elapsed * 0.5)); // moyenne glissante : suit les changements sans à-coups
+  };
+  setTimeout(tick, 2000).unref?.();
+}
+
+async function triggerLibraryScan(profile = profiles.current()) {
+  const target = scanTarget(profile);
+  if (!target.backend.isConfigured()) return false;
+  // Scan précédent sans doute pas encore fini (au cas où le serveur ne dirait pas qu'il scanne) : durée mesurée d'un scan + 30 s
+  const recent = Date.now() - (lastScanAt.get(target.key) || 0) < Math.min(CATCH_UP.recentMs, scanDurationOf(target.server) + 30000);
+  const busy = (await target.backend.isScanning(target.id)) === true;
+  lastScanAt.set(target.key, Date.now());
   try {
-    await axios.get(`${config.PLEX_URL}/library/sections/${profile.sectionId}/refresh?X-Plex-Token=${config.PLEX_TOKEN}`);
-    log('[Plex] Scan de bibliothèque déclenché avec succès !');
+    await target.backend.requestScan(target.id);
+    log(`[${target.label}] Scan de bibliothèque déclenché avec succès !`);
+    const plugins = require('./plugins');
+    if (target.server === 'plex') plugins.emit('plex:scan', { library: String(target.id), profile: profile.name || '' });
+    plugins.emit('library:scan', { server: target.server, library: String(target.id), profile: profile.name || '' });
+    measureScan(target);
+    if (busy || recent) {
+      log(`[${target.label}] ${busy ? 'Un scan était déjà en cours' : 'Un autre scan a été demandé il y a peu'} : un scan de rattrapage suivra quand ${target.label} aura fini.`);
+      scheduleCatchUp(target);
+    }
     return true;
   } catch (err) {
-    log(`[Plex] Erreur lors du scan Plex : ${err.message}`);
+    log(`[${target.label}] Erreur lors du scan ${target.label} : ${err.message}`);
     return false;
   }
+}
+
+/**
+ * Scan après un import : regroupé avec les téléchargements sur le point de finir.
+ *
+ * Plutôt que de scanner tout de suite, on regarde les téléchargements en cours : si l'un d'eux finira avant qu'un scan
+ * ait eu le temps de se faire (durée mesurée des scans), ou si un autre import Beets attend son tour, on patiente, puis
+ * on regarde de nouveau, et ainsi de suite. Un seul scan part quand plus rien n'est imminent. Au plus 5 min d'attente,
+ * pour qu'un album déjà rangé finisse toujours par apparaître dans Plex / Jellyfin. Le scan de rattrapage reste le filet de sécurité.
+ */
+const HOLD = {
+  firstCheckMs: Number(process.env.PLEX_HOLD_FIRST_MS) || 3000,  // laisse l'import en cours se terminer
+  checkEveryMs: Number(process.env.PLEX_HOLD_CHECK_MS) || 10 * 1000,
+  maxMs: Number(process.env.PLEX_HOLD_MAX_MS) || 5 * 60 * 1000,
+  minWindowMs: 30 * 1000, maxWindowMs: 5 * 60 * 1000 // fenêtre « bientôt fini » : durée d'un scan, bornée
+};
+const heldScans = new Map(); // « serveur:bibliothèque » -> { profile, since }
+let beetsPending = 0; // imports Beets en cours ou en attente (voir processWithBeets)
+
+/** Ce qui va bientôt arriver dans la bibliothèque : imports en attente et téléchargements qui finiront dans la fenêtre. */
+function imminentWork(server = 'plex') {
+  if (beetsPending > 0) return `${beetsPending} import${beetsPending > 1 ? 's' : ''} Beets en cours`;
+  const windowMs = Math.min(HOLD.maxWindowMs, Math.max(HOLD.minWindowMs, scanDurationOf(server)));
+  let items = [];
+  try { items = require('./downloader').getFormattedDownloadsState(); } catch (err) { return null; }
+  let soonest = null;
+  for (const g of items) {
+    if (g.status !== 'downloading' || g.queued || !(g.totalBytes > 0)) continue; // en file chez la source : impossible de savoir quand
+    const leftBytes = Math.max(0, g.totalBytes - (g.bytes || 0));
+    const leftMs = leftBytes === 0 ? 0 : g.speed > 0 ? (leftBytes / g.speed) * 1000 : Infinity;
+    if (leftMs <= windowMs && (!soonest || leftMs > soonest.leftMs)) soonest = { title: g.metaTitle || g.title, leftMs };
+  }
+  return soonest ? `« ${soonest.title} » finit dans ~${Math.max(1, Math.round(soonest.leftMs / 1000))} s` : null;
+}
+
+function scanAfterImports(profile = profiles.current()) {
+  const target = scanTarget(profile);
+  if (!target.backend.isConfigured()) return;
+  if (heldScans.has(target.key)) return; // un scan est déjà prévu : il couvrira cet album aussi
+  heldScans.set(target.key, { profile, since: Date.now() });
+  let lastReason = '';
+  const tick = async () => {
+    const held = heldScans.get(target.key);
+    const reason = imminentWork(target.server);
+    if (reason && Date.now() - held.since < HOLD.maxMs) {
+      if (reason !== lastReason) log(`[${target.label}] Scan mis en attente : ${reason}.`);
+      lastReason = reason;
+      setTimeout(tick, HOLD.checkEveryMs).unref?.();
+      return;
+    }
+    heldScans.delete(target.key); // avant le scan : un album rangé pendant celui-ci en prévoira un autre
+    await triggerLibraryScan(held.profile);
+  };
+  setTimeout(tick, HOLD.firstCheckMs).unref?.();
 }
 
 // =============================================================================
@@ -351,7 +485,7 @@ async function moveManuallyIfBeetsLeftFiles(importTarget, { isFile, artist, albu
 }
 
 /** Prévient l'utilisateur sur Telegram (si le téléchargement venait du bot). */
-async function notifyTelegram(tracked) {
+async function notifyTelegram(tracked, profile = profiles.current()) {
   const meta = tracked.meta || tracked.albumMetadata?.meta || {};
   const chatId = meta.telegramChatId || tracked.telegramChatId || tracked.albumMetadata?.telegramChatId;
   if (!chatId) return;
@@ -361,7 +495,7 @@ async function notifyTelegram(tracked) {
     : (meta.title || tracked.searchQuery || 'Ton média');
 
   try {
-    await sendTelegramMessage(chatId, `🎉 *Téléchargement et import terminés !*\n*${label}* est désormais disponible sur Plex.`);
+    await sendTelegramMessage(chatId, `🎉 *Téléchargement et import terminés !*\n*${label}* est désormais disponible sur ${mediaServer.labelOf(mediaServer.serverOf(profile))}.`);
   } catch (err) {
     console.error('⚠️ Erreur envoi notif Telegram final:', err.message);
   }
@@ -410,7 +544,7 @@ async function processWithBeetsNow(tracked) {
         if (placed) {
           await fs.remove(path.dirname(importTarget)).catch(() => {});
           if (sourceDir) await removeIfNoAudioLeft(sourceDir);
-          await triggerPlexScan(profile);
+          scanAfterImports(profile);
           await notifyTelegram(tracked);
           return { files: [placed], destination: placed, imported: true };
         }
@@ -422,6 +556,11 @@ async function processWithBeetsNow(tracked) {
     if (stats.isDirectory()) await sanitizeFolder(importTarget);
 
     const { artist, album } = resolveArtistAlbum(tracked);
+    // Plugins (filtre « import:before ») : dernier moment pour modifier les fichiers (tags…) avant que Beets les range
+    const plugins = require('./plugins');
+    if (plugins.hasFilter('import:before')) {
+      await plugins.applyFilter('import:before', null, { mode: tracked.mode, path: importTarget, isFile, artist, album, title: tracked.meta?.title || '', profile: profile.name || '' });
+    }
     const beetsTarget = isFile ? path.dirname(importTarget) : importTarget;
     const importStart = Date.now();
     let trashPrep = null;
@@ -462,9 +601,9 @@ async function processWithBeetsNow(tracked) {
       }
       if (sourceDir) await removeIfNoAudioLeft(sourceDir);
 
-      // 5. Plex + Telegram
-      await triggerPlexScan(profile);
-      await notifyTelegram(tracked);
+      // 5. Plex / Jellyfin (regroupé avec les téléchargements sur le point de finir) + Telegram
+      scanAfterImports(profile);
+      await notifyTelegram(tracked, profile);
     } catch (error) {
       log(`⚠️ Erreur Beets : ${error.message}`);
     }
@@ -479,7 +618,8 @@ async function processWithBeetsNow(tracked) {
 const BEETS_IMPORT_TIMEOUT_MS = 15 * 60 * 1000; // un import bloqué ne doit pas geler la file indéfiniment
 let beetsQueue = Promise.resolve();
 function processWithBeets(tracked) {
-  const run = beetsQueue.then(() => processWithBeetsNow(tracked));
+  beetsPending++;
+  const run = beetsQueue.then(() => processWithBeetsNow(tracked)).finally(() => { beetsPending--; });
   beetsQueue = run.catch(() => {});
   return run;
 }
@@ -491,4 +631,5 @@ function runBeetsExclusive(fn) {
   return run;
 }
 
-module.exports = { processWithBeets, triggerPlexScan, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, STAGING_DIR };
+// triggerPlexScan : ancien nom, gardé pour le code qui l'appelle encore (même fonction, Plex ou Jellyfin selon le profil)
+module.exports = { processWithBeets, triggerLibraryScan, triggerPlexScan: triggerLibraryScan, scanAfterImports, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, STAGING_DIR };

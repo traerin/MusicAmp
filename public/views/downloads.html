@@ -34,9 +34,9 @@
       transition: background 0.2s ease;
     }
 
-    .accordion-header:hover {
+    @media (hover: hover) { .accordion-header:hover {
       background: rgb(var(--n-800));
-    }
+    } }
 
     .album-info {
       display: flex;
@@ -65,6 +65,7 @@
     .dl-ring.is-queued .bg { stroke-dasharray: 3 5; }
     .dl-ring > .dl-ring-icon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; }
     .dl-bytes { color: rgb(var(--n-300)); }
+    .dl-place { color: rgb(var(--amber-400)); font-weight: 600; white-space: nowrap; }
     /* Barre fine sous un morceau en cours */
     .track-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 auto; max-width: 70%; }
     .track-main .track-bar { width: min(100%, 360px); }
@@ -319,9 +320,9 @@
       transition: background 0.2s ease;
     }
 
-    .history-header:hover {
+    @media (hover: hover) { .history-header:hover {
       background: rgb(var(--n-800));
-    }
+    } }
 
     .history-main {
       display: flex;
@@ -580,10 +581,10 @@
           <button type="button" id="history-playlist-selected" disabled
                   title="Ajouter les lignes sélectionnées à une playlist Plex"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-            <i class="fa-solid fa-folder-plus mr-1"></i> Playlist Plex
+            <i class="fa-solid fa-folder-plus mr-1"></i> <span id="history-playlist-label">Playlist Plex</span>
           </button>
           <button type="button" id="history-move-selected" disabled
-                  title="Changer de profil de bibliothèque : déplace les fichiers sélectionnés vers un autre dossier / une autre bibliothèque Plex"
+                  title="Changer de profil de bibliothèque : déplace les fichiers sélectionnés vers un autre dossier / une autre bibliothèque Plex, Jellyfin ou Navidrome"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed hidden">
             <i class="fa-solid fa-right-left mr-1"></i> Profil
           </button>
@@ -717,10 +718,12 @@
       queued: { classes: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: 'fa-hourglass-half', text: 'En file' }
     };
 
-    function getStatusBadge(status, queued) {
+    /** Pastille d'état ; en file avec une place connue : « En file · 3e », pour la voir d'un coup d'œil. */
+    function getStatusBadge(status, queued, place) {
       const key = isDone(status) ? 'completed' : isFailed(status) ? 'failed' : (status === 'processing' ? 'processing' : queued ? 'queued' : 'downloading');
       const { classes, icon, text } = STATUS_BADGES[key];
-      return `<span class="${BADGE_BASE} ${classes}"><i class="fa-solid ${icon}"></i> ${text}</span>`;
+      const label = key === 'queued' && place ? `${text} · ${place}${place === 1 ? 're' : 'e'}` : text;
+      return `<span class="${BADGE_BASE} ${classes}" ${key === 'queued' && place ? `title="${placeText(place)} dans la file d'attente de la source"` : ''}><i class="fa-solid ${icon}"></i> ${label}</span>`;
     }
 
     /** Titre affiché : « Artiste - Album » ou, à défaut, ce qu'on trouve. */
@@ -737,6 +740,19 @@
 
     /** « 1re place », « 12e place » (place dans la file d'attente de la source, donnée par slskd). */
     const placeText = (n) => `${n}${n === 1 ? 're' : 'e'} place`;
+
+    /**
+     * File d'attente sur la carte (sans avoir à la déplier) : « en file d'attente chez la source (3e place) » quand tout attend,
+     * « 8 morceaux en file chez la source (3e place) » quand une partie arrive déjà. Place : la meilleure connue (slskd la demande à la source).
+     */
+    function queueMetaHtml(album) {
+      if (isDone(album.status) || album.status === 'processing') return '';
+      const place = album.placeInQueue ? `<span class="dl-place">${placeText(album.placeInQueue)}</span>` : '';
+      if (album.queued) return ` · en file d'attente chez la source${place ? ` (${place})` : ''}`;
+      const n = Number(album.queuedCount) || 0;
+      if (n > 0) return ` · ${n} ${n > 1 ? 'morceaux' : 'morceau'} en file chez la source${place ? ` (${place})` : ''}`;
+      return '';
+    }
 
     function trackRowHtml(track) {
       const [cssClass, text] = isDone(track.status) ? ['status-completed', 'Terminé']
@@ -797,6 +813,9 @@
               </div>`;
     }
 
+    /** Boutons ajoutés par les plugins (voir js/plugins.js) ; '' s'il n'y en a pas. */
+    const pluginActionsHtml = (place, item) => (window.MusicApp ? window.MusicApp.itemActionsHtml(place, item, 'square') : '');
+
     function albumHtml(album) {
       const albumKey = getAlbumKey(album);
       const isOpen = openAccordions.has(albumKey);
@@ -818,11 +837,12 @@
             ${progressRingHtml(album, progressPercent)}
             <div class="album-info">
               <div class="album-title">${escapeHtml(formatDisplayTitle(album))}</div>
-              <div class="album-meta">${completedTracks} / ${totalTracks} ${totalTracks > 1 ? 'morceaux' : 'morceau'} (${progressPercent}%)${album.speed > 0 && !isDone(album.status) ? ` · ${formatSpeed(album.speed)}` : ''}${album.totalBytes > 0 && !isDone(album.status) && album.bytes > 0 ? ` · <span class="dl-bytes">${formatSize(album.bytes)} / ${formatSize(album.totalBytes)}</span>` : ''}${album.queued ? ` · en file d'attente chez la source${album.placeInQueue ? ` (${placeText(album.placeInQueue)})` : ''}` : ''}</div>
+              <div class="album-meta">${completedTracks} / ${totalTracks} ${totalTracks > 1 ? 'morceaux' : 'morceau'} (${progressPercent}%)${album.speed > 0 && !isDone(album.status) ? ` · ${formatSpeed(album.speed)}` : ''}${album.totalBytes > 0 && !isDone(album.status) && album.bytes > 0 ? ` · <span class="dl-bytes">${formatSize(album.bytes)} / ${formatSize(album.totalBytes)}</span>` : ''}${queueMetaHtml(album)}</div>
             </div>
             </div>
             <div class="dl-actions flex items-center gap-3">
-              ${getStatusBadge(album.status, album.queued)}
+              ${getStatusBadge(album.status, album.queued, album.placeInQueue)}
+              ${pluginActionsHtml('download', { id: album.id, kind: album.mode === 'album' ? 'album' : 'track', title: album.metaTitle || album.title || '', artist: album.artist || '', status: album.status, progress: progressPercent })}
               ${playlistButtonHtml(album)}
               ${cancelButtonHtml(album)}
               <span class="accordion-toggle-icon" id="icon-${albumKey}">${isOpen ? '▲' : '▼'}</span>
@@ -937,26 +957,41 @@
       });
     }
 
-    // ---- Playlist Plex -------------------------------------------------------
+    // ---- Playlist Plex / Jellyfin / Navidrome (selon le profil des fichiers) ---
+
+    /**
+     * Nom du serveur (Plex, Jellyfin ou Navidrome) pour les boutons : celui des profils donnés (ou de tous les profils) s'ils
+     * utilisent tous le même ; '' s'ils mélangent les deux (la fenêtre affiche alors le bon nom une fois ouverte).
+     */
+    function mediaLabelFor(profileIds) {
+      const list = libProfiles.profiles || [];
+      const scope = profileIds && profileIds.length ? list.filter((p) => profileIds.includes(p.id)) : list.filter((p) => p.active);
+      const servers = new Set((scope.length ? scope : list).map((p) => p.server || 'plex'));
+      if (servers.size !== 1) return '';
+      return SERVER_NAMES[[...servers][0]] || 'Plex';
+    }
+    const SERVER_NAMES = { plex: 'Plex', jellyfin: 'Jellyfin', navidrome: 'Navidrome' };
+    const playlistTitle = (label) => `Ajouter à une playlist${label ? ` ${label}` : ''}`;
 
     const PLAYLIST_BTN_CLASS = 'w-8 h-8 flex items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95';
-    let playlistBusy = false; // une demande à Plex est en cours
+    let playlistBusy = false; // une demande au serveur (Plex, Jellyfin, Navidrome) est en cours
     let lastPlaylistChoice = ''; // dernière playlist choisie (id) ou '' = nouvelle
 
-    /** Bouton « Ajouter à une playlist Plex » d'un téléchargement terminé (liste en cours). */
+    /** Bouton « Ajouter à une playlist » (Plex, Jellyfin ou Navidrome) d'un téléchargement terminé (liste en cours). */
     function playlistButtonHtml(album) {
       if (!album.canDelete) return ''; // terminé et fichiers rangés connus
-      return `<button type="button" title="Ajouter à une playlist Plex" aria-label="Ajouter à une playlist Plex"
+      const title = playlistTitle(mediaLabelFor(null));
+      return `<button type="button" title="${title}" aria-label="${title}"
                 data-group-id="${escapeHtml(String(album.id))}" data-label="${escapeHtml(formatDisplayTitle(album))}"
                 onclick="event.stopPropagation(); addGroupToPlaylist(this)"
                 class="${PLAYLIST_BTN_CLASS}"><i class="fa-solid fa-folder-plus text-xs"></i></button>`;
     }
 
     /**
-     * Popup « Ajouter à une playlist » : liste des playlists Plex + « Nouvelle playlist » avec saisie du nom.
-     * Renvoie { playlistId } ou { title }, ou null si annulé.
+     * Popup « Ajouter à une playlist » : liste des playlists du serveur (Plex, Jellyfin ou Navidrome) qui contient ces fichiers
+     * + « Nouvelle playlist » avec saisie du nom. Renvoie { playlistId } ou { title }, ou null si annulé.
      */
-    function playlistDialog(label) {
+    function playlistDialog(label, payload, guess) {
       return new Promise((resolve) => {
         const overlay = document.createElement('div');
         overlay.className = 'fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60';
@@ -968,7 +1003,7 @@
                 <i class="fa-solid fa-folder-plus text-sm"></i>
               </div>
               <div class="min-w-0">
-                <h2 id="pl-title" class="text-base font-semibold text-white mb-1">Ajouter à une playlist Plex</h2>
+                <h2 id="pl-title" class="text-base font-semibold text-white mb-1">${escapeHtml(playlistTitle(guess))}</h2>
                 <p class="text-sm text-slate-400 mb-0 break-words">${escapeHtml(label)}</p>
               </div>
             </div>
@@ -1022,12 +1057,14 @@
         document.addEventListener('keydown', onKey, true);
         document.body.appendChild(overlay);
 
-        fetch('/api/plex/playlists')
+        fetch('/api/media/playlists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
           .then(async (res) => ({ res, data: await res.json().catch(() => ({})) }))
           .then(({ res, data }) => {
             if (closed) return;
-            if (!res.ok || data.error) throw new Error(data.error || 'Plex injoignable');
-            if (data.configured === false) throw new Error('Plex n\'est pas configuré (PLEX_URL / PLEX_TOKEN)');
+            const server = data.serverLabel || guess || 'Plex';
+            overlay.querySelector('#pl-title').textContent = playlistTitle(server);
+            if (!res.ok || data.error) throw new Error(data.error || `${server} injoignable`);
+            if (data.configured === false) throw new Error(`${server} n'est pas configuré (${data.envHint || 'Réglages › Bibliothèque'})`);
             const playlists = data.playlists || [];
             const preset = playlists.some((p) => p.id === lastPlaylistChoice) ? lastPlaylistChoice : (playlists.length ? playlists[0].id : '');
             body.innerHTML = `
@@ -1042,7 +1079,9 @@
                        class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
               </div>
               ${data.skippedSmart ? `<p class="text-xs text-amber-400 mt-3 mb-0">${plural(data.skippedSmart, 'playlist intelligente masquée', 'playlists intelligentes masquées')} : Plex ne permet pas d'y ajouter des morceaux à la main.</p>` : ''}
-              ${playlists.length === 0 && !data.skippedSmart ? '<p class="text-xs text-slate-500 mt-3 mb-0">Plex n\'a renvoyé aucune playlist musicale pour ce compte (le jeton PLEX_TOKEN est celui d\'un autre utilisateur ?).</p>' : ''}
+              ${playlists.length === 0 && !data.skippedSmart ? (data.server === 'jellyfin' || data.server === 'navidrome'
+                ? `<p class="text-xs text-slate-500 mt-3 mb-0">Aucune playlist pour l'instant dans ${escapeHtml(server)} : crée la première ici.</p>`
+                : '<p class="text-xs text-slate-500 mt-3 mb-0">Plex n\'a renvoyé aucune playlist musicale pour ce compte (le jeton PLEX_TOKEN est celui d\'un autre utilisateur ?).</p>') : ''}
               <p class="text-xs text-slate-500 mt-3 mb-0">Les morceaux déjà présents dans la playlist ne sont pas ajoutés une seconde fois.</p>`;
             refresh();
             (preset === '' ? overlay.querySelector('#pl-name') : overlay.querySelector('#pl-select')).focus();
@@ -1055,15 +1094,15 @@
       });
     }
 
-    /** Envoie l'ajout à Plex et affiche le résultat (nouvelle playlist, doublons ignorés, introuvables). */
-    async function addToPlaylist(payload, label) {
+    /** Envoie l'ajout au serveur (Plex, Jellyfin, Navidrome) et affiche le résultat (nouvelle playlist, doublons ignorés, introuvables). */
+    async function addToPlaylist(payload, label, profileIds) {
       if (playlistBusy) return;
       playlistBusy = true;
       try {
-        const choice = await playlistDialog(label);
+        const choice = await playlistDialog(label, payload, mediaLabelFor(profileIds));
         if (!choice) return;
         window.showToast?.('Ajout à la playlist en cours…', 'success');
-        const res = await fetch('/api/plex/playlist/add', {
+        const res = await fetch('/api/media/playlist/add', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...payload, ...choice })
@@ -1074,12 +1113,13 @@
         const name = `« ${data.playlist?.title || ''} »`;
         const extras = [];
         if (data.duplicates) extras.push(`${data.duplicates} déjà présent${data.duplicates > 1 ? 's' : ''}`);
-        if (data.notFound) extras.push(`${data.notFound} introuvable${data.notFound > 1 ? 's' : ''} dans Plex`);
+        const server = data.serverLabel || 'Plex';
+        if (data.notFound) extras.push(`${data.notFound} introuvable${data.notFound > 1 ? 's' : ''} dans ${server}`);
         const suffix = extras.length ? ` (${extras.join(', ')})` : '';
         if (data.added > 0) {
           window.showToast?.(`${data.added} morceau${data.added > 1 ? 'x' : ''} ajouté${data.added > 1 ? 's' : ''} à ${name}${data.playlist?.created ? ' (playlist créée)' : ''}${suffix}`, 'success');
         } else if (data.notFound > 0 && !data.duplicates) {
-          window.showToast?.(`Aucun morceau trouvé dans Plex : le scan de la bibliothèque est peut-être en cours, réessaie dans un instant`, 'error');
+          window.showToast?.(`Aucun morceau trouvé dans ${server} : le scan de la bibliothèque est peut-être en cours, réessaie dans un instant`, 'error');
         } else {
           window.showToast?.(`Rien à ajouter à ${name}${suffix}`, 'success');
         }
@@ -1247,8 +1287,9 @@
             </div>
             <div class="history-actions flex items-center gap-3 shrink-0">
               ${importBadge}
+              ${pluginActionsHtml('history', { id: item.id, kind: item.mode === 'album' ? 'album' : 'track', title: item.title || '', artist: item.artist || '', album: item.album || '', year: item.year || '', completedAt: item.completedAt, destination: item.destination || null, libraryFiles: item.libraryFiles || [] })}
               <button type="button" data-action="playlist" data-id="${escapeHtml(item.id)}" ${busy || !item.canDelete ? 'disabled' : ''}
-                      title="${item.canDelete ? 'Ajouter à une playlist Plex' : 'Impossible : emplacement des fichiers inconnu'}" aria-label="Ajouter à une playlist Plex"
+                      title="${item.canDelete ? playlistTitle(mediaLabelFor((item.profiles || []).map((p) => p.id))) : 'Impossible : emplacement des fichiers inconnu'}" aria-label="${playlistTitle(mediaLabelFor((item.profiles || []).map((p) => p.id)))}"
                       class="${PLAYLIST_BTN_CLASS} ${busy ? 'opacity-50 cursor-wait' : ''} ${item.canDelete ? '' : 'opacity-40 cursor-not-allowed'}">
                 <i class="fa-solid fa-folder-plus text-xs"></i>
               </button>
@@ -1377,6 +1418,13 @@
       } catch (err) { /* sans profils supplémentaires, rien n'est affiché */ }
       const moveBtn = document.getElementById('history-move-selected');
       if (moveBtn) moveBtn.classList.toggle('hidden', profilesCount() < 2);
+      // Bouton « Playlist » de la sélection : Plex, Jellyfin ou Navidrome selon les profils (sans nom s'ils en mélangent plusieurs)
+      const all = new Set((libProfiles.profiles || []).map((p) => p.server || 'plex'));
+      const label = all.size === 1 ? (SERVER_NAMES[[...all][0]] || 'Plex') : '';
+      const plLabel = document.getElementById('history-playlist-label');
+      if (plLabel) plLabel.textContent = label ? `Playlist ${label}` : 'Playlist';
+      const plBtn = document.getElementById('history-playlist-selected');
+      if (plBtn) plBtn.title = `Ajouter les lignes sélectionnées à une playlist${label ? ` ${label}` : ''}`;
     }
 
     /** Popup « Changer de profil » : liste des profils (hors ceux qui contiennent déjà tout). Renvoie l'id choisi ou null. */
@@ -1533,7 +1581,7 @@
         } else if (action === 'playlist') {
           event.stopPropagation();
           const item = historyItems.find((i) => i.id === id);
-          if (item?.canDelete) addToPlaylist({ historyItems: [{ id }] }, historyTitle(item));
+          if (item?.canDelete) addToPlaylist({ historyItems: [{ id }] }, historyTitle(item), (item.profiles || []).map((p) => p.id));
         } else if (action === 'move') {
           event.stopPropagation();
           const item = historyItems.find((i) => i.id === id);

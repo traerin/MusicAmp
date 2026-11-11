@@ -1,6 +1,209 @@
 # Changelog
 
+## Version 2.0 — à venir
+
+Changements du 7 au 10 novembre 2026, à publier avec la 2.0. La 2.0 sortira quand la reconnaissance des morceaux des sets sera au point. Aucune fonction n'est retirée. Sur le site normal s'ajoutent le lien « Version légère » du menu, l'étiquette « Connexion lente ? », des scans Plex regroupés et quelques correctifs de la reconnaissance à l'écoute.
+
+Ajouts du 10 novembre :
+- **Jellyfin** et **Navidrome**, au choix à la place de Plex pour chaque profil de bibliothèque, à l'installation ou dans les Réglages. Tout fonctionne de la même façon qu'avec Plex.
+- La **place dans la file d'attente** de la source s'affiche enfin sur la page Téléchargements.
+- Des **tutoriels pas à pas** s'ouvrent à la première visite de l'Accueil, des Téléchargements et de l'Import après l'installation. Ils se relancent depuis Réglages › Apparence.
+
+### Version light du site (/lite)
+- Nouvelle adresse **/lite** (ex. http://192.168.1.45:PORT/lite) : tout le site en version très légère, pour les connexions lentes. Le site normal ne change pas. Les deux marchent en même temps, avec la même connexion, les mêmes téléchargements et le même historique. Le lien « Site complet » ramène au site normal.
+- Aucune bibliothèque, police, icône ni animation. Les polices sont celles de l'appareil. Un bouton **« Thème : Auto / Clair / Sombre »** dans l'en-tête choisit les couleurs : Auto suit le réglage de l'appareil, et le choix est gardé dans le navigateur. Une page pèse 8 à 13 Ko au total, contre 550 à 700 Ko pour le site normal. La feuille de style et le script sont gardés une semaine par le navigateur.
+- **Comment on la trouve** :
+  - **plume** à côté de la roue crantée dans la barre du haut (icône seule, « Version légère » au survol), et lien « Version légère » dans le menu sur téléphone : ouvre la page légère équivalente à celle affichée ;
+  - quand la connexion semble lente, une **petite étiquette** « Connexion lente ? Version légère » s'affiche en bas à gauche, au plus une fois par session, et « × » la cache pour 14 jours (`public/js/lite-hint.js`). La connexion est jugée lente quand le navigateur signale l'économie de données, la 2G ou la 3G, quand deux gros fichiers arrivent à moins de 100 Ko/s, quand deux fichiers du site mettent plus de 1,5 s à arriver, ou quand la page met plus de 3 s à charger. Réglé avec la simulation de réseau de Chrome : l'étiquette apparaît en « 3G » et « 3G lente », jamais en 4G ou en Wi-Fi. La mesure ne télécharge rien de plus.
+- **En-tête** : logo et nom du site (celui de Réglages › Apparence) avec la mention « léger ». Sur ordinateur, l'en-tête est en haut. Sur téléphone, c'est une **barre en bas**, comme sur le site normal, avec un bouton « Menu » qui ouvre les pages, le thème et le lien vers le site complet.
+- **Recherche** : texte ou lien, Tout / Albums / Titres, « Plus de résultats », « Chercher directement sur Soulseek » (morceau ou album). Pochettes en miniature : Deezer, Apple et SoundCloud fournissent directement une petite image.
+- Pages **Album** et **Artiste**.
+- **Téléchargements** :
+  - recherches en cours ;
+  - en cours et terminés, avec Annuler ;
+  - échecs, avec Relancer / Retirer / Tout relancer / pause ;
+  - historique.
+- **Import** :
+  - **Import par liste** (texte, .txt, .csv, .json) et file d'import complète. Les lignes partent telles quelles, comme sur le site normal sans les propositions du catalogue.
+  - **Playlists et sets**, avec la reconnaissance à l'écoute et les avis Juste / Faux.
+  - **Envoyer des fichiers**, avec la progression et les imports récents.
+- **Réglages** : tous les blocs du site normal, chacun avec ses boutons Enregistrer et Par défaut, y compris les profils de bibliothèque et le résumé des échecs.
+- **Logs** : les 100 à 1000 dernières lignes, avec Actualiser, Copier et Effacer.
+- Pas de temps réel : des boutons « Actualiser ». Deux nouvelles adresses en lecture seule :
+  - `GET /api/downloads/state` : l'état des téléchargements, le même que celui envoyé en temps réel au site normal ;
+  - `GET /api/logs?last=200`.
+- Les boutons envoient au serveur exactement les mêmes données que ceux du site normal (vérifié en cliquant les mêmes résultats sur les deux sites).
+- La lecture des listes à importer est maintenant dans `public/js/import-parse.js`, partagé par les deux sites. Même résultat que l'ancien code sur 48 cas testés.
+
+### Sécurité
+- **Erreurs sans détail technique** : un JSON mal formé, un corps trop gros ou une erreur imprévue renvoient le même code HTTP qu'avant (400, 413, 500), mais avec un message court (en JSON sous /api). Avant, Express affichait la pile d'appels avec les chemins des fichiers du serveur, même à un visiteur non connecté. Le détail reste dans les logs (💥). Dockerfile : `NODE_ENV=production`.
+- **Cookie de session mal formé** : ignoré (la fenêtre de connexion s'affiche) au lieu d'une erreur 500.
+- **Temps réel (Socket.IO)** : mêmes règles que la page. L'IP est bloquée après 10 essais ratés, et un mauvais identifiant compte comme un essai raté. Avant, le temps réel permettait d'essayer des mots de passe sans limite.
+- **Anti-SSRF renforcé** :
+  - l'adresse est revérifiée au moment même de la connexion, et à chaque redirection ;
+  - les adresses internes déguisées sont reconnues (IPv4 écrite en IPv6 hexadécimal, NAT64, plages de documentation).
+- **Contenus relayés en bac à sable** (pochettes, extraits, clés HLS) : une page HTML ou un SVG piégé ne peut pas exécuter de script.
+- `/api/soundcloud/preview` n'accepte plus que des adresses de SoundCloud.
+- **Plus aucun script venu d'un autre site** : Tailwind est compilé. La politique CSP n'autorise plus ni script extérieur ni `unsafe-eval`.
+- **Bot Telegram sans bibliothèque** : `node-telegram-bot-api` embarquait `request`, abandonné et signalé pour une faille critique. Il est remplacé par `src/telegramClient.js`, un client minimal de l'API Bot (mêmes messages, boutons, pagination, choix de la qualité). Une coupure réseau n'est écrite qu'une fois dans les logs.
+- Mises à jour de sécurité des dépendances sans changement de version majeure : body-parser, follow-redirects, qs, undici.
+- La croix des notifications utilise un écouteur au lieu d'un `onclick` écrit dans le HTML.
+- La mémoire est vidée régulièrement des IP en échec de connexion et des envois de fichiers abandonnés.
+- `.gitignore` et `.dockerignore` excluent les données personnelles (`import-non-lance*.json`, `src/telegram_sessions.json`, cache des pochettes).
+
+### Performances
+- **Compression gzip** de l'interface, sans nouvelle dépendance (`src/staticGzip.js`) : les vues sont 3 à 5 fois plus légères, et `hls.min.js` passe de 620 à 189 Ko. L'ouverture de l'Accueil passe d'environ 1,3 Mo à 546 Ko (mesuré).
+- **Tailwind compilé** (`public/css/tailwind.css`, 7 Ko compressé) au lieu du script d'environ 300 Ko qui fabriquait le CSS dans le navigateur à chaque ouverture et à chaque changement de la page.
+  - La configuration est passée dans `tailwind.config.js`.
+  - Après l'ajout d'une nouvelle classe Tailwind : `npm run build:css`.
+- Le bot Telegram consomme environ 35 Mo de mémoire en moins et démarre 0,2 s plus vite. Il y a 138 paquets en moins dans `node_modules`.
+- Historique : une sélection de lignes ne parcourt plus tout l'historique pour chaque ligne cochée.
+- Pochettes en échec : la liste est plafonnée dans tous les cas.
+
+### Lisibilité et maintenance (résultats identiques, vérifiés avant / après)
+- **`downloader.js` découpé** : ses 3 360 lignes sont réparties en 11 fichiers dans `src/downloads/`, un par étape : `core`, `cleanup`, `soulseekConnection`, `search`, `selection`, `transfers`, `albumJobs`, `monitor`, `state`, `requests`, `retries`. `src/downloader.js` rassemble le tout sous les mêmes noms. Le découpage a été fait par un script, qui reprend le code des fonctions tel quel. Vérifié contre un faux slskd : morceaux, albums, refus, 14 s de surveillance, relances, annulation.
+- `settingsStore.update` (275 lignes) devient un tableau des réglages et une boucle de 10 lignes. Les réglages complexes ont leur propre fonction. 95 modifications testées : mêmes résultats.
+- Bot Telegram : `handleMessage` et `handleButtonClick` sont séparés du démarrage.
+- `performAutoDownload` aiguille vers `downloadBestTrack`, `downloadAlbumTrackByTrack` et `downloadWholeAlbum`.
+- `planAlbumPass` (choix des sources d'un album) et le suivi des albums utilisent des noms explicites et sont commentés.
+- Code mort retiré :
+  - 5 variables ou fonctions inutilisées, trouvées par ESLint sur tout le code ;
+  - `src/soundcloudDownload.js` ;
+  - les dépendances `cors`, `music-metadata` et `string-similarity` ;
+  - 5 copies de la fonction d'échappement HTML dans les Réglages.
+- Rapport complet de l'audit : `docs/AUDIT-1.9.9.md`.
+
+### Machines à états
+- Les états des objets qui évoluent dans le temps (demandes en échec, demandes de l'API externe, lignes d'import par lot, analyses de sets, envois de fichiers, pistes d'album, transferts, cartes de la page Téléchargements, activité récente) sont maintenant déclarés en un seul endroit, `src/stateMachines.js` : états, libellés, sens, passages autorisés, et ce que devient chaque état au redémarrage du serveur.
+- Tous les changements d'état du serveur passent par `transition()`. Le comportement est le même qu'avant, mais un passage non prévu est signalé dans les logs (`⚠️ [États]`), au lieu de passer inaperçu.
+- Correctif : une ligne d'import par lot restait « Lancée » pour toujours si son téléchargement disparaissait sans signaler sa fin (serveur redémarré pendant le téléchargement). Elle passe maintenant en « Erreur » avec une explication ; « Réessayer les erreurs » la relance.
+- Correctif : une demande de l'API externe restait « downloading » pour toujours dans le même cas, et l'application externe attendait sans fin. Elle passe en « failed » avec une explication, ou en « waiting » si elle est suivie dans « Échecs » et que cette liste l'a remise en attente.
+- Nettoyage : deux vérifications d'un état « échoué » des transferts, qui n'existe pas (un transfert échoué est retiré du suivi), sont retirées. Rien ne change à l'usage.
+- `npm run check:states` vérifie la cohérence (états inconnus, passages vers des états non déclarés, affectations directes de `status`) ; `npm run docs:states` régénère `docs/ETATS.md`, avec un schéma par machine.
+- `CLAUDE.md` : repères pour reprendre le code (langue, architecture, états, plugins, vérifications avant livraison), lu automatiquement par Claude Code.
+
+### Plugins
+- Nouveau : des plugins pour ajouter des fonctions ou changer l'apparence sans toucher au code. Ils vivent dans le dossier `plugins/` (ignoré par Git et par les mises à jour) : on met l'application à jour, ils restent installés, activés, et gardent leurs réglages.
+- Un plugin peut avoir une partie navigateur (CSS, JavaScript : ses propres pages, des liens dans le menu, des ajouts aux pages existantes) et une partie serveur (ses adresses d'API, des réactions aux téléchargements terminés ou en échec).
+- Réglages › Plugins : liste des plugins installés, activation, problèmes détectés (fichier illisible, version de l'application trop ancienne, erreur au démarrage). Un plugin ajouté reste désactivé tant qu'on ne l'a pas activé.
+- **Points d'accroche** prévus dans tout le site, pour que les plugins n'aient pas à fouiller dans les pages (et ne cassent pas quand elles changent) :
+  - **emplacements** où ajouter du contenu : en haut de chaque page, sous la recherche de l'Accueil, sous l'en-tête d'un album ou d'un artiste ;
+  - **boutons** sur chaque titre et album proposé (résultats, pistes d'un album ou d'un artiste, en-tête d'un album, menu des pistes sur téléphone), sur les téléchargements en cours et sur l'historique ;
+  - **actions** : lancer un téléchargement, une recherche, un extrait, ouvrir une page ; l'adresse `/?q=texte` lance aussi une recherche ;
+  - **événements en direct**, dans le navigateur et sur le serveur : demande ajoutée, téléchargement démarré, terminé ou en échec, scan Plex, set analysé, fichiers supprimés ou déplacés, avancement des téléchargements, résultats de recherche ;
+  - **options** déclarées par le plugin et affichées dans Réglages › Plugins (texte, mot de passe, nombre, case à cocher, liste), sans rien coder ; les mots de passe ne repartent jamais vers le navigateur ;
+  - **filtres** pour changer une décision : réécrire une recherche Soulseek, écarter ou préférer des sources, modifier les fichiers juste avant Beets ;
+  - **actions serveur** : demander un téléchargement, envoyer un message Telegram ou un mail, tâches régulières ;
+  - **commandes Telegram** ajoutées par un plugin (ex. `/stats`), visibles dans le menu « / » du bot.
+- Documentation : `docs/PLUGINS.md`. Exemple complet : `exemples-plugins/bonjour` (page, menu, bouton « Discogs », encadré sur les albums, notification, option, filtre de recherche, commande `/bonjour`).
+- Une erreur dans un plugin est écrite dans les logs (ou la console du navigateur) et n'arrête ni le site ni les autres plugins.
+- Barre du haut sur tablette : le nom de l'application tient en entier (un peu plus petit de 640 à 899 px, liens en icônes seules de 640 à 719 px, liens resserrés de 640 à 767 px). Les liens ajoutés par les plugins n'y montrent que leur icône sous 1100 px.
+- Réglages : les onglets prennent la largeur de leur texte (« Téléchargements » débordait avec six onglets).
+
+### Accueil : sources et champ de recherche
+- « Toutes » se distingue des plateformes : bouton plein en gras avec une icône, sur toute la largeur sur mobile (« Toutes les plateformes »), séparé des plateformes par un trait sur ordinateur.
+- Le texte d'aide du champ de recherche s'adapte à la largeur : sur mobile, « Artiste, titre ou un lien » s'affiche en entier au lieu d'être coupé avant « lien ».
+
+### Plex : un album terminé pendant un scan n'est plus oublié
+- Plex ignore une demande de scan qui arrive pendant qu'il scanne déjà la bibliothèque : quand deux albums se terminaient presque en même temps, le second n'apparaissait pas dans Plex / Plexamp.
+- Scans regroupés : après un import, l'application regarde les téléchargements en cours. Si l'un d'eux finira avant qu'un scan ait eu le temps de se faire (durée mesurée sur les scans précédents, 1 min au départ), ou si un autre import Beets attend son tour, le scan patiente, et ainsi de suite. Un seul scan part quand plus rien n'est imminent, au plus tard 5 min après le premier album rangé. Les téléchargements en file chez la source ne retiennent pas le scan.
+- Filet de sécurité : si un scan est malgré tout demandé pendant qu'un autre tourne, l'application attend que Plex ait fini puis relance un seul scan de rattrapage.
+- Le message Telegram « album prêt » part toujours tout de suite ; l'album peut apparaître dans Plexamp un peu plus tard si le scan est retenu.
+
+### Reconnaissance à l'écoute : correctifs d'affichage
+- En ouvrant un autre set pendant qu'une analyse tourne, le temps écoulé et le temps restant de cette analyse ne s'affichent plus sous le nouveau set.
+- Historique : les analyses en attente n'affichent plus « depuis X min » (elles attendent simplement la fin de celles lancées avant).
+- Historique : la date complète s'affiche (« Analyse terminée le 07/11/2026 à 08:33 », « Ouvert le 07/11/2026 à 10:05 »), au lieu de l'heure seule. Version légère : l'année s'ajoute aussi aux dates.
+- Place dans la file plus claire : un numéro rond (1 = la prochaine) et « En attente, la prochaine » ou « En attente, 2e dans la file », avec l'analyse après laquelle elle démarrera (aussi dans la zone du set et dans la version légère).
+
+### Jellyfin, au choix à la place de Plex
+- Chaque profil de bibliothèque utilise **Plex ou Jellyfin**. Tout marche de la même façon avec les deux : scan après chaque import (regroupé et rattrapé comme pour Plex), bouton « Scanner », playlists de la page Téléchargements (sans doublon, une playlist au nom déjà pris est réutilisée), changement de profil, suppression de fichiers.
+- **À l'installation** : l'étape « Plex » devient « Serveur multimédia », avec le choix Plex / Jellyfin. Pour Jellyfin : adresse, clé d'API (Tableau de bord › Clés API), bibliothèque musicale et utilisateur des playlists.
+- **Plus tard, dans Réglages › Bibliothèque** : le formulaire d'un profil propose Plex ou Jellyfin. Si le serveur choisi n'est pas encore connecté, un bloc « Se connecter » demande son adresse et sa clé (ou son token), les teste puis les enregistre. Le bouton « Connexion » permet de les changer. Même chose dans la version légère.
+- La fenêtre « Ajouter à une playlist » vise le serveur du profil qui contient les fichiers, et affiche son nom. La notification de fin dit « disponibles sur Jellyfin » pour un profil Jellyfin, et le message Telegram aussi.
+- Un profil existant reste en Plex. Variables du `.env` : `MEDIA_SERVER` (`plex` ou `jellyfin`, pour le profil « Par défaut »), `JELLYFIN_URL`, `JELLYFIN_API_KEY`, `JELLYFIN_LIBRARY_ID`, `JELLYFIN_USER_ID` (facultatif).
+- Connexion par l'en-tête `Authorization: MediaBrowser`, la seule acceptée par Jellyfin 12 (aussi compatible 10.10 et 10.11).
+- Plugins : nouvel événement `library:scan` (`{ server, library, profile }`) pour Plex et Jellyfin. `plex:scan` ne change pas. Numéro d'API inchangé (1).
+- Nouveaux fichiers : `src/jellyfin.js`, `src/mediaServer.js`. Nouvelles adresses : `GET /api/media/sections`, `POST /api/media/connect`, `POST /api/media/playlists`, `POST /api/media/playlist/add`. Les adresses `/api/plex/…` restent.
+
+### Navidrome, troisième choix à côté de Plex et Jellyfin
+- Un profil de bibliothèque peut utiliser **Navidrome** : scan après chaque import (regroupé et rattrapé, un seul scan pour tous les profils Navidrome, car Navidrome scanne toutes ses bibliothèques à la fois), bouton « Scanner », playlists de la page Téléchargements (sans doublon), changement de profil, suppression de fichiers.
+- Choix possible à l'installation (étape « Serveur multimédia ») et dans Réglages › Bibliothèque (site normal et version légère). Connexion avec un compte Navidrome (identifiant et mot de passe, envoyé sous forme de jeton salé). Les playlists créées appartiennent à ce compte ; celles des autres comptes ne sont pas proposées. Avec un compte administrateur, le dossier de chaque bibliothèque est prérempli.
+- **Chemins réels.** Par défaut, Navidrome ne donne pas le vrai chemin des fichiers, mais un chemin reconstruit d'après les tags. Or Music App retrouve les morceaux par leur chemin.
+  - À la connexion, Music App active donc le réglage « Report Real Path » pour elle seule (le « player » MusicApp de Navidrome), sans changer celui des autres applications. Elle vérifie ensuite sur quelques morceaux que les chemins sont bien réels.
+  - Le résultat s'affiche dans l'assistant et dans le formulaire du profil. Si l'activation automatique échoue, un avertissement donne la marche à suivre (Navidrome : icône du profil › Players › « MusicApp » › « Report Real Path »), avec un bouton « Vérifier de nouveau ».
+  - Le contrôle est refait au démarrage, toutes les 6 heures, et dès qu'un chemin reconstruit apparaît pendant l'ajout à une playlist (le réglage est alors réactivé si possible).
+  - Sans chemins réels, les morceaux sont retrouvés par leurs tags (même titre, et même album ou même numéro de piste).
+  - La variable `ND_SUBSONIC_DEFAULTREPORTREALPATH` de Navidrome n'est pas nécessaire : elle donnerait les vrais chemins à toutes les applications connectées.
+- L'activation automatique passe par l'API de l'interface web de Navidrome, non documentée officiellement. Si une version de Navidrome la change, seule cette activation échoue (avertissement avec la marche à suivre) ; tout le reste continue de marcher.
+- Variables du `.env` : `MEDIA_SERVER=navidrome`, `NAVIDROME_URL`, `NAVIDROME_USER`, `NAVIDROME_PASSWORD`, `NAVIDROME_LIBRARY_ID`. Nouveau fichier : `src/navidrome.js`. Nouvelle adresse : `POST /api/media/navidrome/check`.
+- Notification de fin : « disponibles sur Navidrome » ; événement de plugin `library:scan` avec `server: 'navidrome'`.
+
+### Téléchargements : la place dans la file d'attente s'affiche vraiment
+- La place n'était presque jamais visible, pour deux raisons :
+  - elle était demandée à la source dès « Queued, Locally », quand slskd n'a pas encore envoyé la demande. La source ne pouvait pas répondre, et la demande suivante n'arrivait que 5 minutes plus tard ;
+  - sur la carte, elle n'apparaissait que si **tous** les morceaux attendaient : un album dont un morceau arrivait déjà ne la montrait qu'une fois déplié.
+- Maintenant, la place est demandée dès que le fichier entre dans la file de la source (« Queued, Remotely »), puis toutes les 2 minutes. Après une absence de réponse, nouvel essai au bout d'1 minute, puis toutes les 5 minutes.
+- La carte affiche la meilleure place connue, même pour un album en partie en cours : « 2 morceaux en file chez la source (4e place) ». La pastille dit « En file · 12e ». Même chose dans la version légère.
+- Une source qui ne donne pas sa place est notée une fois dans les Logs (📍), avec la raison.
+
+### Tutoriels pas à pas
+- Trois tours guidés, chacun ouvert à la première visite de sa page après l'assistant d'installation. Chaque zone est mise en lumière et expliquée :
+  - **Accueil** : connexion Soulseek, recherche, plateformes, filtres, recherche avancée et mode électro, téléchargement, profil de bibliothèque, puis Téléchargements, Import, Réglages et thème. Sur téléphone, le menu du bas est présenté en une seule étape ;
+  - **Téléchargements** (4 étapes) : les onglets, les téléchargements en cours et la place en file, l'historique et ce qu'on fait d'une sélection, les échecs et leurs relances ;
+  - **Import** (4 étapes) : import par liste, playlists et sets (avec la reconnaissance à l'écoute), envoi de fichiers.
+- Pas de tour pour les Réglages, où chaque bloc a déjà son explication, ni pour les Logs.
+- Boutons « Précédent », « Suivant » et « Passer ». Au clavier : flèches, Entrée et Échap. Une zone absente (profil unique…) est sautée.
+- Un tour terminé ou passé ne s'ouvre plus tout seul. **Réglages › Apparence › Tutoriel** relance celui de la page choisie (Accueil, Téléchargements ou Import). Une installation existante qui passe en 2.0 ne les voit pas d'elle-même.
+- Fichiers : `public/js/tutorial.js`, `public/css/tutorial.css`. Adresses : `GET /api/tutorial`, `POST /api/tutorial/done` (`{ tour }`).
+
+### Import : déposer des fichiers n'importe où sur la page
+- Les zones de dépôt (« 1. Ta liste » et « Envoyer des fichiers ») avaient perdu leur cadre en pointillés avec le style Apple : on ne voyait plus où déposer. Elles ont retrouvé un cadre visible dans tous les styles et thèmes.
+- Dès qu'on glisse des fichiers au-dessus de la page Import, un calque la couvre entièrement avec « Dépose ta liste ici » ou « Dépose tes morceaux ici », et ce qui va se passer. On peut déposer n'importe où.
+- Au dépôt, le bon onglet s'ouvre tout seul. Une liste (.csv, .tsv, .json, .txt…) va dans « Import par liste ». Des morceaux audio ou des dossiers d'album vont dans « Envoyer des fichiers » (refusé si un envoi est déjà en cours). Seuls les glissers de fichiers déclenchent le calque, pas ceux de texte.
+- Sur écran tactile, où l'on ne glisse pas de fichiers, la zone dit « Touche ici pour choisir… » au lieu de « Glisse… ».
+
+### Survol : plus de couleur « collée » après un toucher sur téléphone
+- Sur un écran tactile, un lien ou un bouton touché (le titre de l'application, par exemple) gardait sa couleur de survol jusqu'au toucher suivant.
+- Les effets de survol ne s'appliquent plus qu'aux appareils qui savent survoler (souris, pavé tactile), partout : les classes `hover:` (option `hoverOnlyWhenSupported` de Tailwind, dans `tailwind.config.js`), et les règles `:hover` écrites à la main dans les styles (`style.css`, `apple.css`, lecteur, notifications, tutoriel, pages Téléchargements et Logs) et dans les thèmes fournis.
+- Sur ordinateur, rien ne change.
+
+### Étiquette « Connexion lente ? Version légère » mieux placée
+- Elle s'affichait en bas à gauche, par-dessus le bouton des notifications de téléchargement. Maintenant :
+  - sur grand écran, dans l'en-tête, à droite du titre et de la version, si elle n'y raccourcit pas le nom de l'application ;
+  - sinon, juste sous l'en-tête, à droite ;
+  - sur téléphone, en bas à droite, au-dessus de la barre du bas (le bouton des notifications reste à gauche).
+- La croix de fermeture est une vraie icône, centrée dans son rond.
+
+### Réglages › Apparence : « Nuit violette » rangé avec les styles intégrés
+- Le thème par défaut, fourni avec l'application, apparaissait dans « Thèmes installés ». Il est maintenant en tête des « Styles intégrés » (« Nuit violette (par défaut) »), et n'est plus compté parmi les thèmes installés. Même chose dans la version légère. Rien ne change dans son fonctionnement : il reste dans `themes/nuit-violette`.
+
+### Mise à jour vers la 2.0
+- `docker exec music-automation npm install` : retire les paquets inutilisés et la bibliothèque Telegram, et applique les correctifs de sécurité.
+- Copier le dossier `src/downloads/` en entier avec `src/downloader.js`. L'ancien `src/soundcloudDownload.js` peut être supprimé.
+- Nouveaux fichiers à copier aussi : `src/mediaServer.js`, `src/jellyfin.js`, `src/navidrome.js`, `public/js/tutorial.js`, `public/css/tutorial.css`. Aucune nouvelle dépendance.
+- Les profils de bibliothèque existants restent en Plex, sans rien à faire. Les tutoriels ne s'ouvrent pas tout seuls sur une installation existante : Réglages › Apparence › Tutoriel.
+- Redémarrer le conteneur quand rien ne tourne, puis faire Ctrl+F5.
+
 ## Version 1.9.9 — 4 novembre 2026
+
+### Reconnaissance à l'écoute : avis « Juste » / « Faux » et mesure des progrès (vers la 2.0)
+- Chaque morceau reconnu à l'écoute a deux boutons, ✓ « Juste » et ✗ « Faux » (re-cliquer retire l'avis). Un morceau confirmé est sélectionné, même s'il était « à vérifier » ; un morceau faux est barré et désélectionné. Bilan sous la liste : justes, faux, restant à vérifier.
+- Les avis sont gardés par set (data/set-recognition-verdicts.json), à part de l'historique des analyses : ils survivent à une nouvelle analyse du même set et s'y appliquent. Une ligne ✅ / ❌ dans les logs à chaque avis.
+- Pour vérifier sans rien chercher soi-même, à côté de chaque morceau reconnu : ▶ un extrait de 30 s dans le lecteur de l'appli (fourni par Shazam, pour les analyses faites à partir de cette version), le passage du set à l'heure indiquée sur SoundCloud, et une recherche YouTube « artiste titre » (nouvel onglet). Sur téléphone, ces boutons passent sous le titre.
+- Nouveau script `scripts/bench-sets.js` : état de chaque set analysé (morceaux trouvés, sûrs, ID, par heure, justes, faux, à vérifier, précision) ; `snapshot <nom>` enregistre cet état, `compare <nom>` le compare à l'état actuel après une amélioration (morceaux trouvés, justes retrouvés, faux revenus, ID, durée d'analyse). Lecture seule.
+
+### Import › Envoyer des fichiers : l'envoi survit au changement de page, et peut être annulé
+- On peut quitter la page Import pendant un envoi : il continue, et en revenant, la page le retrouve (liste, progression, « Arrêter l'envoi ») et s'ouvre directement sur l'onglet « Envoyer des fichiers ». Avant, l'envoi continuait en arrière-plan sans plus être visible ni arrêtable. Un rechargement de la page (F5) l'arrête toujours : le navigateur n'a plus les fichiers.
+- Vitesse d'envoi affichée sous la barre (ex. « Envoi 1/19 · 25 % · 1,2 Mo/s »).
+- Imports récents : un envoi en cours est suivi par le serveur, donc visible depuis n'importe quel appareil : fichier en cours de réception, taille reçue, vitesse, barre ; « Plus rien n'arrive depuis N min » si la page qui envoyait a été fermée. Deux boutons : « Annuler l'envoi » (fichier en cours interrompu, fichiers déjà reçus effacés, rien n'est importé) et « Importer les N fichier(s) reçu(s) » (quand aucun fichier n'est en cours de réception).
+- Logs : une ligne 📥 par fichier reçu, avec sa taille, sa durée et sa vitesse réelle de réception (pour comprendre un envoi lent : réseau ou disque).
+
+### Téléchargements : progression visible, comme dans les notifications
+- Chaque téléchargement a, à gauche, le même anneau de progression que les notifications (pourcentage au centre). Sinon une icône : sablier (en file chez la source, anneau en pointillés), roue (rangement par Beets), coche (terminé), croix (échec).
+- Sous le titre, la taille reçue sur la taille totale (« 55,5 Mo / 88,1 Mo ») tant que le téléchargement n'est pas terminé.
+- Dans le détail d'un album, une barre fine sous chaque morceau en cours de téléchargement.
+- Couleurs du thème et de la couleur d'accentuation : vérifié avec le style Apple, le style Classique et les 7 thèmes fournis, en clair et en sombre, sur ordinateur et sur téléphone.
 
 ### Six nouveaux thèmes rétro, chacun en clair et en sombre
 - Trois styles inspirés des lecteurs audio des années 2000, chacun en version d'époque et en version modernisée, dans Réglages › Apparence › Thèmes installés :

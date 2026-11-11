@@ -13,7 +13,6 @@ const path = require('path');
 const fs = require('fs-extra');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
-const config = require('./config');
 const { log } = require('./logger');
 const { stripAccents } = require('./helpers');
 
@@ -112,8 +111,9 @@ function isInLibrary(target) {
  */
 async function deleteLibraryFiles(files) {
   const result = { deleted: 0, missing: 0, refused: 0, foldersRemoved: [] };
+  const deletedFiles = []; // pour les plugins (événement « library:deleted »)
   const folders = new Set();
-  let scanProfile = null; // bibliothèque Plex à rescanner (celle des fichiers supprimés)
+  let scanProfile = null; // bibliothèque (Plex ou Jellyfin) à rescanner (celle des fichiers supprimés)
 
   for (const file of files) {
     const resolved = path.resolve(file);
@@ -136,6 +136,7 @@ async function deleteLibraryFiles(files) {
     try {
       await fs.remove(resolved);
       result.deleted++;
+      deletedFiles.push(resolved);
       scanProfile = profiles.forPath(resolved);
       folders.add(path.dirname(resolved));
       log(`🗑️ Fichier supprimé : ${resolved}`);
@@ -172,7 +173,8 @@ async function deleteLibraryFiles(files) {
   }
 
   if (result.deleted > 0) {
-    try { await require('./postProcess').triggerPlexScan(scanProfile || undefined); } catch (err) { log(`⚠️ Scan Plex non déclenché : ${err.message}`); }
+    require('./plugins').emit('library:deleted', { files: deletedFiles });
+    try { await require('./postProcess').triggerLibraryScan(scanProfile || undefined); } catch (err) { log(`⚠️ Scan de la bibliothèque non déclenché : ${err.message}`); }
   }
   return result;
 }

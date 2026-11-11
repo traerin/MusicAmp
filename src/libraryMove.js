@@ -5,7 +5,7 @@
  *   2. les pochettes qui restent seules dans l'ancien dossier d'album suivent, puis les dossiers vides sont retirés ;
  *   3. Beets : les morceaux sont retirés de la base du profil d'origine et ajoutés à celle du profil cible (si Beets échoue,
  *      les fichiers sont quand même déplacés : seul un avertissement est journalisé) ;
- *   4. Plex est rescanné pour les deux bibliothèques.
+ *   4. Plex / Jellyfin rescanne les deux bibliothèques.
  */
 const path = require('path');
 const fs = require('fs-extra');
@@ -102,16 +102,19 @@ async function moveFiles(files, targetId) {
         }
       });
 
-      // Plex : les deux bibliothèques (sans doublon si elles sont identiques)
-      const { triggerPlexScan } = require('./postProcess');
+      // Plex / Jellyfin : les deux bibliothèques (sans doublon si elles sont identiques)
+      const { triggerLibraryScan } = require('./postProcess');
+      const { serverOf } = require('./mediaServer');
       const scanned = new Set();
       for (const prof of [...[...touchedSources.values()].map((x) => x.profile), target]) {
-        if (scanned.has(prof.sectionId)) continue;
-        scanned.add(prof.sectionId);
-        await triggerPlexScan(prof);
+        const scanKey = serverOf(prof) === 'navidrome' ? 'navidrome:*' : `${serverOf(prof)}:${prof.sectionId}`; // Navidrome : un scan pour tout
+        if (scanned.has(scanKey)) continue;
+        scanned.add(scanKey);
+        await triggerLibraryScan(prof);
       }
     }
     log(`📦 Changement de profil vers « ${target.name} » : ${moved.length} fichier(s) déplacé(s), ${skipped.length} ignoré(s).`);
+    if (moved.length) require('./plugins').emit('library:moved', { profile: target.name, moved: moved.map(({ from, to }) => ({ from, to })) });
     return { moved: moved.map(({ from, to }) => ({ from, to })), skipped };
   } finally {
     busy = false;

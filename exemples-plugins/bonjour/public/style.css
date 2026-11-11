@@ -1,0 +1,8 @@
+/* Plugin « Bonjour » : ses propres classes (préfixe bonjour-), pour ne rien changer ailleurs sur le site. */
+.bonjour-page { max-width: 40rem; margin: 0 auto; line-height: 1.6; }
+.bonjour-page h1 { font-size: 1.6rem; font-weight: 700; margin-bottom: .75rem; }
+.bonjour-page h2 { font-size: 1.1rem; font-weight: 600; margin: 1.25rem 0 .5rem; }
+.bonjour-page ul { list-style: disc; padding-left: 1.25rem; }
+.bonjour-count { margin-top: .75rem; font-weight: 600; color: rgb(var(--acc-500)); }
+.bonjour-muted { opacity: .7; }
+.bonjour-note { max-width: 72rem; margin: 0 auto 1rem; padding: .5rem .75rem; border-radius: .75rem; font-size: .85rem; border: 1px solid rgb(var(--acc-500) / .5); background: rgb(var(--acc-500) / .1); }

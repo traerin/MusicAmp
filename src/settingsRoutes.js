@@ -19,6 +19,8 @@
  *   POST /api/settings/soulseek       veille automatique de Slskd quand plus personne n'est sur le site
  *   POST /api/settings/peers          choix des peers Soulseek (pénalités de file d'attente, plafond de vitesse)
  *   POST /api/settings/api-keys/create|profile|delete   clés d'API pour d'autres applications (ex. fadarr), voir extApi.js
+ *   GET  /api/tutorial                tutoriels pas à pas à ouvrir tout seuls ({ pending, seen }) : première visite de chaque page
+ *   POST /api/tutorial/done { tour }  tour vu (home, downloads ou import ; terminé ou fermé) : il ne s'ouvre plus tout seul
  *
  * Ces routes passent comme toutes les autres par la connexion (authMiddleware) et la protection anti-CSRF (csrfGuard).
  * Changer ou retirer les identifiants de connexion exige en plus le mot de passe actuel.
@@ -156,13 +158,18 @@ function registerSettingsRoutes(app) {
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
 
+  // Tutoriels pas à pas (public/js/tutorial.js) : lesquels ouvrir tout seuls à la première visite de leur page ?
+  app.get('/api/tutorial', guarded(async (req, res) => res.json(settings.getTutorialState())));
+  app.post('/api/tutorial/done', guarded(async (req, res) => { settings.markTutorialDone(String((req.body || {}).tour || '')); res.json({ ok: true, ...settings.getTutorialState() }); }));
+
   // Léger (pas de statistiques de cache) : lu par chaque page pour appliquer la même couleur sur tous les appareils
   app.get('/api/appearance', guarded(async (req, res) => {
     // Valeurs EFFECTIVES : celles du profil de bibliothèque actif s'il en a, sinon celles de Réglages > Apparence
     const profile = libraryProfiles.appearanceOverride();
     // Style : un style intégré (apple, classic) ou un thème installé (dossier themes/), dont on donne le style de départ et le CSS
     const look = themes.resolve(profile.uiStyle || settings.getUiStyle());
-    res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), style: look.style, theme: look.theme, profile: profile.builtin ? null : profile.name });
+    res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), style: look.style, theme: look.theme, profile: profile.builtin ? null : profile.name,
+      mediaServer: require('./mediaServer').serverOf(libraryProfiles.current()) }); // Plex ou Jellyfin (message de fin des notifications)
   }));
 
   app.post('/api/settings/appearance', limiter, guarded(async (req, res) => {

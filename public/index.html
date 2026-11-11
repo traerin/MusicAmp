@@ -87,60 +87,13 @@
   <!-- Polices : IBM Plex (texte + chiffres), hébergées sur le serveur (public/fonts, déclarées dans css/fonts.css) -->
   <link rel="stylesheet" href="/css/fonts.css">
 
-  <!-- Styles : Tailwind (CDN) + thème + feuilles du projet + icônes Font Awesome -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    /*
-     * Les couleurs de Tailwind sont redirigées vers les variables de css/theme.css : « bg-slate-800 » ou « text-teal-400 »
-     * suivent donc le thème clair / sombre. (slate et zinc = neutres ; teal et emerald = accent orange ;
-     * indigo = boutons « encre » ; purple = accent ; blue / red / amber = états.)
-     */
-    const scale = (name, steps) => Object.fromEntries(steps.map((s) => [s, `rgb(var(--${name}-${s}) / <alpha-value>)`]));
-    const NEUTRAL = scale('n', [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]);
-    const ACCENT = scale('acc', [300, 400, 500, 600, 700]);
-    // Les teintes sans variable propre (ex. teal-100) retombent sur la plus proche
-    const withAliases = (base, name) => ({ ...base, 50: base[300], 100: base[300], 200: base[300], 800: base[700], 900: base[700], 950: base[700] });
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            // Polices et arrondis : variables qui dépendent du style choisi (Réglages > Apparence ; valeurs dans css/apple.css)
-            sans: ['var(--font-sans)'],
-            mono: ['var(--font-mono)']
-          },
-          colors: {
-            white: 'rgb(var(--fg) / <alpha-value>)',   // texte principal (clair en sombre, sombre en clair)
-            snow: '#ffffff',                           // blanc fixe (par-dessus des pochettes)
-            onacc: 'rgb(var(--onacc) / <alpha-value>)',
-            onink: 'rgb(var(--onink) / <alpha-value>)',
-            slate: NEUTRAL,
-            zinc: NEUTRAL,
-            gray: NEUTRAL,
-            teal: withAliases(ACCENT),
-            emerald: withAliases(ACCENT),
-            purple: withAliases(ACCENT),
-            orange: withAliases(ACCENT),
-            indigo: { 500: 'rgb(var(--ink-500) / <alpha-value>)', 600: 'rgb(var(--ink-600) / <alpha-value>)', 700: 'rgb(var(--ink-700) / <alpha-value>)' },
-            red: scale('red', [300, 400, 500, 600, 900]),
-            amber: scale('amber', [300, 400, 500]),
-            green: scale('green', [300, 400, 500]),
-            blue: scale('blue', [300, 400, 500, 600, 900])
-          },
-          borderRadius: { md: 'var(--r-md)', lg: 'var(--r-lg)', xl: 'var(--r-xl)', '2xl': 'var(--r-2xl)', '3xl': 'var(--r-3xl)' },
-          boxShadow: {
-            lg: '0 1px 2px rgb(0 0 0 / 0.18)',
-            xl: 'var(--shadow)',
-            '2xl': 'var(--shadow)'
-          }
-        }
-      }
-    };
-  </script>
+  <!-- Styles : thème + feuilles du projet + icônes Font Awesome ; Tailwind est chargé tout à la fin de l'en-tête (voir plus bas) -->
   <link rel="stylesheet" href="/css/theme.css">
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/download-toast.css">
   <link rel="stylesheet" href="/css/preview-player.css">
   <link rel="stylesheet" href="/css/scroll-top.css">
+  <link rel="stylesheet" href="/css/tutorial.css">
   <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <!-- Mobile uniquement (< 640 px) : l'en-tête passe en barre fixe EN BAS, sous le lecteur et le bouton des téléchargements,
        et les liens se rangent dans un menu « sandwich ». Au-delà, rien ne change. -->
@@ -183,7 +136,7 @@
     #mnav-menu a:active, #mnav-menu button:active { background: rgb(var(--n-800)); }
     #mnav-menu i { width: 1.1rem; text-align: center; color: rgb(var(--acc-400)); }
   </style>
-  <!-- Styles de l'interface (Classique / Apple, au choix dans Réglages > Apparence) : en dernier, par-dessus tout le reste -->
+  <!-- Styles de l'interface (Classique / Apple, au choix dans Réglages > Apparence) : après les autres feuilles du projet (seul Tailwind vient après) -->
   <link rel="stylesheet" href="/css/apple.css">
   <!-- Thème installé (dossier themes/, Réglages > Apparence) : par-dessus apple.css. Écrit ici depuis le cache pour éviter un flash. -->
   <script>window.UiStyle && UiStyle.writeCachedLink();</script>
@@ -200,6 +153,9 @@
         .observe(document.documentElement, { childList: true, subtree: true });
     })();
   </script>
+  <!-- Tailwind (compilé dans css/tailwind.css, configuration dans tailwind.config.js ; après une nouvelle classe : npm run build:css).
+       En DERNIER, comme le faisait le CDN : ses classes (px-1.5, hidden…) l'emportent sur les feuilles du projet à égalité. -->
+  <link rel="stylesheet" href="/css/tailwind.css">
 </head>
 <body class="bg-zinc-950 text-zinc-100 h-screen flex flex-col overflow-hidden">
 <!-- EN-TÊTE GLOBAL : logo et menu (les liens data-link naviguent sans recharger la page) -->
@@ -236,6 +192,11 @@
           <i class="fa-solid fa-terminal text-sm sm:text-xs text-emerald-400"></i>
           <span class="hidden sm:inline">Logs</span>
         </a>
+        <!-- Version légère (/lite), pour les connexions lentes : une page à part, pas une vue du routeur.
+             Icône seule, à côté des réglages : un outil d'appoint, pas une rubrique du site (texte au survol) -->
+        <a href="/lite/" data-lite-link title="Version légère du site, pour les connexions lentes" aria-label="Version légère" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center">
+          <i class="fa-solid fa-feather"></i>
+        </a>
         <!-- Réglages (sécurité, cache) : roue crantée -->
         <a href="/settings" data-link id="settings-link" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center" title="Réglages" aria-label="Réglages">
           <i class="fa-solid fa-gear"></i>
@@ -259,6 +220,7 @@
     <a href="/import" data-link role="menuitem"><i class="fa-solid fa-file-import"></i>Import</a>
     <a href="/log" data-link role="menuitem"><i class="fa-solid fa-terminal"></i>Logs</a>
     <a href="/settings" data-link role="menuitem"><i class="fa-solid fa-gear"></i>Réglages</a>
+    <a href="/lite/" role="menuitem" data-lite-link><i class="fa-solid fa-feather"></i>Version légère</a>
     <button type="button" id="mnav-theme" role="menuitem"><i class="fa-solid fa-circle-half-stroke"></i>Changer de thème</button>
   </div>
   <script>
@@ -297,11 +259,15 @@
   <!-- SCRIPTS (chargés une seule fois ; l'ordre compte) -->
   <script src="/socket.io/socket.io.js"></script>   <!-- client Socket.IO (fourni par le serveur) -->
   <script src="/js/common.js"></script>             <!-- fonctions et gabarits partagés (MusicUI) -->
+  <script src="/js/import-parse.js"></script>              <!-- lecture des listes à importer (Import, partagé avec /lite) -->
+  <script src="/js/lite-hint.js" defer></script>          <!-- propose la version légère si la connexion est lente -->
   <script src="/js/download-toast.js"></script>     <!-- boutons de téléchargement + toasts -->
   <script src="/js/hls.min.js"></script>            <!-- hls.js : extraits SoundCloud -->
   <script src="/js/preview-player.js"></script>     <!-- lecteur d'extraits (utilise MusicUI et hls.js) -->
   <script src="/js/theme.js"></script>              <!-- bouton clair / sombre -->
   <script src="/js/scroll-top.js"></script>         <!-- bouton « Remonter en haut » (ordinateur) -->
+  <script src="/js/tutorial.js"></script>           <!-- tutoriel pas à pas (première visite, puis Réglages › Apparence) -->
+  <script src="/js/plugins.js"></script>            <!-- plugins activés (Réglages > Plugins) : leur CSS, leur JavaScript et window.MusicApp -->
   <script src="/js/router.js"></script>             <!-- routeur : affiche la vue (doit rester en dernier) -->
 
 </body>

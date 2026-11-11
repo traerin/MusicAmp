@@ -182,6 +182,31 @@ async function testPlex({ url, token }) {
   }
 }
 
+async function testJellyfin({ url, apiKey }) {
+  const base = httpUrl(url, 'Adresse de Jellyfin');
+  const key = text(apiKey, 200);
+  if (!base || !key) throw new SetupError('Adresse et clé d\'API Jellyfin nécessaires.');
+  try {
+    const r = await require('./jellyfin').testConnection({ url: base, apiKey: key });
+    return { ok: true, ...r };
+  } catch (err) {
+    throw new SetupError(/refusé/.test(err.message) ? `${err.message}.` : `Jellyfin ne répond pas correctement (${err.message}).`);
+  }
+}
+
+async function testNavidrome({ url, user, password }) {
+  const base = httpUrl(url, 'Adresse de Navidrome');
+  const u = text(user, 100);
+  const pass = String(password ?? '').slice(0, 200);
+  if (!base || !u || !pass) throw new SetupError('Adresse, identifiant et mot de passe Navidrome nécessaires.');
+  try {
+    const r = await require('./navidrome').testConnection({ url: base, user: u, password: pass });
+    return { ok: true, ...r };
+  } catch (err) {
+    throw new SetupError(/refusé/.test(err.message) ? `${err.message}.` : `Navidrome ne répond pas correctement (${err.message}).`);
+  }
+}
+
 async function testTelegram({ token }) {
   const t = text(token, 200);
   if (!/^\d+:[\w-]{20,}$/.test(t)) throw new SetupError('Token Telegram invalide (forme attendue : 123456789:AA…).');
@@ -350,9 +375,30 @@ async function finish(body) {
   const dirs = testDirs(MANAGED ? { downloadsDir: config.DOWNLOADS_DIR, musicDir: config.MUSIC_DIR, create: true } : { ...(b.dirs || {}), create: true });
   if (!dirs.downloads.writable) throw new SetupError(`Dossier des téléchargements inaccessible en écriture : ${dirs.downloads.path}`);
   if (!dirs.music.writable) throw new SetupError(`Bibliothèque musicale inaccessible en écriture : ${dirs.music.path}`);
-  // 4. Plex (facultatif)
-  const plexIn = b.plex || {};
+  // 4. Serveur multimédia (facultatif) : Plex ou Jellyfin
+  const wantsJellyfin = b.mediaServer === 'jellyfin';
+  const wantsNavidrome = b.mediaServer === 'navidrome';
+  const plexIn = wantsJellyfin || wantsNavidrome ? {} : (b.plex || {});
+  const ndIn = wantsNavidrome ? (b.navidrome || {}) : {};
+  let nd = null;
+  if (text(ndIn.url) || text(ndIn.user) || ndIn.password) {
+    const tested = await testNavidrome(ndIn);
+    const sectionId = require('./navidrome').normId(ndIn.sectionId);
+    const section = tested.music.find((x) => x.id === sectionId);
+    if (!section) throw new SetupError('Navidrome : choisis la bibliothèque musicale.');
+    nd = { url: httpUrl(ndIn.url, 'Adresse de Navidrome'), user: text(ndIn.user, 100), password: String(ndIn.password).slice(0, 200), sectionId, title: section.title };
+  }
   let plex = null;
+  const jfIn = wantsJellyfin ? (b.jellyfin || {}) : {};
+  let jf = null;
+  if (text(jfIn.url) || text(jfIn.apiKey)) {
+    const tested = await testJellyfin(jfIn);
+    const sectionId = require('./jellyfin').normId(jfIn.sectionId);
+    if (!sectionId || !tested.music.some((x) => x.id === sectionId)) throw new SetupError('Jellyfin : choisis la bibliothèque musicale.');
+    const userId = require('./jellyfin').normId(jfIn.userId);
+    jf = { url: httpUrl(jfIn.url, 'Adresse de Jellyfin'), apiKey: text(jfIn.apiKey, 200), sectionId, title: tested.music.find((x) => x.id === sectionId).title,
+      userId: userId && (tested.users || []).some((u) => u.id === userId) ? userId : '' };
+  }
   if (text(plexIn.url) || text(plexIn.token)) {
     const tested = await testPlex(plexIn);
     const sectionId = text(plexIn.sectionId, 12);
@@ -381,7 +427,9 @@ async function finish(body) {
       downloadsDir: dirs.downloads.path,
       musicDir: dirs.music.path
     }),
-    ...(plex ? { plexUrl: plex.url, plexToken: plex.token, plexSectionId: plex.sectionId } : {}),
+    ...(plex ? { plexUrl: plex.url, plexToken: plex.token, plexSectionId: plex.sectionId, mediaServer: 'plex' } : {}),
+    ...(jf ? { jellyfinUrl: jf.url, jellyfinApiKey: jf.apiKey, jellyfinLibraryId: jf.sectionId, jellyfinUserId: jf.userId, mediaServer: 'jellyfin' } : {}),
+    ...(nd ? { navidromeUrl: nd.url, navidromeUser: nd.user, navidromePassword: nd.password, navidromeLibraryId: nd.sectionId, mediaServer: 'navidrome' } : {}),
     ...(telegramToken ? { telegramToken } : {}),
     ...(beatportUsername ? { beatportUsername, beatportPassword } : {})
   });
@@ -393,13 +441,14 @@ async function finish(body) {
   // Services relancés avec les nouveaux réglages
   try { await require('./downloader').checkSlskdConnection(); } catch (e) { /* journalisé par la fonction */ }
   if (telegramToken) { try { await require('./telegramBot').restartTelegramBot(); } catch (e) { log(`⚠️ Bot Telegram : ${e.message}`); } }
+  if (nd) require('./navidrome').checkRealPath().catch(() => {}); // résultat gardé pour Réglages › Bibliothèque
 
   const summary = [
     authPatch.enabled === false ? 'Site sans mot de passe' : `Compte administrateur « ${authPatch.user} »`,
     `slskd connecté${slskd.username ? ` (compte Soulseek ${slskd.username})` : ''}`,
     MANAGED && process.env.MUSIC_HOST_PATH ? `Bibliothèque : ${process.env.MUSIC_HOST_PATH} (sur le serveur)` : `Téléchargements : ${dirs.downloads.path} · Bibliothèque : ${dirs.music.path}`,
     `Beets : ${beets.action === 'create' ? 'configuration créée' : beets.action === 'update' ? 'dossier de la bibliothèque mis à jour' : 'configuration conservée'}`,
-    plex ? `Plex : bibliothèque n° ${plex.sectionId}` : 'Plex : non configuré',
+    nd ? `Navidrome : bibliothèque « ${nd.title} »` : jf ? `Jellyfin : bibliothèque « ${jf.title} »` : plex ? `Plex : bibliothèque n° ${plex.sectionId}` : 'Plex / Jellyfin / Navidrome : non configuré',
     telegramToken ? 'Bot Telegram activé' : 'Bot Telegram : non configuré'
   ];
   log(`✅ Installation terminée depuis l'assistant : ${summary.join(' · ')}.`);
@@ -438,7 +487,11 @@ function registerSetupRoutes(app) {
         downloadsDir: core.downloadsDir.value ? path.posix.normalize(core.downloadsDir.value) : '/NAS/downloads',
         musicDir: core.musicDir.value ? path.posix.normalize(core.musicDir.value) : '/NAS/Musique',
         plexUrl: core.plexUrl.value || '',
-        plexSectionId: core.plexSectionId.value || ''
+        plexSectionId: core.plexSectionId.value || '',
+        mediaServer: ['jellyfin', 'navidrome'].includes(core.mediaServer.value) ? core.mediaServer.value : 'plex',
+        jellyfinUrl: core.jellyfinUrl.value || '',
+        navidromeUrl: core.navidromeUrl.value || '',
+        navidromeUser: core.navidromeUser.value || ''
       },
       beetsFile: config.BEETS_CONFIG
     });
@@ -481,6 +534,8 @@ function registerSetupRoutes(app) {
   app.post('/api/setup/soulseek', guarded((b) => connectSoulseek(b)));
   app.post('/api/setup/test/dirs', guarded((b) => testDirs({ ...b, create: b.create === true })));
   app.post('/api/setup/test/plex', guarded((b) => testPlex(b)));
+  app.post('/api/setup/test/jellyfin', guarded((b) => testJellyfin(b)));
+  app.post('/api/setup/test/navidrome', guarded((b) => testNavidrome(b)));
   app.post('/api/setup/test/telegram', guarded((b) => testTelegram(b)));
   app.post('/api/setup/finish', guarded((b) => finish(b)));
 }

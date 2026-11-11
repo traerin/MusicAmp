@@ -17,9 +17,11 @@
  * derrière HTTPS (reverse proxy) ou un VPN : voir le README de sécurité.
  */
 const crypto = require('crypto');
-const dns = require('dns').promises;
+const dnsCb = require('dns');
+const dns = dnsCb.promises;
 const net = require('net');
 const axios = require('axios');
+const config = require('./config');
 const settings = require('./settingsStore');
 const { log } = require('./logger');
 
@@ -47,7 +49,9 @@ function readCookie(req, name) {
   const header = req.headers.cookie || '';
   for (const part of header.split(';')) {
     const [key, ...rest] = part.trim().split('=');
-    if (key === name) return decodeURIComponent(rest.join('='));
+    if (key !== name) continue;
+    // Cookie mal formé (« %E0%A4%A ») : ignoré, comme s'il était absent (sinon erreur 500 avant même la connexion)
+    try { return decodeURIComponent(rest.join('=')); } catch (e) { return null; }
   }
   return null;
 }
@@ -92,6 +96,12 @@ function recordFailure(ip) {
   if (!entry || Date.now() - entry.since > FAIL_WINDOW_MS) failures.set(ip, { count: 1, since: Date.now() });
   else entry.count++;
 }
+
+// Les IP dont la fenêtre est passée sont oubliées régulièrement (la liste ne grossit pas indéfiniment)
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of failures) if (now - entry.since > FAIL_WINDOW_MS) failures.delete(ip);
+}, FAIL_WINDOW_MS).unref();
 
 const isHttps = (req) => req.secure || req.headers['x-forwarded-proto'] === 'https';
 
@@ -140,10 +150,25 @@ function authMiddleware(req, res, next) {
   return res.status(401).send('Authentification requise.');
 }
 
-/** Pour Socket.IO (allowRequest) : la connexion n'est acceptée qu'avec une session ou un identifiant valide. */
+/**
+ * Pour Socket.IO (allowRequest) : la connexion n'est acceptée qu'avec une session ou un identifiant valide.
+ * Mêmes règles que la page : une IP bloquée (trop d'essais) est refusée, et un mauvais identifiant compte comme un essai raté
+ * (sinon le temps réel servirait à deviner le mot de passe sans limite). `req.ip` n'existe pas ici (requête hors Express).
+ */
 function socketAllowRequest(req, callback) {
-  if (!settings.getAuth().enabled) return callback(null, true);
-  return callback(null, hasValidSession(req) || hasValidBasicAuth(req));
+  const auth = settings.getAuth();
+  if (!auth.enabled) return callback(null, true);
+  if (hasValidSession(req)) return callback(null, true);
+  // Derrière un proxy de confiance (TRUST_PROXY), l'adresse du visiteur est celle qu'il transmet, comme pour Express
+  const forwarded = config.TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() : '';
+  const ip = forwarded || req.socket?.remoteAddress || '';
+  if (isBlocked(ip)) return callback(null, false);
+  if (hasValidBasicAuth(req, auth)) { failures.delete(ip); return callback(null, true); }
+  if (req.headers.authorization) {
+    recordFailure(ip);
+    log(`🚫 Connexion temps réel refusée depuis ${ip} (identifiants incorrects)`);
+  }
+  return callback(null, false);
 }
 
 // =============================================================================
@@ -214,11 +239,12 @@ function rateLimit({ windowMs, max, skip }) {
 // 4. EN-TÊTES HTTP
 // =============================================================================
 
-// Politique de contenu : limite d'où la page peut charger scripts, images, connexions… (Tailwind en CDN impose
-// 'unsafe-inline' et 'unsafe-eval' pour les scripts : la politique protège surtout le reste.)
+// Politique de contenu : limite d'où la page peut charger scripts, images, connexions… Aucun script venu d'un autre
+// site (Tailwind est compilé dans css/tailwind.css) ; 'unsafe-inline' reste nécessaire pour les scripts écrits dans les
+// vues, blob: pour les travailleurs du lecteur HLS.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://cdn.tailwindcss.com",
+  "script-src 'self' 'unsafe-inline' blob:",
   "style-src 'self' 'unsafe-inline'",           // polices et icônes sont hébergées sur le serveur (public/fonts, public/vendor)
   "font-src 'self' data:",
   "img-src 'self' data: blob:",
@@ -276,16 +302,43 @@ function isPrivateIp(ip) {
     if (lower === '::1' || lower === '::') return true;
     const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
     if (mapped) return isPrivateIp(mapped[1]);
-    return /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower); // fc00::/7 et fe80::/10
+    // Adresse IPv4 écrite en hexadécimal dans une adresse IPv6 (::ffff:7f00:1 = 127.0.0.1, 64:ff9b::7f00:1 en NAT64)
+    const hexV4 = lower.match(/^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hexV4) {
+      const hi = parseInt(hexV4[1], 16); const lo = parseInt(hexV4[2], 16);
+      return isPrivateIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
+    const nat64 = lower.match(/^64:ff9b::(\d+\.\d+\.\d+\.\d+)$/);
+    if (nat64) return isPrivateIp(nat64[1]);
+    return /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower) || /^::/.test(lower); // fc00::/7, fe80::/10, anciennes formes « ::a.b.c.d »
   }
-  const [a, b] = ip.split('.').map(Number);
+  const [a, b, c] = ip.split('.').map(Number);
   return a === 0 || a === 10 || a === 127 || a >= 224 ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
     (a === 192 && b === 0) ||
-    (a === 198 && (b === 18 || b === 19));
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113); // plages de documentation (jamais sur Internet)
+}
+
+/**
+ * Résolution DNS utilisée au moment même de la connexion (requêtes de safeGet) : refuse une adresse interne. Ferme deux
+ * trous de la seule vérification préalable : un nom qui change d'adresse entre la vérification et la connexion (« DNS
+ * rebinding ») et une redirection vers un site autorisé dont le nom pointe vers le réseau interne.
+ */
+function safeLookup(hostname, options, callback) {
+  if (typeof options === 'function') { callback = options; options = {}; }
+  const opts = typeof options === 'number' ? { family: options } : (options || {});
+  dnsCb.lookup(hostname, { ...opts, all: true }, (err, addresses) => {
+    if (err) return callback(err);
+    if (!addresses.length || addresses.some((a) => isPrivateIp(a.address))) {
+      return callback(Object.assign(new Error(`Adresse interne refusée : ${hostname}`), { code: 'EPRIVATEADDR' }));
+    }
+    if (opts.all) return callback(null, addresses);
+    return callback(null, addresses[0].address, addresses[0].family);
+  });
 }
 
 /** Vérifie une adresse AVANT de la contacter. Lève une erreur si elle n'est pas autorisée. */
@@ -318,6 +371,7 @@ async function safeGet(rawUrl, options = {}) {
   await assertSafeUrl(rawUrl);
   return axios.get(rawUrl, {
     ...options,
+    lookup: safeLookup,
     maxRedirects: 3,
     beforeRedirect: (redirectOptions) => {
       if (redirectOptions.protocol !== 'https:' || net.isIP(redirectOptions.hostname) || !hostAllowed(String(redirectOptions.hostname).toLowerCase())) {
@@ -328,6 +382,15 @@ async function safeGet(rawUrl, options = {}) {
 }
 
 // =============================================================================
+
+/**
+ * Réponse qui relaie un contenu venu d'un autre site (pochette, extrait, clé HLS) : si quelqu'un ouvre directement cette
+ * adresse, le contenu s'affiche « en bac à sable » (aucun script, aucun formulaire), même si le site d'origine a renvoyé une
+ * page HTML ou une image SVG piégée. Sans effet sur l'usage normal (<img>, <audio>, hls.js).
+ */
+function sandboxProxied(res) {
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'");
+}
 
 /** Rappelle au démarrage ce qui est (ou n'est pas) protégé. */
 function logSecurityStatus() {
@@ -361,6 +424,7 @@ module.exports = {
   safeGet,
   assertSafeUrl,
   isPrivateIp,
+  sandboxProxied,
   logSecurityStatus,
   issueSession,
   checkPasswordAttempt,

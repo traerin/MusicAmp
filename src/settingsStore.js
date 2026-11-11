@@ -65,11 +65,20 @@ const CORE_FIELDS = {
   plexUrl: ['PLEX_URL', 'config'],
   plexToken: ['PLEX_TOKEN', 'config'],
   plexSectionId: ['PLEX_SECTION_ID', 'config'],
+  mediaServer: ['MEDIA_SERVER', 'config'],
+  jellyfinUrl: ['JELLYFIN_URL', 'config'],
+  jellyfinApiKey: ['JELLYFIN_API_KEY', 'config'],
+  jellyfinLibraryId: ['JELLYFIN_LIBRARY_ID', 'config'],
+  jellyfinUserId: ['JELLYFIN_USER_ID', 'config'],
+  navidromeUrl: ['NAVIDROME_URL', 'config'],
+  navidromeUser: ['NAVIDROME_USER', 'config'],
+  navidromePassword: ['NAVIDROME_PASSWORD', 'config'],
+  navidromeLibraryId: ['NAVIDROME_LIBRARY_ID', 'config'],
   telegramToken: ['TELEGRAM_TOKEN', 'env'],
   beatportUsername: ['BEATPORT_USERNAME', 'env'],
   beatportPassword: ['BEATPORT_PASSWORD', 'env']
 };
-const CORE_SECRETS = new Set(['slskdApiKey', 'plexToken', 'telegramToken', 'beatportPassword']);
+const CORE_SECRETS = new Set(['slskdApiKey', 'plexToken', 'jellyfinApiKey', 'navidromePassword', 'telegramToken', 'beatportPassword']);
 // Valeurs d'origine (docker-compose / valeurs par défaut), avant tout réglage de l'interface
 const ORIGINAL = Object.fromEntries(Object.entries(CORE_FIELDS).map(([field, [name, where]]) =>
   [field, where === 'config' ? String(config[name] ?? '') : String(process.env[name] || (name === 'TELEGRAM_TOKEN' ? process.env.TELEGRAM_BOT_TOKEN || '' : ''))]));
@@ -132,7 +141,32 @@ const isSetupDone = () => (data.setup && typeof data.setup === 'object' ? data.s
 
 function markSetupDone() {
   const previous = data;
-  data = { ...data, setup: { done: true, at: new Date().toISOString() } };
+  // Les tutoriels pas à pas s'ouvriront à la première visite de leur page (voir getTutorialState)
+  data = { ...data, setup: { done: true, at: new Date().toISOString() }, tutorial: { pending: true, seen: [] } };
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer les réglages (${err.message}).`); }
+}
+
+/**
+ * Tutoriels pas à pas (public/js/tutorial.js) : un par page (home, downloads, import), chacun montré à la première
+ * visite de sa page après l'assistant d'installation. Une installation existante (mise à jour) ne les voit pas d'elle-même :
+ * ils se lancent depuis Réglages › Apparence. seen : tours déjà vus (terminés ou fermés).
+ */
+const TUTORIAL_TOURS = ['home', 'downloads', 'import'];
+function getTutorialState() {
+  const t = data.tutorial || {};
+  const seen = Array.isArray(t.seen) ? t.seen.filter((x) => TUTORIAL_TOURS.includes(x)) : [];
+  return { pending: t.pending === true, seen };
+}
+
+/** Un tour vu (terminé ou fermé) : il ne s'ouvre plus de lui-même. Tous vus : plus rien en attente. */
+function markTutorialDone(tour) {
+  const state = getTutorialState();
+  if (!state.pending) return;
+  const name = TUTORIAL_TOURS.includes(tour) ? tour : 'home';
+  const seen = [...new Set([...state.seen, name])];
+  const previous = data;
+  const all = TUTORIAL_TOURS.every((x) => seen.includes(x));
+  data = { ...data, tutorial: all ? { pending: false, seen, at: new Date().toISOString() } : { pending: true, seen } };
   try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer les réglages (${err.message}).`); }
 }
 let authCache = null; // objet « authentification » calculé une fois par changement (évite de recréer des fonctions à chaque requête)
@@ -312,7 +346,7 @@ function getCacheSettings() {
   };
 }
 
-/** Choix du peer Soulseek : pénalités de file d'attente et plafond de vitesse (voir scorePeer dans downloader.js). */
+/** Choix du peer Soulseek : pénalités de file d'attente et plafond de vitesse (voir scorePeer dans downloads/selection.js). */
 const PEER_DEFAULTS = Object.freeze({ queueBasePenalty: 15000, queuePerPlacePenalty: 2000, speedCapMBs: 10 });
 
 function getPeerSettings() {
@@ -630,273 +664,249 @@ function parseAuthChange(change) {
 // MODIFICATION
 // =============================================================================
 
+/** Champ texte d'un réglage : sans retour à la ligne ni caractère nul, `max` caractères au plus. */
+function cleanSettingText(value, label, max) {
+  const text = String(value ?? '').trim();
+  if (text.length > max || /[\r\n\0]/.test(text)) throw new SettingsError(`${label} : valeur invalide.`);
+  return text;
+}
+
+/** Objet attendu (ex. { enabled: true }) : sinon « Demande invalide. » */
+function requireObject(value) {
+  if (!value || typeof value !== 'object') throw new SettingsError('Demande invalide.');
+}
+
+/** File d'attente des sources (recherche, ou relances et import par lot) : { mode, max, maxWaitSeconds }. */
+function parseQueueLimit(value) {
+  if (!value || typeof value !== 'object' || !QUEUE_LIMIT_MODES.includes(value.mode)) throw new SettingsError('Demande invalide.');
+  let maxWaitSeconds = QUEUE_LIMIT_DEFAULTS.maxWaitSeconds;
+  if (value.maxWaitSeconds !== undefined) {
+    maxWaitSeconds = parseWholeNumber(value.maxWaitSeconds, 'Patience dans la file d\'une source', 0, QUEUE_WAIT_MAX_SECONDS);
+    if (maxWaitSeconds > 0 && maxWaitSeconds < QUEUE_WAIT_MIN_SECONDS) throw new SettingsError('Patience dans la file d\'une source : 0 (illimitée) ou au moins 10 secondes.');
+  }
+  return { mode: value.mode, max: parseWholeNumber(value.max, 'Taille maximale de la file', 0, QUEUE_LIMIT_MAX), maxWaitSeconds };
+}
+
+/** Envoi de mails : un mot de passe vide garde l'actuel, `clearPass` l'efface. */
+function parseSmtp(value) {
+  requireObject(value);
+  const host = cleanSettingText(value.host, 'Serveur SMTP', 200);
+  if (host && !/^[\w.-]+$/.test(host)) throw new SettingsError('Serveur SMTP : nom de domaine ou adresse IP uniquement (ex. smtp.gmail.com).');
+  const portText = String(value.port ?? '').trim();
+  const from = cleanSettingText(value.from, 'Adresse d\'expédition', 200);
+  if (from && !/^([^<>\r\n]*<)?[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+>?$/.test(from)) throw new SettingsError('Adresse d\'expédition invalide (ex. moi@gmail.com ou Music App <moi@gmail.com>).');
+  let pass = getSmtpStored().pass;
+  if (value.clearPass === true) pass = '';
+  else if (String(value.pass ?? '') !== '') pass = cleanSettingText(value.pass, 'Mot de passe', 500);
+  return {
+    host,
+    port: portText ? parseWholeNumber(portText, 'Port', 1, 65535) : 0,
+    secure: ['true', 'false'].includes(value.secure) ? value.secure : '',
+    user: cleanSettingText(value.user, 'Identifiant', 200),
+    pass,
+    from
+  };
+}
+
+/** Résumé des échecs (mail et / ou Telegram). Écrit aussi `digestLastSent` quand le compte à rebours doit repartir. */
+function applyDigest(value, next) {
+  if (!value || typeof value !== 'object' || typeof value.enabled !== 'boolean' || typeof value.onlyIfAny !== 'boolean') throw new SettingsError('Demande invalide.');
+  if (!DIGEST_UNITS[value.unit]) throw new SettingsError('Unité inconnue (heures, jours ou semaines).');
+  const unit = DIGEST_UNITS[value.unit];
+  const emails = String(value.email ?? '').trim() ? parseEmails(value.email) : [];
+  if (value.enabled && !emails.length) throw new SettingsError('Adresse mail : saisis au moins une adresse pour activer le résumé.');
+  // Telegram : destinataires pris parmi les comptes autorisés du bot
+  const telegram = value.telegram === true;
+  const allowedChats = getTelegramChatIds().map(String);
+  const telegramTo = [...new Set((Array.isArray(value.telegramTo) ? value.telegramTo : []).map((id) => String(id).trim()).filter(Boolean))];
+  const unknownChat = telegramTo.find((id) => !allowedChats.includes(id));
+  if (unknownChat) throw new SettingsError(`Telegram : « ${unknownChat.slice(0, 30)} » ne fait pas partie des comptes autorisés du bot (Réglages › Sécurité).`);
+  if (telegram && !telegramTo.length) throw new SettingsError('Telegram : coche au moins un destinataire pour envoyer le résumé par Telegram.');
+  next.digest = {
+    enabled: value.enabled,
+    email: emails.join(', '),
+    telegram,
+    telegramTo,
+    every: parseWholeNumber(value.every, 'Fréquence', unit.min, unit.max),
+    unit: value.unit,
+    onlyIfAny: value.onlyIfAny,
+    format: value.format === 'text' ? 'text' : 'html'
+  };
+  // Activation (ou changement de fréquence) : le compte à rebours repart de maintenant
+  const before = getDigestSettings();
+  const scheduleChanged = !digestActive(before) || before.every !== next.digest.every || before.unit !== value.unit;
+  if (digestActive(next.digest) && scheduleChanged) next.digestLastSent = Date.now();
+}
+
+/** Import par lot : chaque champ est facultatif, changer l'un garde l'autre. */
+function parseBatch(value, current) {
+  requireObject(value);
+  const batch = {};
+  if (value.concurrency !== undefined) batch.concurrency = parseWholeNumber(value.concurrency, 'Recherches en parallèle', 1, BATCH_MAX_CONCURRENCY);
+  else if (current.concurrency !== undefined) batch.concurrency = current.concurrency;
+  if (value.paused !== undefined) {
+    if (typeof value.paused !== 'boolean') throw new SettingsError('Demande invalide.');
+    if (value.paused) batch.paused = true;
+  } else if (current.paused === true) batch.paused = true;
+  return batch;
+}
+
+/** Couleur d'accentuation « #rrggbb » (#abc accepté) ; null = couleur par défaut. */
+function parseAccent(value) {
+  const invalid = 'Couleur invalide : saisis un code comme #FF6A1F (6 chiffres ou lettres de A à F).';
+  if (typeof value !== 'string') throw new SettingsError(invalid);
+  let hex = value.trim().replace(/^#/, '').toLowerCase();
+  if (/^[0-9a-f]{3}$/.test(hex)) hex = hex.split('').map((digit) => digit + digit).join('');
+  if (!/^[0-9a-f]{6}$/.test(hex)) throw new SettingsError(invalid);
+  return `#${hex}` === DEFAULT_ACCENT ? null : `#${hex}`;
+}
+
+/** Nom de l'application, affiché en texte simple (jamais interprété comme du HTML) ; null = nom par défaut. */
+function parseAppName(value) {
+  const invalid = `Nom invalide : saisis entre 1 et ${APP_NAME_MAX} caractères.`;
+  if (typeof value !== 'string') throw new SettingsError(invalid);
+  // Caractères de contrôle retirés, espaces multiples réduits
+  const name = value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  const length = Array.from(name).length;
+  if (length < 1 || length > APP_NAME_MAX) throw new SettingsError(invalid);
+  return name === DEFAULT_APP_NAME ? null : name;
+}
+
+/**
+ * Tous les réglages modifiables depuis l'interface, dans l'ordre où ils sont vérifiés :
+ *   key     nom du réglage dans la demande (et, sauf exception, dans data/settings.json)
+ *   label   ce qui apparaît dans le log « Réglages modifiés : … »
+ *   clear   champs retirés quand la demande vaut null (retour au docker-compose) ; par défaut [key]
+ *   apply   lit et vérifie la valeur envoyée, puis l'écrit dans `next` ; lève une SettingsError si elle est invalide
+ * `set(key)` écrit la valeur lue, ou retire le champ si elle vaut null (valeur par défaut : rien à garder).
+ */
+const set = (key, parse) => (value, next) => {
+  const parsed = parse(value, next);
+  if (parsed === null) delete next[key]; else next[key] = parsed;
+};
+const SETTING_UPDATERS = [
+  { key: 'auth', label: 'connexion', apply: set('auth', parseAuthChange) },
+  {
+    key: 'telegramChatIds', label: 'Telegram', clear: ['telegramChatIds', 'telegramChatInfo'],
+    apply: (value, next, patch) => {
+      next.telegramChatIds = parseChatIds(value);
+      // Les infos d'affichage suivent la liste : celles des identifiants retirés disparaissent
+      next.telegramChatInfo = parseChatInfo(patch.telegramChatInfo ?? data.telegramChatInfo, next.telegramChatIds);
+    }
+  },
+  {
+    key: 'cspEnforce', label: 'politique CSP',
+    apply: set('cspEnforce', (value) => { if (typeof value !== 'boolean') throw new SettingsError('Valeur CSP invalide.'); return value; })
+  },
+  { key: 'proxyHosts', label: 'sites autorisés', apply: set('proxyHosts', parseHosts) },
+  {
+    key: 'cache', label: 'cache',
+    apply: set('cache', (value) => ({
+      coverMaxAgeDays: parseWholeNumber(value.coverMaxAgeDays, 'Durée avant suppression', 0, 3650),
+      cleanupIntervalHours: parseWholeNumber(value.cleanupIntervalHours, 'Fréquence de vérification', 1, 8760)
+    }))
+  },
+  {
+    key: 'peers', label: 'choix des peers',
+    apply: set('peers', (value) => {
+      requireObject(value);
+      return {
+        queueBasePenalty: parseWholeNumber(value.queueBasePenalty, 'Pénalité dès qu\'il y a une file', 0, 100000),
+        queuePerPlacePenalty: parseWholeNumber(value.queuePerPlacePenalty, 'Pénalité par place dans la file', 0, 20000),
+        speedCapMBs: parseWholeNumber(value.speedCapMBs, 'Plafond de vitesse', 1, 1000)
+      };
+    })
+  },
+  {
+    key: 'retry', label: 'relance des échecs',
+    apply: set('retry', (value) => {
+      requireObject(value);
+      if (typeof value.enabled !== 'boolean') throw new SettingsError('Demande invalide.');
+      return {
+        enabled: value.enabled,
+        intervalMinutes: parseWholeNumber(value.intervalMinutes, 'Délai entre deux essais', 5, 43200),
+        maxAttempts: parseWholeNumber(value.maxAttempts, 'Nombre d\'essais', 1, 50)
+      };
+    })
+  },
+  {
+    key: 'albums', label: 'albums',
+    apply: set('albums', (value) => {
+      if (!value || typeof value !== 'object' || !ALBUM_INCOMPLETE_MODES.includes(value.incomplete)) throw new SettingsError('Demande invalide.');
+      return { maxSources: parseWholeNumber(value.maxSources, 'Sources par album', 1, 5), incomplete: value.incomplete };
+    })
+  },
+  {
+    key: 'blacklist', label: 'liste noire',
+    apply: set('blacklist', (value) => {
+      requireObject(value);
+      return { seconds: parseWholeNumber(value.seconds, 'Durée de la liste noire', 0, BLACKLIST_MAX_SECONDS) };
+    })
+  },
+  { key: QUEUE_KINDS.direct, label: 'file d\'attente des sources (recherche)', apply: set(QUEUE_KINDS.direct, parseQueueLimit) },
+  { key: QUEUE_KINDS.retry, label: 'file d\'attente des sources (relances et import par lot)', apply: set(QUEUE_KINDS.retry, parseQueueLimit) },
+  {
+    key: 'youtube', label: 'YouTube Music',
+    apply: set('youtube', (value) => {
+      if (!value || typeof value !== 'object' || typeof value.videos !== 'boolean') throw new SettingsError('Demande invalide.');
+      return { videos: value.videos };
+    })
+  },
+  { key: 'smtp', label: 'envoi de mails (SMTP)', apply: set('smtp', parseSmtp) },
+  { key: 'digest', label: 'résumé des échecs', clear: ['digest', 'digestLastSent'], apply: applyDigest },
+  {
+    key: 'batch', label: 'import par lot',
+    apply: set('batch', (value, next) => parseBatch(value, next.batch && typeof next.batch === 'object' ? next.batch : {}))
+  },
+  {
+    key: 'soulseek', label: 'veille automatique de Slskd',
+    apply: set('soulseek', (value) => {
+      if (!value || typeof value !== 'object' || typeof value.autoSleep !== 'boolean') throw new SettingsError('Demande invalide.');
+      return { autoSleep: value.autoSleep };
+    })
+  },
+  {
+    key: 'braveSearchKey', label: 'clé Brave Search',
+    apply: set('braveSearchKey', (value) => {
+      const key = String(value).trim();
+      if (!/^[\w-]{10,200}$/.test(key)) throw new SettingsError('Clé Brave Search invalide (lettres, chiffres, - et _ uniquement).');
+      return key;
+    })
+  },
+  {
+    key: 'searchSources', label: 'sources de recherche',
+    apply: set('searchSources', (value) => {
+      if (!value || typeof value !== 'object' || typeof value.bandcamp !== 'boolean' || typeof value.beatport !== 'boolean') throw new SettingsError('Demande invalide.');
+      return { bandcamp: value.bandcamp, beatport: value.beatport };
+    })
+  },
+  { key: 'accent', label: 'couleur d\'accentuation', apply: set('accent', parseAccent) },
+  { key: 'appName', label: 'nom de l\'application', apply: set('appName', parseAppName) },
+  {
+    key: 'uiStyle', label: 'style de l\'interface',
+    apply: set('uiStyle', (value) => {
+      const problem = checkUiStyle(value);
+      if (problem) throw new SettingsError(problem);
+      return value === DEFAULT_UI_STYLE ? null : value;
+    })
+  }
+];
+
 /**
  * Applique un ensemble de changements. Une valeur `null` retire le réglage de l'interface (retour au docker-compose).
  * Tout est validé AVANT d'écrire : une saisie invalide ne modifie rien.
- * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, queueLimit?, queueLimitRetry?, albums?, blacklist?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName? }} patch
+ * @param {{ auth?, telegramChatIds?, cspEnforce?, proxyHosts?, cache?, peers?, queueLimit?, queueLimitRetry?, albums?, blacklist?, retry?, youtube?, soulseek?, batch?, digest?, smtp?, braveSearchKey?, searchSources?, accent?, appName?, uiStyle? }} patch
  * @returns {string[]} noms des réglages modifiés
  */
 function update(patch) {
   const next = { ...data };
   const changed = [];
-
-  if (patch.auth !== undefined) {
-    if (patch.auth === null) delete next.auth;
-    else next.auth = parseAuthChange(patch.auth);
-    changed.push('connexion');
-  }
-
-  if (patch.telegramChatIds !== undefined) {
-    if (patch.telegramChatIds === null) {
-      delete next.telegramChatIds;
-      delete next.telegramChatInfo;
-    } else {
-      next.telegramChatIds = parseChatIds(patch.telegramChatIds);
-      // Les infos d'affichage suivent la liste : celles des identifiants retirés disparaissent
-      next.telegramChatInfo = parseChatInfo(patch.telegramChatInfo ?? data.telegramChatInfo, next.telegramChatIds);
-    }
-    changed.push('Telegram');
-  }
-
-  if (patch.cspEnforce !== undefined) {
-    if (patch.cspEnforce === null) delete next.cspEnforce;
-    else if (typeof patch.cspEnforce === 'boolean') next.cspEnforce = patch.cspEnforce;
-    else throw new SettingsError('Valeur CSP invalide.');
-    changed.push('politique CSP');
-  }
-
-  if (patch.proxyHosts !== undefined) {
-    if (patch.proxyHosts === null) delete next.proxyHosts;
-    else next.proxyHosts = parseHosts(patch.proxyHosts);
-    changed.push('sites autorisés');
-  }
-
-  if (patch.cache !== undefined) {
-    if (patch.cache === null) delete next.cache;
-    else {
-      next.cache = {
-        coverMaxAgeDays: parseWholeNumber(patch.cache.coverMaxAgeDays, 'Durée avant suppression', 0, 3650),
-        cleanupIntervalHours: parseWholeNumber(patch.cache.cleanupIntervalHours, 'Fréquence de vérification', 1, 8760)
-      };
-    }
-    changed.push('cache');
-  }
-
-  if (patch.peers !== undefined) {
-    if (patch.peers === null) delete next.peers;
-    else {
-      if (!patch.peers || typeof patch.peers !== 'object') throw new SettingsError('Demande invalide.');
-      next.peers = {
-        queueBasePenalty: parseWholeNumber(patch.peers.queueBasePenalty, 'Pénalité dès qu\'il y a une file', 0, 100000),
-        queuePerPlacePenalty: parseWholeNumber(patch.peers.queuePerPlacePenalty, 'Pénalité par place dans la file', 0, 20000),
-        speedCapMBs: parseWholeNumber(patch.peers.speedCapMBs, 'Plafond de vitesse', 1, 1000)
-      };
-    }
-    changed.push('choix des peers');
-  }
-
-  if (patch.retry !== undefined) {
-    if (patch.retry === null) delete next.retry;
-    else {
-      if (!patch.retry || typeof patch.retry !== 'object') throw new SettingsError('Demande invalide.');
-      if (typeof patch.retry.enabled !== 'boolean') throw new SettingsError('Demande invalide.');
-      next.retry = {
-        enabled: patch.retry.enabled,
-        intervalMinutes: parseWholeNumber(patch.retry.intervalMinutes, 'Délai entre deux essais', 5, 43200),
-        maxAttempts: parseWholeNumber(patch.retry.maxAttempts, 'Nombre d\'essais', 1, 50)
-      };
-    }
-    changed.push('relance des échecs');
-  }
-
-  if (patch.albums !== undefined) {
-    if (patch.albums === null) delete next.albums;
-    else {
-      if (!patch.albums || typeof patch.albums !== 'object' || !ALBUM_INCOMPLETE_MODES.includes(patch.albums.incomplete)) throw new SettingsError('Demande invalide.');
-      next.albums = { maxSources: parseWholeNumber(patch.albums.maxSources, 'Sources par album', 1, 5), incomplete: patch.albums.incomplete };
-    }
-    changed.push('albums');
-  }
-
-  if (patch.blacklist !== undefined) {
-    if (patch.blacklist === null) delete next.blacklist;
-    else {
-      if (!patch.blacklist || typeof patch.blacklist !== 'object') throw new SettingsError('Demande invalide.');
-      next.blacklist = { seconds: parseWholeNumber(patch.blacklist.seconds, 'Durée de la liste noire', 0, BLACKLIST_MAX_SECONDS) };
-    }
-    changed.push('liste noire');
-  }
-
-  for (const field of Object.values(QUEUE_KINDS)) {
-    const q = patch[field];
-    if (q === undefined) continue;
-    if (q === null) delete next[field];
-    else {
-      if (!q || typeof q !== 'object' || !QUEUE_LIMIT_MODES.includes(q.mode)) throw new SettingsError('Demande invalide.');
-      next[field] = {
-        mode: q.mode,
-        max: parseWholeNumber(q.max, 'Taille maximale de la file', 0, QUEUE_LIMIT_MAX),
-        maxWaitSeconds: q.maxWaitSeconds === undefined ? QUEUE_LIMIT_DEFAULTS.maxWaitSeconds : (() => {
-          const value = parseWholeNumber(q.maxWaitSeconds, 'Patience dans la file d\'une source', 0, QUEUE_WAIT_MAX_SECONDS);
-          if (value > 0 && value < QUEUE_WAIT_MIN_SECONDS) throw new SettingsError('Patience dans la file d\'une source : 0 (illimitée) ou au moins 10 secondes.');
-          return value;
-        })()
-      };
-    }
-    changed.push(field === 'queueLimit' ? 'file d\'attente des sources (recherche)' : 'file d\'attente des sources (relances et import par lot)');
-  }
-
-  if (patch.youtube !== undefined) {
-    if (patch.youtube === null) delete next.youtube;
-    else {
-      if (!patch.youtube || typeof patch.youtube !== 'object' || typeof patch.youtube.videos !== 'boolean') throw new SettingsError('Demande invalide.');
-      next.youtube = { videos: patch.youtube.videos };
-    }
-    changed.push('YouTube Music');
-  }
-
-  if (patch.smtp !== undefined) {
-    if (patch.smtp === null) delete next.smtp;
-    else {
-      const m = patch.smtp;
-      if (!m || typeof m !== 'object') throw new SettingsError('Demande invalide.');
-      const txt = (v, label, max) => {
-        const t = String(v ?? '').trim();
-        if (t.length > max || /[\r\n\0]/.test(t)) throw new SettingsError(`${label} : valeur invalide.`);
-        return t;
-      };
-      const old = getSmtpStored();
-      const host = txt(m.host, 'Serveur SMTP', 200);
-      if (host && !/^[\w.-]+$/.test(host)) throw new SettingsError('Serveur SMTP : nom de domaine ou adresse IP uniquement (ex. smtp.gmail.com).');
-      const portText = String(m.port ?? '').trim();
-      const from = txt(m.from, 'Adresse d\'expédition', 200);
-      if (from && !/^([^<>\r\n]*<)?[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+>?$/.test(from)) throw new SettingsError('Adresse d\'expédition invalide (ex. moi@gmail.com ou Music App <moi@gmail.com>).');
-      next.smtp = {
-        host,
-        port: portText ? parseWholeNumber(portText, 'Port', 1, 65535) : 0,
-        secure: ['true', 'false'].includes(m.secure) ? m.secure : '',
-        user: txt(m.user, 'Identifiant', 200),
-        // mot de passe : vide = on garde l'actuel ; clearPass = on l'efface
-        pass: m.clearPass === true ? '' : (String(m.pass ?? '') !== '' ? txt(m.pass, 'Mot de passe', 500) : old.pass),
-        from
-      };
-    }
-    changed.push('envoi de mails (SMTP)');
-  }
-
-  if (patch.digest !== undefined) {
-    if (patch.digest === null) { delete next.digest; delete next.digestLastSent; }
-    else {
-      const d = patch.digest;
-      if (!d || typeof d !== 'object' || typeof d.enabled !== 'boolean' || typeof d.onlyIfAny !== 'boolean') throw new SettingsError('Demande invalide.');
-      if (!DIGEST_UNITS[d.unit]) throw new SettingsError('Unité inconnue (heures, jours ou semaines).');
-      const u = DIGEST_UNITS[d.unit];
-      const emails = String(d.email ?? '').trim() ? parseEmails(d.email) : [];
-      if (d.enabled && !emails.length) throw new SettingsError('Adresse mail : saisis au moins une adresse pour activer le résumé.');
-      // Telegram : destinataires pris parmi les comptes autorisés du bot
-      const telegram = d.telegram === true;
-      const allowed = getTelegramChatIds().map(String);
-      const tgTo = [...new Set((Array.isArray(d.telegramTo) ? d.telegramTo : []).map((v) => String(v).trim()).filter(Boolean))];
-      const unknownTg = tgTo.find((id) => !allowed.includes(id));
-      if (unknownTg) throw new SettingsError(`Telegram : « ${unknownTg.slice(0, 30)} » ne fait pas partie des comptes autorisés du bot (Réglages › Sécurité).`);
-      if (telegram && !tgTo.length) throw new SettingsError('Telegram : coche au moins un destinataire pour envoyer le résumé par Telegram.');
-      next.digest = {
-        enabled: d.enabled,
-        email: emails.join(', '),
-        telegram,
-        telegramTo: tgTo,
-        every: parseWholeNumber(d.every, 'Fréquence', u.min, u.max),
-        unit: d.unit,
-        onlyIfAny: d.onlyIfAny,
-        format: d.format === 'text' ? 'text' : 'html'
-      };
-      // Activation (ou changement de fréquence) : le compte à rebours repart de maintenant
-      const was = getDigestSettings();
-      if (digestActive(next.digest) && (!digestActive(was) || was.every !== next.digest.every || was.unit !== d.unit)) next.digestLastSent = Date.now();
-    }
-    changed.push('résumé des échecs');
-  }
-
-  if (patch.batch !== undefined) {
-    if (patch.batch === null) delete next.batch;
-    else {
-      if (!patch.batch || typeof patch.batch !== 'object') throw new SettingsError('Demande invalide.');
-      // Chaque champ est facultatif : changer l'un garde l'autre
-      const current = next.batch && typeof next.batch === 'object' ? next.batch : {};
-      const batch = {};
-      if (patch.batch.concurrency !== undefined) batch.concurrency = parseWholeNumber(patch.batch.concurrency, 'Recherches en parallèle', 1, BATCH_MAX_CONCURRENCY);
-      else if (current.concurrency !== undefined) batch.concurrency = current.concurrency;
-      if (patch.batch.paused !== undefined) {
-        if (typeof patch.batch.paused !== 'boolean') throw new SettingsError('Demande invalide.');
-        if (patch.batch.paused) batch.paused = true;
-      } else if (current.paused === true) batch.paused = true;
-      next.batch = batch;
-    }
-    changed.push('import par lot');
-  }
-
-  if (patch.soulseek !== undefined) {
-    if (patch.soulseek === null) delete next.soulseek;
-    else {
-      if (!patch.soulseek || typeof patch.soulseek !== 'object' || typeof patch.soulseek.autoSleep !== 'boolean') throw new SettingsError('Demande invalide.');
-      next.soulseek = { autoSleep: patch.soulseek.autoSleep };
-    }
-    changed.push('veille automatique de Slskd');
-  }
-
-  if (patch.braveSearchKey !== undefined) {
-    if (patch.braveSearchKey === null) delete next.braveSearchKey;
-    else {
-      const key = String(patch.braveSearchKey).trim();
-      if (!/^[\w-]{10,200}$/.test(key)) throw new SettingsError('Clé Brave Search invalide (lettres, chiffres, - et _ uniquement).');
-      next.braveSearchKey = key;
-    }
-    changed.push('clé Brave Search');
-  }
-
-  if (patch.searchSources !== undefined) {
-    if (patch.searchSources === null) delete next.searchSources;
-    else {
-      const given = patch.searchSources;
-      if (!given || typeof given !== 'object' || typeof given.bandcamp !== 'boolean' || typeof given.beatport !== 'boolean') throw new SettingsError('Demande invalide.');
-      next.searchSources = { bandcamp: given.bandcamp, beatport: given.beatport };
-    }
-    changed.push('sources de recherche');
-  }
-
-  if (patch.accent !== undefined) {
-    if (patch.accent === null) delete next.accent;
-    else {
-      if (typeof patch.accent !== 'string') throw new SettingsError('Couleur invalide : saisis un code comme #FF6A1F (6 chiffres ou lettres de A à F).');
-      let hex = patch.accent.trim().replace(/^#/, '').toLowerCase();
-      if (/^[0-9a-f]{3}$/.test(hex)) hex = hex.split('').map((c) => c + c).join('');
-      if (!/^[0-9a-f]{6}$/.test(hex)) throw new SettingsError('Couleur invalide : saisis un code comme #FF6A1F (6 chiffres ou lettres de A à F).');
-      if (`#${hex}` === DEFAULT_ACCENT) delete next.accent; else next.accent = `#${hex}`;
-    }
-    changed.push('couleur d\'accentuation');
-  }
-
-  if (patch.appName !== undefined) {
-    if (patch.appName === null) delete next.appName;
-    else {
-      if (typeof patch.appName !== 'string') throw new SettingsError(`Nom invalide : saisis entre 1 et ${APP_NAME_MAX} caractères.`);
-      // Caractères de contrôle retirés, espaces multiples réduits ; le nom est affiché en texte simple (jamais interprété comme du HTML)
-      const name = patch.appName.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
-      const length = Array.from(name).length;
-      if (length < 1 || length > APP_NAME_MAX) throw new SettingsError(`Nom invalide : saisis entre 1 et ${APP_NAME_MAX} caractères.`);
-      if (name === DEFAULT_APP_NAME) delete next.appName; else next.appName = name;
-    }
-    changed.push('nom de l\'application');
-  }
-
-  if (patch.uiStyle !== undefined) {
-    if (patch.uiStyle === null) delete next.uiStyle;
-    else {
-      const problem = checkUiStyle(patch.uiStyle);
-      if (problem) throw new SettingsError(problem);
-      if (patch.uiStyle === DEFAULT_UI_STYLE) delete next.uiStyle; else next.uiStyle = patch.uiStyle;
-    }
-    changed.push('style de l\'interface');
+  for (const { key, label, clear = [key], apply } of SETTING_UPDATERS) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    if (value === null) for (const field of clear) delete next[field];
+    else apply(value, next, patch);
+    changed.push(label);
   }
 
   const previous = data;
@@ -1147,6 +1157,8 @@ module.exports = {
   setCore,
   isSetupDone,
   markSetupDone,
+  getTutorialState,
+  markTutorialDone,
   getBraveSearchKey,
   getSmtpStored,
   digestIntervalMs,

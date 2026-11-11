@@ -9,7 +9,7 @@
  *   helpers.js       petites fonctions utilitaires
  *   catalog.js       recherche / albums / artistes (MusicBrainz, Deezer, SoundCloud)
  *   metadata.js      métadonnées à partir d'un lien, d'un id ou d'un texte
- *   downloader.js    moteur de téléchargement Soulseek (slskd)
+ *   downloader.js    moteur de téléchargement Soulseek (slskd), réparti dans src/downloads/
  *   postProcess.js   import Beets, scan Plex, notification Telegram
  *   telegramBot.js   bot Telegram
  *   settingsStore.js réglages modifiables depuis la page Réglages (sécurité, cache)
@@ -94,13 +94,22 @@ app.use('/api/slskd', security.rateLimit({ windowMs: 60 * 1000, max: 60 }));    
 // --- Fichiers statiques et API ---
 // hls.js (lecture des extraits SoundCloud) est servi depuis node_modules ; le .map évite un avertissement Firefox
 const hlsDist = path.join(__dirname, '../node_modules/hls.js/dist');
+// Vues, CSS et JavaScript partent compressés (gzip) quand le navigateur l'accepte : voir staticGzip.js
+const { staticGzip, sendGzipped } = require('./staticGzip');
+app.use('/js/hls.min.js', staticGzip(path.join(hlsDist, 'hls.min.js')));
 app.use('/js/hls.min.js', express.static(path.join(hlsDist, 'hls.min.js')));
 app.use('/js/hls.min.js.map', express.static(path.join(hlsDist, 'hls.min.js.map')));
 
 app.use(express.json({ limit: '200kb' }));
 // Polices et icônes (fichiers qui ne changent pas) : gardées 30 jours par le navigateur, plus de revalidation à chaque page
 app.use('/fonts', express.static(path.join(config.PUBLIC_DIR, 'fonts'), { maxAge: '30d', immutable: true }));
+// Version light (/lite) : sa feuille de style et son script changent d'adresse à chaque version (?v=…), le navigateur
+// peut donc les garder une semaine sans redemander (utile sur une connexion lente)
+app.use('/lite/assets', staticGzip(path.join(config.PUBLIC_DIR, 'lite', 'assets'), { maxAge: '7d' }));
+app.use('/lite/assets', express.static(path.join(config.PUBLIC_DIR, 'lite', 'assets'), { maxAge: '7d' }));
+app.use('/vendor', staticGzip(path.join(config.PUBLIC_DIR, 'vendor'), { maxAge: '30d', immutable: true }));
 app.use('/vendor', express.static(path.join(config.PUBLIC_DIR, 'vendor'), { maxAge: '30d', immutable: true }));
+app.use(staticGzip(config.PUBLIC_DIR, { maxAge: 0 }));
 app.use(express.static(config.PUBLIC_DIR, { etag: true, lastModified: true, maxAge: 0 }));
 
 logger.registerLogRoutes(app);
@@ -109,13 +118,30 @@ registerRoutes(app);
 require('./settingsRoutes').registerSettingsRoutes(app); // page Réglages (roue crantée)
 require('./accentIcons').registerIconRoutes(app); // icônes (onglet, écran d'accueil) dans la couleur d'accentuation
 require('./themes').registerThemeRoutes(app); // thèmes installés (dossier themes/) : CSS, polices et images
+const plugins = require('./plugins'); // plugins installés (dossier plugins/) : voir plugins.js et docs/PLUGINS.md
+plugins.registerPluginRoutes(app);
+plugins.setIo(io); // événements des plugins aussi envoyés aux navigateurs (app.on)
+const pluginsLoaded = plugins.loadServerPlugins(); // partie serveur des plugins activés
 
 // Application mono-page : toute autre URL renvoie index.html (le routeur JS affiche la bonne vue)
 app.get(/.*/, (req, res) => {
   if (req.path.startsWith('/api')) {
     return res.status(404).json({ error: 'Route API introuvable' });
   }
-  res.sendFile(path.join(config.PUBLIC_DIR, 'index.html'));
+  const indexFile = path.join(config.PUBLIC_DIR, 'index.html');
+  if (!sendGzipped(req, res, indexFile)) res.sendFile(indexFile);
+});
+
+// Erreur imprévue dans une route (JSON mal formé, corps trop gros, bug…) : même code HTTP qu'avant, mais un message court
+// au lieu de la page d'erreur d'Express, qui montrait la pile d'appels (noms de fichiers et chemins du serveur).
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  const status = Number(err.status || err.statusCode) >= 400 && Number(err.status || err.statusCode) < 600 ? Number(err.status || err.statusCode) : 500;
+  if (status >= 500) log(`💥 Erreur ${req.method} ${req.path} : ${err.stack || err.message}`);
+  if (res.headersSent) return req.socket.destroy();
+  const message = status === 413 ? 'Requête trop volumineuse.' : status === 400 ? 'Requête invalide.' : 'Erreur interne du serveur.';
+  if (req.path.startsWith('/api')) return res.status(status).json({ error: message });
+  return res.status(status).type('text').send(message);
 });
 
 // =============================================================================
@@ -250,6 +276,10 @@ server.listen(config.PORT, () => {
   initTelegramBot({
     performInternalSearch: searchForTelegram,
     triggerDownload: startDownloadFromTelegram
+  });
+  pluginsLoaded.then(() => {
+    plugins.emit('app:ready', {});
+    require('./telegramBot').publishPluginCommands(); // commandes Telegram des plugins : dans le menu « / » du bot
   });
 });
 

@@ -13,6 +13,7 @@ const routes = {
   '/log': '/views/log.html',
   '/settings': '/views/settings.html'
 };
+window.MusicAppCoreRoutes = Object.keys(routes); // les plugins ne peuvent pas prendre ces adresses (voir js/plugins.js)
 
 /**
  * Les <script> insérés via innerHTML ne s'exécutent pas : on les recrée pour
@@ -37,6 +38,22 @@ function runViewScripts(container) {
   });
 }
 
+/** Page ajoutée par un plugin (voir js/plugins.js) : il la dessine lui-même dans <main>. */
+function showPluginPage(page, { path, search, url, push, navigationId }) {
+  if (navigationId !== navigationCounter) return;
+  if (push) window.history.pushState({}, '', url);
+  const appContent = document.getElementById('app-content');
+  appContent.innerHTML = '';
+  if (window.scrollY) window.scrollTo(0, 0);
+  try {
+    page.render(appContent, { path, search: search ? `?${search}` : '' });
+  } catch (err) {
+    console.error(`[Plugin ${page.plugin}] page ${path} :`, err);
+    appContent.textContent = `Le plugin « ${page.plugin} » n'a pas pu afficher cette page (détails dans la console du navigateur).`;
+  }
+  window.dispatchEvent(new CustomEvent('page-loaded', { detail: { path, search: search ? `?${search}` : '', url } }));
+}
+
 /**
  * Affiche la vue correspondant à `url`.
  * @param {string} url  chemin + paramètres (ex. « /album?id=12 »)
@@ -46,11 +63,18 @@ let navigationCounter = 0; // numéro de la dernière navigation demandée
 
 async function navigateTo(url, push = true) {
   const [path, search] = url.split('?');
-  const viewPath = routes[path] || routes['/'];
   const navigationId = ++navigationCounter;
 
   try {
-    const res = await fetch(viewPath);
+    // Les plugins doivent être chargés avant d'afficher la page : leurs pages, emplacements et boutons en font partie.
+    // Le chargement de la vue part en même temps (pas d'attente en plus, sauf pour une page de plugin).
+    const viewPath = routes[path] || routes['/'];
+    const viewRequest = routes[path] || !window.MusicApp ? fetch(viewPath) : null;
+    if (window.MusicApp) await window.MusicApp.ready;
+    const pluginPage = !routes[path] && window.MusicApp ? window.MusicApp.pageFor(path) : null;
+    if (pluginPage) return showPluginPage(pluginPage, { path, search, url, push, navigationId });
+
+    const res = await (viewRequest || fetch(viewPath));
     if (!res.ok) throw new Error(`Impossible de charger la vue : ${viewPath}`);
     const html = await res.text();
     // Une navigation plus récente a été demandée pendant le chargement : cette réponse tardive est ignorée

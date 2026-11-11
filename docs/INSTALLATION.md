@@ -57,7 +57,7 @@ Pour de meilleurs résultats sur Soulseek, ouvre sur ta box le port affiché à 
 | Serveur Linux avec **Docker** et **Docker Compose** | ✅ | Tout tourne en conteneurs |
 | Compte **Soulseek** (gratuit, créé automatiquement par slskd à la 1re connexion) | ✅ | Source des fichiers |
 | Un dossier de stockage (NAS, disque) | ✅ | Téléchargements + bibliothèque |
-| **Plex** | ➖ facultatif | Rescan automatique, playlists |
+| **Plex**, **Jellyfin** ou **Navidrome** | ➖ facultatif | Rescan automatique, playlists |
 | Bot **Telegram** | ➖ facultatif | Demander des morceaux depuis Telegram |
 | Compte **Beatport**, clé **Brave Search**, serveur **SMTP** | ➖ facultatif | Recherche Beatport par API, résultats Bandcamp, résumé par mail |
 
@@ -222,7 +222,7 @@ Ouvre `http://IP-DU-SERVEUR:3000` : tant que l'installation n'est pas faite, tou
 2. **Compte administrateur** (ou « pas de mot de passe » pour un usage uniquement chez toi).
 3. **slskd** : adresse + clé d'API, bouton « Générer » et bloc prêt à coller dans `slskd.yml`, bouton « Tester ».
 4. **Dossiers** : téléchargements et bibliothèque, vérifiés (et créés si besoin) ; le `beets-config.yaml` est créé, ou sa ligne `directory` mise à jour.
-5. **Plex** (facultatif) : connexion puis choix de la bibliothèque musicale dans une liste.
+5. **Serveur multimédia** (facultatif) : Plex, Jellyfin ou Navidrome, connexion puis choix de la bibliothèque musicale dans une liste (pour Jellyfin, aussi l'utilisateur des playlists).
 6. **Options** (facultatif) : bot Telegram, compte Beatport, clé Brave Search.
 7. **Récapitulatif** → « Terminer » : tout est appliqué sans redémarrage, puis direction l'accueil.
 
@@ -277,6 +277,31 @@ Légende : 🟢 obligatoire · ⚪ facultatif · 🔧 avancé (rarement utile).
 | `PLEX_TOKEN` | ⚪ | — | [Trouver son token Plex](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/) |
 | `PLEX_SECTION_ID` | ⚪ | `4` | Numéro de la bibliothèque musique (visible dans l'URL de Plex : `source=…`) |
 | `PLEX_RESCAN_DELAYS` | 🔧 | `5000,10000,15000` | Délais (ms) entre les tentatives de retrouver un morceau dans Plex pour les playlists |
+
+### Jellyfin (au choix à la place de Plex)
+
+Chaque profil de bibliothèque utilise Plex ou Jellyfin (Réglages › Bibliothèque). Ces variables servent au profil « Par défaut » et à la connexion ; l'assistant et les Réglages les remplissent aussi.
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `MEDIA_SERVER` | ⚪ | `plex` | `jellyfin` : le profil « Par défaut » utilise Jellyfin |
+| `JELLYFIN_URL` | ⚪ | — | Ex. `http://192.168.1.10:8096` |
+| `JELLYFIN_API_KEY` | ⚪ | — | Tableau de bord Jellyfin › Clés API › « + » |
+| `JELLYFIN_LIBRARY_ID` | ⚪ | — | Identifiant de la bibliothèque de musique (32 caractères) |
+| `JELLYFIN_USER_ID` | ⚪ | — | Propriétaire des playlists créées (vide = premier administrateur) |
+| `JELLYFIN_RESCAN_DELAYS` | 🔧 | `5000,10000,15000` | Comme `PLEX_RESCAN_DELAYS`, pour Jellyfin |
+
+### Navidrome (au choix à la place de Plex)
+
+| Variable | | Défaut | Rôle |
+|---|---|---|---|
+| `MEDIA_SERVER` | ⚪ | `plex` | `navidrome` : le profil « Par défaut » utilise Navidrome |
+| `NAVIDROME_URL` | ⚪ | — | Ex. `http://192.168.1.10:4533` |
+| `NAVIDROME_USER` / `NAVIDROME_PASSWORD` | ⚪ | — | Compte Navidrome (propriétaire des playlists ; administrateur pour préremplir les dossiers) |
+| `NAVIDROME_LIBRARY_ID` | ⚪ | — | Numéro de la bibliothèque (1 s'il n'y en a qu'une) |
+| `NAVIDROME_RESCAN_DELAYS` | 🔧 | `5000,10000,15000` | Comme `PLEX_RESCAN_DELAYS`, pour Navidrome |
+
+Music App active toute seule le réglage « Report Real Path » de Navidrome pour elle-même (vrais chemins des fichiers, nécessaires pour retrouver les morceaux) et le vérifie. Si un avertissement s'affiche dans Réglages › Bibliothèque : dans Navidrome, icône du profil › Players › « MusicApp » › active « Report Real Path », puis « Vérifier de nouveau ».
 
 ### Telegram
 
@@ -347,6 +372,8 @@ Puis **Ctrl + F5** dans le navigateur. Le dossier `data/` (réglages, historique
 | Pastille « Slskd hors ligne » | `SLSKD_URL` doit être l'IP du serveur (pas `localhost`) ; `SLSKD_API_KEY` identique à `slskd.yml` ; slskd redémarré après modification |
 | Téléchargé mais pas dans la bibliothèque | `docker logs music-automation` ; vérifier `MUSIC_DIR` = `directory` de Beets, et les droits d'écriture sur le NAS |
 | Rien n'apparaît dans Plex | `PLEX_URL`, `PLEX_TOKEN`, `PLEX_SECTION_ID` ; le dossier de la bibliothèque Plex doit être `MUSIC_DIR` |
+| Playlists Navidrome incomplètes | Réglages › Bibliothèque : avertissement « Chemins réels désactivés » ? Voir la section Navidrome ci-dessus |
+| Rien n'apparaît dans Jellyfin | Réglages › Bibliothèque › « Connexion » (adresse, clé d'API) ; le dossier de la bibliothèque Jellyfin doit être celui du profil ; logs `[Jellyfin]` |
 | Le bot Telegram ne répond pas | `TELEGRAM_TOKEN` ; ton identifiant dans la liste autorisée (Réglages › Sécurité › Telegram) |
 | Pas de résultats Beatport | `docker exec music-automation node scripts/diag-beatport-api.js "daft punk"` |
 | Pas de résultats Bandcamp | `docker exec music-automation node scripts/diag-bandcamp.js "daft punk"` (une clé Brave Search est nécessaire) |

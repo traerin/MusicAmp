@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import · Music App light</title>
+<script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=6">
+<script src="/lite/assets/lite.js?v=6" defer></script>
+<script src="/js/import-parse.js" defer></script>
+</head>
+<body>
+<h1>Import</h1>
+<div class="tabs" id="tabs">
+  <button type="button" data-tab="list" aria-pressed="true">Import par liste</button>
+  <button type="button" data-tab="src" aria-pressed="false">Playlists et sets</button>
+  <button type="button" data-tab="up" aria-pressed="false">Envoyer des fichiers</button>
+</div>
+<div id="notice" class="notice" hidden></div>
+
+<!-- 1. IMPORT PAR LISTE ------------------------------------------------------------------------------------------ -->
+<div data-panel="list">
+  <p class="muted">Une ligne = une recherche (texte ou lien). Chaque ligne est cherchée sur Soulseek et téléchargée ; ce qui n'est pas trouvé va dans « Échecs ».</p>
+  <label class="field"><span>Ta liste</span><textarea id="list-text" rows="7" placeholder="Daft Punk - One More Time&#10;https://www.deezer.com/track/…"></textarea></label>
+  <label class="field"><span>… ou un fichier (.txt, .csv, .json)</span><input type="file" id="list-file" accept=".txt,.csv,.tsv,.json,text/plain,text/csv,application/json"></label>
+  <div class="row">
+    <label class="grow field"><span>Type par défaut</span><select id="list-mode"><option value="track">Morceau</option><option value="album">Album</option></select></label>
+    <label class="grow field"><span>Qualité</span><select id="list-quality"><option value="greater">Lossless</option><option value="exact">MP3 320</option><option value="lower">MP3 &lt;320</option></select></label>
+  </div>
+  <label class="check"><input type="checkbox" id="list-split" checked><span>Lignes « Artiste - Titre » : séparer l'artiste et le titre</span></label>
+  <p class="muted" id="list-summary"></p>
+  <ul class="list" id="list-preview"></ul>
+  <p><button type="button" class="main" id="list-send" disabled>Ajouter à la file</button></p>
+
+  <h2>File d'import</h2>
+  <p class="row">
+    <button type="button" id="queue-refresh">Actualiser</button>
+    <select id="queue-filter" style="width:auto"></select>
+    <label>En parallèle <select id="queue-concurrency" style="width:auto"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+  </p>
+  <p class="muted" id="queue-summary"></p>
+  <p class="row" id="queue-actions">
+    <button type="button" data-batch="pause" hidden>Pause</button>
+    <button type="button" data-batch="resume" hidden>Reprendre</button>
+    <button type="button" data-batch="cancel" hidden>Annuler les lignes en attente</button>
+    <button type="button" data-batch="retry-errors" hidden>Réessayer les erreurs</button>
+    <button type="button" data-batch="clear" hidden>Vider les lignes terminées</button>
+    <button type="button" id="queue-export" hidden>Exporter les lignes non lancées</button>
+  </p>
+  <ul class="list" id="queue"></ul>
+  <p><button type="button" id="queue-more" hidden>Plus</button></p>
+</div>
+
+<!-- 2. PLAYLISTS ET SETS ----------------------------------------------------------------------------------------- -->
+<div data-panel="src" hidden>
+  <p class="muted">Lien d'une playlist, d'un album, d'un profil (Deezer, Spotify, SoundCloud, YouTube, Apple Music) ou d'un set.</p>
+  <form class="row" id="src-form"><input class="grow" type="url" id="src-input" placeholder="https://…" autocomplete="off"><button class="main" type="submit">Ouvrir</button></form>
+  <p class="muted" id="src-status"></p>
+  <section id="src-profile" class="card" hidden></section>
+  <section id="src-collection" class="card" hidden>
+    <div class="row"><span id="src-cover"></span><div class="info"><b id="src-title"></b><div class="muted" id="src-sub"></div></div></div>
+    <p class="muted" id="src-notes"></p>
+    <div id="src-audio" hidden>
+      <h2>Reconnaissance à l'écoute</h2>
+      <p class="muted" id="src-audio-text"></p>
+      <p class="row">
+        <button type="button" class="main" id="src-audio-start">Reconnaître les morceaux à l'écoute</button>
+        <button type="button" id="src-audio-refresh" hidden>Actualiser</button>
+        <button type="button" id="src-audio-cancel" hidden>Annuler l'analyse</button>
+        <label class="check"><input type="checkbox" id="src-audio-deep" checked><span>Écoute approfondie</span></label>
+      </p>
+      <p class="muted" id="src-verdicts" hidden></p>
+    </div>
+    <div id="src-tracks-box" hidden>
+      <p class="row"><label class="check"><input type="checkbox" id="src-all"><span>Tout sélectionner</span></label><span class="muted" id="src-count"></span></p>
+      <ul class="list" id="src-tracks"></ul>
+      <p><button type="button" class="main" id="src-add">Ajouter à la liste</button></p>
+    </div>
+  </section>
+  <h2>Historique</h2>
+  <p><button type="button" id="hist-refresh">Actualiser</button></p>
+  <ul class="list" id="hist"></ul>
+</div>
+
+<!-- 3. ENVOYER DES FICHIERS -------------------------------------------------------------------------------------- -->
+<div data-panel="up" hidden>
+  <p class="muted">Les fichiers envoyés sont rangés par Beets comme un téléchargement terminé. Formats : mp3, flac, wav, aiff, m4a, aac, ogg, opus, wma (+ pochette jpg ou png dans un dossier).</p>
+  <label class="field"><span>Fichiers</span><input type="file" id="up-files" multiple></label>
+  <label class="field"><span>… ou un dossier</span><input type="file" id="up-folder" webkitdirectory multiple></label>
+  <p class="muted" id="up-summary"></p>
+  <p class="row"><button type="button" class="main" id="up-send" disabled>Envoyer et classer</button><button type="button" id="up-stop" hidden>Arrêter l'envoi</button></p>
+  <div class="bar" id="up-bar" hidden><span style="width:0%"></span></div>
+  <ul class="list" id="up-list"></ul>
+  <h2>Imports récents</h2>
+  <p><button type="button" id="recent-refresh">Actualiser</button></p>
+  <ul class="list" id="recent"></ul>
+</div>
+
+<script>
+/*
+ * Import (version light), mêmes adresses que la page Import du site normal :
+ *   1. Import par liste : lecture du texte ou du fichier (js/import-parse.js, le même code), puis /api/batch/import.
+ *      Les propositions du catalogue (cartes à choisir) ne sont pas proposées ici : chaque ligne part telle quelle,
+ *      comme sur le site normal quand « Propositions » est désactivé.
+ *   2. Playlists et sets : /api/import-sources/… (lecture du lien, reconnaissance à l'écoute, avis Juste / Faux).
+ *   3. Envoyer des fichiers : /api/upload/… (un fichier après l'autre, puis import par Beets).
+ * Rien ne se met à jour tout seul : boutons « Actualiser ».
+ */
+document.addEventListener('DOMContentLoaded', () => {
+  const { $, esc, api, coverImg, size, when, notice, header } = Lite;
+  header('/lite/import.html');
+  const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+  // --- Onglets -------------------------------------------------------------------------------------------------------
+  function showTab(name) {
+    document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+    $('tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
+    history.replaceState(null, '', name === 'list' ? location.pathname : `?tab=${name}`);
+    if (name === 'list') refreshQueue();
+    if (name === 'src') refreshHistory();
+    if (name === 'up') refreshRecent();
+  }
+  $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); });
+
+  // =================================================================================================================
+  // 1. IMPORT PAR LISTE
+  // =================================================================================================================
+  const CHUNK = 200;           // lignes par envoi (comme le site normal)
+  const QUEUE_PAGE = 300;      // lignes de la file demandées à la fois
+  const STATUS = { pending: 'En attente', working: 'En cours', started: 'Lancé', done: 'Ajouté', failed: 'Sans source', error: 'Erreur', cancelled: 'Annulée' };
+  const FILTER_ORDER = ['pending', 'working', 'started', 'done', 'failed', 'error', 'cancelled'];
+  let rows = []; let ignored = 0; let fileName = ''; let fileText = '';
+  let queueFilter = 'all'; let queueLimit = QUEUE_PAGE;
+
+  /** Relit la liste (texte collé, ou fichier choisi) avec les options du moment. */
+  function analyse() {
+    const text = fileText || $('list-text').value;
+    try {
+      const parsed = ImportParse.parseInput(text, fileName, { split: $('list-split').checked, defaultMode: $('list-mode').value });
+      rows = parsed.items;
+      if (parsed.ignored !== null) ignored = parsed.ignored;
+    } catch (err) {
+      rows = [];
+      notice(`Fichier illisible : ${err.message}`, 'error');
+    }
+    const parts = [rows.length ? plural(rows.length, 'ligne', 'lignes') : ''];
+    if (ignored && rows.length) parts.push(`${ignored} ignorée${ignored > 1 ? 's' : ''} (doublon ou vide)`);
+    if (fileName) parts.push(`fichier ${fileName}`);
+    $('list-summary').textContent = parts.filter(Boolean).join(' · ');
+    const shown = rows.slice(0, 30);
+    $('list-preview').innerHTML = shown.map((r) => `<li><div class="info">${esc(ImportParse.labelOf(r))}
+      <span class="muted">${esc([r.mode === 'album' ? 'album' : r.mode === 'track' ? 'morceau' : '', r.quality ? { greater: 'Lossless', exact: '320', lower: '<320' }[r.quality] : ''].filter(Boolean).join(' · '))}</span></div></li>`).join('')
+      + (rows.length > shown.length ? `<li class="muted">… et ${rows.length - shown.length} autre(s)</li>` : '');
+    $('list-send').disabled = !rows.length;
+  }
+
+  $('list-text').addEventListener('input', () => { fileName = ''; fileText = ''; $('list-file').value = ''; analyse(); });
+  ['list-mode', 'list-split'].forEach((id) => $(id).addEventListener('change', analyse));
+  $('list-file').addEventListener('change', async () => {
+    const file = $('list-file').files[0];
+    if (!file) return;
+    fileText = await file.text(); fileName = file.name; $('list-text').value = '';
+    analyse();
+  });
+
+  $('list-send').addEventListener('click', async () => {
+    const button = $('list-send');
+    if (!rows.length) return;
+    button.disabled = true;
+    const defaultMode = $('list-mode').value; const quality = $('list-quality').value;
+    // Mêmes champs que le site normal sans propositions (views/batch.html, launch)
+    const list = rows.map((r) => ({ url: r.url, text: r.text, artist: r.artist, title: r.title, album: r.album, pick: r.pick, mode: r.mode || defaultMode, qualityMode: r.quality || quality }));
+    let added = 0; let skipped = 0; let invalid = 0;
+    try {
+      for (let i = 0; i < list.length; i += CHUNK) {
+        if (list.length > CHUNK) button.textContent = `Envoi… ${Math.min(i + CHUNK, list.length)} / ${list.length}`;
+        const r = await api('/api/batch/import', { items: list.slice(i, i + CHUNK), mode: defaultMode, qualityMode: quality });
+        added += r.added; skipped += r.skipped; invalid += r.invalid;
+      }
+      const extra = [skipped ? `${skipped} déjà en attente` : '', invalid ? `${invalid} invalide${invalid > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+      notice(`${plural(added, 'ligne ajoutée', 'lignes ajoutées')} à la file${extra ? ` (${extra})` : ''}.`, 'ok');
+      rows = []; fileName = ''; fileText = ''; $('list-text').value = ''; $('list-file').value = '';
+      analyse();
+    } catch (err) {
+      notice(err.message, 'error');
+    }
+    button.textContent = 'Ajouter à la file';
+    button.disabled = !rows.length;
+    refreshQueue();
+  });
+
+  function renderQueue(state) {
+
+    const c = state.counts || {};
+    const items = state.items || [];
+    const total = Number.isFinite(state.total) ? state.total : items.length;
+    const matching = Number.isFinite(state.matching) ? state.matching : items.length;
+    const finished = (c.started || 0) + (c.done || 0) + (c.failed || 0) + (c.error || 0) + (c.cancelled || 0);
+    const paused = state.paused === true;
+    if (state.defaultQuality && !rows.length) $('list-quality').value = state.defaultQuality;
+    if (state.concurrency && document.activeElement !== $('queue-concurrency')) $('queue-concurrency').value = String(state.concurrency);
+    const show = (action, visible) => { document.querySelector(`[data-batch="${action}"]`).hidden = !visible; };
+    show('cancel', c.pending); show('pause', !paused && (c.pending || c.working)); show('resume', paused);
+    show('retry-errors', c.error); show('clear', finished);
+    $('queue-export').hidden = !((c.pending || 0) + (c.working || 0) + (c.error || 0) + (c.cancelled || 0));
+    const bits = [paused ? 'En pause' : '', ...FILTER_ORDER.filter((st) => c[st]).map((st) => `${c[st]} ${STATUS[st].toLowerCase()}`)];
+    $('queue-summary').textContent = total ? bits.filter(Boolean).join(' · ') : 'Aucune ligne dans la file.';
+    if (document.activeElement !== $('queue-filter')) {
+      $('queue-filter').innerHTML = [`<option value="all">Tout (${total})</option>`, ...FILTER_ORDER.map((st) => `<option value="${st}">${STATUS[st]} (${c[st] || 0})</option>`)].join('');
+      $('queue-filter').value = queueFilter;
+    }
+    $('queue').innerHTML = items.map((i) => {
+      const note = i.message && i.status !== 'started' && !(i.status === 'done' && !/Beets/.test(i.message)) ? `<div class="muted">${esc(i.message)}</div>` : '';
+      const tone = i.status === 'done' ? 'ok' : i.status === 'error' ? 'error' : i.status === 'failed' ? 'warn' : 'muted';
+      return `<li><div class="info">${esc(i.label)} ${i.mode === 'album' ? '<span class="tag">album</span>' : ''}${note}</div><span class="${tone}">${STATUS[i.status] || STATUS.pending}</span></li>`;
+    }).join('');
+    $('queue-more').hidden = matching <= items.length;
+  }
+
+  async function refreshQueue() {
+    try { renderQueue(await api(`/api/batch?filter=${encodeURIComponent(queueFilter)}&limit=${queueLimit}`)); } catch (err) { notice(err.message, 'error'); }
+  }
+  $('queue-refresh').addEventListener('click', refreshQueue);
+  $('queue-filter').addEventListener('change', () => { queueFilter = $('queue-filter').value; queueLimit = QUEUE_PAGE; refreshQueue(); });
+  $('queue-more').addEventListener('click', () => { queueLimit += QUEUE_PAGE; refreshQueue(); });
+  $('queue-concurrency').addEventListener('change', async () => {
+    try { await api('/api/batch/concurrency', { concurrency: Number($('queue-concurrency').value) }); notice('Réglage enregistré.', 'ok'); } catch (err) { notice(err.message, 'error'); }
+  });
+  $('queue-actions').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-batch]');
+    if (!b) return;
+    const action = b.dataset.batch;
+    try {
+      const r = await api(`/api/batch/${action}`, {});
+      notice({
+        pause: 'File en pause : les recherches en cours se terminent.', resume: 'Reprise de la file.',
+        cancel: `${r.cancelled} ligne(s) annulée(s).`, clear: `${r.removed} ligne(s) retirée(s).`, 'retry-errors': `${r.retried} ligne(s) remise(s) en file.`
+      }[action], 'ok');
+    } catch (err) { notice(err.message, 'error'); }
+    refreshQueue();
+  });
+  $('queue-export').addEventListener('click', async () => {
+    try {
+      const data = await api('/api/batch/export');
+      if (!data.count) { notice('Aucune ligne non lancée à exporter.', 'warn'); return; }
+      const d = new Date(); const two = (n) => String(n).padStart(2, '0');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      a.download = `import-non-lance_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}h${two(d.getMinutes())}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      notice(`${plural(data.count, 'ligne exportée', 'lignes exportées')} : recharge ce fichier ici pour les relancer plus tard.`, 'ok');
+    } catch (err) { notice(err.message, 'error'); }
+  });
+
+  // =================================================================================================================
+  // 2. PLAYLISTS ET SETS
+  // =================================================================================================================
+  const SERVICES = { deezer: 'Deezer', soundcloud: 'SoundCloud', spotify: 'Spotify', youtube: 'YouTube', apple: 'Apple Music' };
+  const GROUPS = [['loved', 'Coups de cœur'], ['likes', 'J\'aime'], ['own', 'Ses playlists'], ['followed', 'Playlists suivies']];
+  let tracks = []; let selected = new Set(); let isAudio = false; let setUrl = ''; let audioSet = null; let job = null;
+  const audioId = (c) => String(c.audio).split(':').pop();
+  const hms = (s) => { s = Math.max(0, Math.floor(s || 0)); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const long = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}` : `${Math.round(s / 60)} min`);
+
+  async function openSource(promise, loading) {
+    $('src-status').textContent = loading;
+    try {
+      const { result } = await promise;
+      $('src-status').textContent = '';
+      if (result.kind === 'profile') showProfile(result); else showCollection(result);
+      refreshHistory();
+    } catch (err) {
+      $('src-status').textContent = err.message;
+    }
+  }
+  $('src-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const value = $('src-input').value.trim();
+    if (value) openSource(api('/api/import-sources/inspect', { input: value }), 'Lecture du lien…');
+  });
+
+  function showProfile(p) {
+    $('src-collection').hidden = true;
+    const groups = GROUPS.map(([g, label]) => [label, p.lists.filter((l) => l.group === g)]).filter(([, l]) => l.length);
+    $('src-profile').innerHTML = `<div class="row">${coverImg(p.cover)}<div class="info"><b>${esc(p.title)}</b><div class="muted">${esc(SERVICES[p.service] || p.service)} · ${plural(p.lists.length, 'liste', 'listes')}</div></div></div>`
+      + (groups.length ? groups.map(([label, lists]) => `<h2>${esc(label)}</h2><ul class="list">${lists.map((l) => `<li>${coverImg(l.cover)}<div class="info"><b>${esc(l.title)}</b>
+          <span class="muted">${plural(l.count, 'morceau', 'morceaux')}${l.group === 'followed' && l.owner ? ` · ${esc(l.owner)}` : ''}</span></div>
+          <button type="button" data-open-ref="${esc(l.ref)}">Ouvrir</button></li>`).join('')}</ul>`).join('') : '<p class="muted">Aucune liste publique sur ce profil.</p>');
+    $('src-profile').hidden = false;
+  }
+  $('src-profile').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-open-ref]');
+    if (b) openSource(api(`/api/import-sources/open?ref=${encodeURIComponent(b.dataset.openRef)}`), 'Ouverture de la liste…');
+  });
+
+  /** Liste ou set affiché ; `c.source === 'audio'` : morceaux reconnus à l'écoute (avec avis Juste / Faux). */
+  function showCollection(c) {
+    $('src-profile').hidden = true;
+    const isSet = c.kind === 'set';
+    tracks = c.tracks || [];
+    isAudio = c.source === 'audio';
+    const bits = [SERVICES[c.service] || c.service, c.subtitle];
+    if (isSet) {
+      if (c.duration) bits.push(`set de ${long(c.duration)}`);
+      bits.push(isAudio ? 'morceaux reconnus à l\'écoute' : tracks.length ? `tracklist trouvée dans ${c.source === 'comments' ? 'les commentaires' : 'la description'}` : 'aucune tracklist trouvée');
+    }
+    if (tracks.length || !isSet) bits.push(plural(tracks.length, 'morceau', 'morceaux'));
+    $('src-cover').innerHTML = coverImg(c.cover);
+    $('src-title').textContent = c.title || 'Sans titre';
+    $('src-sub').textContent = bits.filter(Boolean).join(' · ');
+    const notes = [c.warning, c.note];
+    if (isSet && tracks.some((t) => t.unknown)) notes.push('Les morceaux non identifiés (« ID ») ne sont pas sélectionnés.');
+    if (isSet && tracks.some((t) => t.doubtful)) notes.push('Les morceaux « à vérifier » (entendus une seule fois) ne sont pas sélectionnés : écoute le set à l\'heure indiquée avant de les ajouter.');
+    $('src-notes').textContent = notes.filter(Boolean).join(' ');
+    // Sélection d'office (comme le site normal) : ni « ID », ni « à vérifier », ni marqué faux ; un morceau confirmé juste l'est toujours
+    selected = new Set(tracks.map((t, i) => (t.verdict === 'ok' || (!t.unknown && !t.doubtful && t.verdict !== 'wrong') ? i : -1)).filter((i) => i >= 0));
+    $('src-tracks-box').hidden = !tracks.length;
+    renderTracks();
+    if (!isAudio) { $('src-verdicts').hidden = true; showAudioBox(isSet && c.audio ? c : null); }
+    $('src-collection').hidden = false;
+  }
+
+  function renderTracks() {
+    $('src-tracks').innerHTML = tracks.map((t, i) => {
+      const q = encodeURIComponent(`${t.artist} ${t.title}`.trim());
+      const tools = isAudio && !t.unknown ? `<span class="row">
+          ${t.preview ? `<a href="/api/proxy/preview?url=${encodeURIComponent(t.preview)}" target="_blank" rel="noopener">Extrait</a>` : ''}
+          ${setUrl ? `<a href="${esc(`${setUrl.split('#')[0]}#t=${hms(t.seconds)}`)}" target="_blank" rel="noopener noreferrer">Dans le set</a>` : ''}
+          <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener noreferrer">YouTube</a>
+          <button type="button" data-verdict="${i}" data-v="ok" aria-pressed="${t.verdict === 'ok'}">${t.verdict === 'ok' ? '✓ Juste' : 'Juste'}</button>
+          <button type="button" data-verdict="${i}" data-v="wrong" aria-pressed="${t.verdict === 'wrong'}">${t.verdict === 'wrong' ? '✗ Faux' : 'Faux'}</button></span>` : '';
+      return `<li${t.unknown || t.verdict === 'wrong' ? ' class="muted"' : ''}><input type="checkbox" data-pick="${i}"${selected.has(i) ? ' checked' : ''} aria-label="Sélectionner">
+        <div class="info">${t.time ? `<span class="muted">${esc(t.time)}</span> ` : ''}<b style="display:inline">${esc(t.title)}</b>${t.artist ? ` · ${esc(t.artist)}` : ''}
+        ${t.doubtful && !t.verdict ? ' <span class="tag">à vérifier</span>' : ''}${t.duration && !t.time ? ` <span class="muted">${Lite.duration(t.duration)}</span>` : ''}</div>${tools}</li>`;
+    }).join('');
+    $('src-count').textContent = `${selected.size} / ${tracks.length} sélectionné(s)`;
+    $('src-all').checked = tracks.length > 0 && selected.size === tracks.length;
+    $('src-add').disabled = !selected.size;
+  }
+  $('src-tracks').addEventListener('change', (e) => {
+    const box = e.target.closest('[data-pick]');
+    if (!box) return;
+    const i = Number(box.dataset.pick);
+    if (box.checked) selected.add(i); else selected.delete(i);
+    renderTracks();
+  });
+  $('src-all').addEventListener('change', (e) => { selected = e.target.checked ? new Set(tracks.map((_, i) => i)) : new Set(); renderTracks(); });
+
+  /** « Juste » / « Faux » : enregistré sur le serveur (re-cliquer retire l'avis). La sélection suit l'avis. */
+  $('src-tracks').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-verdict]');
+    if (!b || !audioSet) return;
+    const i = Number(b.dataset.verdict); const t = tracks[i];
+    const verdict = t.verdict === b.dataset.v ? null : b.dataset.v;
+    try {
+      const { result } = await api(`/api/import-sources/recognize/${encodeURIComponent(audioId(audioSet))}/verdict`, { artist: t.artist, title: t.title, verdict });
+      t.verdict = verdict || undefined;
+      if (verdict === 'ok') selected.add(i); else if (verdict === 'wrong') selected.delete(i);
+      renderTracks();
+      showVerdicts(result);
+    } catch (err) { notice(err.message, 'error'); }
+  });
+  function showVerdicts(j) {
+    if (!j || !isAudio || !j.found) { $('src-verdicts').hidden = true; return; }
+    const left = j.found - (j.confirmed || 0) - (j.wrong || 0);
+    $('src-verdicts').textContent = `Vérifiés : ${j.confirmed || 0} juste(s), ${j.wrong || 0} faux · ${left} à vérifier. Tes avis sont gardés et servent à mesurer les progrès de la reconnaissance.`;
+    $('src-verdicts').hidden = false;
+  }
+
+  /** Ajoute les morceaux sélectionnés à « Import par liste » (lignes « Artiste - Titre »), comme le site normal. */
+  $('src-add').addEventListener('click', () => {
+    const picked = tracks.filter((_, i) => selected.has(i));
+    if (!picked.length) return;
+    if (fileName && /\.(json|csv|tsv)$/i.test(fileName)) { notice('La liste actuelle vient d\'un fichier CSV ou JSON : retire le fichier dans « Import par liste », puis ajoute ces morceaux.', 'warn'); return; }
+    const current = $('list-text').value.trim();
+    $('list-text').value = (current ? `${current}\n` : '') + picked.map((t) => (t.artist ? `${t.artist} - ${t.title}` : t.title).replace(/\s+/g, ' ').trim()).join('\n');
+    fileName = ''; fileText = '';
+    $('list-split').checked = true; $('list-mode').value = 'track';
+    analyse();
+    showTab('list');
+    notice(`${plural(picked.length, 'morceau ajouté', 'morceaux ajoutés')} à la liste : vérifie l'aperçu, puis « Ajouter à la file ».`, 'ok');
+  });
+
+  // --- Reconnaissance à l'écoute (sets SoundCloud) -----------------------------------------------------------------
+  async function showAudioBox(c) {
+    audioSet = c; job = null;
+    $('src-audio').hidden = !c;
+    if (!c) return;
+    $('src-audio-text').textContent = 'Shazam écoute 12 secondes toutes les 45 secondes du set. L\'analyse continue sur le serveur même si tu quittes la page.';
+    audioButtons(false);
+    try { followJob((await api(`/api/import-sources/recognize/${encodeURIComponent(audioId(c))}`)).result, false); } catch (err) { /* pas encore analysé */ }
+  }
+  function audioButtons(running) {
+    $('src-audio-start').hidden = running; $('src-audio-refresh').hidden = !running; $('src-audio-cancel').hidden = !running;
+  }
+  /** État d'une analyse ; terminée : les morceaux reconnus remplacent la liste (si `open`, ou s'ils viennent d'être demandés). */
+  function followJob(j, open = true) {
+    job = j;
+    const running = j.status === 'running' || j.status === 'queued';
+    audioButtons(running);
+    if (j.status === 'queued') { $('src-audio-text').textContent = `En attente, ${j.position > 1 ? `${j.position}e dans la file` : 'la prochaine'} : l'analyse démarrera toute seule. « Actualiser » pour voir où elle en est.`; return; }
+    if (j.status === 'running') { $('src-audio-text').textContent = j.waiting || `Écoute en cours : ${j.done} / ${j.total} extraits${j.found ? ` · ${plural(j.found, 'morceau reconnu', 'morceaux reconnus')}` : ''}. « Actualiser » pour voir où elle en est.`; return; }
+    if (j.status === 'cancelled') { $('src-audio-text').textContent = 'Analyse annulée.'; $('src-audio-start').textContent = 'Reconnaître les morceaux à l\'écoute'; return; }
+    $('src-audio-start').textContent = 'Relancer l\'analyse';
+    const doubts = j.found - (j.sure ?? j.found);
+    const summary = `${plural(j.found || 0, 'morceau reconnu', 'morceaux reconnus')}${doubts ? ` dont ${doubts} à vérifier` : ''}, sur ${plural(j.total || 0, 'extrait écouté', 'extraits écoutés')}.`;
+    $('src-audio-text').textContent = j.status === 'done' ? `Analyse terminée : ${summary}` : `Analyse arrêtée : ${j.error || ''} ${summary}`;
+    if (!open && j.status === 'done') $('src-audio-text').textContent = `Ce set a déjà été analysé : ${summary}`;
+    if ((open || j.status !== 'done') && j.tracks && j.tracks.length) {
+      setUrl = /^https:\/\/soundcloud\.com\//.test(j.url || audioSet?.url || '') ? (j.url || audioSet.url) : '';
+      const set = audioSet;
+      showCollection({ ...set, tracks: j.tracks, source: 'audio', warning: j.warning || '' });
+      audioSet = set; $('src-audio').hidden = false;
+      showVerdicts(j);
+    } else if (!open && j.status === 'done') {
+      $('src-audio-refresh').hidden = false; $('src-audio-refresh').textContent = 'Afficher le résultat';
+    }
+  }
+  $('src-audio-start').addEventListener('click', async () => {
+    if (!audioSet) return;
+    $('src-audio-start').disabled = true;
+    try {
+      const again = Boolean(job && job.status !== 'running' && job.status !== 'queued');
+      followJob((await api('/api/import-sources/recognize', { ref: audioSet.audio, again, deep: $('src-audio-deep').checked })).result);
+    } catch (err) { notice(err.message, 'error'); }
+    $('src-audio-start').disabled = false;
+  });
+  $('src-audio-refresh').addEventListener('click', async () => {
+    if (!audioSet) return;
+    $('src-audio-refresh').textContent = 'Actualiser';
+    try { followJob((await api(`/api/import-sources/recognize/${encodeURIComponent(job ? job.id : audioId(audioSet))}`)).result); } catch (err) { notice(err.message, 'error'); }
+  });
+  $('src-audio-cancel').addEventListener('click', async () => {
+    if (!audioSet) return;
+    try { followJob((await api(`/api/import-sources/recognize/${encodeURIComponent(audioId(audioSet))}/cancel`, {})).result); } catch (err) { notice(err.message, 'error'); }
+  });
+
+  // --- Historique de ce qui a été ouvert ---------------------------------------------------------------------------
+  let historyRows = [];
+  async function refreshHistory() {
+    try { historyRows = (await api('/api/import-sources/history')).result || []; } catch (err) { $('hist').innerHTML = `<li class="error">${esc(err.message)}</li>`; return; }
+    $('hist').innerHTML = historyRows.slice(0, 50).map((r) => {
+      const j = r.job;
+      const state = j ? ({ running: `analyse en cours (${j.done || 0} / ${j.total || '?'})`, queued: `analyse en attente, ${j.position > 1 ? `${j.position}e dans la file` : 'la prochaine'}`, done: `${plural(j.found || 0, 'morceau reconnu', 'morceaux reconnus')}`, cancelled: 'analyse annulée', error: 'analyse arrêtée', interrupted: 'analyse interrompue' }[j.status] || '') : '';
+      return `<li>${coverImg(r.cover || j?.cover)}<div class="info"><b>${esc(r.title || j?.title || r.input || 'Sans titre')}</b>
+        <span class="muted">${esc([SERVICES[r.service] || r.service, state, when(r.lastAt)].filter(Boolean).join(' · '))}</span></div>
+        <span class="row"><button type="button" data-hist-open="${esc(r.key)}">Ouvrir</button><button type="button" data-hist-remove="${esc(r.key)}">Retirer</button></span></li>`;
+    }).join('') || '<li class="muted">Rien d\'ouvert pour l\'instant.</li>';
+  }
+  $('hist-refresh').addEventListener('click', refreshHistory);
+  $('hist').addEventListener('click', async (e) => {
+    const open = e.target.closest('[data-hist-open]'); const remove = e.target.closest('[data-hist-remove]');
+    const row = historyRows.find((r) => r.key === (open || remove)?.dataset[open ? 'histOpen' : 'histRemove']);
+    if (!row) return;
+    if (remove) {
+      try { await api('/api/import-sources/history/remove', { key: row.key }); } catch (err) { notice(err.message, 'error'); }
+      refreshHistory();
+      return;
+    }
+    window.scrollTo(0, 0);
+    if (row.job && !row.input) { // analyse sans lien relisible : son résultat suffit
+      const set = { kind: 'set', service: 'soundcloud', title: row.job.title, subtitle: row.job.subtitle || '', cover: row.job.cover || null, duration: row.job.duration, source: '', tracks: [], audio: `soundcloud:track:${row.job.id}` };
+      showCollection(set);
+      return;
+    }
+    openSource(row.via === 'open' ? api(`/api/import-sources/open?ref=${encodeURIComponent(row.input)}`) : api('/api/import-sources/inspect', { input: row.input }), 'Ouverture…');
+  });
+
+  // =================================================================================================================
+  // 3. ENVOYER DES FICHIERS
+  // =================================================================================================================
+  const AUDIO_RE = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg|opus|wma)$/i;
+  const COVER_RE = /\.(jpe?g|png)$/i;
+  const MAX_FILES = 2000;
+  let ups = []; let busy = false; let stop = false; let xhr = null;
+
+  function addFiles(fileList) {
+    let skipped = 0; let dup = 0;
+    for (const file of fileList) {
+      const rel = file.webkitRelativePath || file.name;
+      if (!AUDIO_RE.test(file.name) && !(rel.includes('/') && COVER_RE.test(file.name))) { skipped++; continue; }
+      if (ups.some((u) => u.rel === rel && u.file.size === file.size)) { dup++; continue; }
+      if (ups.length >= MAX_FILES) { skipped++; continue; }
+      ups.push({ file, rel, state: 'wait', msg: '' });
+    }
+    const warn = [skipped ? `${skipped} fichier(s) ignoré(s) (format non audio ou limite de ${MAX_FILES} atteinte)` : '', dup ? `${dup} doublon(s) ignoré(s)` : ''].filter(Boolean).join(' · ');
+    if (warn) notice(warn, 'warn');
+    renderUps();
+  }
+  function renderUps() {
+    const total = ups.reduce((n, u) => n + u.file.size, 0);
+    $('up-summary').textContent = ups.length ? `${plural(ups.length, 'fichier', 'fichiers')} · ${size(total)}` : '';
+    $('up-list').innerHTML = ups.slice(0, 100).map((u) => `<li><div class="info">${esc(u.rel)} <span class="muted">${size(u.file.size)}</span>${u.msg ? `<div class="error">${esc(u.msg)}</div>` : ''}</div>
+      <span class="${u.state === 'ok' ? 'ok' : u.state === 'error' ? 'error' : 'muted'}">${{ wait: 'à envoyer', sending: 'envoi…', ok: 'envoyé', error: 'erreur' }[u.state]}</span></li>`).join('')
+      + (ups.length > 100 ? `<li class="muted">… et ${ups.length - 100} autre(s)</li>` : '');
+    $('up-send').disabled = busy || !ups.some((u) => u.state === 'wait');
+    $('up-stop').hidden = !busy;
+  }
+  $('up-files').addEventListener('change', () => { addFiles([...$('up-files').files]); $('up-files').value = ''; });
+  $('up-folder').addEventListener('change', () => { addFiles([...$('up-folder').files]); $('up-folder').value = ''; });
+
+  /** Envoie UN fichier (corps brut, comme le site normal) ; renvoie null si OK, sinon le message d'erreur. */
+  function sendOne(id, u, onProgress, attempt = 0) {
+    return new Promise((resolve) => {
+      xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/upload/file?id=${encodeURIComponent(id)}`);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(u.rel));
+      xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded); };
+      xhr.onload = () => {
+        if (xhr.status === 429 && attempt < 3) return setTimeout(() => sendOne(id, u, onProgress, attempt + 1).then(resolve), 5000);
+        if (xhr.status >= 200 && xhr.status < 300) return resolve(null);
+        let msg = 'Échec de l\'envoi';
+        try { msg = JSON.parse(xhr.responseText).error || msg; } catch (err) { /* réponse non JSON */ }
+        return resolve(msg);
+      };
+      xhr.onerror = () => resolve('Connexion interrompue');
+      xhr.onabort = () => resolve('Envoi arrêté');
+      xhr.send(u.file);
+    });
+  }
+  function progress(pct, text) {
+    $('up-bar').hidden = false;
+    $('up-bar').firstElementChild.style.width = `${pct}%`;
+    $('up-summary').textContent = text;
+  }
+  $('up-send').addEventListener('click', async () => {
+    const todo = ups.filter((u) => u.state === 'wait');
+    if (busy || !todo.length) return;
+    busy = true; stop = false; renderUps();
+    const t0 = Date.now(); const totalBytes = todo.reduce((n, u) => n + u.file.size, 0);
+    let doneBytes = 0; let okCount = 0; let cancelled = false;
+    try {
+      const { id } = await api('/api/upload/start', {});
+      for (let i = 0; i < todo.length && !stop; i++) {
+        const u = todo[i];
+        u.state = 'sending'; renderUps();
+        const err = await sendOne(id, u, (loaded) => {
+          const pct = Math.min(100, Math.round(((doneBytes + loaded) / totalBytes) * 100));
+          const secs = (Date.now() - t0) / 1000;
+          progress(pct, `Envoi ${i + 1}/${todo.length} · ${pct} %${secs > 2 ? ` · ${size((doneBytes + loaded) / secs)}/s` : ''}`);
+        });
+        doneBytes += u.file.size;
+        if (err === 'Envoi annulé') { cancelled = true; u.state = 'wait'; break; }
+        if (err) { u.state = 'error'; u.msg = err; } else { u.state = 'ok'; okCount++; }
+        renderUps();
+      }
+      if (cancelled) notice('Envoi annulé : rien n\'a été importé.', 'warn');
+      else if (okCount) { await api('/api/upload/finish', { id }); notice(`${okCount} fichier(s) envoyé(s)${stop ? ' (envoi arrêté)' : ''} : import en cours.`, 'ok'); }
+      else notice('Aucun fichier n\'a pu être envoyé.', 'error');
+    } catch (err) { notice(err.message, 'error'); }
+    busy = false; xhr = null;
+    ups = ups.filter((u) => u.state !== 'ok').map((u) => (u.state === 'error' || u.state === 'sending' ? { ...u, state: 'wait' } : u));
+    progress(cancelled ? 0 : 100, cancelled ? 'Envoi annulé.' : 'Envoi terminé.');
+    renderUps();
+    refreshRecent();
+  });
+  $('up-stop').addEventListener('click', () => { stop = true; if (xhr) xhr.abort(); }); // les fichiers déjà reçus sont importés
+
+  const GROUP_STATUS = { waiting: 'En attente', importing: 'Import Beets…', done: 'Classé', error: 'Erreur' };
+  async function refreshRecent() {
+    let data;
+    try { data = await api('/api/upload'); } catch (err) { $('recent').innerHTML = `<li class="error">${esc(err.message)}</li>`; return; }
+    const now = data.now || Date.now();
+    const sessions = (data.sessions || []).filter((s) => s.status !== 'receiving' || s.groups.length || s.current);
+    $('recent').innerHTML = sessions.map((s) => {
+      const receiving = s.status === 'receiving';
+      const c = s.current;
+      const idle = receiving && !c && now - (s.lastActivity || s.createdAt) > 60000;
+      const live = receiving ? `<div class="muted">${c ? `Réception de « ${esc(c.name)} » : ${size(c.received)}${c.total ? ` / ${size(c.total)}` : ''}`
+        : idle ? `Plus rien n'arrive depuis ${Math.round((now - s.lastActivity) / 60000) || 1} min (page fermée ou envoi arrêté).` : 'En attente du fichier suivant…'}</div>
+        <span class="row">${s.files && !c ? `<button type="button" data-up-finish="${esc(s.id)}">Importer les ${s.files} fichier(s) reçu(s)</button>` : ''}<button type="button" data-up-abort="${esc(s.id)}">Annuler l'envoi</button></span>` : '';
+      const head = receiving ? `Envoi en cours · ${s.files} fichier(s) reçu(s)${s.bytes ? ` · ${size(s.bytes)}` : ''}` : s.status === 'cancelled' ? 'Envoi annulé' : `${s.files} fichier(s)`;
+      const groups = s.groups.map((g) => `<div>${esc(g.name || '')} <span class="muted">(${plural(g.files || 0, 'fichier', 'fichiers')})</span> <span class="muted">${receiving ? 'réception…' : s.status === 'cancelled' ? 'annulé' : (GROUP_STATUS[g.status] || g.status)}${g.status === 'done' && g.destination ? ` → ${esc(g.destination)}` : g.message ? ` · ${esc(g.message)}` : ''}</span></div>`).join('');
+      return `<li><div class="info"><b>${esc(head)}</b><span class="muted">${new Date(s.createdAt).toLocaleString('fr-FR')}</span>${groups}${live}</div></li>`;
+    }).join('') || '<li class="muted">Aucun import récent.</li>';
+  }
+  $('recent-refresh').addEventListener('click', refreshRecent);
+  $('recent').addEventListener('click', async (e) => {
+    const abort = e.target.closest('[data-up-abort]'); const finish = e.target.closest('[data-up-finish]');
+    if (!abort && !finish) return;
+    if (abort && !confirm('Annuler cet envoi ? Les fichiers déjà reçus seront effacés, rien ne sera importé.')) return;
+    try {
+      if (abort) await api('/api/upload/cancel', { id: abort.dataset.upAbort });
+      else await api('/api/upload/finish', { id: finish.dataset.upFinish });
+      notice(abort ? 'Envoi annulé.' : 'Import lancé.', 'ok');
+    } catch (err) { notice(err.message, 'error'); }
+    refreshRecent();
+  });
+
+  // Onglet demandé dans l'adresse (?tab=src / ?tab=up)
+  const tab = new URLSearchParams(location.search).get('tab');
+  showTab(tab === 'src' || tab === 'up' ? tab : 'list');
+  analyse();
+});
+</script>
+</body>
+</html>

@@ -77,6 +77,12 @@ function registerLogRoutes(app) {
     });
   });
 
+  // Dernières lignes en une fois (version light du site, sans flux en temps réel) : ?last=200 (1000 au plus)
+  app.get('/api/logs', (req, res) => {
+    const last = Math.min(MAX_LOG_HISTORY, Math.max(1, parseInt(req.query.last, 10) || 200));
+    res.json({ lines: logHistory.slice(-last), total: logHistory.length });
+  });
+
   app.delete('/api/logs', (req, res) => {
     logHistory.length = 0;
     res.json({ success: true, message: 'Logs effacés' });

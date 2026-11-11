@@ -13,8 +13,8 @@
  *      un passage non reconnu d'au moins 1 min 30 devient une ligne « ID ».
  *
  * Rien n'est enregistré sur le disque : ni le son, ni un extrait, ni un fichier audio. Seuls les titres trouvés sont gardés
- * (en mémoire, 6 h, pour ne pas refaire l'analyse si on rouvre le même set). Ce n'est donc pas un téléchargement : la règle de
- * soundcloudDownload.js (on ne fait jamais de fichier à partir du flux d'écoute) reste respectée.
+ * (en mémoire, 6 h, pour ne pas refaire l'analyse si on rouvre le même set). Ce n'est donc pas un téléchargement : la règle
+ * reste respectée, on ne fait jamais de fichier à partir du flux d'écoute.
  *
  * Limites (bêta) :
  *   - SoundCloud seulement (pas de YouTube : son flux est protégé contre les robots) ;
@@ -29,6 +29,7 @@ const axios = require('axios');
 const { spawn } = require('child_process');
 const config = require('./config');
 const { log } = require('./logger');
+const { transition } = require('./stateMachines'); // états : voir src/stateMachines.js
 const { HttpError } = require('./helpers');
 
 const RATE = 16000;            // son brut : 16 kHz, mono, nombres à virgule 32 bits (ce que Shazam utilise)
@@ -49,6 +50,12 @@ const MIN_ESTIMATE_MS = 20000; // pas d'estimation du temps restant avant 20 s d
 const fs = require('fs');
 const path = require('path');
 const JOBS_FILE = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'set-recognition.json');
+/**
+ * Avis de l'utilisateur sur les morceaux reconnus (« Juste » / « Faux »), par set : { [id du set]: { [clé]: { verdict, artist,
+ * title, at } } }. Gardés à part de l'historique des analyses : ils survivent à une nouvelle analyse du même set, ce qui
+ * permet de mesurer les progrès (morceaux confirmés retrouvés, erreurs qui reviennent) avec scripts/bench-sets.js.
+ */
+const VERDICTS_FILE = path.join(path.dirname(JOBS_FILE), 'set-recognition-verdicts.json');
 const SOUNDCLOUD_HEADERS = { 'User-Agent': config.BROWSER_USER_AGENT, Origin: 'https://soundcloud.com', Referer: 'https://soundcloud.com/' };
 
 const SHAZAM_AGENTS = [
@@ -64,6 +71,52 @@ const endpoints = {
   protocols: 'https,tls,tcp,crypto',                                  // ffmpeg : HTTPS seulement (pas de fichier local)
   check: (url) => require('./security').assertSafeUrl(url)            // adresse du flux : site connu, pas le réseau local
 };
+
+let verdicts = null;
+const verdictKey = (artist, title) => `${require('./trackNames').norm(artist)}|${require('./trackNames').norm(title)}`;
+function loadVerdicts() {
+  if (verdicts) return verdicts;
+  try { verdicts = JSON.parse(fs.readFileSync(VERDICTS_FILE, 'utf8')) || {}; } catch (e) { verdicts = {}; }
+  return verdicts;
+}
+function saveVerdicts() {
+  try {
+    fs.mkdirSync(path.dirname(VERDICTS_FILE), { recursive: true });
+    const tmp = `${VERDICTS_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(verdicts));
+    fs.renameSync(tmp, VERDICTS_FILE);
+  } catch (err) { log(`⚠️ Reconnaissance audio : avis impossibles à enregistrer (${err.message}).`); }
+}
+/** Morceaux du set avec l'avis de l'utilisateur (verdict : 'ok', 'wrong' ou absent). */
+function withVerdicts(job) {
+  const mine = loadVerdicts()[job.id] || {};
+  return (job.tracks || []).map((t) => {
+    if (t.unknown) return t;
+    const v = mine[verdictKey(t.artist, t.title)];
+    return v ? { ...t, verdict: v.verdict } : t;
+  });
+}
+
+/**
+ * « Juste » ou « Faux » pour un morceau reconnu (verdict null : retire l'avis). Un morceau « Faux » n'est plus sélectionné ;
+ * un morceau « Juste » l'est, même s'il était « à vérifier ».
+ */
+function setVerdict(id, { artist, title, verdict } = {}) {
+  const job = jobs.get(String(id || ''));
+  if (!job) throw new HttpError(404, 'Analyse introuvable.');
+  if (verdict !== null && verdict !== 'ok' && verdict !== 'wrong') throw new HttpError(400, 'Avis attendu : « ok », « wrong » ou null.');
+  const track = (job.tracks || []).find((t) => !t.unknown && t.artist === artist && t.title === title);
+  if (!track) throw new HttpError(404, 'Morceau introuvable dans cette analyse.');
+  const all = loadVerdicts();
+  const mine = all[job.id] || (all[job.id] = {});
+  const key = verdictKey(artist, title);
+  if (verdict === null) delete mine[key];
+  else mine[key] = { verdict, artist, title, at: Date.now() };
+  if (!Object.keys(mine).length) delete all[job.id];
+  saveVerdicts();
+  log(`${verdict === 'ok' ? '✅' : verdict === 'wrong' ? '❌' : '↩️'} Reconnaissance audio, « ${job.title} » : ${artist} - ${title} ${verdict === 'ok' ? 'confirmé' : verdict === 'wrong' ? 'marqué faux' : 'avis retiré'}.`);
+  return publicView(job);
+}
 
 let core = null;
 /** Bibliothèque d'empreintes Shazam (chargée au premier usage, comme youtubei.js). */
@@ -156,8 +209,19 @@ async function askShazam(sig) {
     album: String(meta.find((m) => m.title === 'Album')?.text || '').trim(),
     // Pour les mesures (script de test, option « mesures ») : position de l'extrait dans le morceau (s) et code ISRC
     offset: Number.isFinite(data.matches[0]?.offset) ? Math.round(data.matches[0].offset) : null,
-    isrc: typeof t.isrc === 'string' ? t.isrc : null
+    isrc: typeof t.isrc === 'string' ? t.isrc : null,
+    // Pour vérifier à l'oreille dans la page : extrait de 30 s (fourni par Shazam, hébergé chez Apple), pochette, page Shazam
+    preview: previewOf(t),
+    cover: /^https:\/\//.test(t.images?.coverart || '') ? t.images.coverart : '',
+    link: /^https:\/\/(www\.)?shazam\.com\//.test(t.url || '') ? t.url : ''
   };
+}
+
+/** Adresse de l'extrait audio d'un morceau Shazam (actions du « hub »), ou '' : seulement chez Apple (site autorisé par le proxy). */
+function previewOf(t) {
+  const actions = [...(t.hub?.actions || []), ...((t.hub?.options || []).flatMap((o) => o.actions || []))];
+  const uri = actions.map((a) => a && a.uri).find((u) => typeof u === 'string' && /^https:\/\/[^/]+\.apple\.com\/.+\.(m4a|mp3|aac)(\?|$)/i.test(u));
+  return uri || '';
 }
 
 /** Demande à Shazam, en patientant si Shazam limite les demandes (429). Lève une erreur si le refus persiste. */
@@ -227,7 +291,8 @@ function mergeWindows(windows) {
   for (const g of groups) {
     if (g.match) {
       const doubtful = g.count < 2 || MIX_TITLE.test(g.match.title);
-      tracks.push({ time: clock(g.seconds), seconds: g.seconds, artist: g.match.artist, title: g.match.title, label: '', unknown: false, doubtful, hits: g.count });
+      tracks.push({ time: clock(g.seconds), seconds: g.seconds, artist: g.match.artist, title: g.match.title, label: '', unknown: false, doubtful, hits: g.count,
+        preview: g.match.preview || '', cover: g.match.cover || '', link: g.match.link || '' });
     } else if (g.count >= 2 && tracks[tracks.length - 1]?.title !== 'ID') {
       tracks.push({ time: clock(g.seconds), seconds: g.seconds, artist: 'ID', title: 'ID', label: '', unknown: true, doubtful: false, hits: 0 });
     }
@@ -400,9 +465,12 @@ function publicView(job) {
     duration: job.duration, endedAt: job.endedAt || 0,
     done: job.done, total: job.total, waiting: job.waiting || '',
     position, // en attente : place dans la file (1 = la prochaine)
-    tracks: job.tracks, warning: job.warning || '', error: job.error || '',
+    tracks: withVerdicts(job), warning: job.warning || '', error: job.error || '',
     found: job.tracks.filter((t) => !t.unknown).length,
     sure: job.tracks.filter((t) => !t.unknown && !t.doubtful).length,
+    // Avis de l'utilisateur : morceaux confirmés justes, marqués faux
+    confirmed: withVerdicts(job).filter((t) => t.verdict === 'ok').length,
+    wrong: withVerdicts(job).filter((t) => t.verdict === 'wrong').length,
     deep: Boolean(job.deep), recovered: job.recovered || 0, skipped: job.skipped || 0,
     remaining: remainingSeconds(job),
     // Durées (ms) : file d'attente, écoute ; heure de fin estimée pendant l'analyse, réelle ensuite
@@ -446,7 +514,7 @@ function loadJobs() {
     if (!raw || !/^\d+$/.test(String(raw.id))) continue;
     const job = { ...raw, windows: [], tracks: Array.isArray(raw.tracks) ? raw.tracks : [], stop: false, cancelled: false, windowsRead: 0, enough: false, waiting: '' };
     if (job.status === 'running') {
-      job.status = 'interrupted';
+      transition('setAnalysis', job, 'interrupted');
       job.error = 'Interrompue par un redémarrage du serveur : relance-la pour l\'écouter en entier.';
       job.endedAt = job.endedAt || Number(data.savedAt) || Date.now(); // dernier enregistrement (après chaque extrait) : vraie heure d'arrêt, à ~1 min près
     }
@@ -456,7 +524,7 @@ function loadJobs() {
     const job = jobs.get(String(id));
     if (job && job.status === 'queued') queue.push(job); // set relu au démarrage (pas de firstRead : le jeton d'accès a expiré)
   }
-  for (const job of jobs.values()) if (job.status === 'queued' && !queue.includes(job)) { job.status = 'interrupted'; job.endedAt = Number(data.savedAt) || Date.now(); }
+  for (const job of jobs.values()) if (job.status === 'queued' && !queue.includes(job)) { transition('setAnalysis', job, 'interrupted'); job.endedAt = Number(data.savedAt) || Date.now(); }
   if (queue.length) {
     log(`🎧 Reconnaissance audio : ${queue.length} analyse(s) en attente reprise(s) après le redémarrage.`);
     setTimeout(() => { try { loadCore(); startNext(); } catch (e) { log(`⚠️ Reconnaissance audio : reprise impossible (${e.message}).`); } }, 5000).unref?.();
@@ -530,7 +598,7 @@ function startNext() {
   const job = queue.shift();
   if (!job) return;
   running = job;
-  job.status = 'running';
+  transition('setAnalysis', job, 'running');
   job.startedAt = Date.now();
   job.waitMs = 0; job.endedAt = 0;
   saveSoon();
@@ -543,13 +611,17 @@ function startNext() {
     await run(job, track, fresh ? fresh.transcoding : pickTranscoding(track));
   })()
     .then(() => {
-      job.status = job.cancelled ? 'cancelled' : 'done';
+      transition('setAnalysis', job, job.cancelled ? 'cancelled' : 'done');
       job.tracks = mergeWindows(job.windows);
       if (job.status === 'done') log(`🎧 Reconnaissance audio : « ${job.title} » analysé, ${publicView(job).found} morceau(x) reconnu(s), ${job.skipped} extrait(s) sauté(s)${job.deep ? ` (${job.recovered} extrait(s) reconnu(s) grâce à l'écoute approfondie)` : ''}.`);
+      if (job.status === 'done') {
+        const view = publicView(job);
+        require('./plugins').emit('set:analyzed', { title: job.title, url: job.url || '', duration: job.duration || 0, found: view.found, tracks: view.tracks || [] });
+      }
     })
     .catch((err) => {
-      if (job.cancelled) { job.status = 'cancelled'; job.tracks = mergeWindows(job.windows); return; }
-      job.status = 'error';
+      if (job.cancelled) { transition('setAnalysis', job, 'cancelled'); job.tracks = mergeWindows(job.windows); return; }
+      transition('setAnalysis', job, 'error');
       job.error = err.message || String(err);
       job.tracks = mergeWindows(job.windows);
       log(`⚠️ Reconnaissance audio de « ${job.title} » arrêtée : ${job.error}`);
@@ -595,12 +667,12 @@ function cancel(id) {
   if (job.status === 'queued') {
     const i = queue.indexOf(job);
     if (i >= 0) queue.splice(i, 1);
-    job.cancelled = true; job.status = 'cancelled'; job.endedAt = Date.now();
+    job.cancelled = true; transition('setAnalysis', job, 'cancelled'); job.endedAt = Date.now();
   } else if (job.status === 'running') {
     job.cancelled = true; job.stop = true;
     if (job.kill) job.kill();
     if (job.wake) job.wake();
-    job.status = 'cancelled';
+    transition('setAnalysis', job, 'cancelled');
     job.endedAt = Date.now();
     if (running === job) running = null;
     startNext(); // la suivante de la file démarre tout de suite
@@ -647,4 +719,4 @@ function recognizeFile(file, atSeconds = 30) {
   });
 }
 
-module.exports = { recognizeFile, start, status, cancel, remove, list, mergeWindows, publicView: (id) => (jobs.get(String(id)) ? publicView(jobs.get(String(id))) : null), _test: { endpoints, timing, readWindows, pickTranscoding, jobs, queue, STEP_S, FIRST_S, WINDOW_S } };
+module.exports = { recognizeFile, start, status, cancel, remove, list, setVerdict, VERDICTS_FILE, JOBS_FILE, mergeWindows, publicView: (id) => (jobs.get(String(id)) ? publicView(jobs.get(String(id))) : null), _test: { endpoints, timing, readWindows, pickTranscoding, jobs, queue, STEP_S, FIRST_S, WINDOW_S } };

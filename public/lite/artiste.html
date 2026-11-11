@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artiste · Music App light</title>
+<script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=6">
+<script src="/lite/assets/lite.js?v=6" defer></script>
+</head>
+<body>
+<div id="notice" class="notice" hidden></div>
+<p id="status" class="muted">Chargement de l'artiste…</p>
+<div id="artist" hidden>
+  <div class="row"><span id="picture"></span><div class="info"><h1 id="name"></h1><div class="muted" id="count"></div></div></div>
+  <section id="top-section" hidden><h2>Titres populaires</h2><ul class="list" id="top"></ul></section>
+  <section id="albums-section" hidden><h2>Discographie</h2><ul class="list" id="albums"></ul></section>
+</div>
+<script>
+/* Artiste (version light) : /api/artist/:id ou /api/artist/search, comme la page Artiste du site normal. */
+document.addEventListener('DOMContentLoaded', async () => {
+  const { $, esc, api, coverImg, duration, dlButtons, header } = Lite;
+  header('');
+  const params = new URLSearchParams(location.search);
+  const id = params.get('id'); const q = params.get('q'); const title = params.get('title');
+  if (!id && !q) { $('status').innerHTML = 'Aucun artiste indiqué. <a href="/lite/">Retour à la recherche</a>'; return; }
+  try {
+    const data = await api(id ? `/api/artist/${encodeURIComponent(id)}` : `/api/artist/search?q=${encodeURIComponent(q)}${title ? `&title=${encodeURIComponent(title)}` : ''}`);
+    if (!data || (!data.artist && !data.name)) throw new Error('artiste introuvable');
+    const artist = data.artist || data;
+    const name = artist.name || artist.title || 'Artiste inconnu';
+    const picture = artist.picture || artist.cover || artist.image || '';
+    const albums = data.albums || artist.albums || [];
+    const tracks = data.topTracks || data.tracks || [];
+    if (!id && data.artist?.id) history.replaceState(null, '', `?id=${encodeURIComponent(data.artist.id)}`);
+    document.title = `${name} · Music App light`;
+    $('picture').innerHTML = coverImg(picture, 120);
+    $('name').textContent = name;
+    $('count').textContent = `${albums.length} album${albums.length > 1 ? 's' : ''}`;
+    if (tracks.length) {
+      $('top').innerHTML = tracks.map((track, i) => {
+        const cover = track.cover || picture;
+        const proxied = cover && !cover.startsWith('/api/') ? `/api/cover?url=${encodeURIComponent(cover)}` : cover;
+        const albumTitle = track.albumTitle || track.album || '';
+        return `<li><span class="muted">${i + 1}</span>${coverImg(cover)}<div class="info"><b>${esc(track.title || 'Titre inconnu')}</b>
+          <span class="muted">${esc([albumTitle, duration(track.duration)].filter(Boolean).join(' · '))}</span></div>
+          ${dlButtons({ query: `${name} ${track.title}`, type: 'track', meta: { id: track.id || track.mbid || null, title: track.title || '', artist: name, album: albumTitle, cover: proxied } })}</li>`;
+      }).join('');
+      $('top-section').hidden = false;
+    }
+    if (albums.length) {
+      $('albums').innerHTML = albums.map((album) => {
+        const year = album.year || (album.release_date ? String(album.release_date).substring(0, 4) : '');
+        return `<li>${coverImg(album.cover || album.image)}<div class="info"><b><a href="/lite/album.html?mbid=${encodeURIComponent(album.mbid || album.id)}">${esc(album.title || 'Titre inconnu')}</a></b>
+          <span class="muted">${esc([year || 'Album', album.tracksCount ? `${album.tracksCount} titres` : ''].filter(Boolean).join(' · '))}</span></div></li>`;
+      }).join('');
+      $('albums-section').hidden = false;
+    }
+    $('status').hidden = true;
+    $('artist').hidden = false;
+  } catch (err) {
+    $('status').textContent = `Impossible de charger l'artiste : ${err.message}`;
+  }
+});
+</script>
+</body>
+</html>

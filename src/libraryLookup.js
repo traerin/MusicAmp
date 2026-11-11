@@ -3,7 +3,7 @@
  *
  * Cas visé : un morceau d'un album a été téléchargé seul, puis on demande l'album entier. Sans ce module, ce morceau serait
  * téléchargé une seconde fois (doublon), et Beets risquerait même d'ignorer tout l'album comme « déjà présent ».
- * Avec : seules les pistes absentes sont téléchargées ; celles déjà présentes rejoignent l'album (voir downloader.js,
+ * Avec : seules les pistes absentes sont téléchargées ; celles déjà présentes rejoignent l'album (voir downloads/albumJobs.js,
  * finalizeJob) : déplacées avec les autres pistes, puis rangées par Beets avec l'album (aucun doublon).
  *
  * Une piste n'est reprise que si tout concorde :

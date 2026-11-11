@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Réglages · Music App light</title>
+<script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=6">
+<script src="/lite/assets/lite.js?v=6" defer></script>
+</head>
+<body>
+<h1>Réglages</h1>
+<div id="notice" class="notice" hidden></div>
+<p class="muted" id="status">Chargement…</p>
+<p class="muted">« Par défaut » remet la valeur du docker-compose (ou celle de l'application). Chaque bloc s'enregistre à part.</p>
+<nav class="tabs" id="jump"></nav>
+<div id="sections"></div>
+
+<script>
+/*
+ * Réglages (version light) : mêmes adresses et mêmes données envoyées que la page Réglages du site normal
+ * (/api/settings/…, /api/library-profiles/…). Chaque bloc a son propre bouton « Enregistrer ».
+ */
+document.addEventListener('DOMContentLoaded', () => {
+  const { $, esc, api, size, when, header } = Lite;
+  header('/lite/reglages.html');
+  let state = null; let lib = null; let queueKind = 'direct'; let editing = null; const serverSections = {}; let libServer = 'plex';
+  const serverLabel = (s) => ({ jellyfin: 'Jellyfin', navidrome: 'Navidrome' }[s] || 'Plex');
+
+  // --- Petits gabarits de formulaire -------------------------------------------------------------------------------
+  const input = (id, label, value, type = 'text', extra = '') => `<label class="field"><span>${label}</span><input type="${type}" id="${id}" value="${esc(value ?? '')}" ${extra}></label>`;
+  const check = (id, label, checked, hint = '') => `<label class="check field"><input type="checkbox" id="${id}"${checked ? ' checked' : ''}><span>${label}${hint ? `<br><span class="muted">${hint}</span>` : ''}</span></label>`;
+  const select = (id, label, options, value) => `<label class="field"><span>${label}</span><select id="${id}">${options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const radios = (name, options, value) => options.map(([v, l, hint]) => `<label class="check field"><input type="radio" name="${name}" value="${esc(v)}"${v === value ? ' checked' : ''}><span>${esc(l)}${hint ? `<br><span class="muted">${esc(hint)}</span>` : ''}</span></label>`).join('');
+  const buttons = (key, more = '') => `<p class="row"><button type="button" class="main" data-save="${key}">Enregistrer</button>${more}</p><p class="muted" id="msg-${key}"></p>`;
+  const resetBtn = (key, label = 'Par défaut') => `<button type="button" data-reset="${key}">${label}</button>`;
+  const val = (id) => $(id).value;
+  const radio = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
+  const source = (s) => (s ? `<p class="muted">Réglage actuel : ${esc(s)}</p>` : '');
+  const card = (key, title, body) => `<section class="card" id="sec-${key}"><h2>${title}</h2>${body}</section>`;
+
+  // --- Rendu de tous les blocs ---------------------------------------------------------------------------------------
+  function render() {
+    const s = state; const sec = s.security;
+    const ap = s.appearance || sec.appearance;
+    const qk = queueKind === 'retry' ? s.queueLimitRetry : s.queueLimit;
+    const blUnit = s.blacklist.seconds % 86400 === 0 && s.blacklist.seconds ? 86400 : s.blacklist.seconds % 3600 === 0 && s.blacklist.seconds ? 3600 : 60;
+    const qwUnit = qk.maxWaitSeconds % 3600 === 0 && qk.maxWaitSeconds ? 3600 : qk.maxWaitSeconds % 60 === 0 && qk.maxWaitSeconds ? 60 : 1;
+    // Thème par défaut (Nuit violette) : en tête, avec les styles intégrés, pas parmi les thèmes installés
+    const themeList = (ap.installedThemes && ap.installedThemes.themes) || [];
+    const builtIn = themeList.find((t) => t.id === ap.defaultUiStyle);
+    const styles = [...(builtIn ? [[builtIn.id, `${builtIn.label} (par défaut)`]] : []), ...(ap.uiStyles || []).map((u) => [u.id, u.label]),
+      ...themeList.filter((t) => t !== builtIn).map((t) => [t.id, `Thème : ${t.label}`])];
+    const tg = sec.telegram;
+    const d = s.digest; const sm = d.smtp || {}; const stored = sm.stored || {};
+    const blocks = [
+      ['apparence', 'Apparence', select('ap-style', 'Style de l\'interface (site normal)', styles, ap.uiStyle)
+        + input('ap-name', `Nom de l'application (${ap.appNameMax} caractères au plus)`, ap.appName)
+        + input('ap-accent', 'Couleur d\'accentuation (ex. #FF6A1F)', ap.accent)
+        + `<p class="muted">S'appliquent au site normal, pour le profil actif.</p>`
+        + buttons('apparence', resetBtn('apparence', 'Couleur et nom par défaut'))],
+      ['connexion', 'Connexion', check('auth-enabled', 'Demander un identifiant et un mot de passe', sec.auth.enabled)
+        + input('auth-user', 'Identifiant', sec.auth.user, 'text', 'autocomplete="off" maxlength="64"')
+        + input('auth-pass', 'Nouveau mot de passe (vide = inchangé)', '', 'password', 'autocomplete="new-password" maxlength="200"')
+        + input('auth-pass2', 'Nouveau mot de passe, encore', '', 'password', 'autocomplete="new-password" maxlength="200"')
+        + input('auth-current', 'Mot de passe actuel (pour confirmer)', '', 'password', 'autocomplete="current-password" maxlength="200"')
+        + source(sec.auth.source) + buttons('connexion', resetBtn('connexion'))],
+      ['telegram', 'Telegram', `<p class="muted">Identifiants des discussions autorisées à utiliser le bot, un par ligne. Vide = bot ouvert à tous. Bot ${tg.botActive ? 'actif' : 'inactif (jeton manquant ou invalide)'}.</p>`
+        + `<label class="field"><span>Identifiants autorisés</span><textarea id="tg-ids" rows="3">${esc(tg.chatIds.join('\n'))}</textarea></label>`
+        + (tg.recentChats && tg.recentChats.length ? `<p class="muted">Discussions récentes : ${tg.recentChats.map((c) => `<button type="button" data-tg-add="${esc(c.id)}">${esc(c.name || c.username || c.id)}${c.allowed ? ' ✓' : ''}</button>`).join(' ')}</p>` : '')
+        + source(tg.source) + buttons('telegram', resetBtn('telegram'))],
+      ['protections', 'Protections du navigateur et sites autorisés', check('csp', 'Politique de sécurité bloquante (CSP)', sec.csp.enforce, 'Désactivée, le navigateur signale seulement ce qu\'il bloquerait.')
+        + `<label class="field"><span>Sites supplémentaires que le serveur peut contacter (un par ligne)</span><textarea id="hosts" rows="3">${esc(sec.proxyHosts.custom.join('\n'))}</textarea></label>`
+        + buttons('protections', resetBtn('protections'))],
+      ['cles', 'Accès pour d\'autres applications', apiKeysHtml()],
+      ['pochettes', 'Pochettes', `<p class="muted">${s.cache.stats.covers} pochette(s) · ${size(s.cache.stats.bytes) || '0 o'} · ${s.cache.stats.expired} à supprimer</p>`
+        + input('cache-days', 'Supprimer une pochette inutilisée depuis (jours, 0 = jamais)', s.cache.coverMaxAgeDays, 'number', 'min="0" max="3650"')
+        + input('cache-hours', 'Vérifier toutes les (heures)', s.cache.cleanupIntervalHours, 'number', 'min="1" max="8760"')
+        + buttons('pochettes', `${resetBtn('pochettes')}<button type="button" id="cache-clean">Nettoyer maintenant</button><button type="button" id="cache-clear">Tout supprimer</button>`)],
+      ['sources', 'Choix de la source Soulseek', input('peer-base', 'Pénalité dès qu\'il y a une file', s.peers.queueBasePenalty, 'number', 'min="0"')
+        + input('peer-place', 'Pénalité par place dans la file', s.peers.queuePerPlacePenalty, 'number', 'min="0"')
+        + input('peer-speed', 'Plafond de vitesse (Mo/s)', s.peers.speedCapMBs, 'number', 'min="1"') + buttons('sources', resetBtn('sources'))],
+      ['file', 'File d\'attente des sources', select('queue-kind', 'Réglage pour', [['direct', 'Recherche (premier essai)'], ['retry', 'Relances et import par lot']], queueKind)
+        + radios('queue-mode', [['auto', 'Automatique', 'Jusqu\'à 500 en attente si personne d\'autre n\'a le morceau.'], ['limit', 'Limiter', 'Les sources avec plus de fichiers en attente ne sont pas utilisées.'], ['all', 'Tout accepter', 'Quelle que soit la file, si personne d\'autre n\'a le morceau.']], qk.mode)
+        + input('queue-max', 'Fichiers en attente au plus (si « Limiter »)', qk.max, 'number', 'min="0"')
+        + `<div class="row"><div class="grow">${input('queue-wait', 'Patience dans la file d\'une source (0 = illimitée)', qk.maxWaitSeconds / qwUnit, 'number', 'min="0" step="any"')}</div>${select('queue-wait-unit', 'Unité', [['1', 'secondes'], ['60', 'minutes'], ['3600', 'heures']], qwUnit)}</div>`
+        + buttons('file', resetBtn('file'))],
+      ['albums', 'Albums et sources en échec', select('albums-sources', 'Sources par album au plus', [['1', '1 (une seule source)'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']], s.albums.maxSources)
+        + `<p class="muted">Piste introuvable :</p>` + radios('albums-incomplete', [['wait', 'Attendre l\'album complet', 'L\'album part dans « Échecs » ; la relance ne cherche que les pistes qui manquent.'], ['import', 'Ranger tout de suite ce qui est arrivé', 'La piste manquante part seule dans « Échecs ».']], s.albums.incomplete)
+        + `<div class="row"><div class="grow">${input('blacklist', 'Liste noire d\'une source en échec (0 = aucune)', s.blacklist.seconds / blUnit, 'number', 'min="0" step="any"')}</div>${select('blacklist-unit', 'Unité', [['60', 'minutes'], ['3600', 'heures'], ['86400', 'jours']], blUnit)}</div>`
+        + buttons('albums', resetBtn('albums'))],
+      ['veille', 'Veille automatique de Slskd', check('autosleep', 'Déconnecter Slskd du réseau 3 minutes après la fermeture du site', s.soulseek.autoSleep, 'Il se reconnecte tout seul avant une recherche ou un téléchargement.') + buttons('veille', resetBtn('veille'))],
+      ['relance', 'Relance des échecs', check('retry-enabled', 'Relancer automatiquement les échecs', s.retry.enabled)
+        + input('retry-interval', 'Délai entre deux essais (minutes, 5 au moins)', s.retry.intervalMinutes, 'number', 'min="5"')
+        + input('retry-max', 'Nombre d\'essais (1 à 50)', s.retry.maxAttempts, 'number', 'min="1" max="50"') + buttons('relance', resetBtn('relance'))],
+      ['resume', 'Résumé des échecs', check('digest-enabled', 'Par mail', d.enabled) + input('digest-email', 'Adresse(s) mail', d.email, 'text', 'autocomplete="off"')
+        + check('digest-telegram', 'Par Telegram', d.telegram, tg.botActive ? '' : 'Le bot Telegram n\'est pas actif.')
+        + `<p class="muted">Destinataires Telegram : ${tg.chatIds.length ? tg.chatIds.map((id) => `<label><input type="checkbox" data-tg-to="${esc(id)}"${d.telegramTo.map(String).includes(String(id)) ? ' checked' : ''}> ${esc(tg.chatInfo?.[id]?.name || id)}</label>`).join(' ') : 'aucun compte autorisé (bloc Telegram)'}</p>`
+        + `<div class="row"><div class="grow">${input('digest-every', 'Tous les', d.every, 'number', 'min="1"')}</div>${select('digest-unit', 'Unité', [['hours', 'heures'], ['days', 'jours'], ['weeks', 'semaines']], d.unit)}</div>`
+        + check('digest-onlyifany', 'Seulement s\'il y a des échecs', d.onlyIfAny) + select('digest-format', 'Format du mail', [['html', 'Mis en page (HTML)'], ['text', 'Texte brut']], d.format)
+        + `<details${sm.configured ? '' : ' open'}><summary>Serveur d'envoi des mails (SMTP)${sm.configured ? ' : configuré' : ' : à renseigner'}</summary>`
+        + input('smtp-host', 'Serveur (ex. smtp.gmail.com)', stored.host) + input('smtp-port', 'Port', stored.port, 'number')
+        + select('smtp-secure', 'Chiffrement', [['', 'Automatique'], ['true', 'TLS direct (465)'], ['false', 'STARTTLS (587)']], stored.secure)
+        + input('smtp-user', 'Identifiant', stored.user, 'text', 'autocomplete="off"') + input('smtp-pass', `Mot de passe${sm.hasPass ? ' (vide = inchangé)' : ''}`, '', 'password', 'autocomplete="new-password"')
+        + input('smtp-from', 'Adresse d\'expédition', stored.from) + `</details>`
+        + buttons('resume', `${resetBtn('resume')}<button type="button" id="digest-test">Envoyer un essai</button>`)],
+      ['youtube', 'YouTube Music', check('youtube-videos', 'Montrer aussi les vidéos dans les résultats', s.youtube.videos) + buttons('youtube', resetBtn('youtube'))],
+      ['bandcamp', 'Bandcamp et Beatport', check('src-bandcamp', 'Chercher sur Bandcamp', s.searchSources.bandcamp) + check('src-beatport', 'Chercher sur Beatport', s.searchSources.beatport)
+        + buttons('bandcamp', resetBtn('bandcamp'))
+        + `<p class="muted">Clé Brave Search (morceaux Bandcamp) : ${s.braveSearch.configured ? 'enregistrée' : 'aucune'}.</p>`
+        + input('brave-key', 'Nouvelle clé', '', 'password', 'autocomplete="off"') + `<p class="row"><button type="button" id="brave-save">Enregistrer la clé</button><button type="button" id="brave-clear">Effacer la clé</button></p><p class="muted" id="msg-brave"></p>`],
+      ['profils', 'Profils de bibliothèque', libraryHtml()]
+    ];
+    $('jump').innerHTML = blocks.map(([key, title]) => `<a href="#sec-${key}">${esc(title)}</a>`).join(' · ');
+    $('sections').innerHTML = blocks.map(([key, title, body]) => card(key, title, body)).join('');
+  }
+
+  function apiKeysHtml() {
+    const ak = state.apiKeys;
+    if (!ak) return '<p class="muted">Indisponible.</p>';
+    const profiles = (sel) => [`<option value=""${sel ? '' : ' selected'}>Profil actif (${esc(ak.activeProfile)})</option>`, ...ak.profiles.map((p) => `<option value="${esc(p.id)}"${sel === p.id ? ' selected' : ''}>${esc(p.name)}</option>`)].join('');
+    return `<p class="muted">Une clé permet à une autre application d'envoyer des demandes. Adresse à lui indiquer : ${esc(location.origin)}</p>
+      <ul class="list">${ak.keys.map((k) => `<li><div class="info"><b>${esc(k.name)}</b><span class="muted">…${esc(k.hint)} · créée le ${when(k.createdAt)} · dernière utilisation : ${k.lastUsedAt ? when(k.lastUsedAt) : 'jamais'}</span></div>
+        <select data-key-profile="${esc(k.id)}" style="width:auto">${profiles(k.profileId)}</select><button type="button" data-key-delete="${esc(k.id)}">Supprimer</button></li>`).join('') || '<li class="muted">Aucune clé pour l\'instant.</li>'}</ul>
+      ${input('key-name', 'Nom de la nouvelle clé', '', 'text', 'maxlength="40" autocomplete="off"')}<label class="field"><span>Profil de rangement</span><select id="key-profile">${profiles('')}</select></label>
+      <p><button type="button" id="key-create">Créer la clé</button></p><p class="muted" id="msg-cles"></p><div id="key-new"></div>`;
+  }
+
+  function libraryHtml() {
+    if (!lib) return '<p class="muted">Chargement des profils…</p>';
+    const list = lib.profiles.map((p) => `<li><div class="info"><b>${esc(p.name)}</b>${p.active ? ' <span class="tag">actif</span>' : ''}
+        <span class="muted">${esc([p.sectionTitle ? `${serverLabel(p.server)} : ${p.sectionTitle}` : (p.sectionId ? (p.server === 'plex' || !p.server ? `bibliothèque Plex n° ${p.sectionId}` : `bibliothèque ${serverLabel(p.server)}`) : ''), p.musicDir].filter(Boolean).join(' · '))}</span></div>
+        <span class="row">${p.active ? '' : `<button type="button" data-lib="activate" data-id="${esc(p.id)}">Activer</button>`}
+        <button type="button" data-lib="scan" data-id="${esc(p.id)}">Scan ${serverLabel(p.server)}</button>
+        ${p.builtin ? '' : `<button type="button" data-lib="edit" data-id="${esc(p.id)}">Modifier</button><button type="button" data-lib="delete" data-id="${esc(p.id)}">Supprimer</button>`}</span></li>`).join('');
+    const opt = lib.profiles.find((p) => p.id === (editing?.optionsFor || (lib.profiles.find((x) => x.active) || lib.profiles[0]).id));
+    const o = opt.options || lib.optionDefaults || {};
+    return `<ul class="list">${list}</ul><p><button type="button" data-lib="new">Nouveau profil</button></p><div id="lib-form"></div><p class="muted" id="msg-profils"></p>
+      <h2>Réglages du profil</h2>
+      ${select('po-profile', 'Profil', lib.profiles.map((p) => [p.id, p.name + (p.active ? ' (actif)' : '')]), opt.id)}
+      ${select('po-quality', 'Qualité par défaut', [['greater', 'Lossless'], ['exact', 'MP3 320 kbps'], ['lower', 'MP3 < 320 kbps']], o.defaultQuality || 'greater')}
+      ${select('po-fallback', 'Repli si la qualité demandée est introuvable', [['none', 'Aucun repli'], ['lossless-320', 'Lossless → 320 kbps'], ['lossless-320-lower', 'Lossless → 320 kbps → moins'], ['320-lower', '320 kbps → moins']], o.qualityFallback || 'none')}
+      <p class="muted">Formats sans perte acceptés :</p>${((lib.optionChoices && lib.optionChoices.lossless) || []).map((c) => `<label class="check"><input type="checkbox" data-lossless="${esc(c.id)}"${(o.lossless || []).includes(c.id) ? ' checked' : ''}><span>${esc(c.label)}</span></label>`).join('')}
+      <p class="muted">Tags avant le rangement :</p>${radios('po-tagging', [['missing', 'Compléter les tags manquants'], ['request', 'Ranger dans l\'album demandé'], ['off', 'Ne rien modifier']], o.tagging || 'missing')}
+      <p><button type="button" class="main" id="po-save">Enregistrer les réglages du profil</button></p><p class="muted" id="msg-po"></p>`;
+  }
+
+  /** Navidrome : état des chemins réels (réglage « Report Real Path »), avec « Vérifier de nouveau ». */
+  function realPathHtml() {
+    const nd = lib && lib.servers && lib.servers.navidrome;
+    if (!nd || !nd.configured || !nd.realPath) return '';
+    const rp = nd.realPath;
+    return `<p class="${rp.state === 'ok' ? 'ok' : rp.state === 'unknown' ? 'muted' : 'error'}">${esc(rp.message)}</p><p><button type="button" id="nd-check">Vérifier de nouveau</button></p>`;
+  }
+
+  /**
+   * Formulaire de création / modification d'un profil (serveur Plex, Jellyfin ou Navidrome, bibliothèque, dossier, formats de rangement).
+   * `server` : serveur choisi (sinon celui du profil, ou du profil actif) ; `keep` : saisies à garder quand on change de serveur.
+   */
+  async function openLibForm(profile, server, keep) {
+    editing = { id: profile ? profile.id : '' };
+    const active = lib.profiles.find((p) => p.active) || {};
+    libServer = server || (profile ? profile.server : active.server) || 'plex';
+    const label = serverLabel(libServer);
+    const paths = { ...(lib.pathDefaults || {}), ...((profile && profile.paths) || {}), ...((keep && keep.paths) || {}) };
+    if (!serverSections[libServer]) { try { serverSections[libServer] = await api(`/api/media/sections?server=${libServer}`); } catch (err) { serverSections[libServer] = { configured: true, sections: [], error: err.message }; } }
+    const info = serverSections[libServer];
+    const sections = info.sections || [];
+    const wanted = profile && (profile.server || 'plex') === libServer ? String(profile.sectionId) : '';
+    const what = libServer === 'jellyfin' ? 'Identifiant de la bibliothèque Jellyfin' : `Numéro de la bibliothèque ${label}`;
+    const sectionField = sections.length
+      ? select('lib-section', `Bibliothèque ${label}`, [['', '— choisir —'], ...sections.map((s) => [s.id, s.title]), ...(wanted && !sections.some((s) => s.id === wanted) ? [[wanted, (profile && profile.sectionTitle) || `n° ${wanted}`]] : [])], wanted)
+      : input('lib-section-manual', `${what} (${label} ${info.configured === false ? 'non connecté' : 'injoignable'})`, wanted);
+    const connect = info.configured === false
+      ? `<p class="muted">${label} n'est pas encore connecté : adresse et ${{ jellyfin: 'clé d\'API (Tableau de bord › Clés API)', navidrome: 'compte Navidrome (les playlists seront les siennes)' }[libServer] || 'token Plex'}.</p>
+        ${input('lib-connect-url', 'Adresse', '', 'url', `placeholder="${{ jellyfin: 'http://192.168.1.10:8096', navidrome: 'http://192.168.1.10:4533' }[libServer] || 'http://192.168.1.10:32400'}"`)}${libServer === 'navidrome' ? input('lib-connect-user', 'Identifiant', '', 'text', 'autocomplete="off" autocapitalize="none"') : ''}${input('lib-connect-token', { jellyfin: 'Clé d\'API', navidrome: 'Mot de passe' }[libServer] || 'Token', '', 'password', 'autocomplete="new-password"')}
+        <p class="row"><button type="button" id="lib-connect">Se connecter</button></p>`
+      : '';
+    $('lib-form').innerHTML = `<section class="card"><h2>${profile ? `Modifier « ${esc(profile.name)} »` : 'Nouveau profil'}</h2>
+      ${input('lib-name', 'Nom', keep ? keep.name : (profile ? profile.name : ''))}
+      ${select('lib-server', 'Serveur multimédia', [['plex', 'Plex'], ['jellyfin', 'Jellyfin'], ['navidrome', 'Navidrome']], libServer)}${connect}${libServer === 'navidrome' ? realPathHtml() : ''}
+      ${sectionField}${input('lib-dir', 'Dossier (vu par l\'application)', keep ? keep.dir : (profile ? profile.musicDir : ''))}
+      ${input('lib-path-default', 'Rangement des albums (Beets)', paths.default)}${input('lib-path-singleton', 'Rangement des morceaux seuls', paths.singleton)}${input('lib-path-comp', 'Rangement des compilations', paths.comp)}
+      <p class="row"><button type="button" class="main" id="lib-save">Enregistrer le profil</button><button type="button" id="lib-cancel">Annuler</button></p></section>`;
+    if (sections.length) {
+      $('lib-section').addEventListener('change', () => {
+        const s = sections.find((x) => x.id === val('lib-section'));
+        if (s && (s.locations || [])[0] && !val('lib-dir').trim()) $('lib-dir').value = s.locations[0];
+      });
+    }
+  }
+
+  // --- Enregistrements -----------------------------------------------------------------------------------------------
+  const msg = (key, text, tone = 'ok') => { const el = $(`msg-${key}`); if (el) { el.className = tone === 'ok' ? 'ok' : tone === 'error' ? 'error' : 'muted'; el.textContent = text; } };
+  async function post(url, body) {
+    const data = await api(url, body);
+    if (data.settings) state = data.settings;
+    return data;
+  }
+  /** Lance une action ; en cas de succès, tout est redessiné et le message affiché sous le bloc. */
+  async function run(key, work) {
+    msg(key, 'Enregistrement…', 'info');
+    try {
+      const text = await work();
+      render();
+      msg(key, text || 'Enregistré.');
+      $(`sec-${key}`)?.scrollIntoView();
+    } catch (err) {
+      msg(key, err.message, 'error');
+    }
+  }
+  const seconds = (valueId, unitId) => Math.round(Number(val(valueId) || 0) * Number(val(unitId) || 1));
+  const lines = (id) => val(id).split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
+
+  const SAVE = {
+    apparence: async () => {
+      // Seulement ce qui a changé (comme les trois boutons séparés du site normal)
+      const ap = state.appearance || state.security.appearance;
+      const body = {};
+      if (val('ap-style') !== ap.uiStyle) body.style = val('ap-style');
+      if (val('ap-name') !== ap.appName) body.appName = val('ap-name');
+      if (val('ap-accent').trim().toLowerCase() !== String(ap.accent).toLowerCase()) body.accent = val('ap-accent').trim();
+      if (!Object.keys(body).length) return 'Rien n\'a changé.';
+      await post('/api/settings/appearance', body);
+      return 'Enregistré. Recharge le site normal pour voir le changement.';
+    },
+    connexion: async () => {
+      const current = val('auth-current');
+      if (!$('auth-enabled').checked) {
+        if (!state.security.auth.enabled) return 'La connexion est déjà désactivée.';
+        await post('/api/settings/security', { auth: { enabled: false }, currentPassword: current });
+        return 'Connexion désactivée. Le site est maintenant accessible sans mot de passe.';
+      }
+      if (val('auth-pass') !== val('auth-pass2')) throw new Error('Les deux mots de passe ne sont pas identiques.');
+      await post('/api/settings/security', { auth: { enabled: true, user: val('auth-user'), password: val('auth-pass') || undefined }, currentPassword: current });
+      return val('auth-pass') ? 'Enregistré. Les autres appareils devront se reconnecter.' : 'Identifiant enregistré.';
+    },
+    telegram: async () => {
+      const ids = lines('tg-ids');
+      const info = {};
+      for (const id of ids) { const i = state.security.telegram.chatInfo?.[id]; if (i && (i.name || i.username || i.groupTitle)) info[id] = { name: i.name, username: i.username, groupTitle: i.groupTitle }; }
+      await post('/api/settings/security', { telegramChatIds: ids, telegramChatInfo: info });
+      return 'Enregistré. Appliqué immédiatement.';
+    },
+    protections: async () => {
+      await post('/api/settings/security', { cspEnforce: $('csp').checked, proxyHosts: val('hosts') });
+      return $('csp').checked ? 'Enregistré. Recharge le site normal (Ctrl+F5) pour appliquer la politique bloquante.' : 'Enregistré.';
+    },
+    pochettes: async () => { await post('/api/settings/cache', { cache: { coverMaxAgeDays: val('cache-days'), cleanupIntervalHours: val('cache-hours') } }); return state.cache.coverMaxAgeDays === 0 ? 'Enregistré. Le nettoyage automatique est désactivé.' : 'Enregistré. Appliqué immédiatement.'; },
+    sources: async () => { await post('/api/settings/peers', { peers: { queueBasePenalty: val('peer-base'), queuePerPlacePenalty: val('peer-place'), speedCapMBs: val('peer-speed') } }); return 'Enregistré. Appliqué au prochain téléchargement.'; },
+    file: async () => {
+      const mode = radio('queue-mode');
+      if (!mode) throw new Error('Choisis une option.');
+      const raw = Number(val('queue-wait'));
+      if (val('queue-wait') === '' || !Number.isFinite(raw) || raw < 0) throw new Error('Patience dans la file d\'une source : saisis un nombre (0 = illimitée).');
+      const wait = seconds('queue-wait', 'queue-wait-unit');
+      if (wait !== 0 && (wait < 10 || wait > 30 * 24 * 3600)) throw new Error('Patience dans la file d\'une source : 0 (illimitée), ou entre 10 secondes et 30 jours.');
+      await post('/api/settings/queue-limit', { kind: queueKind, queueLimit: { mode, max: val('queue-max'), maxWaitSeconds: wait } });
+      return `${queueKind === 'retry' ? 'Relances et import par lot' : 'Recherche'} : enregistré.`;
+    },
+    albums: async () => {
+      const raw = Number(val('blacklist'));
+      if (val('blacklist') === '' || !Number.isFinite(raw) || raw < 0) throw new Error('Durée de la liste noire : saisis un nombre (0 = pas de liste noire).');
+      const bl = seconds('blacklist', 'blacklist-unit');
+      if (bl > 30 * 86400) throw new Error('Durée de la liste noire : 30 jours au maximum.');
+      await post('/api/settings/albums', { albums: { maxSources: Number(val('albums-sources')), incomplete: radio('albums-incomplete') || 'wait' }, blacklist: { seconds: bl } });
+      return 'Enregistré.';
+    },
+    veille: async () => { await post('/api/settings/soulseek', { soulseek: { autoSleep: $('autosleep').checked } }); return state.soulseek.autoSleep ? 'Enregistré. Slskd se déconnectera 3 minutes après la fermeture du site.' : 'Enregistré. Plus de veille automatique.'; },
+    relance: async () => { await post('/api/settings/retry', { retry: { enabled: $('retry-enabled').checked, intervalMinutes: val('retry-interval'), maxAttempts: val('retry-max') } }); return state.retry.enabled ? 'Enregistré. Appliqué à toute la liste des échecs.' : 'Enregistré. Plus aucune relance automatique.'; },
+    resume: async () => { await saveDigest(); const d = state.digest; return !d.enabled && !d.telegram ? 'Enregistré. Aucun résumé ne sera envoyé.' : 'Enregistré.'; },
+    youtube: async () => { await post('/api/settings/youtube', { youtube: { videos: $('youtube-videos').checked } }); return 'Enregistré.'; },
+    bandcamp: async () => { await post('/api/settings/search-sources', { searchSources: { bandcamp: $('src-bandcamp').checked, beatport: $('src-beatport').checked } }); return 'Enregistré. S\'applique dès la prochaine recherche.'; }
+  };
+  const RESET = {
+    apparence: async () => { await post('/api/settings/appearance', { accent: null }); await post('/api/settings/appearance', { appName: null }); return 'Couleur et nom par défaut rétablis.'; },
+    connexion: async () => { await post('/api/settings/security', { auth: null, currentPassword: val('auth-current') }); return state.security.auth.enabled ? 'Identifiants du docker-compose rétablis.' : 'Connexion retirée.'; },
+    telegram: () => post('/api/settings/security', { telegramChatIds: null }).then(() => 'Valeur du docker-compose rétablie.'),
+    protections: () => post('/api/settings/security', { cspEnforce: null, proxyHosts: null }).then(() => 'Valeurs du docker-compose rétablies.'),
+    pochettes: () => post('/api/settings/cache', { cache: null }).then(() => 'Valeurs du docker-compose rétablies.'),
+    sources: () => post('/api/settings/peers', { peers: null }).then(() => 'Valeurs par défaut rétablies.'),
+    file: () => post('/api/settings/queue-limit', { kind: queueKind, queueLimit: null }).then(() => 'Valeurs par défaut rétablies.'),
+    albums: () => post('/api/settings/albums', { albums: null, blacklist: null }).then(() => 'Valeurs par défaut rétablies.'),
+    veille: () => post('/api/settings/soulseek', { soulseek: null }).then(() => 'Valeurs par défaut rétablies.'),
+    relance: () => post('/api/settings/retry', { retry: null }).then(() => 'Valeurs par défaut rétablies.'),
+    resume: () => post('/api/settings/digest', { digest: null }).then(() => 'Valeurs par défaut rétablies.'),
+    youtube: () => post('/api/settings/youtube', { youtube: null }).then(() => 'Valeurs par défaut rétablies.'),
+    bandcamp: () => post('/api/settings/search-sources', { searchSources: null }).then(() => 'Valeurs par défaut rétablies.')
+  };
+
+  /** Résumé des échecs : serveur d'envoi d'abord (s'il est rempli ou déjà enregistré), puis le résumé (comme le site normal). */
+  async function saveDigest() {
+    const smtp = { host: val('smtp-host'), port: val('smtp-port'), secure: val('smtp-secure'), user: val('smtp-user'), pass: val('smtp-pass'), from: val('smtp-from') };
+    if (state.digest.smtp.source === 'interface' || Object.values(smtp).some((v) => v !== '')) await post('/api/settings/smtp', { smtp });
+    const allowed = state.security.telegram.chatIds.map(String);
+    const telegramTo = [...document.querySelectorAll('[data-tg-to]')].filter((c) => c.checked).map((c) => c.dataset.tgTo).filter((id) => allowed.includes(id));
+    await post('/api/settings/digest', { digest: { enabled: $('digest-enabled').checked, email: val('digest-email'), telegram: $('digest-telegram').checked, telegramTo, every: val('digest-every'), unit: val('digest-unit'), onlyIfAny: $('digest-onlyifany').checked, format: val('digest-format') } });
+  }
+
+  // --- Clics ------------------------------------------------------------------------------------------------------
+  let armed = null; // confirmation en deux clics (suppressions)
+  const confirmTwice = (button, key) => {
+    if (armed === key) { armed = null; return true; }
+    armed = key; button.textContent = 'Confirmer ?';
+    setTimeout(() => { if (armed === key) { armed = null; render(); } }, 4000);
+    return false;
+  };
+
+  $('sections').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.save) return run(b.dataset.save, SAVE[b.dataset.save]);
+    if (b.dataset.reset) return run(b.dataset.reset, RESET[b.dataset.reset]);
+    if (b.dataset.tgAdd) { const ids = lines('tg-ids'); if (!ids.includes(b.dataset.tgAdd)) $('tg-ids').value = [...ids, b.dataset.tgAdd].join('\n'); return; }
+    if (b.id === 'digest-test') return run('resume', async () => { await saveDigest(); msg('resume', 'Envoi de l\'essai…', 'info'); return (await api('/api/settings/digest/test', {})).message; });
+    if (b.id === 'cache-clean') return run('pochettes', async () => { const d = await post('/api/settings/cache/clean'); return d.result.disabled ? 'Le nettoyage est désactivé (durée à 0).' : `${d.result.removed} fichier(s) supprimé(s) (${size(d.result.bytes) || '0 o'} libérés).`; });
+    if (b.id === 'cache-clear') { if (!confirmTwice(b, 'cache')) return; return run('pochettes', async () => { const d = await post('/api/settings/cache/clear'); return `Cache vidé : ${d.result.removed} fichier(s) supprimé(s).`; }); }
+    if (b.id === 'brave-save') { const key = val('brave-key').trim(); if (!key) return msg('brave', 'Colle d\'abord la clé.', 'error'); return run('bandcamp', async () => { await post('/api/settings/brave-key', { key }); return 'Clé enregistrée.'; }); }
+    if (b.id === 'brave-clear') return run('bandcamp', async () => { await post('/api/settings/brave-key', { key: null }); return 'Clé effacée.'; });
+    if (b.id === 'key-create') {
+      try {
+        const d = await post('/api/settings/api-keys/create', { name: val('key-name'), profileId: val('key-profile') || null });
+        render();
+        $('key-new').innerHTML = `<p class="notice ok">Clé « ${esc(d.entry.name)} » : copie-la maintenant, elle ne sera plus affichée.<br><input type="text" readonly value="${esc(d.key)}"></p>`;
+        $('key-new').querySelector('input').select();
+        $('sec-cles').scrollIntoView();
+      } catch (err) { msg('cles', err.message, 'error'); }
+      return;
+    }
+    if (b.dataset.keyDelete) { if (!confirmTwice(b, `key:${b.dataset.keyDelete}`)) return; return run('cles', async () => (await post('/api/settings/api-keys/delete', { id: b.dataset.keyDelete })).message); }
+    if (b.id === 'po-save') {
+      const lossless = [...document.querySelectorAll('[data-lossless]')].filter((c) => c.checked).map((c) => c.dataset.lossless);
+      if (!lossless.length) return msg('po', 'Sélectionne au moins un format sans perte.', 'error');
+      try {
+        lib = await api('/api/library-profiles/options', { id: val('po-profile'), lossless, tagging: radio('po-tagging') || 'missing', defaultQuality: val('po-quality'), qualityFallback: val('po-fallback') });
+        editing = { optionsFor: val('po-profile') };
+        render(); msg('po', 'Enregistré. S\'applique aux prochaines demandes.');
+      } catch (err) { msg('po', err.message, 'error'); }
+      return;
+    }
+    if (b.id === 'lib-cancel') { editing = null; $('lib-form').innerHTML = ''; return; }
+    if (b.id === 'nd-check') {
+      try {
+        const r = await api('/api/media/navidrome/check', {});
+        lib.servers = r.servers;
+        await openLibForm(editing && editing.id ? lib.profiles.find((p) => p.id === editing.id) : null, libServer, keepForm());
+        msg('profils', r.realPath.message, r.realPath.state === 'ok' ? 'ok' : 'error');
+      } catch (err) { msg('profils', err.message, 'error'); }
+      return;
+    }
+    if (b.id === 'lib-connect') {
+      try {
+        const r = await api('/api/media/connect', { server: libServer, url: val('lib-connect-url'), user: $('lib-connect-user') ? val('lib-connect-user') : '', token: val('lib-connect-token') });
+        lib.servers = r.servers;
+        serverSections[libServer] = { configured: true, sections: r.sections };
+        await openLibForm(editing && editing.id ? lib.profiles.find((p) => p.id === editing.id) : null, libServer, keepForm());
+        msg('profils', `${r.serverLabel} connecté : ${r.sections.length} bibliothèque(s) de musique.`);
+      } catch (err) { msg('profils', err.message, 'error'); }
+      return;
+    }
+    if (b.id === 'lib-save') {
+      const manual = !$('lib-section');
+      const s = !manual ? ((serverSections[libServer] || {}).sections || []).find((x) => x.id === val('lib-section')) : null;
+      const body = { name: val('lib-name'), server: libServer, sectionId: manual ? val('lib-section-manual') : val('lib-section'), sectionTitle: s ? s.title : '', musicDir: val('lib-dir'),
+        paths: { default: val('lib-path-default'), singleton: val('lib-path-singleton'), comp: val('lib-path-comp') } };
+      try {
+        lib = editing && editing.id ? await api('/api/library-profiles/update', { ...body, id: editing.id }) : await api('/api/library-profiles/create', body);
+        editing = null; render(); msg('profils', 'Profil enregistré.');
+      } catch (err) { msg('profils', err.message, 'error'); }
+      return;
+    }
+    if (b.dataset.lib) {
+      const id = b.dataset.id; const act = b.dataset.lib;
+      try {
+        if (act === 'new') return openLibForm(null);
+        if (act === 'edit') return openLibForm(lib.profiles.find((p) => p.id === id));
+        if (act === 'scan') { const r = await api('/api/library-profiles/scan', { id }); return msg('profils', `Scan ${r.serverLabel || 'Plex'} demandé pour « ${r.profile} ».`); }
+        if (act === 'activate') { lib = await api('/api/library-profiles/activate', { id }); state = await api('/api/settings'); }
+        if (act === 'delete') { if (!confirmTwice(b, `lib:${id}`)) return; lib = await api('/api/library-profiles/delete', { id }); }
+        render(); msg('profils', 'Enregistré.');
+      } catch (err) { msg('profils', err.message, 'error'); }
+    }
+  });
+  /** Saisies du formulaire de profil, gardées quand on change de serveur. */
+  const keepForm = () => ({ name: val('lib-name'), dir: val('lib-dir'), paths: { default: val('lib-path-default'), singleton: val('lib-path-singleton'), comp: val('lib-path-comp') } });
+  $('sections').addEventListener('change', async (e) => {
+    if (e.target.id === 'lib-server') { await openLibForm(editing && editing.id ? lib.profiles.find((p) => p.id === editing.id) : null, e.target.value, keepForm()); return; }
+    if (e.target.id === 'queue-kind') { queueKind = e.target.value; render(); $('sec-file').scrollIntoView(); }
+    if (e.target.id === 'po-profile') { editing = { optionsFor: e.target.value }; render(); $('sec-profils').scrollIntoView(); }
+    if (e.target.dataset.keyProfile) {
+      try { const d = await post('/api/settings/api-keys/profile', { id: e.target.dataset.keyProfile, profileId: e.target.value || null }); render(); msg('cles', d.message); } catch (err) { msg('cles', err.message, 'error'); }
+    }
+  });
+
+  (async () => {
+    try {
+      [state, lib] = await Promise.all([api('/api/settings'), api('/api/library-profiles')]);
+      $('status').hidden = true;
+      render();
+      if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+    } catch (err) {
+      $('status').textContent = `Impossible de charger les réglages : ${err.message}`;
+    }
+  })();
+});
+</script>
+</body>
+</html>

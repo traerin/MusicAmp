@@ -746,13 +746,6 @@ function pickDeezerEdition(cands, target) {
   return [...pool].sort((x, y) => (Math.abs(x.nbTracks - target) - Math.abs(y.nbTracks - target)) || byMatch(x, y))[0] || null;
 }
 
-/** Le même album sur Deezer (liste complète des pistes), ou null. */
-async function findDeezerAlbum(artist, title, target = 0) {
-  const best = pickDeezerEdition(await findDeezerAlbumCandidates(artist, title), target);
-  if (!best) return null;
-  try { return await fetchAlbumDetails(String(best.id)); } catch (e) { return null; }
-}
-
 /**
  * Liste des pistes d'un album publié sur SoundCloud. SoundCloud passe APRÈS Deezer : un « album » SoundCloud est une playlist
  * du compte qui le publie (pistes manquantes, ordre et titres approximatifs). Règle :

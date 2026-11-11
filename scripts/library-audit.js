@@ -410,7 +410,6 @@ async function planGroup(group, useMusicBrainz) {
 
   let status = 'ok';
   const entries = [];
-  const reasons = [];
   if (single) {
     // Morceau seul : on a besoin d'au moins un artiste et un titre
     if (!planned[0].artist || !planned[0].title) {

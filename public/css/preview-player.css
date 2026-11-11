@@ -48,11 +48,11 @@
   transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
-.player-close-btn:hover {
+@media (hover: hover) { .player-close-btn:hover {
   color: rgb(var(--fg));
   background: rgb(var(--n-700));
   border-color: rgb(var(--n-500));
-}
+} }
 
 /* Conteneur intérieur en grille unifiée (PC et Mobile) */
 .player-container {
@@ -268,10 +268,10 @@
   font-size: 2.55rem;
 }
 
-.preview-play-btn:hover {
+@media (hover: hover) { .preview-play-btn:hover {
   background: rgb(0 0 0 / 0.35);
   color: #ffffff;
-}
+} }
 
 .preview-play-btn.is-active {
   background: rgb(0 0 0 / 0.5);

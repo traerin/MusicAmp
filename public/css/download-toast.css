@@ -180,6 +180,6 @@
   padding: 0 4px;
 }
 
-.toast-close:hover {
+@media (hover: hover) { .toast-close:hover {
   color: rgb(var(--fg));
-}
+} }

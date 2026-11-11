@@ -31,10 +31,10 @@
   text-decoration: none;
 }
 
-.btn-download:hover {
+@media (hover: hover) { .btn-download:hover {
   background-color: var(--btn-download-hover);
   transform: translateY(-1px);
-}
+} }
 
 .btn-download:active {
   transform: translateY(0);
@@ -46,10 +46,10 @@
   border: 1px solid rgb(var(--n-700));
 }
 
-.glass-hover:hover {
+@media (hover: hover) { .glass-hover:hover {
   background: rgb(var(--n-800));
   border-color: rgb(var(--n-600));
-}
+} }
 
 /* Croix pour vider un champ de recherche (affichée par le JS quand le champ n'est pas vide) */
 .clear-icon {
@@ -71,6 +71,70 @@
   transition: color 0.2s;
 }
 
-.clear-icon:hover {
+@media (hover: hover) { .clear-icon:hover {
   color: rgb(var(--fg));
+} }
+
+/* Proposition discrète de la version légère (js/lite-hint.js). Le bouton des notifications de téléchargement est en bas à
+   gauche : l'étiquette ne s'y met plus.
+   - grand écran (1024 px et plus) : dans l'en-tête, à droite du titre et de la version (.lite-hint-inline) ;
+   - écran moyen : juste sous l'en-tête, à droite ;
+   - téléphone : en bas à droite, au-dessus de la barre du bas. */
+#lite-hint { position: fixed; right: 16px; top: 76px; z-index: 10000; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); white-space: nowrap;
+  padding: 5px 5px 5px 12px; border-radius: 999px; font-size: 13px; line-height: 1.2; background: rgb(var(--n-900)); color: rgb(var(--fg)); border: 1px solid rgb(var(--n-700)); box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); }
+#lite-hint.lite-hint-inline { position: static; align-self: center; margin-left: 14px; box-shadow: none; font-size: 12.5px; letter-spacing: 0; font-weight: 500; }
+#lite-hint a { color: rgb(var(--acc-400)); font-weight: 600; text-decoration: underline; }
+#lite-hint button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 24px; height: 24px; padding: 0; border-radius: 999px; font-size: 12px; line-height: 0; color: rgb(var(--n-400)); }
+#lite-hint button i { display: block; line-height: 1; }
+@media (hover: hover) { #lite-hint button:hover { color: rgb(var(--fg)); background: rgb(var(--n-800)); } }
+@media (max-width: 639px) {
+  /* à droite : à gauche se trouve le bouton des notifications (48 px + marges) */
+  #lite-hint { top: auto; bottom: calc(var(--mbar-h, 3.5rem) + 16px); right: 12px; max-width: calc(100vw - 88px); font-size: 12.5px; }
 }
+
+/* Liens de menu ajoutés par les plugins (js/plugins.js) : icône seule tant que la barre manque de place (texte au survol) */
+@media (max-width: 1099px) {
+  .nav-desktop a[data-plugin] > span { display: none !important; }
+}
+/* Tablette (640-899 px) : nom de l'application un peu plus petit, pour qu'il tienne en entier à côté des liens */
+@media (min-width: 640px) and (max-width: 899px) {
+  header a[href="/"][data-link] { font-size: 1.4rem; line-height: 1.75rem; }
+}
+/* Tablette étroite (640-719 px) : liens du haut en icônes seules (le nom de chaque lien s'affiche au survol) */
+@media (min-width: 640px) and (max-width: 719px) {
+  .nav-desktop > a > span { display: none !important; }
+}
+/* Tablette étroite (640-767 px) : la barre du haut se resserre pour que tous les liens tiennent (plugins compris) */
+@media (min-width: 640px) and (max-width: 767px) {
+  .nav-desktop { gap: .25rem !important; }
+  .nav-desktop > a:not(#settings-link) { padding-left: .5rem; padding-right: .5rem; }
+}
+
+/* Boutons ajoutés par les plugins sur les titres, albums, téléchargements et l'historique (js/plugins.js) */
+.plugin-action { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; border-radius: .5rem; border: 1px solid rgb(var(--n-700) / .6); background: rgb(var(--n-800)); color: rgb(var(--n-300)); font-size: .75rem; line-height: 1rem; font-weight: 500; cursor: pointer; transition: background-color .15s, color .15s; flex-shrink: 0; }
+@media (hover: hover) { .plugin-action:hover { background: rgb(var(--n-700)); color: rgb(var(--n-100)); } }
+.plugin-action-stack { width: 100%; padding: .25rem .5rem; font-size: 11px; }
+.plugin-action-small { padding: .375rem .5rem; }
+.plugin-action-square { width: 2rem; height: 2rem; }
+.plugin-action-menu { width: 100%; justify-content: flex-start; gap: .5rem; padding: .5rem .75rem; border: 0; border-radius: 0; background: transparent; color: inherit; border-top: 1px solid rgb(var(--n-800)); }
+.plugin-action-stack span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Résultats en liste sur téléphone : pas la place (le titre serait coupé) ; les boutons restent sur les cartes de la vue grille */
+@media (max-width: 639px) { .plugin-action-inline { display: none; } }
+
+/* Import : zones de dépôt (cadre en pointillés, visible dans tous les styles) et calque « Dépose ici » qui couvre toute la
+   page pendant qu'on y glisse des fichiers (voir views/batch.html, « Dépôt sur toute la page ») */
+html .drop-zone { border: 2px dashed rgb(var(--n-500) / 0.55); background: rgb(var(--n-800) / 0.35); transition: border-color .15s ease, background-color .15s ease; }
+html .drop-zone > i { color: rgb(var(--acc-400)); }
+/* Phrase de la zone : « glisse… » avec une souris, « touche / choisis… » sur un écran tactile (pas de glisser-déposer) */
+.drop-hint-touch { display: none; }
+@media (hover: none) { .drop-hint-mouse { display: none; } .drop-hint-touch { display: inline; } }
+@media (hover: hover) { html label.drop-zone:hover { border-color: rgb(var(--acc-500)); background: rgb(var(--acc-500) / 0.08); } }
+.page-drop { position: fixed; inset: 0; z-index: 10040; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgb(var(--n-950) / 0.72); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.page-drop[hidden] { display: none; }
+.page-drop-card { pointer-events: none; width: 100%; height: 100%; max-height: calc(100vh - 32px); box-sizing: border-box; border-radius: 22px;
+  border: 3px dashed rgb(var(--acc-400)); background: rgb(var(--acc-500) / 0.12); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center; color: rgb(var(--fg)); }
+.page-drop-card > i { font-size: 46px; color: rgb(var(--acc-400)); }
+.page-drop-title { margin: 0; font-size: 22px; font-weight: 700; }
+.page-drop-text { margin: 0; max-width: 34rem; font-size: 14.5px; color: rgb(var(--n-300)); }

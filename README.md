@@ -75,7 +75,7 @@ Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et rées
 ### 📚 Bibliothèque
 - **Beets** : tags, pochettes intégrées, nommage des dossiers et fichiers personnalisable.
 - **Profils de bibliothèque** : plusieurs dossiers / bibliothèques Plex (ex. « Musique » et « Électro »), chacun avec son nommage Beets, sa couleur et son nom d'application ; changement rapide depuis l'accueil.
-- **Plex** : rescan automatique après chaque import, playlists.
+- **Plex, Jellyfin ou Navidrome** (au choix pour chaque bibliothèque) : rescan automatique après chaque import, playlists.
 
 ### 🤖 Bot Telegram
 - Envoie un lien ou « artiste titre » au bot, choisis le résultat et la qualité : le téléchargement part. Liste blanche des conversations autorisées.

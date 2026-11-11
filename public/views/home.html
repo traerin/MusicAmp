@@ -167,7 +167,8 @@
         <!-- Plateformes : grille sur 2 colonnes sur mobile (les boutons ne tiennent pas sur une ligne), une rangée sur PC. Chaque bouton active / désactive la source. -->
         <div id="sources-row" class="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
           <span class="hidden sm:inline text-xs font-semibold text-slate-400 mr-2">Sources :</span>
-          <button type="button" id="source-all" class="source-btn"><span>Toutes</span></button>
+          <button type="button" id="source-all" class="source-btn"><i class="fa-solid fa-layer-group"></i><span class="sm:hidden">Toutes les plateformes</span><span class="hidden sm:inline">Toutes</span></button>
+          <span class="hidden sm:block w-px h-5 bg-slate-700/60 mx-1" aria-hidden="true"></span>
           <button type="button" data-source="deezer" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>Deezer</span></button>
           <button type="button" data-source="soundcloud" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>SoundCloud</span></button>
           <button type="button" data-source="musicbrainz" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>MusicBrainz</span></button>
@@ -208,6 +209,9 @@
       <i class="fa-solid fa-circle-notch fa-spin text-4xl text-teal-400"></i>
       <p id="loader-text" class="text-slate-400 text-sm">Agrégation des métadonnées en cours...</p>
     </div>
+
+    <!-- Emplacement pour les plugins (vide sinon) -->
+    <div data-plugin-slot="home.below-search"></div>
 
     <!-- Résultats (cartes en grille ou lignes en liste, selon le mode d'affichage) -->
     <!-- Temps de chargement de la dernière recherche (en haut : le bas de la liste se recharge sans fin au défilement) -->
@@ -277,11 +281,34 @@
     const SOURCE_BASE = 'source-btn flex sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition active:scale-95 border ';
     const SOURCE_ON = SOURCE_BASE + 'bg-teal-600/20 text-teal-300 border-teal-500/60 [@media(hover:hover)]:hover:bg-teal-600/30';
     const SOURCE_OFF = SOURCE_BASE + 'bg-slate-800 text-slate-500 border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 [@media(hover:hover)]:hover:text-white';
+    // « Toutes » n'est pas une plateforme : bouton plein (comme « Tous » des filtres), sur toute la largeur sur mobile, séparé des plateformes sur PC
+    const ALL_BASE = SOURCE_BASE.replace('font-semibold', 'font-bold') + 'col-span-2 ';
+    const ALL_ON = ALL_BASE + 'bg-teal-600 text-onacc border-teal-600 [@media(hover:hover)]:hover:bg-teal-500';
+    const ALL_OFF = ALL_BASE + 'bg-slate-800 text-slate-300 border-slate-600 [@media(hover:hover)]:hover:bg-slate-700 [@media(hover:hover)]:hover:text-white';
 
     const SESSION_KEYS = ['lastQuery', 'lastFilter', 'lastSearchState', 'lastSearchResults', 'lastAdvanced', 'lastElectro', 'lastLink'];
     const UNKNOWN_ARTIST = 'Artiste inconnu';
 
     const searchInput = $('search-input');
+
+    // Texte d'aide du champ : la version la plus complète qui tient en entier (sur mobile, « …ou colle un lien » restait coupé)
+    const SEARCH_PLACEHOLDERS = [
+      'Artiste, titre, album… ou colle un lien (Spotify, Deezer, YouTube…)',
+      'Artiste, titre, album… ou colle un lien',
+      'Artiste, titre… ou colle un lien',
+      'Artiste, titre ou un lien',
+      'Titre, artiste ou lien'
+    ];
+    function fitSearchPlaceholder() {
+      const style = getComputedStyle(searchInput);
+      const room = searchInput.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      if (room <= 0) return; // champ caché : on réessaiera quand il aura une taille
+      const ctx = (fitSearchPlaceholder.canvas ||= document.createElement('canvas')).getContext('2d');
+      ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      searchInput.placeholder = SEARCH_PLACEHOLDERS.find((text) => ctx.measureText(text).width <= room) || SEARCH_PLACEHOLDERS[SEARCH_PLACEHOLDERS.length - 1];
+    }
+    new ResizeObserver(fitSearchPlaceholder).observe(searchInput);
+    document.fonts?.ready.then(fitSearchPlaceholder);
     const clearSearchBtn = $('clearSearchBtn');
     const resultsContainer = $('results-container');
     const loader = $('loader');
@@ -941,7 +968,7 @@
       });
       const allBtn = $('source-all');
       const allOn = activeSources.length === ALL_SOURCES.length;
-      allBtn.className = allOn ? SOURCE_ON : SOURCE_OFF;
+      allBtn.className = allOn ? ALL_ON : ALL_OFF;
       allBtn.setAttribute('aria-pressed', allOn);
     }
 
@@ -1414,6 +1441,11 @@
           saveSession();
           renderResults(getActiveItems());
           if (timing) reportSearchTiming(timing, data, token);
+          // Plugins (événement « search:results ») : les résultats reçus, sous la même forme que les boutons des plugins
+          window.dispatchEvent(new CustomEvent('music-search-results', { detail: {
+            query: cleanQuery, page: isNewSearch ? 1 : 2,
+            items: data.results.map((r) => { const m = buildItemModel(r).download; return { kind: m.type === 'album' ? 'album' : 'track', query: m.query, artist: m.meta.artist, title: m.meta.title, album: m.meta.album, year: m.meta.year, cover: m.meta.cover, id: m.meta.id }; })
+          } }));
         } else {
           searchState.hasMore[type] = false;
           if (isNewSearch) {
@@ -1969,6 +2001,16 @@
     });
     loadProfileSwitch();
     restoreLastSession();
+    window.MusicApp?.fillSlot('home.below-search', {});
+
+    // Adresse /?q=texte (lien partagé, ou app.search() d'un plugin) : lance cette recherche, puis retire q de l'adresse
+    const askedQuery = new URLSearchParams(window.location.search).get('q');
+    if (askedQuery && askedQuery.trim()) {
+      history.replaceState(history.state, '', '/');
+      searchInput.value = askedQuery.trim();
+      toggleClearButton();
+      if (linkOf(searchInput.value)) { setFieldIcon(true); checkUrlInput({ force: true }); } else search(searchInput.value, currentType, true);
+    }
 
     checkSlskdStatus();
     window.homeSlskdInterval = setInterval(() => { checkSlskdStatus(); loadProfileSwitch(); }, 10000);

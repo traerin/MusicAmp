@@ -115,8 +115,16 @@
     }
   };
 
-  /** Les 3 boutons de téléchargement d'une variante. `data` = { query, type, meta }. */
+  /** Boutons ajoutés par les plugins à un titre ou un album proposé (voir js/plugins.js) ; '' s'il n'y en a pas. */
+  const PLUGIN_STYLES = { stack: 'stack', inline: 'inline', row: 'row' };
+  const pluginActions = (data, style) => (window.MusicApp ? window.MusicApp.itemActionsHtml('result', data, style) : '');
+
+  /** Les 3 boutons de téléchargement d'une variante (+ ceux des plugins). `data` = { query, type, meta }. */
   function downloadButtons(variant, data) {
+    return downloadButtonsOnly(variant, data) + pluginActions(data, PLUGIN_STYLES[variant]);
+  }
+
+  function downloadButtonsOnly(variant, data) {
     const v = VARIANTS[variant];
     return v.order.map((mode) => {
       const classes = `${v.base} ${v.colors[mode]} ${v.extra[mode]}`.replace(/\s+/g, ' ').trim();
@@ -150,7 +158,7 @@
    * un menu déroulant sur mobile. Le menu est géré par le gestionnaire de clic en bas de ce fichier.
    */
   function trackDownloadControls(data) {
-    const menu = ['greater', 'exact', 'lower'].map((mode) => menuItemHtml(mode, dataAttrs(mode, data))).join('');
+    const menu = ['greater', 'exact', 'lower'].map((mode) => menuItemHtml(mode, dataAttrs(mode, data))).join('') + pluginActions(data, 'menu');
     return `
       <div class="hidden md:flex items-center gap-1.5">${downloadButtons('row', data)}</div>
 
@@ -223,6 +231,7 @@
     dataAttrs,
     downloadButtons,
     menuItemHtml,
-    trackRowHtml
+    trackRowHtml,
+    pluginActions
   };
 })();

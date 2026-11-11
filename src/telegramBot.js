@@ -11,7 +11,7 @@
  * L'état de chaque conversation (résultats, choix) est écrit dans
  * telegram_sessions.json pour survivre aux redémarrages du serveur (nodemon).
  */
-const TelegramBot = require('node-telegram-bot-api');
+const TelegramBot = require('./telegramClient'); // client minimal de l'API Bot (sans dépendance)
 const axios = require('axios');
 const { safeGet } = require('./security');
 const cheerio = require('cheerio');
@@ -215,6 +215,183 @@ const QUALITY_LABELS = { greater: 'Lossless', exact: '320 kbps', lower: '< 320 k
 // =============================================================================
 
 /**
+ * Liste blanche : seuls les identifiants de discussion autorisés peuvent utiliser le bot (page Réglages, ou
+ * TELEGRAM_ALLOWED_CHAT_IDS). Relue à chaque message : un changement s'applique tout de suite. Liste vide = ouvert à tous.
+ */
+const isAllowedChat = (chatId, from, chat) => {
+  const allowedChats = settings.getTelegramChatIds();
+  const userId = from?.id;
+  const allowed = allowedChats.length === 0 || allowedChats.includes(String(chatId)) || allowedChats.includes(String(userId));
+  rememberChat(chatId, from, chat, allowed);
+  if (!allowed) log(`⛔ [TELEGRAM] Message ignoré : discussion ${chatId} (utilisateur ${userId}) non autorisée. Pour l'autoriser, ajoute cet identifiant dans la page Réglages (roue crantée) ou dans TELEGRAM_ALLOWED_CHAT_IDS.`);
+  return allowed;
+};
+/** Envoie un message dans une discussion. */
+const send = (chatId, text, options) => botInstance.sendMessage(chatId, text, options);
+const markdown = { parse_mode: 'Markdown' };
+
+/**
+ * 1. Message reçu (lien ou texte) : recherche, puis liste des résultats avec un bouton par élément.
+ * @param {object} msg message Telegram
+ * @param {{ performInternalSearch: Function }} deps
+ */
+async function handleMessage(msg, { performInternalSearch }) {
+  const chatId = msg.chat.id;
+  if (!isAllowedChat(chatId, msg.from, msg.chat)) return;
+  const text = msg.text?.trim();
+  if (text && text.startsWith('/')) {
+    // Commande ajoutée par un plugin (ex. /stats) ; les autres commandes sont ignorées, comme avant
+    const reply = await require('./plugins').runTelegramCommand(text, { chatId, user: msg.from?.username || msg.from?.first_name || '' });
+    if (reply) send(chatId, reply).catch((err) => log(`❌ Erreur envoi Telegram : ${err.message}`));
+    return;
+  }
+  if (!text) return;
+
+  log(`📩 [TELEGRAM] Message de ${msg.from?.first_name || 'Inconnu'} : "${text}"`);
+
+  try {
+    let searchQuery;
+    let hint = {};
+    const urlMatch = text.match(/https?:\/\/[^\s]+/);
+
+    if (urlMatch) {
+      send(chatId, '🔍 Extraction des infos du lien...');
+      // Même analyse que sur le site (artiste et titre séparés et nettoyés) ; l'ancienne extraction sert de secours
+      const meta = await resolveMetadata({ url: urlMatch[0] }).catch((err) => {
+        log(`⚠️ [TELEGRAM] Analyse du lien impossible (${err.message}), extraction simple.`);
+        return null;
+      });
+      if (meta && meta.artist && meta.title) {
+        hint = { artist: meta.artist, title: meta.title };
+        searchQuery = meta.title.toLowerCase().includes(meta.artist.toLowerCase()) ? meta.title : `${meta.artist} ${meta.title}`;
+      } else {
+        searchQuery = await extractSearchQueryFromUrl(urlMatch[0]); // artiste inconnu : extraction d'avant
+      }
+      if (!searchQuery) {
+        return send(chatId, '❌ Impossible d\'extraire l\'artiste et le morceau depuis ce lien.');
+      }
+    } else {
+      searchQuery = cleanSearchQuery(text);
+    }
+
+    send(chatId, `🔎 Recherche pour : *${searchQuery}*...`, markdown);
+
+    const results = await performInternalSearch(searchQuery, hint);
+    if (!results || results.length === 0) {
+      return send(chatId, `❌ Aucun résultat trouvé pour : *${searchQuery}*`, markdown);
+    }
+
+    if (results.rawOnly) {
+      send(chatId, `ℹ️ Aucune fiche ne correspond à *${searchQuery}*. Tu peux lancer la recherche Soulseek directement avec ce texte :`, markdown);
+    }
+
+    if (results.searchInfo) {
+      send(chatId, `ℹ️ Aucun résultat pour *${results.searchInfo.original}* : recherche relancée sur *${results.searchInfo.used}* (${results.searchInfo.why}).`, markdown);
+    }
+
+    saveSession(chatId, { query: searchQuery, results, selectedItem: null });
+
+    await send(chatId, `Sélectionne l'élément à télécharger pour *${searchQuery}* :`, {
+      ...markdown,
+      reply_markup: buildPaginationKeyboard(chatId, 0)
+    });
+  } catch (err) {
+    log(`❌ Erreur traitement Telegram : ${err.stack || err.message}`);
+    send(chatId, '❌ Une erreur est survenue lors du traitement.');
+  }
+}
+
+/**
+ * 2. Clic sur un bouton : page suivante des résultats, choix d'un résultat (on demande la qualité), ou choix de la
+ * qualité (on lance le téléchargement).
+ * @param {object} query clic Telegram (callback_query)
+ * @param {{ triggerDownload: Function }} deps
+ */
+async function handleButtonClick(query, { triggerDownload }) {
+  const chatId = query.message?.chat?.id || query.from.id;
+  if (!isAllowedChat(chatId, query.from, query.message?.chat)) return;
+  const messageId = query.message?.message_id;
+  const [action, value] = query.data.split(':');
+
+  // Répondre tout de suite à Telegram stoppe le spinner du bouton
+  botInstance.answerCallbackQuery(query.id).catch(() => {});
+
+  const session = getSession(chatId);
+  if (!session || !session.results) {
+    return send(chatId, '⚠️ Session expirée. Relance ta recherche.');
+  }
+
+  const editMessage = (text, options = {}) =>
+    botInstance.editMessageText(text, { chat_id: chatId, message_id: messageId, ...options });
+
+  // A. Pagination : on remplace seulement le clavier
+  if (action === 'page') {
+    await botInstance.editMessageReplyMarkup(buildPaginationKeyboard(chatId, parseInt(value, 10)), {
+      chat_id: chatId,
+      message_id: messageId
+    }).catch((err) => log(`⚠️ Erreur éditer pagination : ${err.message}`));
+    return;
+  }
+
+  // B. Un résultat est choisi -> on demande la qualité
+  if (action === 'sel') {
+    const selectedItem = session.results[parseInt(value, 10)];
+    if (!selectedItem) return send(chatId, '⚠️ Élément introuvable.');
+
+    session.selectedItem = selectedItem;
+    saveSession(chatId, session);
+
+    const typeLabel = selectedItem.type === 'album' ? 'Album' : 'Morceau';
+    editMessage(`Qualité souhaitée pour le ${typeLabel} :\n*${itemLabel(selectedItem)}*`, {
+      ...markdown,
+      reply_markup: QUALITY_KEYBOARD
+    }).catch((err) => log(`⚠️ Erreur édition message qualité : ${err.message}`));
+    return;
+  }
+
+  // C. La qualité est choisie -> on lance le téléchargement
+  if (action === 'q') {
+    const item = session.selectedItem;
+    if (!item) return send(chatId, '⚠️ Aucun morceau sélectionné. Relance la recherche.');
+
+    editMessage(`🚀 *Lancement du téléchargement Slskd...*\n*${itemLabel(item)}* (Qualité : ${value})`, markdown)
+      .catch((err) => log(`⚠️ Erreur édition message lancement : ${err.message}`));
+
+    // La session est conservée : en cas d'échec on réaffiche les 3 qualités sur le même morceau / album
+    const label = `*${itemLabel(item)}*`;
+
+    // Lancé en arrière-plan : on ne bloque pas la conversation
+    triggerDownload({
+      artist: item.artist,
+      title: item.title,
+      album: item.album || '',
+      type: item.type,
+      qualityMode: value,
+      noisy: Boolean(item.noisy),
+      // Recherches de repli si rien n'est trouvé : texte nettoyé de la fiche (SoundCloud / vidéo), puis ce qui a été saisi / extrait du lien
+      fallbackQueries: [item.searchText, session.query],
+      telegramChatId: chatId,
+      onRetry: (simpleQuery) => send(chatId, `🔁 Aucune source trouvée avec la recherche initiale. Nouvel essai avec une recherche simplifiée : *${simpleQuery}*`, markdown)
+    }).then((result) => {
+      if (result && result.success) {
+        deleteSession(chatId);
+        return;
+      }
+      const tried = result?.retriedWith ? ' (recherche initiale puis simplifiée)' : '';
+      // Rien trouvé : la demande est gardée dans « Échecs » et sera réessayée toute seule (si la relance est activée)
+      const later = result?.nextAttemptAt
+        ? `\n🕒 Je réessaierai automatiquement vers ${new Date(result.nextAttemptAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} (liste « Échecs » de la page Téléchargements).`
+        : (result?.failureId ? '\n📋 Elle est gardée dans la liste « Échecs » de la page Téléchargements.' : '');
+      return send(
+        chatId,
+        `❌ Aucune source trouvée en qualité ${QUALITY_LABELS[value] || value}${tried} pour ${label}.${later}\nChoisis une autre qualité pour relancer la recherche :`,
+        { ...markdown, reply_markup: QUALITY_KEYBOARD }
+      );
+    }).catch((err) => log(`❌ Erreur lors du déclenchement du téléchargement : ${err.message}`));
+  }
+}
+
+/**
  * Démarre le bot (si TELEGRAM_BOT_TOKEN est défini).
  * @param {object} deps
  * @param {(query: string, hint?: object) => Promise<Array>} deps.performInternalSearch recherche unifiée (voir index.js)
@@ -238,162 +415,10 @@ function initTelegramBot({ performInternalSearch, triggerDownload }) {
   if (settings.getTelegramChatIds().length === 0) {
     log('⚠️ SÉCURITÉ : aucun identifiant Telegram autorisé (page Réglages ou TELEGRAM_ALLOWED_CHAT_IDS), n\'importe qui peut utiliser le bot Telegram.');
   }
-  const isAllowedChat = (chatId, from, chat) => {
-    const allowedChats = settings.getTelegramChatIds();
-    const userId = from?.id;
-    const allowed = allowedChats.length === 0 || allowedChats.includes(String(chatId)) || allowedChats.includes(String(userId));
-    rememberChat(chatId, from, chat, allowed);
-    if (!allowed) log(`⛔ [TELEGRAM] Message ignoré : discussion ${chatId} (utilisateur ${userId}) non autorisée. Pour l'autoriser, ajoute cet identifiant dans la page Réglages (roue crantée) ou dans TELEGRAM_ALLOWED_CHAT_IDS.`);
-    return allowed;
-  };
-  const send = (chatId, text, options) => botInstance.sendMessage(chatId, text, options);
-  const markdown = { parse_mode: 'Markdown' };
 
-  // --- 1. MESSAGE REÇU (lien ou texte) --------------------------------------
-  botInstance.on('message', async (msg) => {
-    const chatId = msg.chat.id;
-    if (!isAllowedChat(chatId, msg.from, msg.chat)) return;
-    const text = msg.text?.trim();
-    if (!text || text.startsWith('/')) return;
-
-    log(`📩 [TELEGRAM] Message de ${msg.from?.first_name || 'Inconnu'} : "${text}"`);
-
-    try {
-      let searchQuery;
-      let hint = {};
-      const urlMatch = text.match(/https?:\/\/[^\s]+/);
-
-      if (urlMatch) {
-        send(chatId, '🔍 Extraction des infos du lien...');
-        // Même analyse que sur le site (artiste et titre séparés et nettoyés) ; l'ancienne extraction sert de secours
-        const meta = await resolveMetadata({ url: urlMatch[0] }).catch((err) => {
-          log(`⚠️ [TELEGRAM] Analyse du lien impossible (${err.message}), extraction simple.`);
-          return null;
-        });
-        if (meta && meta.artist && meta.title) {
-          hint = { artist: meta.artist, title: meta.title };
-          searchQuery = meta.title.toLowerCase().includes(meta.artist.toLowerCase()) ? meta.title : `${meta.artist} ${meta.title}`;
-        } else {
-          searchQuery = await extractSearchQueryFromUrl(urlMatch[0]); // artiste inconnu : extraction d'avant
-        }
-        if (!searchQuery) {
-          return send(chatId, '❌ Impossible d\'extraire l\'artiste et le morceau depuis ce lien.');
-        }
-      } else {
-        searchQuery = cleanSearchQuery(text);
-      }
-
-      send(chatId, `🔎 Recherche pour : *${searchQuery}*...`, markdown);
-
-      const results = await performInternalSearch(searchQuery, hint);
-      if (!results || results.length === 0) {
-        return send(chatId, `❌ Aucun résultat trouvé pour : *${searchQuery}*`, markdown);
-      }
-
-      if (results.rawOnly) {
-        send(chatId, `ℹ️ Aucune fiche ne correspond à *${searchQuery}*. Tu peux lancer la recherche Soulseek directement avec ce texte :`, markdown);
-      }
-
-      if (results.searchInfo) {
-        send(chatId, `ℹ️ Aucun résultat pour *${results.searchInfo.original}* : recherche relancée sur *${results.searchInfo.used}* (${results.searchInfo.why}).`, markdown);
-      }
-
-      saveSession(chatId, { query: searchQuery, results, selectedItem: null });
-
-      await send(chatId, `Sélectionne l'élément à télécharger pour *${searchQuery}* :`, {
-        ...markdown,
-        reply_markup: buildPaginationKeyboard(chatId, 0)
-      });
-    } catch (err) {
-      log(`❌ Erreur traitement Telegram : ${err.stack || err.message}`);
-      send(chatId, '❌ Une erreur est survenue lors du traitement.');
-    }
-  });
-
-  // --- 2. CLIC SUR UN BOUTON ------------------------------------------------
-  botInstance.on('callback_query', async (query) => {
-    const chatId = query.message?.chat?.id || query.from.id;
-    if (!isAllowedChat(chatId, query.from, query.message?.chat)) return;
-    const messageId = query.message?.message_id;
-    const [action, value] = query.data.split(':');
-
-    // Répondre tout de suite à Telegram stoppe le spinner du bouton
-    botInstance.answerCallbackQuery(query.id).catch(() => {});
-
-    const session = getSession(chatId);
-    if (!session || !session.results) {
-      return send(chatId, '⚠️ Session expirée. Relance ta recherche.');
-    }
-
-    const editMessage = (text, options = {}) =>
-      botInstance.editMessageText(text, { chat_id: chatId, message_id: messageId, ...options });
-
-    // A. Pagination : on remplace seulement le clavier
-    if (action === 'page') {
-      await botInstance.editMessageReplyMarkup(buildPaginationKeyboard(chatId, parseInt(value, 10)), {
-        chat_id: chatId,
-        message_id: messageId
-      }).catch((err) => log(`⚠️ Erreur éditer pagination : ${err.message}`));
-      return;
-    }
-
-    // B. Un résultat est choisi -> on demande la qualité
-    if (action === 'sel') {
-      const selectedItem = session.results[parseInt(value, 10)];
-      if (!selectedItem) return send(chatId, '⚠️ Élément introuvable.');
-
-      session.selectedItem = selectedItem;
-      saveSession(chatId, session);
-
-      const typeLabel = selectedItem.type === 'album' ? 'Album' : 'Morceau';
-      editMessage(`Qualité souhaitée pour le ${typeLabel} :\n*${itemLabel(selectedItem)}*`, {
-        ...markdown,
-        reply_markup: QUALITY_KEYBOARD
-      }).catch((err) => log(`⚠️ Erreur édition message qualité : ${err.message}`));
-      return;
-    }
-
-    // C. La qualité est choisie -> on lance le téléchargement
-    if (action === 'q') {
-      const item = session.selectedItem;
-      if (!item) return send(chatId, '⚠️ Aucun morceau sélectionné. Relance la recherche.');
-
-      editMessage(`🚀 *Lancement du téléchargement Slskd...*\n*${itemLabel(item)}* (Qualité : ${value})`, markdown)
-        .catch((err) => log(`⚠️ Erreur édition message lancement : ${err.message}`));
-
-      // La session est conservée : en cas d'échec on réaffiche les 3 qualités sur le même morceau / album
-      const label = `*${itemLabel(item)}*`;
-
-      // Lancé en arrière-plan : on ne bloque pas la conversation
-      triggerDownload({
-        artist: item.artist,
-        title: item.title,
-        album: item.album || '',
-        type: item.type,
-        qualityMode: value,
-        noisy: Boolean(item.noisy),
-        // Recherches de repli si rien n'est trouvé : texte nettoyé de la fiche (SoundCloud / vidéo), puis ce qui a été saisi / extrait du lien
-        fallbackQueries: [item.searchText, session.query],
-        telegramChatId: chatId,
-        onRetry: (simpleQuery) => send(chatId, `🔁 Aucune source trouvée avec la recherche initiale. Nouvel essai avec une recherche simplifiée : *${simpleQuery}*`, markdown)
-      }).then((result) => {
-        if (result && result.success) {
-          deleteSession(chatId);
-          return;
-        }
-        const tried = result?.retriedWith ? ' (recherche initiale puis simplifiée)' : '';
-        // Rien trouvé : la demande est gardée dans « Échecs » et sera réessayée toute seule (si la relance est activée)
-        const later = result?.nextAttemptAt
-          ? `\n🕒 Je réessaierai automatiquement vers ${new Date(result.nextAttemptAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} (liste « Échecs » de la page Téléchargements).`
-          : (result?.failureId ? '\n📋 Elle est gardée dans la liste « Échecs » de la page Téléchargements.' : '');
-        return send(
-          chatId,
-          `❌ Aucune source trouvée en qualité ${QUALITY_LABELS[value] || value}${tried} pour ${label}.${later}\nChoisis une autre qualité pour relancer la recherche :`,
-          { ...markdown, reply_markup: QUALITY_KEYBOARD }
-        );
-      }).catch((err) => log(`❌ Erreur lors du déclenchement du téléchargement : ${err.message}`));
-    }
-  });
+  botInstance.on('message', (msg) => handleMessage(msg, { performInternalSearch }));
+  publishPluginCommands();
+  botInstance.on('callback_query', (query) => handleButtonClick(query, { triggerDownload }));
 
   log('🤖 Bot Telegram prêt et à l\'écoute.');
   return botInstance;
@@ -406,6 +431,25 @@ function sendTelegramMessage(chatId, text) {
       .catch((err) => log(`❌ Erreur envoi Telegram : ${err.message}`));
   }
   return Promise.resolve();
+}
+
+/** Envoie un texte brut (sans mise en forme, donc sans risque d'erreur de syntaxe) et SIGNALE l'échec : sert aux plugins. */
+async function sendTelegramText(chatId, text) {
+  if (!botInstance) throw new Error('le bot Telegram n\'est pas actif (jeton manquant ou invalide)');
+  await botInstance.sendMessage(chatId, text, { disable_web_page_preview: true });
+}
+
+/**
+ * Commandes des plugins (ex. /stats) dans le menu « / » du bot. Seulement s'il y en a : sinon, on laisse la liste
+ * réglée chez BotFather telle quelle.
+ */
+function publishPluginCommands() {
+  if (!botInstance) return;
+  const commands = require('./plugins').telegramCommands().slice(0, 100).map(({ command, description }) => ({ command, description: (description || command).slice(0, 256) }));
+  if (!commands.length) return;
+  botInstance.call('setMyCommands', { commands })
+    .then(() => log(`🤖 Commandes des plugins publiées dans Telegram : ${commands.map((c) => `/${c.command}`).join(', ')}`))
+    .catch((err) => log(`⚠️ Commandes des plugins non publiées dans Telegram : ${err.message}`));
 }
 
 /**
@@ -433,6 +477,8 @@ module.exports = {
   restartTelegramBot,
   sendTelegramMessage,
   sendTelegramHtml,
+  sendTelegramText,
+  publishPluginCommands,
   getRecentChats,
   isBotActive,
   cleanSearchQuery,

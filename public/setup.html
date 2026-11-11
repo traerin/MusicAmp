@@ -74,6 +74,11 @@
     .code-input { font-family: "IBM Plex Mono", ui-monospace, monospace !important; font-size: 22px !important; letter-spacing: 3px; text-align: center; text-transform: uppercase; }
     .optional { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
     hr { border: none; border-top: 1px solid var(--line); margin: 20px 0 6px; }
+    .choice { display: flex; gap: 8px; margin: 4px 0 6px; }
+    .choice label { flex: 1; margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft); font-size: 14.5px; cursor: pointer; }
+    .choice input { position: absolute; opacity: 0; pointer-events: none; }
+    .choice label:has(input:checked) { border-color: var(--acc); background: var(--acc); color: var(--acc-ink); }
+    .choice label:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 1px; }
     [hidden] { display: none !important; }
     @media (max-width: 520px) { .row { flex-wrap: wrap; } .row > input { flex: 1 1 100%; } .row > .btn { flex: 1; } .card { padding: 18px; } }
   </style>
@@ -90,7 +95,7 @@
   <!-- 0. CODE -->
   <section class="card" data-step="code">
     <h1>Bienvenue 👋</h1>
-    <p class="lead">Quelques étapes pour relier Music App à slskd, à tes dossiers de musique et, si tu veux, à Plex et Telegram.</p>
+    <p class="lead">Quelques étapes pour relier Music App à slskd, à tes dossiers de musique et, si tu veux, à Plex, Jellyfin ou Navidrome et à Telegram.</p>
     <label for="f-code">Code d'installation</label>
     <input type="text" id="f-code" class="code-input" maxlength="9" autocomplete="off" placeholder="XXXX-XXXX">
     <p class="hint">Il est écrit dans les logs du conteneur. Sur le serveur : <code>docker logs music-automation</code> (ligne « 🔑 Code d'installation »). Un nouveau code est créé à chaque redémarrage.</p>
@@ -151,7 +156,7 @@
     <div class="status" id="s-dl"></div>
     <label for="f-music">Bibliothèque musicale</label>
     <input type="text" id="f-music" placeholder="/NAS/Musique">
-    <p class="hint">Dossier final, rangé par Beets (celui de ta bibliothèque Plex).</p>
+    <p class="hint">Dossier final, rangé par Beets (celui de ta bibliothèque Plex, Jellyfin ou Navidrome).</p>
     <div class="status" id="s-music"></div>
     <div class="status" id="s-beets"></div>
     <label class="check"><input type="checkbox" id="f-mkdir" checked><span>Créer les dossiers s'ils n'existent pas</span></label>
@@ -159,10 +164,16 @@
     <div class="nav"><button class="btn link" data-back>← Retour</button><div class="row" style="flex:0"><button class="btn" id="b-test-dirs" type="button">Vérifier</button><button class="btn primary" data-next="dirs">Continuer</button></div></div>
   </section>
 
-  <!-- 4. PLEX -->
+  <!-- 4. SERVEUR MULTIMÉDIA (Plex ou Jellyfin) -->
   <section class="card" data-step="plex" hidden>
-    <h1>Plex <span class="optional">Facultatif</span></h1>
-    <p class="lead">Pour rescanner la bibliothèque après chaque import et créer des playlists.</p>
+    <h1>Serveur multimédia <span class="optional">Facultatif</span></h1>
+    <p class="lead">Pour rescanner la bibliothèque après chaque import et créer des playlists. Choisis celui que tu utilises.</p>
+    <div class="choice" role="radiogroup" aria-label="Serveur multimédia">
+      <label><input type="radio" name="f-server" value="plex" checked>Plex</label>
+      <label><input type="radio" name="f-server" value="jellyfin">Jellyfin</label>
+      <label><input type="radio" name="f-server" value="navidrome">Navidrome</label>
+    </div>
+    <div id="plex-box">
     <label for="f-plex-url">Adresse de Plex</label>
     <input type="url" id="f-plex-url" placeholder="http://192.168.1.10:32400">
     <label for="f-plex-token">Token Plex</label>
@@ -173,7 +184,40 @@
       <label for="f-plex-section">Bibliothèque musicale</label>
       <select id="f-plex-section"></select>
     </div>
+    </div>
+    <div id="jf-box" hidden>
+      <label for="f-jf-url">Adresse de Jellyfin</label>
+      <input type="url" id="f-jf-url" placeholder="http://192.168.1.10:8096">
+      <label for="f-jf-key">Clé d'API Jellyfin</label>
+      <input type="password" id="f-jf-key" autocomplete="new-password">
+      <p class="hint">Dans Jellyfin : Tableau de bord › Clés API › « + », puis donne-lui un nom (par exemple « Music App »).</p>
+      <div class="row" style="margin-top:10px"><button class="btn" id="b-test-jf" type="button">Se connecter</button></div>
+      <div id="jf-section-box" hidden>
+        <label for="f-jf-section">Bibliothèque musicale</label>
+        <select id="f-jf-section"></select>
+        <div id="jf-user-box" hidden>
+          <label for="f-jf-user">Utilisateur des playlists</label>
+          <select id="f-jf-user"></select>
+          <p class="hint">Les playlists Jellyfin appartiennent à un utilisateur : celles créées par Music App seront les siennes.</p>
+        </div>
+      </div>
+    </div>
+    <div id="nd-box" hidden>
+      <label for="f-nd-url">Adresse de Navidrome</label>
+      <input type="url" id="f-nd-url" placeholder="http://192.168.1.10:4533">
+      <label for="f-nd-user">Identifiant Navidrome</label>
+      <input type="text" id="f-nd-user" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <label for="f-nd-pass">Mot de passe Navidrome</label>
+      <input type="password" id="f-nd-pass" autocomplete="new-password">
+      <p class="hint">Les playlists créées par Music App appartiendront à ce compte. Un compte administrateur permet aussi de préremplir les dossiers des bibliothèques.</p>
+      <div class="row" style="margin-top:10px"><button class="btn" id="b-test-nd" type="button">Se connecter</button></div>
+      <div id="nd-section-box" hidden>
+        <label for="f-nd-section">Bibliothèque musicale</label>
+        <select id="f-nd-section"></select>
+      </div>
+    </div>
     <div class="msg" id="m-plex"></div>
+    <div class="msg" id="m-nd-path"></div>
     <div class="nav"><button class="btn link" data-back>← Retour</button><div class="row" style="flex:0"><button class="btn" id="b-skip-plex" type="button">Passer</button><button class="btn primary" data-next="plex">Continuer</button></div></div>
   </section>
 
@@ -223,7 +267,8 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const ORDER = ['code', 'admin', 'slskd', 'dirs', 'plex', 'options', 'recap', 'done'];
-  const state = { token: '', slskdOk: false, dirsOk: null, plexSections: null, plexSkipped: false };
+  const state = { token: '', slskdOk: false, dirsOk: null, plexSections: null, plexSkipped: false, jfSections: null, ndSections: null };
+  const chosenServer = () => { const v = (document.querySelector('input[name="f-server"]:checked') || {}).value; return v === 'jellyfin' || v === 'navidrome' ? v : 'plex'; };
   let current = 'code';
 
   try { state.token = sessionStorage.getItem('setupToken') || ''; } catch (e) { /* ignoré */ }
@@ -270,6 +315,10 @@
     $('f-dl').value = d.downloadsDir || '';
     $('f-music').value = d.musicDir || '';
     $('f-plex-url').value = d.plexUrl || '';
+    $('f-jf-url').value = d.jellyfinUrl || '';
+    $('f-nd-url').value = d.navidromeUrl || '';
+    $('f-nd-user').value = d.navidromeUser || '';
+    if (d.mediaServer === 'jellyfin' || d.mediaServer === 'navidrome') { document.querySelector(`input[name="f-server"][value="${d.mediaServer}"]`).checked = true; showServer(); }
     updateYml();
     if (s.managed) {
       state.managed = true;
@@ -388,7 +437,55 @@
       msg('m-plex', list.length ? `✓ Plex répond : ${r.music.length} bibliothèque(s) musicale(s).` : 'Plex répond, mais aucune bibliothèque trouvée.', list.length ? 'ok' : 'warn');
     } catch (err) { msg('m-plex', err.message); }
   }));
-  $('b-skip-plex').addEventListener('click', () => { state.plexSkipped = true; state.plexSections = null; $('f-plex-url').value = ''; $('f-plex-token').value = ''; show('options'); });
+  $('b-test-jf').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    msg('m-plex', '');
+    try {
+      const r = await api('/api/setup/test/jellyfin', { url: $('f-jf-url').value, apiKey: $('f-jf-key').value });
+      state.jfSections = r.music;
+      state.plexSkipped = false;
+      $('f-jf-section').innerHTML = r.music.map((s) => `<option value="${s.id}">${esc(s.title)}${s.locations.length ? ` — ${esc(s.locations.join(', '))}` : ''}</option>`).join('');
+      const users = r.users || [];
+      $('f-jf-user').innerHTML = users.map((u) => `<option value="${u.id}">${esc(u.name)}${u.admin ? ' (administrateur)' : ''}</option>`).join('');
+      const admin = users.find((u) => u.admin);
+      if (admin) $('f-jf-user').value = admin.id;
+      $('jf-user-box').hidden = users.length < 2;
+      $('jf-section-box').hidden = r.music.length === 0;
+      msg('m-plex', r.music.length ? `✓ Jellyfin répond${r.serverName ? ` (« ${r.serverName} »${r.version ? `, version ${r.version}` : ''})` : ''} : ${r.music.length} bibliothèque(s) musicale(s).`
+        : 'Jellyfin répond, mais aucune bibliothèque de type « Musique ». Crée-en une dans Jellyfin (Tableau de bord › Médiathèques), puis « Se connecter ».', r.music.length ? 'ok' : 'warn');
+    } catch (err) { msg('m-plex', err.message); }
+  }));
+  $('b-test-nd').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    msg('m-plex', ''); msg('m-nd-path', '');
+    try {
+      msg('m-plex', 'Connexion et vérification des chemins… (quelques secondes)', 'warn');
+      const r = await api('/api/setup/test/navidrome', { url: $('f-nd-url').value, user: $('f-nd-user').value, password: $('f-nd-pass').value });
+      state.ndSections = r.music;
+      state.plexSkipped = false;
+      $('f-nd-section').innerHTML = r.music.map((s) => `<option value="${s.id}">${esc(s.title)}${s.locations.length ? ` — ${esc(s.locations.join(', '))}` : ''}</option>`).join('');
+      $('nd-section-box').hidden = r.music.length === 0;
+      msg('m-plex', r.music.length ? `✓ Navidrome répond${r.serverVersion ? ` (version ${r.serverVersion})` : ''} : ${r.music.length} bibliothèque(s).` : 'Navidrome répond, mais aucune bibliothèque trouvée.', r.music.length ? 'ok' : 'warn');
+      showRealPath(r.realPath);
+    } catch (err) { msg('m-plex', err.message); }
+  }));
+  /** Résultat de la vérification des chemins réels de Navidrome (réglage « Report Real Path »). */
+  function showRealPath(rp) {
+    if (!rp) return msg('m-nd-path', '');
+    const kind = rp.state === 'ok' ? 'ok' : rp.state === 'off' || rp.state === 'error' ? 'err' : 'warn';
+    msg('m-nd-path', `${rp.state === 'ok' ? '✓ ' : ''}${rp.message}`, kind);
+  }
+  function showServer() {
+    const server = chosenServer();
+    $('plex-box').hidden = server !== 'plex';
+    $('jf-box').hidden = server !== 'jellyfin';
+    $('nd-box').hidden = server !== 'navidrome';
+    msg('m-plex', ''); msg('m-nd-path', '');
+  }
+  document.querySelectorAll('input[name="f-server"]').forEach((r) => r.addEventListener('change', showServer));
+  $('b-skip-plex').addEventListener('click', () => {
+    state.plexSkipped = true; state.plexSections = null; state.jfSections = null; state.ndSections = null;
+    ['f-plex-url', 'f-plex-token', 'f-jf-url', 'f-jf-key', 'f-nd-url', 'f-nd-user', 'f-nd-pass'].forEach((id) => { $(id).value = ''; });
+    show('options');
+  });
 
   // --- 5. Options ------------------------------------------------------------------------
   $('b-test-tg').addEventListener('click', (e) => busy(e.currentTarget, async () => {
@@ -413,8 +510,23 @@
       if (!r.downloads.writable || !r.music.writable) throw new Error('Les deux dossiers doivent exister et être accessibles en écriture (coche « Créer les dossiers » ou corrige les chemins).');
     },
     async plex() {
+      if (chosenServer() === 'navidrome') {
+        const filled = $('f-nd-url').value.trim() || $('f-nd-user').value.trim() || $('f-nd-pass').value;
+        if (!filled) { state.plexSkipped = true; return; }
+        state.plexSkipped = false;
+        if (!state.ndSections || !state.ndSections.length) throw new Error('Clique sur « Se connecter » puis choisis la bibliothèque, ou « Passer ».');
+        return;
+      }
+      if (chosenServer() === 'jellyfin') {
+        const filled = $('f-jf-url').value.trim() || $('f-jf-key').value.trim();
+        if (!filled) { state.plexSkipped = true; return; }
+        state.plexSkipped = false;
+        if (!state.jfSections || !state.jfSections.length) throw new Error('Clique sur « Se connecter » puis choisis la bibliothèque, ou « Passer ».');
+        return;
+      }
       const filled = $('f-plex-url').value.trim() || $('f-plex-token').value.trim();
       if (!filled) { state.plexSkipped = true; return; }
+      state.plexSkipped = false;
       if (!state.plexSections || !state.plexSections.length) throw new Error('Clique sur « Se connecter » puis choisis la bibliothèque, ou « Passer ».');
     },
     async options() {
@@ -426,12 +538,18 @@
   // --- 6. Récapitulatif --------------------------------------------------------------
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function payload() {
-    const plexOn = !state.plexSkipped && $('f-plex-url').value.trim();
+    const server = chosenServer();
+    const plexOn = server === 'plex' && !state.plexSkipped && $('f-plex-url').value.trim();
+    const jfOn = server === 'jellyfin' && !state.plexSkipped && $('f-jf-url').value.trim();
+    const ndOn = server === 'navidrome' && !state.plexSkipped && $('f-nd-url').value.trim();
     return {
       admin: $('f-noauth').checked ? { skip: true } : { user: $('f-user').value.trim(), password: $('f-pass').value },
       slskd: { url: $('f-slskd-url').value.trim(), apiKey: $('f-slskd-key').value.trim() },
       dirs: { downloadsDir: $('f-dl').value.trim(), musicDir: $('f-music').value.trim() },
+      mediaServer: server,
       plex: plexOn ? { url: $('f-plex-url').value.trim(), token: $('f-plex-token').value.trim(), sectionId: $('f-plex-section').value } : null,
+      jellyfin: jfOn ? { url: $('f-jf-url').value.trim(), apiKey: $('f-jf-key').value.trim(), sectionId: $('f-jf-section').value, userId: $('f-jf-user').value || '' } : null,
+      navidrome: ndOn ? { url: $('f-nd-url').value.trim(), user: $('f-nd-user').value.trim(), password: $('f-nd-pass').value, sectionId: $('f-nd-section').value } : null,
       options: {
         telegramToken: $('f-tg-token').value.trim(), telegramChatIds: $('f-tg-ids').value.trim(),
         beatportUsername: $('f-bp-user').value.trim(), beatportPassword: $('f-bp-pass').value, braveKey: $('f-brave').value.trim()
@@ -445,7 +563,11 @@
       ['Soulseek / slskd', state.managed ? `compte « ${state.soulseekUser || $('f-slsk-user').value.trim()} »` : p.slskd.url],
       ['Téléchargements', p.dirs.downloadsDir],
       ['Bibliothèque', p.dirs.musicDir],
-      ['Plex', p.plex ? `${p.plex.url} · bibliothèque n° ${p.plex.sectionId}` : 'non configuré'],
+      p.navidrome
+        ? ['Navidrome', `${p.navidrome.url} · compte « ${p.navidrome.user} » · bibliothèque « ${((state.ndSections || []).find((s) => s.id === p.navidrome.sectionId) || {}).title || ''} »`]
+        : p.jellyfin
+        ? ['Jellyfin', `${p.jellyfin.url} · bibliothèque « ${((state.jfSections || []).find((s) => s.id === p.jellyfin.sectionId) || {}).title || ''} »`]
+        : ['Plex', p.plex ? `${p.plex.url} · bibliothèque n° ${p.plex.sectionId}` : 'non configuré'],
       ['Telegram', p.options.telegramToken ? `bot activé${p.options.telegramChatIds ? ` · ${p.options.telegramChatIds}` : ' · ⚠️ ouvert à tous'}` : 'non configuré'],
       ['Beatport', p.options.beatportUsername || 'non configuré'],
       ['Bandcamp (Brave)', p.options.braveKey ? 'clé renseignée' : 'non configuré']

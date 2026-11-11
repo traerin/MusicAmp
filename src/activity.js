@@ -2,7 +2,7 @@
  * Recherches en cours : ce qui se passe pour chaque demande AVANT que le téléchargement démarre (recherche Soulseek, choix de la
  * source, recherches de repli…). Affiché en haut de la page Téléchargements, sous forme d'étapes lisibles.
  *
- * Chaque demande s'exécute dans son propre contexte (AsyncLocalStorage) : downloader.js appelle `step(...)` aux moments clés
+ * Chaque demande s'exécute dans son propre contexte (AsyncLocalStorage) : le moteur de téléchargement (src/downloads/) appelle `step(...)` aux moments clés
  * (recherche lancée, résultats, source choisie, refus, recherche de repli…) et l'étape est rattachée à la bonne demande, même
  * quand plusieurs demandes tournent en même temps. Le détail technique complet reste dans la page Logs.
  *
@@ -10,6 +10,7 @@
  * pas de doublon). Une demande sans source reste affichée 30 secondes avec la raison, puis disparaît (elle est dans « Échecs »).
  */
 const crypto = require('crypto');
+const { transition } = require('./stateMachines'); // états : voir src/stateMachines.js
 const { AsyncLocalStorage } = require('async_hooks');
 
 const als = new AsyncLocalStorage();
@@ -139,7 +140,7 @@ function run(info, fn) {
 function finish(a, result) {
   if (a.endedAt) return;
   const r = result || {};
-  a.status = r.success ? 'started' : (r.failureId || r.inFailures ? 'failed' : 'error');
+  transition('activity', a, r.success ? 'started' : (r.failureId || r.inFailures ? 'failed' : 'error'));
   a.result = clip(r.message || (r.success ? 'Téléchargement lancé.' : 'Aucune source.'), 300);
   if (r.nextAttemptAt) a.nextAttemptAt = r.nextAttemptAt;
   // Dernière étape : le résultat

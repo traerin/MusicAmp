@@ -10,7 +10,7 @@
  *   libraryFiles[] (fichiers rangés ; sert à la poubelle), imported (false si Beets n'a rien pu ranger).
  *
  * Fonctions :
- *   add(entry)                   ajoute une entrée (appelée par downloader.js à la fin d'un téléchargement)
+ *   add(entry)                   ajoute une entrée (appelée par downloads/cleanup.js à la fin d'un téléchargement)
  *   list()                       toutes les entrées, la plus récente d'abord
  *   remove(id)                   enlève UNE entrée de la liste, sans toucher aux fichiers
  *   removeMany(ids)              idem pour plusieurs entrées
@@ -103,6 +103,7 @@ function add(entry) {
   if (list.length > MAX_ENTRIES) list.length = MAX_ENTRIES;
   save();
   notify();
+  require('./plugins').emit('download:completed', record); // plugins : un album ou un titre vient d'être rangé
   return record;
 }
 
@@ -194,9 +195,11 @@ function libraryFilesOf(ids) {
 function resolveSelection(items) {
   const out = [];
   const seen = new Set();
+  const byId = new Map(); // une seule passe sur l'historique, même pour 5000 lignes cochées (1re ligne d'un id, comme find)
+  for (const e of load()) if (!byId.has(e.id)) byId.set(e.id, e);
   for (const it of Array.isArray(items) ? items : []) {
     if (!it || typeof it.id !== 'string' || seen.has(it.id)) continue;
-    const entry = load().find((e) => e.id === it.id);
+    const entry = byId.get(it.id);
     if (!entry) continue;
     seen.add(it.id);
     const all = Array.isArray(entry.libraryFiles) ? entry.libraryFiles : [];

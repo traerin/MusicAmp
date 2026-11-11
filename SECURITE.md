@@ -4,8 +4,9 @@ Ce que fait l'application (module `src/security.js`) :
 
 | Protection | Détail |
 |---|---|
-| Connexion | identifiant + mot de passe pour **tout** : pages, API, logs, Socket.IO. Blocage d'une IP après 10 échecs en 15 min. |
-| Proxys fermés | `/api/cover`, `/api/proxy/*`, `/api/soundcloud/preview`, `/api/metadata` et le bot Telegram ne contactent plus que des sites musicaux connus, en HTTPS, jamais le réseau interne. |
+| Connexion | identifiant + mot de passe pour **tout** : pages, API, logs, Socket.IO. Blocage d'une IP après 10 échecs en 15 min (Socket.IO compris). |
+| Proxys fermés | `/api/cover`, `/api/proxy/*`, `/api/soundcloud/preview`, `/api/metadata` et le bot Telegram ne contactent plus que des sites musicaux connus, en HTTPS, jamais le réseau interne (adresse vérifiée aussi au moment de la connexion et à chaque redirection). Les contenus relayés sont servis « en bac à sable » (aucun script). |
+| Erreurs | jamais de détail technique (pile d'appels, chemins) dans les réponses ; le détail est dans les logs. |
 | Anti-CSRF | un autre site ne peut plus déclencher un téléchargement avec ta session. |
 | Limitation de débit | par IP, 240 requêtes/min (API), 600/min (pochettes, extraits), 60/min (Soulseek). |
 | En-têtes | nosniff, anti-iframe, no-referrer, HSTS (en HTTPS), politique CSP. |

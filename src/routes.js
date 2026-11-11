@@ -16,7 +16,7 @@ const { log } = require('./logger');
 const { HttpError, sleep, plainSearchText } = require('./helpers');
 const catalog = require('./catalog');
 const perfLog = require('./perfLog');
-const { safeGet } = require('./security');
+const { safeGet, sandboxProxied } = require('./security');
 const { resolveMetadata } = require('./metadata');
 const downloader = require('./downloader');
 const failures = require('./failedStore');
@@ -26,6 +26,11 @@ const libraryProfiles = require('./libraryProfiles');
 const libraryMove = require('./libraryMove');
 const history = require('./downloadHistory');
 const plexPlaylists = require('./plexPlaylists');
+const mediaServer = require('./mediaServer'); // Plex ou Jellyfin, selon le profil de bibliothèque
+const jellyfin = require('./jellyfin');
+const navidrome = require('./navidrome');
+const settings = require('./settingsStore'); // connexion Plex / Jellyfin enregistrée depuis les Réglages
+const axios = require('axios');
 const { searchAdvanced, getGenres } = require('./advancedSearch');
 const { searchElectro } = require('./electro');
 const { beatportGenreNames } = require('./beatport');
@@ -106,6 +111,11 @@ const uploadFinishRoute = (req, res) => {
   if (!out.ok) return res.status(out.status).json({ error: out.error });
   res.json({ success: true, session: out.session });
 };
+const uploadCancelRoute = async (req, res) => {
+  const out = await localUpload.cancel(String(req.body?.id || ''));
+  if (!out.ok) return res.status(out.status).json({ error: out.error });
+  res.json({ success: true, session: out.session });
+};
 const batchRetryErrorsRoute = (req, res) => res.json({ success: true, retried: batchImport.retryErrors() });
 
 /** « Tout relancer » : un essai après l'autre en tâche de fond ; la page est prévenue par socket. */
@@ -139,6 +149,7 @@ function serveFallback(res, { temporary = false } = {}) {
 }
 
 function sendCachedCover(res, cacheFile, contentType) {
+  sandboxProxied(res); // contenu d'un autre site servi depuis notre adresse : jamais exécuté s'il est ouvert directement
   res.setHeader('Content-Type', contentType);
   res.setHeader('Cache-Control', `public, max-age=${COVER_CACHE_SECONDS}`);
   return res.sendFile(cacheFile);
@@ -155,6 +166,13 @@ const COVER_MISSING_MS = 24 * 60 * 60 * 1000; // pochette inexistante (404) : pa
 const COVER_RETRY_MS = 10 * 60 * 1000;        // autre échec (délai dépassé…) : nouvel essai possible 10 min plus tard
 const coverMisses = new Map();                // url -> date jusqu'à laquelle on ne la redemande pas
 const coverJobs = new Map();                  // url -> téléchargement en cours (une seule fois par pochette)
+
+/** Pochette en échec : pas redemandée pendant `ms` (liste plafonnée à 5000 adresses, les plus anciennes partent). */
+function noteCoverMiss(url, ms) {
+  coverMisses.delete(url);
+  coverMisses.set(url, Date.now() + ms);
+  if (coverMisses.size > 5000) coverMisses.delete(coverMisses.keys().next().value);
+}
 
 /** Télécharge une pochette dans le cache → { ok, contentType } ou { ok: false }. Ne lève jamais d'erreur. */
 async function fetchCover(imageUrl, cacheFile, metaFile) {
@@ -176,14 +194,13 @@ async function fetchCover(imageUrl, cacheFile, metaFile) {
       return { ok: true, contentType };
     }
     perfLog.noteCover(imageUrl, 'error', Date.now() - started, `HTTP ${response.status}`);
-    coverMisses.set(imageUrl, Date.now() + COVER_RETRY_MS);
+    noteCoverMiss(imageUrl, COVER_RETRY_MS);
     return { ok: false };
   } catch (error) {
     const status = error.response && error.response.status;
     const kind = error.code === 'ECONNABORTED' || /timeout/i.test(error.message) ? 'délai dépassé' : status ? `HTTP ${status}` : (error.code || 'erreur');
     perfLog.noteCover(imageUrl, 'error', Date.now() - started, kind);
-    coverMisses.set(imageUrl, Date.now() + (status === 404 || status === 410 ? COVER_MISSING_MS : COVER_RETRY_MS));
-    if (coverMisses.size > 5000) coverMisses.delete(coverMisses.keys().next().value);
+    noteCoverMiss(imageUrl, status === 404 || status === 410 ? COVER_MISSING_MS : COVER_RETRY_MS);
     log(`Erreur de cache d'image (${imageUrl}): ${error.message}`);
     return { ok: false };
   } finally {
@@ -303,6 +320,7 @@ function getPreview(key, load = () => downloadPreview(key)) {
 function sendPreview(req, res, { buffer, contentType }) {
   const total = buffer.length;
 
+  sandboxProxied(res);
   res.setHeader('Content-Type', contentType);
   res.setHeader('Accept-Ranges', 'bytes');
 
@@ -356,6 +374,7 @@ async function hlsKeyProxyRoute(req, res) {
       headers: { 'User-Agent': `${config.BROWSER_USER_AGENT} AppleWebKit/537.36` }
     });
 
+    sandboxProxied(res);
     res.setHeader('Content-Type', 'application/octet-stream');
     return res.send(Buffer.from(response.data));
   } catch (err) {
@@ -369,11 +388,19 @@ async function hlsKeyProxyRoute(req, res) {
  *  - flux « progressive » : MP3 direct → servi comme un extrait normal (cache + Range) ;
  *  - flux « hls »         : on renvoie le manifeste .m3u8 (lu par hls.js).
  */
+const isSoundCloudUrl = (raw) => {
+  try {
+    const { protocol, hostname } = new URL(raw);
+    return protocol === 'https:' && /(^|\.)(soundcloud\.com|sndcdn\.com|soundcloud\.cloud)$/i.test(hostname);
+  } catch (e) { return false; }
+};
 const SOUNDCLOUD_HEADERS = { 'User-Agent': config.BROWSER_USER_AGENT, Origin: 'https://soundcloud.com', Referer: 'https://soundcloud.com/' };
 
 async function soundCloudPreviewRoute(req, res) {
   const { mediaUrl } = req.query;
   if (!mediaUrl || typeof mediaUrl !== 'string') return res.status(400).json({ error: 'URL média SoundCloud requise' });
+  // Seulement une adresse de SoundCloud : le client_id de l'application n'est jamais envoyé à un autre site
+  if (!isSoundCloudUrl(mediaUrl)) return res.status(400).json({ error: 'URL média SoundCloud requise' });
 
   /** Demande l'adresse réelle du flux (réessaie avec un client_id neuf si SoundCloud répond 401). */
   const resolveStreamUrl = () => catalog.withSoundCloudClientId(async (clientId) => {
@@ -398,6 +425,7 @@ async function soundCloudPreviewRoute(req, res) {
     const keyLine = String(manifest.data).split('\n').find((line) => line.startsWith('#EXT-X-KEY'));
     log(`🔎 Flux HLS SoundCloud : ${keyLine ? keyLine.slice(0, 200) : 'non chiffré'}`);
 
+    sandboxProxied(res);
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); // requis par hls.js
     return res.send(manifest.data);
   } catch (err) {
@@ -663,14 +691,16 @@ const profilesGuard = (fn) => (req, res) => {
   }
 };
 const profilesListRoute = (req, res) => res.json(libraryProfiles.view());
-/** POST /api/library-profiles/scan { id } : demande à Plex de scanner la bibliothèque de ce profil (sans attendre la fin du scan). */
+/** POST /api/library-profiles/scan { id } : demande au serveur du profil (Plex ou Jellyfin) de scanner sa bibliothèque (sans attendre la fin du scan). */
 async function profilesScanRoute(req, res) {
-  if (!config.PLEX_URL || !config.PLEX_TOKEN) return res.status(400).json({ error: 'Plex n\'est pas configuré (PLEX_URL / PLEX_TOKEN).' });
   const profile = libraryProfiles.byId(String((req.body || {}).id || ''));
   if (!profile) return res.status(404).json({ error: 'Profil introuvable' });
-  const ok = await require('./postProcess').triggerPlexScan(profile);
-  if (!ok) return res.status(502).json({ error: 'Plex n\'a pas accepté la demande de scan (voir les logs).' });
-  return res.json({ success: true, profile: profile.name, sectionId: profile.sectionId });
+  const server = mediaServer.serverOf(profile);
+  const label = mediaServer.labelOf(server);
+  if (!mediaServer.isConfigured(server)) return res.status(400).json({ error: `${label} n'est pas configuré (${mediaServer.backend(server).envHint}).` });
+  const ok = await require('./postProcess').triggerLibraryScan(profile);
+  if (!ok) return res.status(502).json({ error: `${label} n'a pas accepté la demande de scan (voir les logs).` });
+  return res.json({ success: true, profile: profile.name, sectionId: profile.sectionId, server, serverLabel: label });
 }
 const profilesCreateRoute = profilesGuard((b) => libraryProfiles.create(b));
 const profilesUpdateRoute = profilesGuard((b) => libraryProfiles.update(String(b.id || ''), b));
@@ -701,6 +731,136 @@ async function plexPlaylistAddRoute(req, res) {
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
     log(`❌ Erreur ajout à une playlist Plex : ${err.message}`);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+// --- Serveur multimédia (Plex ou Jellyfin) : mêmes fonctions que /api/plex/…, pour le serveur du profil concerné ---
+
+/** Serveur demandé dans la requête ('plex' / 'jellyfin') ; Plex par défaut. */
+const serverParam = (value) => mediaServer.normalize(String(value || ''));
+
+/** GET /api/media/sections?server=plex|jellyfin : bibliothèques de musique de ce serveur (choix de la bibliothèque d'un profil). */
+async function mediaSectionsRoute(req, res) {
+  const server = serverParam(req.query.server);
+  const base = { server, serverLabel: mediaServer.labelOf(server) };
+  if (!mediaServer.isConfigured(server)) return res.json({ ...base, configured: false, sections: [] });
+  try {
+    return res.json({ ...base, configured: true, sections: await mediaServer.backend(server).listMusicSections() });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ ...base, configured: true, sections: [], error: err.message });
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/**
+ * POST /api/media/connect { server, url, token, user? } : teste la connexion à Plex, Jellyfin ou Navidrome (user + token = mot de passe)
+ * puis l'enregistre (Réglages › Bibliothèque,
+ * pour un serveur pas encore configuré ou à changer). Rien n'est enregistré si le test échoue. Renvoie ses bibliothèques de musique.
+ */
+async function mediaConnectRoute(req, res) {
+  const body = req.body || {};
+  const server = serverParam(body.server);
+  const label = mediaServer.labelOf(server);
+  const url = String(body.url || '').trim().replace(/\/+$/, '');
+  const token = String(body.token || '').trim();
+  let parsed = null;
+  try { parsed = new URL(url); } catch (e) { /* signalé ci-dessous */ }
+  const example = { plex: 'http://192.168.1.10:32400', jellyfin: 'http://192.168.1.10:8096', navidrome: 'http://192.168.1.10:4533' }[server];
+  if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || url.length > 300) return res.status(400).json({ error: `Adresse de ${label} invalide (ex. ${example}).` });
+  const user = String(body.user || '').trim();
+  if (server === 'navidrome' && (!user || user.length > 100 || /[\r\n\0]/.test(user))) return res.status(400).json({ error: 'Identifiant Navidrome manquant.' });
+  if (!token || token.length > 200 || /[\r\n\0]/.test(token)) return res.status(400).json({ error: { jellyfin: 'Clé d\'API Jellyfin manquante.', navidrome: 'Mot de passe Navidrome manquant.' }[server] || 'Token Plex manquant.' });
+  try {
+    let sections;
+    let realPath;
+    if (server === 'navidrome') {
+      const tested = await navidrome.testConnection({ url, user, password: token });
+      sections = tested.music;
+      settings.setCore({ navidromeUrl: url, navidromeUser: user, navidromePassword: token });
+      realPath = await navidrome.checkRealPath(); // garde le résultat pour les Réglages
+    } else if (server === 'jellyfin') {
+      const tested = await jellyfin.testConnection({ url, apiKey: token });
+      sections = tested.music;
+      settings.setCore({ jellyfinUrl: url, jellyfinApiKey: token });
+    } else {
+      let data;
+      try {
+        ({ data } = await axios.get(`${url}/library/sections`, { params: { 'X-Plex-Token': token }, headers: { Accept: 'application/json' }, timeout: 8000 }));
+      } catch (err) {
+        const status = err.response?.status;
+        throw new HttpError(502, status === 401 || status === 403 ? 'Plex a refusé ce token.' : `Plex ne répond pas correctement (${status ? `HTTP ${status}` : err.message}).`);
+      }
+      sections = (data?.MediaContainer?.Directory || []).filter((d) => d.type === 'artist')
+        .map((d) => ({ id: String(d.key), title: d.title || `Bibliothèque ${d.key}`, locations: (d.Location || []).map((l) => l.path).filter(Boolean) }));
+      settings.setCore({ plexUrl: url, plexToken: token });
+    }
+    log(`🔌 ${label} connecté depuis les Réglages (${url}) : ${sections.length} bibliothèque(s) de musique.`);
+    return res.json({ success: true, server, serverLabel: label, configured: true, sections, ...(realPath ? { realPath } : {}), servers: mediaServer.statusView() });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(400).json({ error: err.message });
+    if (err instanceof settings.SettingsError) return res.status(400).json({ error: err.message });
+    log(`❌ Connexion à ${label} : ${err.message}`);
+    return res.status(500).json({ error: 'Erreur interne, réessaie.' });
+  }
+}
+
+/** POST /api/media/navidrome/check : active (si possible) et vérifie les chemins réels de Navidrome (« Vérifier de nouveau »). */
+async function navidromeCheckRoute(req, res) {
+  if (!navidrome.isConfigured()) return res.status(400).json({ error: 'Navidrome n\'est pas configuré.' });
+  const realPath = await navidrome.checkRealPath();
+  return res.json({ success: true, realPath, servers: mediaServer.statusView() });
+}
+
+/** Fichiers de la bibliothèque visés par une demande { groupId | historyIds[] | historyItems[] } ; null si la demande est invalide. */
+function selectionFiles(body) {
+  const { groupId, historyIds, historyItems } = body || {};
+  const hasIds = Array.isArray(historyIds) && historyIds.length > 0 && historyIds.length <= 5000 && historyIds.every((i) => typeof i === 'string');
+  const hasItems = validSelection(historyItems);
+  if (typeof groupId !== 'string' && !hasIds && !hasItems) return null;
+  return typeof groupId === 'string'
+    ? downloader.getLibraryFilesOfGroup(groupId)
+    : (hasItems ? history.libraryFilesOfSelection(historyItems) : history.libraryFilesOf(historyIds));
+}
+
+/** Serveur (Plex ou Jellyfin) du profil qui contient ces fichiers (sinon celui du profil actif). */
+const serverOfFiles = (files) => mediaServer.serverOf(libraryProfiles.forPath(files[0]));
+
+/**
+ * POST /api/media/playlists { groupId | historyIds[] | historyItems[] } : playlists du serveur (Plex ou Jellyfin) qui contient
+ * ces fichiers, pour la fenêtre « Ajouter à une playlist ». Même réponse que /api/plex/playlists, avec le serveur en plus.
+ */
+async function mediaPlaylistsRoute(req, res) {
+  try {
+    const files = selectionFiles(req.body);
+    if (!files) return res.status(400).json({ error: 'Téléchargement requis' });
+    if (files.length === 0) throw new HttpError(409, 'Emplacement des fichiers inconnu');
+    const server = serverOfFiles(files);
+    const base = { server, serverLabel: mediaServer.labelOf(server), envHint: mediaServer.backend(server).envHint };
+    if (!mediaServer.isConfigured(server)) return res.json({ ...base, configured: false, playlists: [] });
+    return res.json({ ...base, configured: true, ...(await mediaServer.backend(server).listPlaylists()) });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ configured: true, error: err.message });
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+/** POST /api/media/playlist/add : comme /api/plex/playlist/add, sur le serveur (Plex ou Jellyfin) du profil qui contient ces fichiers. */
+async function mediaPlaylistAddRoute(req, res) {
+  const { playlistId, title } = req.body || {};
+  if ((playlistId != null && typeof playlistId !== 'string') || (title != null && typeof title !== 'string')) {
+    return res.status(400).json({ error: 'Playlist invalide' });
+  }
+  try {
+    const files = selectionFiles(req.body);
+    if (!files) return res.status(400).json({ error: 'Téléchargement requis' });
+    if (files.length === 0) throw new HttpError(409, 'Emplacement des fichiers inconnu');
+    const server = serverOfFiles(files);
+    const result = await mediaServer.backend(server).addFilesToPlaylist(files, { playlistId, title });
+    return res.json({ success: true, server, serverLabel: mediaServer.labelOf(server), ...result });
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    log(`❌ Erreur ajout à une playlist : ${err.message}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -970,10 +1130,17 @@ function registerRoutes(app) {
   app.post('/api/slskd/download', slskdDownloadRoute);
   app.post('/api/downloads/delete', deleteDownloadRoute);
   app.post('/api/downloads/cancel', cancelDownloadRoute);
+  // État des téléchargements à la demande (version light du site, sans temps réel) : le même que celui envoyé par Socket.IO
+  app.get('/api/downloads/state', (req, res) => res.json({ items: downloader.getFormattedDownloadsState() }));
   app.get('/api/downloads/history', historyListRoute);
   app.get('/api/plex/playlists', plexPlaylistsRoute);
   app.post('/api/plex/playlist/add', plexPlaylistAddRoute);
   app.get('/api/plex/sections', plexSectionsRoute);
+  app.get('/api/media/sections', mediaSectionsRoute);
+  app.post('/api/media/connect', mediaConnectRoute);
+  app.post('/api/media/navidrome/check', navidromeCheckRoute);
+  app.post('/api/media/playlists', mediaPlaylistsRoute);
+  app.post('/api/media/playlist/add', mediaPlaylistAddRoute);
   app.get('/api/library-profiles', profilesListRoute);
   app.post('/api/library-profiles/create', profilesCreateRoute);
   app.post('/api/library-profiles/update', profilesUpdateRoute);
@@ -1018,6 +1185,7 @@ function registerRoutes(app) {
   app.post('/api/import-sources/recognize', importSourcesRoute((req) => require('./setRecognition').start(req.body?.ref, { again: req.body?.again === true, deep: req.body?.deep !== false })));
   app.get('/api/import-sources/recognize', importSourcesRoute(() => require('./setRecognition').list()));
   app.get('/api/import-sources/recognize/:id', importSourcesRoute((req) => require('./setRecognition').status(req.params.id)));
+  app.post('/api/import-sources/recognize/:id/verdict', importSourcesRoute((req) => require('./setRecognition').setVerdict(req.params.id, { artist: String(req.body?.artist ?? ''), title: String(req.body?.title ?? ''), verdict: req.body?.verdict ?? null })));
   app.post('/api/import-sources/recognize/:id/cancel', importSourcesRoute((req) => require('./setRecognition').cancel(req.params.id)));
   app.post('/api/batch/concurrency', batchConcurrencyRoute);
   app.get('/api/batch/export', batchExportRoute);
@@ -1037,6 +1205,7 @@ function registerRoutes(app) {
   app.post('/api/upload/start', uploadStartRoute);
   app.post('/api/upload/file', uploadFileRoute);
   app.post('/api/upload/finish', uploadFinishRoute);
+  app.post('/api/upload/cancel', uploadCancelRoute);
 }
 
 module.exports = { registerRoutes };

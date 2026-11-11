@@ -1007,3 +1007,126 @@ Aucun redémarrage : les thèmes sont relus à chaque ouverture des Réglages. F
 Choisir un thème : Réglages › Apparence › Style de l'interface, groupe « Thèmes installés » ; le bouton soleil / lune
 passe de la variante claire à la sombre. Couleurs d'accentuation suggérées (Réglages › Apparence) :
   Lecteur LCD #28FF5A · Lecteur LCD moderne #B6F36B · Métal 2000 (et moderne) #3468A0 · Néon de nuit (et moderne) #FF28DC
+
+=== 1.9.9 : page Téléchargements, anneau de progression (comme les notifications) ===
+Fichier : public/views/downloads.html. Aucun redémarrage : Ctrl+F5 dans le navigateur.
+
+=== 1.9.9 : Import › Envoyer des fichiers, envoi qui survit au changement de page, annulation ===
+Fichiers : public/views/batch.html, src/localUpload.js, src/routes.js.
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement NI AUCUN ENVOI ne tourne), puis Ctrl+F5.
+Le redémarrage arrête un envoi en cours : les fichiers déjà reçus restent dans downloads/_uploads et sont effacés après 24 h.
+Vitesse réelle de chaque fichier reçu : docker logs music-automation 2>&1 | grep "📥"
+
+=== 1.9.9 → 2.0 : reconnaissance à l'écoute, avis « Juste » / « Faux » et mesure (étape 1) ===
+Fichiers : public/views/batch.html, src/setRecognition.js, src/routes.js, scripts/bench-sets.js (nouveau).
+Redémarrage nécessaire : docker restart music-automation (quand aucun téléchargement, envoi ni analyse ne tourne), puis Ctrl+F5.
+Mesure : docker exec music-automation node scripts/bench-sets.js
+         docker exec music-automation node scripts/bench-sets.js snapshot avant
+         docker exec music-automation node scripts/bench-sets.js compare avant
+
+=== 1.9.9 : audit complet (sécurité, performances, nettoyage) ===
+Fichiers : src/index.js, src/security.js, src/routes.js, src/localUpload.js, src/downloadHistory.js, src/staticGzip.js (NOUVEAU),
+  public/js/download-toast.js, public/views/settings.html, package.json, package-lock.json, Dockerfile, .gitignore,
+  .dockerignore, docs/AUDIT-1.9.9.md (NOUVEAU, le rapport).
+Aucun changement de fonctionnement ni d'apparence.
+1. Dépendances (retire cors, music-metadata, string-similarity ; correctifs de sécurité) :
+     docker exec music-automation npm install
+2. Redémarrage : docker restart music-automation (quand aucun téléchargement, envoi ni analyse ne tourne), puis Ctrl+F5.
+Vérifier la compression (doit afficher « content-encoding: gzip ») :
+     curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' -u UTILISATEUR http://ADRESSE:PORT/views/batch.html | grep -i encoding
+Le Dockerfile (NODE_ENV=production) ne compte qu'à la prochaine reconstruction de l'image (docker compose up -d --build) ;
+la correction des messages d'erreur fonctionne déjà sans.
+
+=== 1.9.9 : Tailwind compilé, bot Telegram sans bibliothèque, lisibilité ===
+Fichiers : public/index.html, public/css/tailwind.css (NOUVEAU), tailwind.config.js (NOUVEAU), tailwind.input.css (NOUVEAU),
+  src/security.js (CSP), src/telegramClient.js (NOUVEAU), src/telegramBot.js, src/downloader.js, src/catalog.js,
+  src/libraryTrash.js, scripts/library-audit.js, package.json, package-lock.json, docs/AUDIT-1.9.9.md.
+1. docker exec music-automation npm install     (retire node-telegram-bot-api et ses 138 paquets)
+2. docker restart music-automation (quand rien ne tourne), puis Ctrl+F5.
+Tester le bot : lui envoyer « Daft Punk - One More Time », choisir le résultat puis une qualité.
+Après l'ajout d'une NOUVELLE classe Tailwind dans une vue ou un script, recompiler le CSS (sinon la classe n'a pas d'effet) :
+     docker exec music-automation npm run build:css
+
+=== 1.9.9 : lisibilité du code (suite), suppression de soundcloudDownload.js ===
+Fichiers : src/settingsStore.js, src/telegramBot.js, src/downloader.js, src/setRecognition.js (commentaire), docs/AUDIT-1.9.9.md.
+Aucun changement de fonctionnement. Redémarrage : docker restart music-automation (quand rien ne tourne).
+src/soundcloudDownload.js n'est plus dans le pack. Copier le pack ne l'efface pas sur le serveur : il n'est plus chargé,
+il peut rester, ou être retiré à la main :  rm /opt/docker/config/music-automation/src/soundcloudDownload.js
+
+=== 1.9.9 : moteur de téléchargement découpé (src/downloads/) ===
+Fichiers : src/downloader.js (remplacé : ne fait plus que rassembler), src/downloads/ (DOSSIER NOUVEAU, 11 fichiers),
+  + commentaires dans src/index.js, src/trackNames.js, src/libraryLookup.js, src/downloadHistory.js, src/activity.js, src/settingsStore.js.
+IMPORTANT : copier le dossier src/downloads/ EN ENTIER avec src/downloader.js (l'un ne marche pas sans l'autre).
+Aucun changement de fonctionnement. Redémarrage : docker restart music-automation (quand aucun téléchargement, envoi ni analyse ne tourne).
+Vérifier le démarrage : docker logs --tail 30 music-automation   (aucune erreur « Cannot find module »)
+
+=== 1.9.9 : version light du site (/lite), étape 1 ===
+Fichiers : public/lite/ (DOSSIER NOUVEAU : index.html, album.html, artiste.html, telechargements.html, assets/lite.css, assets/lite.js),
+  src/routes.js (GET /api/downloads/state), src/index.js (cache d'une semaine pour /lite/assets).
+Redémarrage : docker restart music-automation (quand rien ne tourne).
+Adresse : http://192.168.1.45:PORT/lite  (même identifiant et mot de passe que le site normal).
+Pages : Recherche, Album, Artiste, Téléchargements (bouton « Actualiser », pas de mise à jour automatique). Le lien « Site complet » ramène au site normal.
+
+=== 1.9.9 : version light du site (/lite), étape 2 (Import, Réglages, Logs) ===
+Fichiers : public/lite/import.html, public/lite/reglages.html, public/lite/logs.html (NOUVEAUX), public/lite/*.html et
+  public/lite/assets/ (mis à jour : menu complet, ?v=3), public/js/import-parse.js (NOUVEAU), public/views/batch.html,
+  public/index.html (charge import-parse.js), src/logger.js (GET /api/logs).
+Redémarrage : docker restart music-automation (quand rien ne tourne), puis Ctrl+F5 sur le site normal.
+
+=== 2.0 : version légère, en-tête et proposition automatique ===
+Fichiers : public/lite/ (en-tête avec logo et nom, barre en bas sur téléphone, ?v=5), public/js/lite-hint.js (NOUVEAU),
+  public/index.html (lien « Version légère » dans le menu + script), public/css/style.css (étiquette « Connexion lente ? »).
+Pas de redémarrage nécessaire : Ctrl+F5 sur le site normal.
+
+=== 2.0 : reconnaissance à l'écoute, deux correctifs d'affichage ===
+Fichier : public/views/batch.html.
+- Le temps écoulé / restant d'une analyse ne s'affiche plus sous un autre set ouvert entre-temps.
+- Historique : plus de « depuis X min » sur les analyses en attente.
+Pas de redémarrage nécessaire : Ctrl+F5.
+
+=== 2.0 : place dans la file des analyses ===
+Fichiers : public/views/batch.html, public/lite/import.html.
+Numéro rond (1 = la prochaine) + « En attente, 2e dans la file · démarre après « … » ». Pas de redémarrage : Ctrl+F5.
+
+=== 2.0 : dates complètes dans l'historique des analyses ===
+Fichiers : public/views/batch.html, public/lite/assets/lite.js, public/lite/*.html (?v=6).
+« Analyse terminée le 07/11/2026 à 08:33 ». Pas de redémarrage : Ctrl+F5.
+
+=== 2.0 : scan Plex de rattrapage ===
+Fichier : src/postProcess.js. Redémarrage nécessaire (docker restart music-automation), quand rien ne tourne.
+Dans les logs : « [Plex] … un scan de rattrapage suivra » puis « [Plex] Scan de rattrapage déclenché ».
+
+=== 2.0 : scans Plex regroupés ===
+Fichier : src/postProcess.js. Redémarrage nécessaire, quand rien ne tourne.
+Dans les logs : « [Plex] Scan mis en attente : « Album » finit dans ~40 s. » puis un seul « Scan de bibliothèque déclenché ».
+
+=== 2.0 : Accueil, bouton « Toutes » et texte du champ de recherche ===
+Fichiers : public/views/home.html, public/css/tailwind.css (recompilé : nouvelles classes). Pas de redémarrage : Ctrl+F5.
+
+=== 2.0 : plugins ===
+Nouveaux fichiers : src/plugins.js, public/js/plugins.js, docs/PLUGINS.md, exemples-plugins/bonjour/.
+Modifiés : src/index.js, src/downloadHistory.js, src/failedStore.js, public/index.html, public/js/router.js,
+public/views/settings.html (onglet Plugins), public/css/style.css, public/css/tailwind.css, .gitignore, .dockerignore.
+Redémarrage nécessaire (docker restart music-automation), quand rien ne tourne.
+Essai : copier exemples-plugins/bonjour dans plugins/, l'activer dans Réglages › Plugins, redémarrer, recharger la page :
+un lien « Bonjour » apparaît dans le menu.
+
+=== 2.0 : étiquette « Connexion lente ? » et barre du haut ===
+Fichiers : public/js/lite-hint.js (seuils revus : l'étiquette apparaît aussi en 3G), public/index.html (plume seule
+à côté des réglages), public/css/style.css (barre du haut sur tablette). Pas de redémarrage : Ctrl+F5.
+
+=== 2.0 : points d'accroche des plugins ===
+Modifiés : src/plugins.js, src/index.js, src/telegramBot.js, src/downloads/core.js, selection.js, retries.js, transfers.js,
+src/postProcess.js, src/setRecognition.js, src/libraryTrash.js, src/libraryMove.js, public/js/plugins.js, public/js/router.js,
+public/js/common.js, public/views/home.html, album.html, artist.html, downloads.html, settings.html, public/css/style.css,
+public/css/tailwind.css, docs/PLUGINS.md, exemples-plugins/bonjour/.
+Redémarrage nécessaire (docker restart music-automation), quand rien ne tourne.
+Sans plugin activé, rien ne change (bancs de téléchargement identiques avant / après).
+
+=== 2.0 : machines à états ===
+Nouveaux fichiers : src/stateMachines.js, scripts/check-states.js, scripts/docs-states.js, docs/ETATS.md, CLAUDE.md.
+Modifiés : src/failedStore.js, src/batchImport.js, src/extApi.js, src/setRecognition.js, src/localUpload.js, src/activity.js,
+src/downloads/albumJobs.js, src/downloads/monitor.js, src/downloads/state.js, src/downloads/retries.js, src/downloader.js,
+package.json (scripts check:states et docs:states).
+Redémarrage nécessaire (docker restart music-automation), quand rien ne tourne.
+Vérification : docker exec music-automation npm run check:states   (doit afficher ✓)

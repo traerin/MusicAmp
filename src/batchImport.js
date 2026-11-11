@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { log } = require('./logger');
+const { transition, afterRestart } = require('./stateMachines'); // états : voir src/stateMachines.js
 const { HttpError, sleep, plainSearchText } = require('./helpers');
 const settings = require('./settingsStore');
 
@@ -51,7 +52,7 @@ function load() {
     const parsed = JSON.parse(fs.readFileSync(BATCH_FILE, 'utf8'));
     // une ligne « en cours » au moment d'un arrêt n'a pas abouti : elle repart en attente
     return Array.isArray(parsed)
-      ? parsed.filter((i) => i && typeof i.id === 'string').map((i) => (i.status === 'working' ? { ...i, status: 'pending', message: '' } : i))
+      ? parsed.filter((i) => i && typeof i.id === 'string').map((i) => (afterRestart('batchItem', i.status) !== i.status ? { ...i, status: afterRestart('batchItem', i.status), message: '' } : i))
       : [];
   } catch (err) {
     if (err.code !== 'ENOENT') log(`⚠️ Import par lot ignoré : ${BATCH_FILE} illisible (${err.message}).`);
@@ -250,14 +251,14 @@ async function processItem(item) {
   });
 
   if (result.success) {
-    item.status = 'started';
+    transition('batchItem', item, 'started');
     item.message = result.message || 'Téléchargement lancé.';
     item.downloadKey = result.downloadKey || null; // pour passer à « Téléchargé » (ou « Sans source ») à la fin du téléchargement
   } else if (result.failureId) {
-    item.status = 'failed';
+    transition('batchItem', item, 'failed');
     item.message = result.message || 'Aucune source trouvée : ajoutée à « Échecs ».';
   } else {
-    item.status = 'error';
+    transition('batchItem', item, 'error');
     item.message = result.message || 'Erreur pendant la recherche.';
   }
 }
@@ -303,18 +304,34 @@ function listenToDownloads() {
     if (changed) persist();
   };
   events.on('finished', ({ key, quality, imported }) => update(key, (i) => {
-    i.status = 'done';
+    transition('batchItem', i, 'done');
     i.message = `Ajouté à la bibliothèque${quality ? ` (${quality})` : ''}${imported ? '' : ' — pas rangé par Beets : voir les logs'}.`;
     i.doneAt = Date.now();
   }));
   events.on('failed', ({ key, reason }) => update(key, (i) => {
-    i.status = 'failed';
+    transition('batchItem', i, 'failed');
     i.message = `${reason || 'Transfert échoué'} : replacée dans « Échecs ».`;
   }));
   events.on('cancelled', ({ key }) => update(key, (i) => {
-    i.status = 'cancelled';
+    transition('batchItem', i, 'cancelled');
     i.message = 'Téléchargement annulé.';
   }));
+
+  // Filet de sécurité : ligne « Lancée » dont le téléchargement a disparu sans signaler sa fin (serveur redémarré
+  // pendant le téléchargement, par exemple). Sans lui, elle resterait « Lancée » pour toujours.
+  const isLost = typeof loadDownloader().lostDownloadWatch === 'function' ? loadDownloader().lostDownloadWatch() : null;
+  if (isLost) {
+    setInterval(() => {
+      let changed = false;
+      for (const i of items) {
+        if (i.status !== 'started' || !isLost(i.downloadKey, i.finishedAt || i.createdAt)) continue;
+        transition('batchItem', i, 'error');
+        i.message = 'Le téléchargement s\'est arrêté sans aboutir (le serveur a sans doute redémarré) : « Réessayer les erreurs » le relance.';
+        changed = true;
+      }
+      if (changed) persist();
+    }, 60 * 1000).unref?.();
+  }
 }
 
 /** Attend que Soulseek soit connecté (la file ne perd aucune ligne). Renvoie false si l'arrêt est demandé. */
@@ -348,17 +365,17 @@ async function worker(n) {
       if (paused()) break; // mise en pause pendant l'attente de Soulseek
       const item = items.find((i) => i.status === 'pending'); // pris et marqué sans pause : deux tâches ne prennent jamais la même ligne
       if (!item) break;
-      item.status = 'working';
+      transition('batchItem', item, 'working');
       item.message = '';
       persist();
       try {
         await processItem(item);
       } catch (err) {
-        item.status = 'error';
+        transition('batchItem', item, 'error');
         item.message = describeError(err);
         log(`⚠️ Import par lot : « ${labelOf(item)} » : ${item.message}`);
       }
-      if (item.status === 'working') item.status = 'error'; // garde-fou : jamais d'état bloqué
+      if (item.status === 'working') transition('batchItem', item, 'error'); // garde-fou : jamais d'état bloqué
       item.finishedAt = Date.now();
       persist();
       await sleep(PAUSE_BETWEEN_ITEMS_MS);
@@ -495,7 +512,7 @@ function exportUnlaunched() {
 function cancelPending() {
   let n = 0;
   for (const i of items) {
-    if (i.status === 'pending') { i.status = 'cancelled'; i.message = 'Annulée.'; n++; }
+    if (i.status === 'pending') { transition('batchItem', i, 'cancelled'); i.message = 'Annulée.'; n++; }
   }
   if (n) persist();
   return n;
@@ -513,7 +530,7 @@ function clearFinished() {
 function retryErrors() {
   let n = 0;
   for (const i of items) {
-    if (i.status === 'error') { i.status = 'pending'; i.message = ''; n++; }
+    if (i.status === 'error') { transition('batchItem', i, 'pending'); i.message = ''; n++; }
   }
   if (n) {
     persist();

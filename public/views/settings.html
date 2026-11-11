@@ -1,4 +1,4 @@
-<!-- Page « Réglages » (roue crantée de l'en-tête) : onglets Sécurité, Cache, Téléchargements et Apparence. Données : /api/settings (voir src/settingsRoutes.js) -->
+<!-- Page « Réglages » (roue crantée de l'en-tête) : onglets Sécurité, Cache, Téléchargements, Bibliothèque, Apparence et Plugins. Données : /api/settings (voir src/settingsRoutes.js) -->
 <div id="settings-view" class="max-w-3xl mx-auto pb-16">
   <div class="flex items-center gap-3 mb-5">
     <i class="fa-solid fa-gear text-xl text-emerald-400"></i>
@@ -17,6 +17,7 @@
       <option value="peers">Téléchargements</option>
       <option value="library">Bibliothèque</option>
       <option value="appearance">Apparence</option>
+      <option value="plugins">Plugins</option>
     </select>
   </div>
   <div class="seg hidden sm:flex sm:flex-nowrap mb-6" role="tablist">
@@ -34,6 +35,9 @@
     </button>
     <button type="button" id="tab-btn-appearance" data-tab="appearance" role="tab" class="px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2">
       <i class="fa-solid fa-palette text-xs !hidden sm:!inline"></i><span>Apparence</span>
+    </button>
+    <button type="button" id="tab-btn-plugins" data-tab="plugins" role="tab" class="px-2.5 sm:px-4 py-2.5 text-[13px] sm:text-sm whitespace-nowrap font-semibold -mb-px border-b-2 transition flex items-center gap-2">
+      <i class="fa-solid fa-puzzle-piece text-xs !hidden sm:!inline"></i><span>Plugins</span>
     </button>
   </div>
 
@@ -618,7 +622,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-folder-tree text-emerald-400 text-sm"></i>Profils de bibliothèque</h2>
         <span id="lib-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Un profil associe une bibliothèque Plex et le dossier où ranger la musique. Les nouveaux fichiers vont dans le profil <strong class="text-slate-200">actif</strong>. Le profil « Par défaut » reprend les valeurs du .env (<code>PLEX_SECTION_ID</code>, <code>MUSIC_DIR</code>).</p>
+      <p class="text-sm text-slate-400 mb-4">Un profil associe une bibliothèque Plex, Jellyfin ou Navidrome et le dossier où ranger la musique. Les nouveaux fichiers vont dans le profil <strong class="text-slate-200">actif</strong>. Le profil « Par défaut » reprend les valeurs du .env (<code>PLEX_SECTION_ID</code>, <code>JELLYFIN_LIBRARY_ID</code> ou <code>NAVIDROME_LIBRARY_ID</code>, <code>MUSIC_DIR</code>).</p>
       <div id="lib-list" class="space-y-2"></div>
       <div id="lib-plex-warn" class="hidden text-xs text-amber-400 mt-3"></div>
       <div class="mt-4"><button type="button" id="lib-new" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-plus text-xs"></i>Nouveau profil</button></div>
@@ -694,18 +698,51 @@
           <input type="text" id="lib-name" maxlength="60" autocomplete="off" placeholder="Ex. Musique électro" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
         </div>
         <div>
-          <label for="lib-section" class="block text-xs font-semibold text-slate-400 mb-1">Bibliothèque Plex (type musique)</label>
+          <p class="block text-xs font-semibold text-slate-400 mb-1" id="lib-server-label">Serveur multimédia</p>
+          <div id="lib-server" role="radiogroup" aria-labelledby="lib-server-label" class="inline-flex rounded-xl border border-slate-700/60 bg-slate-900/80 p-1 gap-1">
+            <button type="button" role="radio" data-lib-server="plex" class="px-4 py-1.5 rounded-lg text-sm font-semibold transition">Plex</button>
+            <button type="button" role="radio" data-lib-server="jellyfin" class="px-4 py-1.5 rounded-lg text-sm font-semibold transition">Jellyfin</button>
+            <button type="button" role="radio" data-lib-server="navidrome" class="px-4 py-1.5 rounded-lg text-sm font-semibold transition">Navidrome</button>
+          </div>
+          <p id="lib-server-hint" class="text-xs text-slate-500 mt-1">Celui qui affiche cette bibliothèque : il est rescanné après chaque import, et les playlists y sont créées.</p>
+        </div>
+        <div id="lib-connect" class="hidden rounded-xl border border-slate-700/60 bg-slate-800/40 p-3">
+          <p id="lib-connect-intro" class="text-xs text-slate-300 mb-2"></p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <div>
+              <label for="lib-connect-url" class="block text-xs font-semibold text-slate-400 mb-1">Adresse</label>
+              <input type="url" id="lib-connect-url" autocomplete="off" spellcheck="false" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+            </div>
+            <div id="lib-connect-user-wrap" class="hidden">
+              <label for="lib-connect-user" class="block text-xs font-semibold text-slate-400 mb-1">Identifiant</label>
+              <input type="text" id="lib-connect-user" autocomplete="off" autocapitalize="none" spellcheck="false" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+            </div>
+            <div>
+              <label for="lib-connect-token" id="lib-connect-token-label" class="block text-xs font-semibold text-slate-400 mb-1">Token</label>
+              <input type="password" id="lib-connect-token" autocomplete="new-password" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+            </div>
+          </div>
+          <p id="lib-connect-hint" class="text-xs text-slate-500 mt-1"></p>
+          <div class="flex flex-wrap items-center gap-2 mt-2">
+            <button type="button" id="lib-connect-go" class="bg-teal-600 hover:bg-teal-500 text-onacc px-4 py-2 rounded-xl text-sm font-semibold transition active:scale-95">Se connecter</button>
+            <span id="lib-connect-msg" class="text-sm"></span>
+          </div>
+        </div>
+        <div>
+          <label for="lib-section" id="lib-section-label" class="block text-xs font-semibold text-slate-400 mb-1">Bibliothèque Plex (type musique)</label>
           <div class="flex items-stretch gap-2">
           <select id="lib-section" class="flex-1 min-w-0 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm"></select>
-          <button type="button" id="lib-section-refresh" title="Relire la liste des bibliothèques sur Plex" aria-label="Actualiser la liste des bibliothèques" class="flex-shrink-0 bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-3.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-rotate text-xs" id="lib-section-refresh-icon"></i><span class="hidden sm:inline">Actualiser</span></button>
+          <button type="button" id="lib-section-refresh" title="Relire la liste des bibliothèques sur le serveur" aria-label="Actualiser la liste des bibliothèques" class="flex-shrink-0 bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-3.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-rotate text-xs" id="lib-section-refresh-icon"></i><span class="hidden sm:inline">Actualiser</span></button>
+          <button type="button" id="lib-connect-toggle" title="Changer l'adresse ou la clé de connexion du serveur" aria-label="Connexion au serveur" class="flex-shrink-0 bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-3.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-plug text-xs"></i><span class="hidden sm:inline">Connexion</span></button>
           </div>
           <input type="text" id="lib-section-manual" inputmode="numeric" autocomplete="off" placeholder="Numéro de la bibliothèque (ex. 4)" class="hidden mt-2 w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
           <p id="lib-section-hint" class="text-xs text-slate-500 mt-1"></p>
+          <div id="lib-realpath" class="hidden mt-2 text-xs rounded-xl border px-3 py-2"></div>
         </div>
         <div>
-          <label for="lib-dir" class="block text-xs font-semibold text-slate-400 mb-1">Dossier de la bibliothèque (chemin vu par l'application, prérempli d'après Plex)</label>
+          <label for="lib-dir" class="block text-xs font-semibold text-slate-400 mb-1">Dossier de la bibliothèque (chemin vu par l'application, prérempli d'après le serveur si possible)</label>
           <input type="text" id="lib-dir" autocomplete="off" spellcheck="false" placeholder="/NAS/Musique" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono">
-          <p class="text-xs text-slate-500 mt-1">Prérempli d'après Plex. Avec Docker, le chemin peut être différent dans le conteneur : corrige-le si besoin. Le dossier doit exister et être accessible en écriture.</p>
+          <p class="text-xs text-slate-500 mt-1">Prérempli d'après Plex, Jellyfin ou Navidrome (compte administrateur). Avec Docker, le chemin peut être différent dans le conteneur : corrige-le si besoin. Le dossier doit exister et être accessible en écriture.</p>
         </div>
         <div class="pt-3 mt-1 border-t border-slate-700/60">
           <h3 class="text-sm font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-folder-open text-emerald-400 text-xs"></i>Nommage des dossiers et fichiers (Beets)</h3>
@@ -801,6 +838,32 @@
         <span id="accent-msg" class="text-sm"></span>
       </div>
     </section>
+
+    <!-- Tutoriel pas à pas (js/tutorial.js) : ouvert tout seul à la première visite, relançable ici -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-route text-emerald-400 text-sm"></i>Tutoriel</h2>
+      <p class="text-sm text-slate-400 mb-4">Les petits tours guidés de la première visite, zone par zone. Revois celui de la page de ton choix.</p>
+      <div class="flex flex-wrap gap-2" id="tutorial-start">
+        <button type="button" data-tour="home" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-play text-xs"></i>Accueil</button>
+        <button type="button" data-tour="downloads" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-play text-xs"></i>Téléchargements</button>
+        <button type="button" data-tour="import" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-play text-xs"></i>Import</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===================== ONGLET PLUGINS ===================== -->
+  <div id="tab-plugins" style="display:none" class="flex-col gap-5">
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-center justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-puzzle-piece text-emerald-400 text-sm"></i>Plugins</h2>
+        <button type="button" id="plugins-refresh" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700/60 flex items-center gap-1.5"><i class="fa-solid fa-rotate-right"></i>Actualiser</button>
+      </div>
+      <p class="text-sm text-slate-400 mb-3">Ils ajoutent des fonctions ou changent l'apparence sans toucher au code de l'application : ils restent installés quand tu la mets à jour. Pour en installer un, copie son dossier dans <code class="text-slate-300">plugins/</code> (à côté de <code class="text-slate-300">src/</code>), puis active-le ici.</p>
+      <p class="text-xs rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 px-3 py-2 mb-4"><i class="fa-solid fa-triangle-exclamation mr-1.5"></i>Un plugin avec une partie « serveur » peut tout faire sur ton serveur (fichiers, réglages, mots de passe). N'installe que ceux dont tu connais l'auteur.</p>
+      <p id="plugins-restart" class="hidden text-xs rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-300 px-3 py-2 mb-4"><i class="fa-solid fa-power-off mr-1.5"></i>Redémarre l'application (<code>docker restart music-automation</code>) pour appliquer les changements des parties serveur.</p>
+      <div id="plugins-list" class="flex flex-col gap-3"><p class="text-sm text-slate-400">Chargement…</p></div>
+      <p id="plugins-message" class="text-sm text-slate-400 mt-3"></p>
+    </section>
   </div>
 </div>
 
@@ -869,19 +932,137 @@
     const parseIds = (text) => [...new Set(String(text).split(/[\s,;]+/).map((v) => v.trim()).filter(Boolean))];
 
     // ---------- Onglets ----------
-    // Onglets en « segmented control » (style Apple, voir css/apple.css : .seg / .seg-on)
-    const TAB_ON = 'seg-on flex-1 min-w-0 px-2 py-1.5 text-[13px] sm:text-sm whitespace-nowrap rounded-lg transition flex items-center justify-center gap-2';
-    const TAB_OFF = 'flex-1 min-w-0 px-2 py-1.5 text-[13px] sm:text-sm whitespace-nowrap font-medium rounded-lg transition flex items-center justify-center gap-2 text-slate-300 [@media(hover:hover)]:hover:text-white';
+    // Onglets en « segmented control » (style Apple, voir css/apple.css : .seg / .seg-on). Largeur selon le texte (flex-auto) :
+    // avec six onglets, « Téléchargements » ne tenait pas dans une part égale
+    const TAB_ON = 'seg-on flex-auto min-w-0 px-2 py-1.5 text-[13px] sm:text-sm whitespace-nowrap rounded-lg transition flex items-center justify-center gap-2';
+    const TAB_OFF = 'flex-auto min-w-0 px-2 py-1.5 text-[13px] sm:text-sm whitespace-nowrap font-medium rounded-lg transition flex items-center justify-center gap-2 text-slate-300 [@media(hover:hover)]:hover:text-white';
 
+    const TABS = ['security', 'cache', 'peers', 'library', 'appearance', 'plugins'];
     function selectTab(name) {
-      for (const tab of ['security', 'cache', 'peers', 'library', 'appearance']) {
+      for (const tab of TABS) {
         $(`tab-btn-${tab}`).className = tab === name ? TAB_ON : TAB_OFF;
         $(`tab-btn-${tab}`).setAttribute('aria-selected', tab === name ? 'true' : 'false');
         show($(`tab-${tab}`), tab === name && state !== null, 'flex');
       }
       $('tab-select').value = name;
       if (name === 'library') loadLibrary();
+      if (name === 'plugins') loadPlugins();
     }
+
+    // ---------- Plugins ----------
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const PART_LABELS = { css: 'Apparence', js: 'Interface', server: 'Serveur' };
+    const FIELD_CLASS = 'w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm';
+
+    /** Une option du plugin (déclarée dans son plugin.json) : champ selon son type. */
+    function pluginFieldHtml(p, f) {
+      const id = `pf-${p.id}-${f.key}`;
+      const value = p.values ? p.values[f.key] : f.default;
+      const attrs = `id="${id}" data-setting="${escapeHtml(f.key)}" data-type="${f.type}"`;
+      const help = f.help ? `<p class="text-xs text-slate-400 mt-1">${escapeHtml(f.help)}</p>` : '';
+      if (f.type === 'checkbox') {
+        return `<label class="flex items-start gap-2 text-sm text-slate-300 cursor-pointer"><input type="checkbox" ${attrs} ${value ? 'checked' : ''} class="w-4 h-4 mt-0.5 accent-teal-500"><span>${escapeHtml(f.label)}${help}</span></label>`;
+      }
+      let input;
+      if (f.type === 'select') input = `<select ${attrs} class="${FIELD_CLASS}">${f.options.map((o) => `<option value="${escapeHtml(o.value)}" ${o.value === value ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select>`;
+      else if (f.type === 'textarea') input = `<textarea ${attrs} rows="4" placeholder="${escapeHtml(f.placeholder)}" class="${FIELD_CLASS}">${escapeHtml(value)}</textarea>`;
+      else {
+        const secretSet = f.type === 'password' && (p.secretsSet || []).includes(f.key);
+        const placeholder = secretSet ? 'Déjà renseigné : laisser vide pour le garder' : f.placeholder;
+        input = `<input type="${f.type === 'password' ? 'password' : f.type === 'number' ? 'number' : 'text'}" ${attrs} autocomplete="off" value="${f.type === 'password' ? '' : escapeHtml(value ?? '')}" placeholder="${escapeHtml(placeholder)}"${f.min !== null && f.min !== undefined ? ` min="${f.min}"` : ''}${f.max !== null && f.max !== undefined ? ` max="${f.max}"` : ''} class="${FIELD_CLASS}">`;
+      }
+      return `<div><label for="${id}" class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(f.label)}</label>${input}${help}</div>`;
+    }
+
+    /** Options du plugin : repliées par défaut, avec leur bouton Enregistrer. */
+    function pluginSettingsHtml(p) {
+      if (!p.settings || !p.settings.length || p.problems.length) return '';
+      return `<details class="mt-3 rounded-xl border border-slate-700/60 bg-slate-900/40 px-3 py-2" data-plugin-settings="${escapeHtml(p.id)}">
+        <summary class="text-sm font-semibold text-slate-300 cursor-pointer select-none"><i class="fa-solid fa-sliders mr-1.5 text-xs"></i>Options du plugin</summary>
+        <div class="flex flex-col gap-3 mt-3">${p.settings.map((f) => pluginFieldHtml(p, f)).join('')}
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" data-plugin-save="${escapeHtml(p.id)}" class="bg-teal-600 hover:bg-teal-500 text-onacc px-4 py-2 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+            <span class="text-sm" data-plugin-save-msg></span>
+          </div>
+        </div>
+      </details>`;
+    }
+
+    function pluginCard(p) {
+      const parts = Object.keys(PART_LABELS).filter((k) => p.parts[k])
+        .map((k) => `<span class="text-[11px] font-semibold px-1.5 py-0.5 rounded-md ${k === 'server' ? 'bg-amber-500/15 text-amber-400' : 'bg-slate-700/60 text-slate-300'}">${PART_LABELS[k]}</span>`).join(' ');
+      const usable = !p.problems.length;
+      let status = '';
+      if (!usable) status = `<p class="text-xs text-red-400 mt-2"><i class="fa-solid fa-circle-exclamation mr-1"></i>${p.problems.map(escapeHtml).join('<br>')}</p>`;
+      else if (p.error) status = `<p class="text-xs text-red-400 mt-2"><i class="fa-solid fa-circle-exclamation mr-1"></i>Erreur au démarrage : ${escapeHtml(p.error)} (détails dans les Logs)</p>`;
+      else if (p.needsRestart) status = `<p class="text-xs text-sky-300 mt-2"><i class="fa-solid fa-power-off mr-1"></i>${p.enabled ? 'Partie serveur : active au prochain redémarrage.' : 'Partie serveur : arrêtée complètement au prochain redémarrage.'}</p>`;
+      const meta = [p.version && `v${escapeHtml(p.version)}`, p.author && `par ${escapeHtml(p.author)}`].filter(Boolean).join(' · ');
+      return `<div class="rounded-xl border border-slate-700/60 bg-slate-950/40 p-4">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-white break-words">${escapeHtml(p.name)} <span class="font-normal text-slate-400 text-xs">${meta}</span></p>
+            <p class="text-xs text-slate-500 mt-0.5 break-all">plugins/${escapeHtml(p.id)}/</p>
+          </div>
+          <label class="flex items-center gap-2 text-sm text-slate-300 shrink-0 ${usable ? 'cursor-pointer' : 'opacity-50'}">
+            <input type="checkbox" data-plugin-toggle="${escapeHtml(p.id)}" ${p.enabled ? 'checked' : ''} ${usable || p.enabled ? '' : 'disabled'} class="w-4 h-4 accent-teal-500">
+            ${p.enabled ? 'Activé' : 'Désactivé'}
+          </label>
+        </div>
+        ${p.description ? `<p class="text-sm text-slate-300 mt-2 break-words">${escapeHtml(p.description)}</p>` : ''}
+        <div class="flex flex-wrap items-center gap-1.5 mt-2">${parts}${p.homepage ? ` <a href="${escapeHtml(p.homepage)}" target="_blank" rel="noopener noreferrer" class="text-xs text-teal-400 hover:underline ml-1">Site du plugin</a>` : ''}</div>
+        ${status}
+        ${pluginSettingsHtml(p)}
+      </div>`;
+    }
+
+    async function loadPlugins() {
+      try {
+        const data = await api('GET', '/api/plugins');
+        $('plugins-list').innerHTML = data.plugins.length
+          ? data.plugins.map(pluginCard).join('')
+          : '<p class="text-sm text-slate-400">Aucun plugin installé. Pour essayer, copie le dossier <code class="text-slate-300">exemples-plugins/bonjour</code> dans <code class="text-slate-300">plugins/</code>, puis clique sur « Actualiser ».</p>';
+        show($('plugins-restart'), data.plugins.some((p) => p.needsRestart));
+      } catch (err) {
+        $('plugins-list').innerHTML = '';
+        setMessage('plugins-message', `Impossible de lire les plugins : ${err.message}`, 'error');
+      }
+    }
+
+    $('plugins-refresh').addEventListener('click', () => { setMessage('plugins-message', ''); loadPlugins(); });
+
+    // Enregistrer les options d'un plugin
+    $('plugins-list').addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-plugin-save]');
+      if (!button) return;
+      const box = button.closest('[data-plugin-settings]');
+      const msg = box.querySelector('[data-plugin-save-msg]');
+      const values = {};
+      box.querySelectorAll('[data-setting]').forEach((el) => {
+        values[el.dataset.setting] = el.dataset.type === 'checkbox' ? el.checked : el.dataset.type === 'number' ? (el.value === '' ? '' : Number(el.value)) : el.value;
+      });
+      button.disabled = true;
+      try {
+        await api('POST', `/api/plugins/${encodeURIComponent(button.dataset.pluginSave)}/settings`, { values });
+        msg.className = 'text-sm text-emerald-400'; msg.textContent = 'Enregistré.';
+        box.querySelectorAll('[data-type="password"]').forEach((el) => { if (el.value) { el.value = ''; el.placeholder = 'Déjà renseigné : laisser vide pour le garder'; } });
+      } catch (err) {
+        msg.className = 'text-sm text-red-400'; msg.textContent = err.message;
+      }
+      button.disabled = false;
+    });
+    $('plugins-list').addEventListener('change', async (event) => {
+      const box = event.target.closest('[data-plugin-toggle]');
+      if (!box) return;
+      box.disabled = true;
+      try {
+        const p = await api('POST', `/api/plugins/${encodeURIComponent(box.dataset.pluginToggle)}`, { enabled: box.checked });
+        const browser = p.parts.css || p.parts.js;
+        setMessage('plugins-message', `${p.name} ${p.enabled ? 'activé' : 'désactivé'}.${browser ? ' Recharge la page pour voir le changement.' : ''}`, 'ok');
+      } catch (err) {
+        setMessage('plugins-message', err.message, 'error');
+      }
+      loadPlugins();
+    });
 
     $('tab-select').addEventListener('change', () => selectTab($('tab-select').value));
     document.querySelectorAll('#settings-view [data-tab]').forEach((btn) => {
@@ -1530,9 +1711,16 @@
       const styles = Array.isArray(a.uiStyles) && a.uiStyles.length ? a.uiStyles : [{ id: 'apple', label: 'Apple' }, { id: 'classic', label: 'Classique' }];
       const option = (value, label) => { const o = document.createElement('option'); o.value = value; o.textContent = label; return o; };
       const group = (label, options) => { const g = document.createElement('optgroup'); g.label = label; g.append(...options); return g; };
-      const groups = [group('Styles intégrés', styles.map((s) => option(s.id, s.label + (s.id === a.defaultUiStyle ? ' (par défaut)' : ''))))];
-      const themes = installedThemes();
-      if (themes.length) groups.push(group('Thèmes installés', themes.map((t) => option(t.id, t.label + (t.author ? ` · ${t.author}` : '') + (t.id === a.defaultUiStyle ? ' (par défaut)' : '')))));
+      // Le thème par défaut (Nuit violette) est fourni avec l'application : rangé en tête des styles intégrés, pas
+      // parmi les thèmes installés, même s'il vient lui aussi du dossier themes/
+      const all = installedThemes();
+      const builtIn = all.find((t) => t.id === a.defaultUiStyle);
+      const themes = all.filter((t) => t !== builtIn);
+      const groups = [group('Styles intégrés', [
+        ...(builtIn ? [option(builtIn.id, `${builtIn.label} (par défaut)`)] : []),
+        ...styles.map((s) => option(s.id, s.label + (s.id === a.defaultUiStyle ? ' (par défaut)' : '')))
+      ])];
+      if (themes.length) groups.push(group('Thèmes installés', themes.map((t) => option(t.id, t.label + (t.author ? ` · ${t.author}` : '')))));
       // Thème choisi dont le fichier a disparu : affiché (non sélectionnable à nouveau) pour comprendre ce qui se passe
       if (a.uiStyleMissing) {
         const lost = option(a.uiStyle, `${a.uiStyleMissing} (introuvable)`);
@@ -1552,10 +1740,10 @@
 
     /** Sous la liste : comment ajouter un thème, et les fichiers du dossier themes/ qui n'ont pas pu être utilisés. */
     function renderInstalledThemesInfo() {
-      const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const escapeHtml = MusicUI.escapeHtml;
       const box = $('uistyle-themes');
       const info = state.appearance.installedThemes || {};
-      const n = (info.themes || []).length;
+      const n = (info.themes || []).filter((t) => t.id !== state.appearance.defaultUiStyle).length; // le thème par défaut compte parmi les styles intégrés
       const parts = [];
       parts.push(`<p><i class="fa-solid fa-folder-open mr-1"></i><strong class="text-slate-400">Thèmes installés : ${n}.</strong> `
         + 'Pour en créer un, copie <code class="font-mono">themes/_exemple.css</code> dans le dossier de l\'application, '
@@ -1657,14 +1845,14 @@
     let apiKeyDeleteArmed = null;
     function profileOptions(selected) {
       const ak = state.apiKeys;
-      const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const esc = MusicUI.escapeHtml;
       return [`<option value="" ${selected ? '' : 'selected'}>Profil actif (actuellement : ${esc(ak.activeProfile)})</option>`]
         .concat(ak.profiles.map((p) => `<option value="${esc(p.id)}" ${selected === p.id ? 'selected' : ''}>${esc(p.name)}</option>`)).join('');
     }
     function renderApiKeys() {
       const ak = state.apiKeys;
       if (!ak) return;
-      const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const esc = MusicUI.escapeHtml;
       const when = (ms) => (ms ? new Date(ms).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'jamais');
       setBadge('apikeys-badge', ak.keys.length ? `${ak.keys.length} clé${ak.keys.length > 1 ? 's' : ''}` : 'aucune', ak.keys.length ? 'ok' : 'off');
       $('apikeys-list').innerHTML = ak.keys.length ? ak.keys.map((k) => `
@@ -1902,7 +2090,7 @@
       const on = $('s-digest-telegram').checked;
       const ids = tg.chatIds.map(String);
       const box = $('digest-tg-list');
-      const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const escapeHtml = MusicUI.escapeHtml;
       box.innerHTML = ids.length
         ? ids.map((id) => {
           const i = infoFor(id);
@@ -2071,10 +2259,13 @@
       });
     });
 
-    // ---------- Bibliothèque : profils (bibliothèque Plex + dossier) ----------
-    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    let lib = null;              // { active, profiles }
-    let libSections = null;      // { configured, sections, error } (Plex)
+    // ---------- Bibliothèque : profils (bibliothèque Plex ou Jellyfin + dossier) ----------
+    const esc = MusicUI.escapeHtml;
+    let lib = null;              // { active, profiles, servers }
+    const libSectionsBy = {};    // serveur -> { configured, sections, error }
+    let libServer = 'plex';      // serveur choisi dans le formulaire du profil
+    const SERVER_LABELS = { plex: 'Plex', jellyfin: 'Jellyfin', navidrome: 'Navidrome' };
+    const serverLabel = (server) => SERVER_LABELS[server] || 'Plex';
     let libEditing = null;       // id du profil en cours de modification ('' = nouveau)
     let libDeleteArmed = null;   // id du profil dont la suppression attend confirmation
 
@@ -2194,10 +2385,59 @@
       if (window.AppName) AppName.syncFromServer(true);
     }
 
+    /** Nom d'une bibliothèque Jellyfin / Navidrome : celui gardé dans le profil, sinon celui lu sur le serveur (profil « Par défaut »). */
+    function libraryTitle(p) {
+      if (p.sectionTitle) return p.sectionTitle;
+      const found = ((libSectionsBy[p.server] || {}).sections || []).find((x) => x.id === p.sectionId);
+      return found ? found.title : '';
+    }
+
+    /**
+     * Navidrome : vérification des chemins réels (réglage « Report Real Path », activé tout seul pour Music App si possible).
+     * Avertissement sous la liste des profils s'il manque, et état dans le formulaire d'un profil Navidrome.
+     */
+    function realPathHtml(rp) {
+      if (!rp) return '';
+      const label = rp.state === 'ok' ? '✓ Vérifié' : rp.state === 'off' ? '⚠️ Chemins réels désactivés' : rp.state === 'error' ? '⚠️ Vérification impossible' : 'Chemins réels : à vérifier';
+      return `<strong>${esc(label)}.</strong> ${esc(rp.message || '')} <button type="button" data-nd-check class="ml-1 underline font-semibold">Vérifier de nouveau</button>`;
+    }
+    const RP_TONE = { ok: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400', off: 'border-amber-500/30 bg-amber-500/10 text-amber-400', error: 'border-amber-500/30 bg-amber-500/10 text-amber-400', unknown: 'border-slate-700/60 bg-slate-800/40 text-slate-300' };
+    function renderRealPath() {
+      const nd = lib && lib.servers && lib.servers.navidrome;
+      const rp = nd && nd.configured ? nd.realPath : null;
+      const used = lib && lib.profiles.some((p) => p.server === 'navidrome');
+      const warn = $('lib-plex-warn');
+      const showWarn = Boolean(used && rp && rp.state !== 'ok' && rp.checkedAt);
+      warn.classList.toggle('hidden', !showWarn);
+      warn.innerHTML = showWarn ? `Navidrome — ${realPathHtml(rp)}` : '';
+      const box = $('lib-realpath');
+      const showBox = libServer === 'navidrome' && Boolean(rp);
+      box.classList.toggle('hidden', !showBox);
+      box.className = `${showBox ? '' : 'hidden '}mt-2 text-xs rounded-xl border px-3 py-2 ${RP_TONE[(rp && rp.state) || 'unknown'] || RP_TONE.unknown}`;
+      box.innerHTML = showBox ? realPathHtml(rp) : '';
+    }
+    $('tab-library').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-nd-check]');
+      if (!btn) return;
+      btn.disabled = true; btn.textContent = 'Vérification…';
+      try {
+        const r = await api('POST', '/api/media/navidrome/check', {});
+        if (lib) lib.servers = r.servers;
+        window.showToast?.(r.realPath.state === 'ok' ? 'Navidrome : chemins réels activés' : 'Navidrome : chemins réels toujours désactivés', r.realPath.state === 'ok' ? 'success' : 'error');
+      } catch (err) { window.showToast?.(err.message, 'error'); }
+      renderRealPath();
+    });
+
     async function loadLibrary() {
       try {
         lib = await api('GET', '/api/library-profiles');
         renderLibrary();
+        // Profil Jellyfin / Navidrome sans nom de bibliothèque (profil « Par défaut ») : nom lu sur le serveur
+        for (const server of ['jellyfin', 'navidrome']) {
+          if (lib.profiles.some((p) => p.server === server && !p.sectionTitle) && lib.servers && lib.servers[server] && lib.servers[server].configured) {
+            loadSections(server).then(renderLibrary).catch(() => {});
+          }
+        }
       } catch (err) {
         setMessage('lib-msg', err.message, 'error');
       }
@@ -2249,6 +2489,7 @@
     function renderLibrary() {
       if (!lib) return;
       renderProfileOptions();
+      renderRealPath();
       const active = lib.profiles.find((p) => p.active);
       setBadge('lib-badge', active ? `Actif : ${active.name}` : '', 'ok');
       $('lib-list').innerHTML = lib.profiles.map((p) => {
@@ -2258,12 +2499,14 @@
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="text-sm font-semibold text-white break-words">${esc(p.name)}${p.active ? ' <span class="ml-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">actif</span>' : ''}</div>
-              <div class="text-xs text-slate-400 mt-1 break-words">Bibliothèque Plex : ${p.sectionTitle ? esc(p.sectionTitle) + ' ' : ''}<span class="text-slate-500">(n° ${esc(p.sectionId)})</span></div>
+              <div class="text-xs text-slate-400 mt-1 break-words">Bibliothèque ${esc(serverLabel(p.server))} : ${p.server === 'jellyfin' || p.server === 'navidrome'
+                ? (libraryTitle(p) ? esc(libraryTitle(p)) : `<span class="text-slate-500">${p.sectionId ? 'nom inconnu' : 'non choisie'}</span>`)
+                : `${p.sectionTitle ? esc(p.sectionTitle) + ' ' : ''}<span class="text-slate-500">(n° ${esc(p.sectionId)})</span>`}</div>
               <div class="text-xs text-slate-400 break-all font-mono">${esc(p.musicDir)}</div>
               ${p.accent || p.appName || Object.keys(p.paths || {}).length ? `<div class="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">${p.accent ? `<span class="inline-flex items-center gap-1"><span class="inline-block w-3 h-3 rounded-full border border-slate-600" style="background:${esc(p.accent)}"></span>${esc(p.accent.toUpperCase())}</span>` : ''}${p.appName ? `<span>Nom : ${esc(p.appName)}</span>` : ''}${Object.keys(p.paths || {}).length ? '<span>Nommage Beets personnalisé</span>' : ''}</div>` : ''}
             </div>
             <div class="flex flex-wrap gap-1.5">
-              <button type="button" data-lib-act="scan" data-id="${esc(p.id)}" title="Demande à Plex de scanner cette bibliothèque" class="${btn} bg-slate-800 text-slate-200 border-slate-700/60 hover:bg-slate-700"><i class="fa-solid fa-rotate mr-1"></i>Scanner Plex</button>
+              <button type="button" data-lib-act="scan" data-id="${esc(p.id)}" title="Demande à ${esc(serverLabel(p.server))} de scanner cette bibliothèque" class="${btn} bg-slate-800 text-slate-200 border-slate-700/60 hover:bg-slate-700"><i class="fa-solid fa-rotate mr-1"></i>Scanner ${esc(serverLabel(p.server))}</button>
               ${p.active ? '' : `<button type="button" data-lib-act="activate" data-id="${esc(p.id)}" class="${btn} bg-teal-600 border-transparent text-onacc hover:bg-teal-500">Activer</button>`}
               ${p.builtin ? '' : `<button type="button" data-lib-act="edit" data-id="${esc(p.id)}" class="${btn} bg-slate-800 text-slate-200 border-slate-700/60 hover:bg-slate-700">Modifier</button>
               <button type="button" data-lib-act="delete" data-id="${esc(p.id)}" class="${btn} border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/25">${armed ? 'Confirmer ?' : 'Supprimer'}</button>`}
@@ -2273,10 +2516,41 @@
       }).join('');
     }
 
-    async function loadSections() {
-      if (libSections) return libSections;
-      try { libSections = await api('GET', '/api/plex/sections'); } catch (err) { libSections = { configured: true, sections: [], error: err.message }; }
-      return libSections;
+    async function loadSections(server) {
+      if (libSectionsBy[server]) return libSectionsBy[server];
+      try { libSectionsBy[server] = await api('GET', `/api/media/sections?server=${server}`); } catch (err) { libSectionsBy[server] = { configured: true, sections: [], error: err.message }; }
+      return libSectionsBy[server];
+    }
+
+    /** Serveur du formulaire (Plex / Jellyfin) : boutons, libellés et bloc de connexion. */
+    const SERVER_ON = 'px-4 py-1.5 rounded-lg text-sm font-semibold transition bg-teal-600 text-onacc';
+    const SERVER_OFF = 'px-4 py-1.5 rounded-lg text-sm font-semibold transition text-slate-400 hover:text-white';
+    function renderServerChoice() {
+      document.querySelectorAll('[data-lib-server]').forEach((b) => {
+        const on = b.dataset.libServer === libServer;
+        b.className = on ? SERVER_ON : SERVER_OFF;
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+      const label = serverLabel(libServer);
+      $('lib-section-label').textContent = `Bibliothèque ${label}${libServer === 'navidrome' ? '' : ' (type musique)'}`;
+      $('lib-section-manual').placeholder = libServer === 'jellyfin' ? 'Identifiant de la bibliothèque (32 caractères)' : libServer === 'navidrome' ? 'Numéro de la bibliothèque (ex. 1)' : 'Numéro de la bibliothèque (ex. 4)';
+      $('lib-section-manual').inputMode = libServer === 'jellyfin' ? 'text' : 'numeric';
+      $('lib-connect-url').placeholder = { jellyfin: 'http://192.168.1.10:8096', navidrome: 'http://192.168.1.10:4533' }[libServer] || 'http://192.168.1.10:32400';
+      $('lib-connect-user-wrap').classList.toggle('hidden', libServer !== 'navidrome');
+      $('lib-connect-token-label').textContent = { jellyfin: 'Clé d\'API', navidrome: 'Mot de passe' }[libServer] || 'Token Plex';
+      $('lib-connect-hint').textContent = {
+        jellyfin: 'Dans Jellyfin : Tableau de bord › Clés API › « + ». La clé est enregistrée sur le serveur et n\'est plus jamais affichée.',
+        navidrome: 'Un compte Navidrome : les playlists créées par Music App seront les siennes (un compte administrateur permet aussi de préremplir les dossiers). Le mot de passe est enregistré sur le serveur et n\'est plus jamais affiché. À la connexion, Music App active pour elle seule le réglage « Report Real Path » de Navidrome et le vérifie.',
+      }[libServer] || 'Voir « Finding an authentication token / X-Plex-Token » sur le site d\'aide de Plex. Le token est enregistré sur le serveur et n\'est plus jamais affiché.';
+      renderRealPath();
+    }
+    /** Bloc « Se connecter » : ouvert si le serveur choisi n'est pas configuré (ou à la demande). */
+    function showConnect(open, intro) {
+      $('lib-connect').classList.toggle('hidden', !open);
+      if (!open) return;
+      const label = serverLabel(libServer);
+      $('lib-connect-intro').textContent = intro || `Connexion à ${label} : adresse du serveur et ${{ jellyfin: 'clé d\'API', navidrome: 'compte (identifiant et mot de passe)' }[libServer] || 'token'}.`;
+      setMessage('lib-connect-msg', '');
     }
 
     async function openLibForm(profile) {
@@ -2288,42 +2562,56 @@
       setMessage('lib-msg', '');
       $('lib-form').classList.remove('hidden');
       if (!profile) { $('lib-section').innerHTML = ''; $('lib-section-manual').value = ''; }
-      libDirTouched = Boolean(profile); // un profil existant garde son dossier ; un nouveau profil est prérempli d'après Plex
+      libDirTouched = Boolean(profile); // un profil existant garde son dossier ; un nouveau profil est prérempli d'après le serveur
+      // Serveur : celui du profil ; pour un nouveau profil, celui du profil actif (ou le seul configuré)
+      const servers = (lib && lib.servers) || {};
+      const activeServer = ((lib && lib.profiles.find((p) => p.active)) || {}).server || 'plex';
+      libServer = profile ? (profile.server || 'plex')
+        : (servers[activeServer] && servers[activeServer].configured) || !Object.values(servers).some((x) => x.configured) ? activeServer
+          : (Object.keys(servers).find((k) => servers[k].configured) || 'plex');
+      renderServerChoice();
+      showConnect(false);
       await refreshSections(profile);
       $('lib-name').focus();
     }
 
-    /** Remplit la liste des bibliothèques Plex (ou la saisie manuelle si Plex est indisponible). */
+    /** Remplit la liste des bibliothèques du serveur (ou la saisie manuelle s'il est indisponible). */
     function fillSections(info, profile, keepValue) {
       const sel = $('lib-section');
       const manual = $('lib-section-manual');
-      const wanted = keepValue != null ? String(keepValue) : (profile ? String(profile.sectionId) : '');
+      const label = serverLabel(libServer);
+      const sameServer = profile && (profile.server || 'plex') === libServer;
+      const wanted = keepValue != null ? String(keepValue) : (sameServer ? String(profile.sectionId) : '');
       if (info.sections && info.sections.length) {
         sel.classList.remove('hidden'); manual.classList.add('hidden');
         sel.innerHTML = '<option value="">— choisir —</option>' + info.sections.map((s) => `<option value="${esc(s.id)}" data-title="${esc(s.title)}" data-dir="${esc((s.locations || [])[0] || '')}">${esc(s.title)}${s.locations.length ? ' — ' + esc(s.locations.join(', ')) : ''}</option>`).join('');
-        if (wanted && !info.sections.some((s) => s.id === wanted)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(wanted)}" data-title="${esc((profile && profile.sectionTitle) || '')}">Bibliothèque n° ${esc(wanted)} (absente de Plex)</option>`);
+        if (wanted && !info.sections.some((s) => s.id === wanted)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(wanted)}" data-title="${esc((sameServer && profile.sectionTitle) || '')}">${libServer === 'jellyfin' ? `Bibliothèque « ${esc((sameServer && profile.sectionTitle) || wanted)} »` : `Bibliothèque n° ${esc(wanted)}`} (absente de ${label})</option>`);
         sel.value = wanted;
-        $('lib-section-hint').textContent = 'Bibliothèques de musique de ton serveur Plex. Tu viens d\'en créer une ? Clique sur « Actualiser ».';
+        $('lib-section-hint').textContent = `Bibliothèques de musique de ton serveur ${label}. Tu viens d'en créer une ? Clique sur « Actualiser ».`;
       } else {
-        // Plex non configuré ou injoignable : saisie du numéro à la main
+        // Serveur non configuré ou injoignable : connexion proposée, et saisie de la bibliothèque à la main
         sel.classList.add('hidden'); manual.classList.remove('hidden');
         manual.value = wanted;
-        $('lib-section-hint').textContent = info.configured === false
-          ? 'Plex n\'est pas configuré (PLEX_URL / PLEX_TOKEN) : saisis le numéro de la bibliothèque.'
-          : `Liste Plex indisponible${info.error ? ' (' + info.error + ')' : ''} : saisis le numéro de la bibliothèque (ou réessaie avec « Actualiser »).`;
+        const what = libServer === 'jellyfin' ? 'l\'identifiant de la bibliothèque' : 'le numéro de la bibliothèque';
+        if (info.configured === false) {
+          $('lib-section-hint').textContent = `${label} n'est pas encore connecté : connecte-le ci-dessus pour choisir dans la liste, ou saisis ${what}.`;
+          showConnect(true, `${label} n'est pas encore connecté à Music App. Saisis son adresse et ${{ jellyfin: 'une clé d\'API', navidrome: 'ton compte' }[libServer] || 'ton token'} :`);
+        } else {
+          $('lib-section-hint').textContent = `Liste ${label} indisponible${info.error ? ' (' + info.error + ')' : ''} : saisis ${what} (ou réessaie avec « Actualiser », ou vérifie la connexion).`;
+        }
       }
     }
 
-    /** (Re)lit la liste sur Plex en gardant la bibliothèque déjà choisie. */
-    async function refreshSections(profile) {
+    /** (Re)lit la liste sur le serveur choisi en gardant la bibliothèque déjà choisie. */
+    async function refreshSections(profile, keep) {
       const icon = $('lib-section-refresh-icon');
       const btn = $('lib-section-refresh');
-      const current = !$('lib-section').classList.contains('hidden') ? $('lib-section').value : $('lib-section-manual').value;
+      const current = keep !== undefined ? keep : (!$('lib-section').classList.contains('hidden') ? $('lib-section').value : $('lib-section-manual').value);
       btn.disabled = true; icon.classList.add('fa-spin');
-      libSections = null;
+      delete libSectionsBy[libServer];
       try {
-        const info = await loadSections();
-        fillSections(info, profile, profile ? null : current);
+        const info = await loadSections(libServer);
+        fillSections(info, profile, profile && (profile.server || 'plex') === libServer ? null : current);
       } finally {
         btn.disabled = false; icon.classList.remove('fa-spin');
       }
@@ -2333,8 +2621,29 @@
 
     let libDirTouched = false; // vrai dès que le dossier a été saisi / modifié à la main : on ne l'écrase plus
     $('lib-dir').addEventListener('input', () => { libDirTouched = true; });
+    // Changement de serveur : sa liste de bibliothèques (le choix précédent ne vaut que pour l'autre serveur)
+    $('lib-server').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-lib-server]');
+      if (!btn || btn.dataset.libServer === libServer) return;
+      libServer = btn.dataset.libServer;
+      renderServerChoice();
+      showConnect(false);
+      $('lib-section').innerHTML = ''; $('lib-section-manual').value = '';
+      refreshSections(libEditing ? lib.profiles.find((p) => p.id === libEditing) : null, '');
+    });
+    $('lib-connect-toggle').addEventListener('click', () => showConnect($('lib-connect').classList.contains('hidden')));
+    $('lib-connect-go').addEventListener('click', () => save($('lib-connect-go'), 'lib-connect-msg', async () => {
+      const r = await api('POST', '/api/media/connect', { server: libServer, url: $('lib-connect-url').value, user: $('lib-connect-user').value, token: $('lib-connect-token').value });
+      $('lib-connect-token').value = '';
+      if (lib) lib.servers = r.servers;
+      libSectionsBy[libServer] = { configured: true, sections: r.sections };
+      fillSections(libSectionsBy[libServer], libEditing ? lib.profiles.find((p) => p.id === libEditing) : null, '');
+      renderRealPath();
+      setTimeout(() => showConnect(false), 1500);
+      return `${r.serverLabel} connecté : ${r.sections.length} bibliothèque${r.sections.length > 1 ? 's' : ''}${libServer === 'navidrome' ? '' : ' de musique'}.`;
+    }));
     $('lib-section').addEventListener('change', () => {
-      // Nouveau choix de bibliothèque : le dossier est prérempli avec celui de Plex, sauf s'il a été saisi à la main
+      // Nouveau choix de bibliothèque : le dossier est prérempli avec celui du serveur, sauf s'il a été saisi à la main
       const dir = $('lib-section').selectedOptions[0]?.dataset.dir || '';
       if (dir && (!libDirTouched || !$('lib-dir').value.trim())) { $('lib-dir').value = dir; libDirTouched = false; }
     });
@@ -2347,6 +2656,7 @@
       const opt = sel.selectedOptions[0];
       const body = {
         name: $('lib-name').value,
+        server: libServer,
         sectionId: manual ? $('lib-section-manual').value : sel.value,
         sectionTitle: manual ? '' : (opt ? opt.dataset.title || '' : ''),
         musicDir: $('lib-dir').value,
@@ -2374,7 +2684,7 @@
           btn.disabled = true;
           try {
             const r = await api('POST', '/api/library-profiles/scan', { id });
-            window.showToast?.(`Scan Plex demandé pour « ${r.profile} »`, 'success');
+            window.showToast?.(`Scan ${r.serverLabel || 'Plex'} demandé pour « ${r.profile} »`, 'success');
           } finally { btn.disabled = false; }
           return;
         }
@@ -2396,13 +2706,19 @@
       }
     });
 
+    // ---------- Tutoriel ----------
+    $('tutorial-start').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tour]');
+      if (btn && window.Tutorial) window.Tutorial.start(btn.dataset.tour);
+    });
+
     // ---------- Chargement ----------
     (async function init() {
       const requested = new URLSearchParams(window.location.search).get('tab');
       // Onglets dans leur état final tout de suite (style Apple compris), sans attendre les réglages du serveur,
       // qui peuvent mettre un moment à arriver ; le contenu de l'onglet s'affiche quand ils sont là (second appel ci-dessous)
-      const first = ['cache', 'peers', 'library', 'appearance'].includes(requested) ? requested : 'security';
-      for (const tab of ['security', 'cache', 'peers', 'library', 'appearance']) {
+      const first = TABS.includes(requested) ? requested : 'security';
+      for (const tab of TABS) {
         $(`tab-btn-${tab}`).className = tab === first ? TAB_ON : TAB_OFF;
         $(`tab-btn-${tab}`).setAttribute('aria-selected', tab === first ? 'true' : 'false');
       }
@@ -2411,13 +2727,13 @@
         state = await api('GET', '/api/settings');
         $('settings-loading').style.display = 'none';
         render();
-        selectTab(['cache', 'peers', 'library', 'appearance'].includes(requested) ? requested : 'security');
+        selectTab(first);
       } catch (err) {
         $('settings-loading').style.display = 'none';
         const box = $('settings-error');
         box.textContent = `Impossible de charger les réglages : ${err.message}`;
         box.classList.remove('hidden');
-        selectTab(['cache', 'peers', 'library', 'appearance'].includes(requested) ? requested : 'security');
+        selectTab(first);
       }
     })();
   })();

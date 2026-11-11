@@ -4,7 +4,7 @@
  * Fonctions pures (pas de réseau, pas de fichier), donc faciles à tester. Utilisé par :
  *   - catalog.js     : cartes SoundCloud (artiste = pas le nom du compte qui a posté, ni le label / la sortie dans le titre)
  *   - metadata.js    : liens YouTube & co (titre de vidéo « Artiste - Titre (Official Video) » -> artiste + titre)
- *   - downloader.js  : variantes de recherche Soulseek quand la première chaîne ne donne rien
+ *   - downloads/retries.js : variantes de recherche Soulseek quand la première chaîne ne donne rien
  *   - catalog.js     : variantes de recherche Deezer / MusicBrainz quand la saisie est « sale »
  */
 const { simplifyArtist, simplifyTitle, stripAccents } = require('./helpers');

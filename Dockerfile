@@ -14,6 +14,9 @@ RUN pip3 install --no-cache-dir --break-system-packages requests pillow pyacoust
 
 WORKDIR /app
 
+# Mode production : Express ne montre jamais le détail technique d'une erreur aux visiteurs
+ENV NODE_ENV=production
+
 COPY package*.json ./
 RUN npm install
 

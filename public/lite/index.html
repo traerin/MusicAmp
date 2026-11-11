@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recherche · Music App light</title>
+<script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=6">
+<script src="/lite/assets/lite.js?v=6" defer></script>
+</head>
+<body>
+<h1>Recherche</h1>
+<form id="search-form" class="row">
+  <input class="grow" type="search" id="q" placeholder="Artiste, titre, album… ou lien Spotify, Deezer, YouTube…" autocomplete="off" enterkeyhint="search">
+  <button class="main" type="submit">Chercher</button>
+</form>
+<div class="tabs" id="tabs">
+  <button type="button" data-type="all" aria-pressed="true">Tout</button>
+  <button type="button" data-type="album" aria-pressed="false">Albums</button>
+  <button type="button" data-type="track" aria-pressed="false">Titres</button>
+</div>
+<div id="notice" class="notice" hidden></div>
+<p id="status" class="muted"></p>
+<ul class="list" id="results"></ul>
+<p><button type="button" id="more" hidden>Plus de résultats</button></p>
+
+<script>
+/*
+ * Recherche (version light) : mêmes adresses que l'Accueil du site normal.
+ *   texte -> /api/search ; lien -> /api/metadata (artiste et titre du lien) puis /api/search
+ * En tête des résultats, « Chercher directement sur Soulseek » lance le téléchargement du texte tapé, comme sur le site normal.
+ */
+document.addEventListener('DOMContentLoaded', () => {
+  const { $, esc, api, coverImg, duration, notice, dlButtons, resetDownloads, downloadDataOf, header } = Lite;
+  header('/lite/');
+
+  const state = { query: '', type: 'all', offset: 0, hint: null, rawMode: 'track', items: [] };
+
+  /** Ligne « Chercher directement sur Soulseek » (morceau ou album, d'après le choix). */
+  function rawRow() {
+    const data = {
+      query: state.query,
+      type: state.rawMode,
+      meta: { id: null, title: '', artist: '', album: '', year: null, cover: '', scOnly: true, fallbackQueries: [], ...(state.rawMode === 'album' ? { rawAlbum: true } : {}) }
+    };
+    return `<li><span class="cover"></span><div class="info"><b>Chercher « ${esc(state.query)} » sur Soulseek</b>
+      <span class="muted">Directement, sans passer par le catalogue.
+      <select id="raw-mode" aria-label="Morceau ou album" style="width:auto;padding:2px 4px">
+        <option value="track"${state.rawMode === 'track' ? ' selected' : ''}>Morceau</option>
+        <option value="album"${state.rawMode === 'album' ? ' selected' : ''}>Album</option>
+      </select></span></div>${dlButtons(data)}</li>`;
+  }
+
+  function resultRow(item) {
+    const isAlbum = item.type === 'album';
+    const artist = typeof item.artist === 'object' ? (item.artist?.name || '') : (item.artistName || item.artist || '');
+    const title = isAlbum && item.id ? `<a href="/lite/album.html?mbid=${encodeURIComponent(item.id)}">${esc(item.title)}</a>` : esc(item.title);
+    const artistLink = artist
+      ? (item.artistId ? `<a href="/lite/artiste.html?id=${encodeURIComponent(item.artistId)}">${esc(artist)}</a>` : `<a href="/lite/artiste.html?q=${encodeURIComponent(artist)}">${esc(artist)}</a>`)
+      : '';
+    const details = [isAlbum ? 'Album' : 'Titre', item.year, isAlbum && item.nb_tracks ? `${item.nb_tracks} titres` : duration(item.duration), item.source].filter(Boolean);
+    return `<li>${coverImg(item.cover || item.cover_medium || item.album?.cover)}
+      <div class="info"><b>${title}</b>${artistLink}<div class="muted">${details.map(esc).join(' · ')}</div></div>
+      ${dlButtons(downloadDataOf(item, state.query))}</li>`;
+  }
+
+  function render() {
+    resetDownloads();
+    const rows = state.items.map(resultRow).join('');
+    $('results').innerHTML = (state.query ? rawRow() : '') + rows;
+  }
+
+  async function search(more = false) {
+    if (!state.query) return;
+    $('status').textContent = more ? 'Chargement…' : 'Recherche…';
+    $('more').hidden = true;
+    try {
+      const hint = state.hint && !more ? `&artist=${encodeURIComponent(state.hint.artist)}&title=${encodeURIComponent(state.hint.title)}` : '';
+      const data = await api(`/api/search?q=${encodeURIComponent(state.query)}&type=${state.type}&offset=${state.offset}${hint}`);
+      const results = data.results || [];
+      state.items = more ? state.items.concat(results) : results;
+      state.offset += results.length;
+      $('status').textContent = state.items.length ? '' : `Aucun résultat pour « ${state.query} ».`;
+      if (!more && data.searchInfo) notice(`Aucun résultat Deezer / MusicBrainz pour « ${data.searchInfo.original} » : recherche relancée sur « ${data.searchInfo.used} » (${data.searchInfo.why}).`);
+      render();
+      $('more').hidden = !data.hasMore;
+    } catch (err) {
+      $('status').textContent = `La recherche a échoué : ${err.message}`;
+    }
+  }
+
+  async function submit(text) {
+    notice('');
+    state.items = []; state.offset = 0; state.hint = null;
+    if (/^https?:\/\//i.test(text)) {
+      // Lien collé : le serveur en tire l'artiste et le titre (même analyse que le site normal)
+      $('status').textContent = 'Analyse du lien…';
+      $('results').innerHTML = '';
+      try {
+        const meta = await api(`/api/metadata?url=${encodeURIComponent(text)}`);
+        const query = meta.artist && meta.title
+          ? (meta.title.toLowerCase().includes(meta.artist.toLowerCase()) ? meta.title : `${meta.artist} ${meta.title}`)
+          : (meta.title || meta.query);
+        if (!query) throw new Error('Format de métadonnées non reconnu.');
+        state.hint = meta.artist && meta.title ? { artist: meta.artist, title: meta.title } : null;
+        state.query = query;
+      } catch (err) {
+        $('status').textContent = `Lien non reconnu : ${err.message}`;
+        return;
+      }
+    } else {
+      state.query = text;
+    }
+    const params = new URLSearchParams({ q: text });
+    if (state.type !== 'all') params.set('type', state.type);
+    history.replaceState(null, '', `?${params}`);
+    search();
+  }
+
+  $('search-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = $('q').value.trim();
+    if (text) submit(text);
+  });
+  $('more').addEventListener('click', () => search(true));
+  $('tabs').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-type]');
+    if (!button) return;
+    state.type = button.dataset.type;
+    $('tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+    if (state.query) { state.items = []; state.offset = 0; search(); }
+  });
+  $('results').addEventListener('change', (event) => {
+    if (event.target.id === 'raw-mode') { state.rawMode = event.target.value; render(); }
+  });
+
+  // Adresse partageable : /lite/?q=texte&type=album
+  const params = new URLSearchParams(location.search);
+  if (params.get('type')) {
+    state.type = params.get('type');
+    $('tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === state.type)));
+  }
+  if (params.get('q')) { $('q').value = params.get('q'); submit(params.get('q')); }
+});
+</script>
+</body>
+</html>

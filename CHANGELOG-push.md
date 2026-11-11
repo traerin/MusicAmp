@@ -33,12 +33,14 @@ Résumé des changements depuis la 1.9 (16 octobre 2026). Le détail complet, é
 
 ### Page Téléchargements
 - Bloc **« Recherches en cours »**, étape par étape.
+- **Anneau de progression** sur chaque téléchargement (comme les notifications), taille reçue, barre par morceau.
 - Téléchargement **« En file »** distingué de « En cours », avec **sa place dans la file** de la source (demandée régulièrement à la source).
 - Blocs Recherches / Téléchargements / Historique **repliables** (choix gardé par appareil).
 
 ### Import par lot
 - Pause / Reprendre, filtre de la file, export des lignes non lancées (.json), plus de limite de lignes, 5 recherches en parallèle au maximum.
 - Onglet « Liste de recherches » renommé **« Import par liste »**.
+- Envoyer des fichiers : l'envoi **survit au changement de page**, vitesse affichée, envoi en cours visible depuis tout appareil, **annulable**, ou import de ce qui est déjà reçu.
 
 ### Apparence
 - **Style Apple** (verre, gélules, onglets qui glissent) et style Classique, au choix par profil.

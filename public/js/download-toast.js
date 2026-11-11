@@ -36,7 +36,20 @@
   const MAX_DOWNLOAD_TOASTS = 5;
   const SUMMARY_ID = 'toast-summary';
 
-  const FINAL_MESSAGE = 'Fichiers déplacés et disponibles sur PlexAmp !';
+  // Message de fin : PlexAmp pour un profil Plex, Jellyfin ou Navidrome sinon (serveur du profil actif, lu une fois,
+  // au premier toast de la page : voir mediaServerOnce)
+  const FINAL_MESSAGES = { plex: 'Fichiers déplacés et disponibles sur PlexAmp !', jellyfin: 'Fichiers déplacés et disponibles sur Jellyfin !', navidrome: 'Fichiers déplacés et disponibles sur Navidrome !' };
+  let mediaServer = 'plex';
+  let mediaServerAsked = false;
+  function mediaServerOnce() {
+    if (mediaServerAsked) return;
+    mediaServerAsked = true;
+    fetch('/api/appearance', { headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && FINAL_MESSAGES[d.mediaServer]) mediaServer = d.mediaServer; })
+      .catch(() => { /* PlexAmp par défaut */ });
+  }
+  const finalMessage = () => FINAL_MESSAGES[mediaServer] || FINAL_MESSAGES.plex;
   const SEARCHING_MESSAGE = 'Recherche de peer en cours...';
   const FAILED_STATUSES = ['errored', 'failed', 'stalled', 'cancelled', 'error'];
 
@@ -329,6 +342,7 @@
   // ===========================================================================
 
   function createToastElement(primaryId) {
+    mediaServerOnce();
     const toast = document.createElement('div');
     toast.id = `toast-${primaryId}`;
     toast.dataset.primaryId = primaryId;
@@ -340,8 +354,10 @@
         <div class="toast-title"></div>
         <div class="toast-sub"></div>
       </div>
-      <button class="toast-close" onclick="dismissToast('${primaryId}')">&times;</button>
+      <button class="toast-close">&times;</button>
     `;
+    // Écouteur plutôt qu'un onclick écrit dans le HTML : l'identifiant n'est jamais interprété comme du code
+    toast.querySelector('.toast-close').addEventListener('click', () => window.dismissToast(primaryId));
     return toast;
   }
 
@@ -800,8 +816,8 @@
         setTimeout(() => {
           if (!toast.parentElement) return;
 
-          showCompleted(toast, title, FINAL_MESSAGE);
-          saveToastState(primaryId, { displayLabel: title, subtitle: FINAL_MESSAGE, mode: 'icon', status: 'completed' });
+          showCompleted(toast, title, finalMessage());
+          saveToastState(primaryId, { displayLabel: title, subtitle: finalMessage(), mode: 'icon', status: 'completed' });
 
           setTimeout(() => {
             markDismissed(cleanIncomingTitle);

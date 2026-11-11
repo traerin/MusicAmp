@@ -24,6 +24,7 @@ const settings = require('./settingsStore');
 const failures = require('./failedStore');
 const security = require('./security');
 const { log } = require('./logger');
+const { transition, afterRestart } = require('./stateMachines'); // états : voir src/stateMachines.js
 const { getCachedCoverUrl } = require('./helpers');
 
 const API_VERSION = 1;
@@ -62,7 +63,7 @@ function load() {
     const parsed = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
     if (!Array.isArray(parsed)) return [];
     // Une demande en cours au moment d'un arrêt de l'appli ne le sera plus : elle repart en file
-    return parsed.filter((r) => r && typeof r.id === 'string').map((r) => (['queued', 'searching'].includes(r.status) ? { ...r, status: 'queued' } : r));
+    return parsed.filter((r) => r && typeof r.id === 'string').map((r) => ({ ...r, status: afterRestart('externalRequest', r.status) }));
   } catch (err) {
     if (err.code !== 'ENOENT') log(`⚠️ API externe : ${REQUESTS_FILE} illisible (${err.message}).`);
     return [];
@@ -83,7 +84,8 @@ function persist() {
 }
 
 function setState(r, status, message, extra = {}) {
-  Object.assign(r, extra, { status, message, updatedAt: Date.now() });
+  Object.assign(r, extra, { message, updatedAt: Date.now() });
+  transition('externalRequest', r, status);
   persist();
 }
 
@@ -132,7 +134,7 @@ function pump() {
     const next = requests.find((r) => r.status === 'queued');
     if (!next) return;
     running++;
-    next.status = 'searching';
+    transition('externalRequest', next, 'searching');
     handle(next).catch((err) => setState(next, 'failed', err.message || 'Erreur inconnue')).finally(() => { running--; pump(); });
   }
 }
@@ -192,15 +194,36 @@ function listen() {
     if (changed) persist();
   };
   events.on('finished', ({ key, quality, imported }) => each(key, (r) => {
-    Object.assign(r, { status: 'done', obtainedQuality: quality || '', updatedAt: Date.now(),
+    transition('externalRequest', r, 'done');
+    Object.assign(r, { obtainedQuality: quality || '', updatedAt: Date.now(),
       message: imported ? `Ajouté à la bibliothèque${quality ? ` (${quality})` : ''}.` : 'Téléchargé, mais pas rangé par Beets : voir les logs de Music App.' });
   }));
   events.on('failed', ({ key, reason }) => each(key, (r) => {
-    Object.assign(r, { status: 'waiting', updatedAt: Date.now(), message: `${reason || 'Transfert échoué'} — nouvel essai automatique plus tard.` });
+    transition('externalRequest', r, 'waiting');
+    Object.assign(r, { updatedAt: Date.now(), message: `${reason || 'Transfert échoué'} — nouvel essai automatique plus tard.` });
   }));
   events.on('cancelled', ({ key }) => each(key, (r) => {
-    Object.assign(r, { status: 'cancelled', updatedAt: Date.now(), message: 'Téléchargement annulé dans Music App.' });
+    transition('externalRequest', r, 'cancelled');
+    Object.assign(r, { updatedAt: Date.now(), message: 'Téléchargement annulé dans Music App.' });
   }));
+
+  // Filet de sécurité : demande « downloading » dont le téléchargement a disparu sans signaler sa fin (serveur redémarré
+  // pendant le téléchargement, par exemple). Sans lui, l'application externe attendrait pour toujours.
+  const isLost = typeof loadDownloader().lostDownloadWatch === 'function' ? loadDownloader().lostDownloadWatch() : null;
+  if (isLost) {
+    setInterval(() => {
+      for (const r of requests) {
+        if (r.status !== 'downloading') continue;
+        // Demande suivie dans « Échecs » : c'est cette liste qui sait (elle a son propre filet de sécurité)
+        const entry = r.failureId ? failures.get(r.failureId) : null;
+        if (entry) {
+          if (entry.status !== 'downloading') setState(r, 'waiting', 'Le téléchargement s\'est arrêté sans aboutir : nouvel essai automatique plus tard.');
+          continue;
+        }
+        if (isLost(r.key, r.updatedAt)) setState(r, 'failed', 'Le téléchargement s\'est arrêté sans aboutir (le serveur a sans doute redémarré) : refais la demande.');
+      }
+    }, 60 * 1000).unref?.();
+  }
 }
 
 // -----------------------------------------------------------------------------

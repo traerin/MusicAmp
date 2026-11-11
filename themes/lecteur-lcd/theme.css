@@ -99,7 +99,7 @@ html[data-ui-theme] .dl-tabs {
   border: 1px solid rgb(var(--bevel-lo)) !important;
   box-shadow: inset 2px 2px 0 rgb(var(--bevel-hi)), inset -2px -2px 0 rgb(var(--n-950) / 0.9) !important;
 }
-html[data-ui-theme] .glass-hover:hover { background-color: rgb(var(--n-800)) !important; }
+@media (hover: hover) { html[data-ui-theme] .glass-hover:hover { background-color: rgb(var(--n-800)) !important; } }
 
 html[data-ui-theme] .filter-btn,
 html[data-ui-theme] .raw-mode-btn,

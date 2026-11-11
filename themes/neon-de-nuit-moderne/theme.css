@@ -134,11 +134,11 @@ html[data-ui-theme] #failures-list > div {
 html:root[data-ui-theme][data-theme="light"] :is(.glass, .album-accordion, .empty-state, #failures-list > div) {
   box-shadow: 4px 4px 0 rgb(var(--edge-c) / 0.22), -1px -1px 0 rgb(var(--edge-a) / 0.15) !important;
 }
-html[data-ui-theme] .glass-hover:hover {
+@media (hover: hover) { html[data-ui-theme] .glass-hover:hover {
   background:
     linear-gradient(rgb(var(--n-800) / 0.96), rgb(var(--n-800) / 0.96)) padding-box,
     linear-gradient(120deg, rgb(var(--edge-a)), rgb(var(--edge-b)) 55%, rgb(var(--edge-c))) border-box !important;
-}
+} }
 
 /* --- Titres : Unbounded, nom de l'application et titres de page allumés -------------------------------------------- */
 html[data-ui-theme] h1,

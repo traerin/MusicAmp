@@ -1,10 +1,12 @@
 /**
- * Profils de bibliothèque : « bibliothèque musicale Plex + dossier de rangement ».
+ * Profils de bibliothèque : « bibliothèque musicale Plex ou Jellyfin + dossier de rangement ».
  *
- * Un profil = { id, name, sectionId (bibliothèque Plex), sectionTitle (nom, pour l'affichage), musicDir (dossier vu par l'application) }.
- * Un seul profil est « actif » à la fois : c'est lui qui sert à ranger les fichiers (Beets), à scanner Plex et aux playlists.
+ * Un profil = { id, name, server ('plex', 'jellyfin' ou 'navidrome', Plex si absent), sectionId (bibliothèque du serveur : numéro
+ * Plex ou Navidrome, identifiant Jellyfin), sectionTitle (nom, pour l'affichage), musicDir (dossier vu par l'application) }.
+ * Un seul profil est « actif » à la fois : c'est lui qui sert à ranger les fichiers (Beets), à scanner Plex / Jellyfin et aux playlists.
  *
- * Le profil « Par défaut (.env) » existe toujours : il reprend PLEX_SECTION_ID, MUSIC_DIR et BEETS_CONFIG de l'environnement.
+ * Le profil « Par défaut (.env) » existe toujours : il reprend MEDIA_SERVER (plex par défaut), PLEX_SECTION_ID,
+ * JELLYFIN_LIBRARY_ID ou NAVIDROME_LIBRARY_ID, MUSIC_DIR et BEETS_CONFIG de l'environnement.
  * Il est actif tant qu'aucun autre profil n'est choisi, donc rien ne change pour une installation existante.
  *
  * Beets range les fichiers dans le dossier `directory` de SA configuration : chaque profil créé a donc sa propre configuration,
@@ -33,6 +35,7 @@ const path = require('path');
 const crypto = require('crypto');
 const config = require('./config');
 const { log } = require('./logger');
+const mediaServer = require('./mediaServer');
 
 const DATA_DIR = path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json'));
 const PROFILES_FILE = process.env.LIBRARY_PROFILES_FILE || path.join(DATA_DIR, 'library-profiles.json');
@@ -114,10 +117,13 @@ function beetsConfigPath(id) {
 }
 
 function envProfile() {
+  const server = mediaServer.normalize(config.MEDIA_SERVER);
   return {
     id: ENV_ID,
     name: 'Par défaut (.env)',
-    sectionId: String(config.PLEX_SECTION_ID || ''),
+    server,
+    sectionId: server === 'jellyfin' ? mediaServer.cleanLibraryId('jellyfin', config.JELLYFIN_LIBRARY_ID)
+      : server === 'navidrome' ? mediaServer.cleanLibraryId('navidrome', config.NAVIDROME_LIBRARY_ID) : String(config.PLEX_SECTION_ID || ''),
     sectionTitle: '',
     musicDir: config.MUSIC_DIR,
     beetsConfig: config.BEETS_CONFIG,
@@ -131,7 +137,7 @@ function envProfile() {
 }
 
 function withBeets(p) {
-  return { ...p, accent: p.accent || '', appName: p.appName || '', uiStyle: p.uiStyle || '', paths: p.paths || {}, options: readOptions(p.options), beetsConfig: beetsConfigPath(p.id), builtin: false };
+  return { ...p, server: mediaServer.normalize(p.server), accent: p.accent || '', appName: p.appName || '', uiStyle: p.uiStyle || '', paths: p.paths || {}, options: readOptions(p.options), beetsConfig: beetsConfigPath(p.id), builtin: false };
 }
 
 /** Tous les profils (le profil .env en premier). */
@@ -175,11 +181,12 @@ function view() {
     active,
     pathDefaults: basePaths(),
     profiles: list().map((p) => ({
-      id: p.id, name: p.name, sectionId: p.sectionId, sectionTitle: p.sectionTitle || '', musicDir: p.musicDir, builtin: p.builtin, active: p.id === active,
+      id: p.id, name: p.name, server: p.server, serverLabel: mediaServer.labelOf(p.server), sectionId: p.sectionId, sectionTitle: p.sectionTitle || '', musicDir: p.musicDir, builtin: p.builtin, active: p.id === active,
       accent: p.accent || '', appName: p.appName || '', uiStyle: p.uiStyle || '', paths: p.paths || {}, options: p.options
     })),
     optionChoices: { lossless: LOSSLESS_FORMATS.map((id) => ({ id, label: LOSSLESS_LABELS[id] })), tagging: [...TAGGING_MODES], defaultQuality: [...QUALITY_MODES] },
-    optionDefaults: { ...OPTION_DEFAULTS, lossless: [...OPTION_DEFAULTS.lossless] }
+    optionDefaults: { ...OPTION_DEFAULTS, lossless: [...OPTION_DEFAULTS.lossless] },
+    servers: mediaServer.statusView()
   };
 }
 
@@ -306,8 +313,9 @@ function clean(input, existingId) {
     throw new ProfileError('Un profil porte déjà ce nom.');
   }
 
-  const sectionId = String(input.sectionId ?? '').trim();
-  if (!/^\d{1,9}$/.test(sectionId)) throw new ProfileError('Choisis la bibliothèque Plex du profil.');
+  const server = mediaServer.normalize(input.server);
+  const sectionId = mediaServer.cleanLibraryId(server, input.sectionId);
+  if (!sectionId) throw new ProfileError(`Choisis la bibliothèque ${mediaServer.labelOf(server)} du profil.`);
   const sectionTitle = String(input.sectionTitle || '').replace(/\s+/g, ' ').trim().slice(0, 120);
 
   const musicDir = String(input.musicDir || '').trim().replace(/[\\/]+$/, '') || '';
@@ -321,7 +329,7 @@ function clean(input, existingId) {
   try { fs.accessSync(musicDir, fs.constants.W_OK); } catch (err) {
     throw new ProfileError('Dossier en lecture seule pour l\'application (droits d\'écriture manquants).');
   }
-  return { name, sectionId, sectionTitle, musicDir, paths: cleanPaths(input.paths) };
+  return { name, server, sectionId, sectionTitle, musicDir, paths: cleanPaths(input.paths) };
 }
 
 const DEFAULT_ACCENT = '#e6b6ff';   // comme Réglages > Apparence (settingsStore.js)
@@ -370,7 +378,7 @@ function create(input) {
   writeBeetsConfig(profile); // d'abord : si la configuration Beets ne peut pas être créée, le profil n'existe pas
   store = { ...store, items: [...store.items, profile] };
   writeFile();
-  log(`📚 Profil de bibliothèque créé : « ${profile.name} » (Plex ${profile.sectionId}, ${profile.musicDir})`);
+  log(`📚 Profil de bibliothèque créé : « ${profile.name} » (${mediaServer.labelOf(profile.server)} ${profile.sectionTitle || profile.sectionId}, ${profile.musicDir})`);
   return view();
 }
 

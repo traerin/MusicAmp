@@ -1,9 +1,9 @@
 <!-- Page « Réglages » (roue crantée de l'en-tête) : onglets Sécurité, Cache, Téléchargements, Bibliothèque, Apparence et Plugins. Données : /api/settings (voir src/settingsRoutes.js) -->
-<div id="settings-view" class="max-w-3xl mx-auto pb-16">
-  <div class="flex items-center gap-3 mb-5">
-    <i class="fa-solid fa-gear text-xl text-emerald-400"></i>
-    <h1 class="text-xl sm:text-2xl font-bold text-white">Réglages</h1>
-  </div>
+<div id="settings-view" class="page-width pb-16">
+  <header class="page-head ">
+    <span class="page-head-icon"><i class="fa-solid fa-gear"></i></span>
+    <h1>Réglages</h1>
+  </header>
   <p id="settings-profile-note" class="hidden text-xs text-slate-400 -mt-3 mb-4"></p>
 
   <!-- ONGLETS -->
@@ -617,6 +617,11 @@
   <!-- ===================== ONGLET APPARENCE ===================== -->
   <!-- ===================== ONGLET BIBLIOTHÈQUE ===================== -->
   <div id="tab-library" style="display:none" class="flex-col gap-5">
+    <a href="/outils" data-link class="flex items-center gap-3 rounded-2xl border border-slate-700/60 bg-slate-900/60 px-5 py-3 text-sm text-slate-300 no-underline">
+      <i class="fa-solid fa-screwdriver-wrench text-emerald-400"></i>
+      <span class="flex-1">Analyser et réparer la bibliothèque (albums éclatés, doublons, fichiers hors Beets…), actions Beets et outils du serveur : <strong class="text-slate-100">page Outils</strong></span>
+      <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
+    </a>
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-folder-tree text-emerald-400 text-sm"></i>Profils de bibliothèque</h2>
@@ -655,7 +660,13 @@
             <option value="lossless-320-lower">Lossless → 320 kbps → moins</option>
             <option value="320-lower">320 kbps → moins</option>
           </select>
-          <p class="text-xs text-slate-500 mt-1">Par exemple, « Lossless → 320 kbps » : une demande en Lossless introuvable arrive en MP3 320 kbps. Le fichier de remplacement est pris parmi les résultats de la même recherche, sans en relancer une. Un album dont une partie est déjà reçue garde sa qualité. Un fichier au débit inconnu compte comme « moins de 320 kbps ». Vaut pour les recherches, les relances et les imports par lot.</p>
+          <p class="text-xs text-slate-500 mt-1">Par exemple, « Lossless → 320 kbps » : une demande en Lossless introuvable arrive en MP3 320 kbps. Le fichier de remplacement est pris parmi les résultats de la même recherche, sans en relancer une. Un album dont une partie est déjà téléchargée garde sa qualité (les pistes déjà dans ta bibliothèque ne comptent pas). Un fichier au débit inconnu compte comme « moins de 320 kbps ». Vaut pour les recherches, les relances et les imports par lot.</p>
+          <label id="po-fallback-first-row" class="flex items-start gap-2 cursor-pointer select-none text-sm text-slate-200 mt-3">
+            <input type="checkbox" id="po-fallback-first" class="w-4 h-4 shrink-0 mt-0.5" checked style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <span>Tenter le repli dès le premier téléchargement
+              <span class="block text-xs text-slate-500 mt-0.5">Activé : si rien n'arrive dans la qualité demandée (album introuvable en entier, même avec plusieurs sources, ou toutes les sources en échec avant le premier fichier), la qualité suivante est essayée tout de suite, avant de passer dans «&nbsp;Échecs&nbsp;». Désactivé : le premier essai reste dans la qualité demandée ; le repli ne sert qu'aux relances depuis «&nbsp;Échecs&nbsp;».</span>
+            </span>
+          </label>
         </div>
 
         <div>
@@ -2464,6 +2475,8 @@
       const o = profile.options || lib.optionDefaults || {};
       $('po-quality').value = o.defaultQuality || 'greater';
       $('po-fallback').value = o.qualityFallback || 'none';
+      $('po-fallback-first').checked = (o.qualityFallbackWhen || 'first') !== 'retries';
+      syncFallbackFirst();
       const choices = (lib.optionChoices && lib.optionChoices.lossless) || [];
       $('po-lossless').innerHTML = choices.map((c) => `
         <label class="flex items-center gap-2 cursor-pointer select-none text-sm text-slate-200">
@@ -2473,13 +2486,20 @@
       document.querySelectorAll('input[name="po-tagging"]').forEach((r) => { r.checked = r.value === (o.tagging || 'missing'); });
       poDirty = false;
     }
+    /** « Dès le premier téléchargement » n'a de sens qu'avec un repli : grisé sinon. */
+    function syncFallbackFirst() {
+      const off = $('po-fallback').value === 'none';
+      $('po-fallback-first').disabled = off;
+      $('po-fallback-first-row').classList.toggle('opacity-50', off);
+    }
+    $('po-fallback').addEventListener('change', syncFallbackFirst);
     $('po-profile').addEventListener('change', (e) => { poProfileId = e.target.value; poDirty = false; setMessage('po-msg', '', 'info'); renderProfileOptions(true); });
     $('po-section').addEventListener('input', (e) => { if (e.target.id !== 'po-profile') poDirty = true; });
     $('po-save').addEventListener('click', () => save($('po-save'), 'po-msg', async () => {
       const lossless = [...document.querySelectorAll('[data-po-lossless]')].filter((c) => c.checked).map((c) => c.dataset.poLossless);
       if (!lossless.length) throw new Error('Sélectionne au moins un format sans perte.');
       const tagging = document.querySelector('input[name="po-tagging"]:checked')?.value || 'missing';
-      lib = await api('POST', '/api/library-profiles/options', { id: poProfileId, lossless, tagging, defaultQuality: $('po-quality').value, qualityFallback: $('po-fallback').value });
+      lib = await api('POST', '/api/library-profiles/options', { id: poProfileId, lossless, tagging, defaultQuality: $('po-quality').value, qualityFallback: $('po-fallback').value, qualityFallbackWhen: $('po-fallback-first').checked ? 'first' : 'retries' });
       poDirty = false;
       renderLibrary();
       const name = lib.profiles.find((p) => p.id === poProfileId)?.name || '';

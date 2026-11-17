@@ -10,6 +10,7 @@ data/
 /downloads/
 slskd/
 src/telegram_sessions.json
+import-non-lance*.json
 *.illisible-*
 
 # --- Beets (base et journal personnels) ---
@@ -33,3 +34,6 @@ npm-debug.log*
 # --- Systèmes ---
 .DS_Store
 Thumbs.db
+
+# --- Plugins installés : ceux de chacun, ils restent lors des mises à jour ---
+plugins/

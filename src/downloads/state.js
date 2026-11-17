@@ -145,6 +145,10 @@ function getFormattedDownloadsState() {
       totalBytes: track.totalBytes || track.expectedBytes || 0,
       // En file d'attente chez la source (rien reçu) ; place dans sa file seulement si slskd la donne
       queued: track.status === 'downloading' && track.transferQueued === true && !(track.bytes > 0),
+      // « Queued, Locally » : la demande n'a pas encore été acceptée par la source (pas encore dans SA file : pas de place possible)
+      queuedLocally: track.status === 'downloading' && track.transferQueued === true && !track.remoteQueued && !(track.bytes > 0),
+      // Dans la file de la source, mais elle n'a pas répondu à la demande de place (au moins une fois)
+      placeUnknown: track.status === 'downloading' && track.remoteQueued === true && !track.placeInQueue && (track.queuePlaceFailures || 0) > 0,
       placeInQueue: track.status === 'downloading' && track.transferQueued === true ? (track.placeInQueue || null) : null
     });
     if (track.beetsProcessing) processingGroups.add(groupId);
@@ -176,6 +180,9 @@ function getFormattedDownloadsState() {
     // la place est alors celle du morceau le mieux placé, pour l'afficher sur la carte sans avoir à la déplier.
     const waiting = group.tracks.filter((t) => t.status !== 'completed');
     group.queued = group.status === 'downloading' && waiting.length > 0 && waiting.every((t) => t.queued) && !(group.speed > 0);
+    // Tout attend, mais aucune source n'a encore accepté la demande (« Queued, Locally ») ; ou toutes celles en file taisent leur place
+    group.queuedLocally = group.queued && waiting.every((t) => t.queuedLocally);
+    group.placeUnknown = group.queued && !group.queuedLocally && waiting.filter((t) => !t.queuedLocally).every((t) => t.placeUnknown);
     const inQueue = group.status === 'downloading' ? waiting.filter((t) => t.queued || Number.isFinite(t.placeInQueue)) : [];
     group.queuedCount = inQueue.length;
     const places = inQueue.map((t) => t.placeInQueue).filter((p) => Number.isFinite(p));

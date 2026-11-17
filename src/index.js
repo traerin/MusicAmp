@@ -14,6 +14,7 @@
  *   telegramBot.js   bot Telegram
  *   settingsStore.js réglages modifiables depuis la page Réglages (sécurité, cache)
  *   settingsRoutes.js routes /api/settings/...
+ *   tools.js        page Outils : outils de la bibliothèque, Beets, serveur multimédia (/api/tools/...)
  *   setupWizard.js   assistant d'installation (première ouverture, code dans les logs)
  *   extApi.js        API externe protégée par clé (/api/ext/v1) : recherche et téléchargement depuis une autre application (ex. fadarr)
  *   routes.js        routes HTTP /api/...
@@ -47,6 +48,7 @@ server.requestTimeout = 30 * 60 * 1000; // l'envoi d'un gros fichier audio peut 
 // allowRequest : une connexion temps réel n'est acceptée qu'avec une session valide (voir security.js)
 const io = new Server(server, { allowRequest: security.socketAllowRequest });
 downloader.setSocketServer(io);
+require('./tools').setSocketServer(io); // page Outils : sortie des outils en direct
 
 // Une erreur imprévue ne doit pas arrêter le serveur
 process.on('uncaughtException', (err) => {
@@ -116,6 +118,7 @@ logger.registerLogRoutes(app);
 setupWizard.registerSetupRoutes(app); // /api/setup/… (assistant d'installation)
 registerRoutes(app);
 require('./settingsRoutes').registerSettingsRoutes(app); // page Réglages (roue crantée)
+require('./tools').registerToolsRoutes(app); // page Outils (gestion de la bibliothèque, Beets, serveur multimédia)
 require('./accentIcons').registerIconRoutes(app); // icônes (onglet, écran d'accueil) dans la couleur d'accentuation
 require('./themes').registerThemeRoutes(app); // thèmes installés (dossier themes/) : CSS, polices et images
 const plugins = require('./plugins'); // plugins installés (dossier plugins/) : voir plugins.js et docs/PLUGINS.md

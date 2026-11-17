@@ -23,6 +23,7 @@ mettre à jour les pages listées dans « Affiché dans », puis lancer `npm run
 | [Activité récente](#activity) (`activity`) | une demande affichée dans « Recherches en cours » (page Téléchargements) | en mémoire | `searching`, `started`, `failed`, `error` |
 | [Piste d'un album suivi piste par piste](#albumtrack) (`albumTrack`) | une piste d'un album téléchargé avec sa liste officielle (plusieurs sources possibles) | en mémoire | `pending`, `downloading`, `replacing`, `completed`, `missing` |
 | [Fichier en cours de transfert](#transfer) (`transfer`) | un fichier suivi pendant son téléchargement (page Téléchargements) | en mémoire | `searching`, `downloading`, `completed` |
+| [Outil de la page Outils](#toolrun) (`toolRun`) | une course d'un outil (analyse, réparation, action Beets ou serveur) lancée depuis la page Outils | en mémoire | `running`, `done`, `failed`, `stopped` |
 | [Carte de la page Téléchargements](#downloadcard) (`downloadCard`) | un album ou un titre affiché dans « Téléchargements » (regroupe les fichiers en transfert) | calculé | `downloading`, `processing`, `completed` |
 
 <a id="failure"></a>
@@ -31,7 +32,7 @@ mettre à jour les pages listées dans « Affiché dans », puis lancer `npm run
 Une recherche qui n'a rien donné, dans la liste « Échecs » (réessayée automatiquement).
 
 - **Code** : `src/failedStore.js`, `src/downloads/retries.js`
-- **Affiché dans** : `public/views/downloads.html` (onglet Échecs), `public/lite/telechargements.html`
+- **Affiché dans** : `public/views/downloads.html` (onglet Échecs), `public/lite/echecs.html`
 - **Enregistré** : `data/failed-searches.json` (survit à un redémarrage)
 - **Au redémarrage** : `retrying` devient `waiting` ; `downloading` devient `waiting`
 - **Fin** : retirée de la liste quand le téléchargement se termine (elle passe dans l'historique des réussites), ou à la main
@@ -314,6 +315,34 @@ stateDiagram-v2
   [*] --> searching
   downloading --> completed
   completed --> [*]
+```
+
+<a id="toolrun"></a>
+## Outil de la page Outils — `toolRun`
+
+Une course d'un outil (analyse, réparation, action Beets ou serveur) lancée depuis la page Outils.
+
+- **Code** : `src/tools.js`
+- **Affiché dans** : `public/views/tools.html`, `public/lite/outils.html`
+- **Enregistré** : non, en mémoire seulement
+- **Fin** : en mémoire pendant la course (un redémarrage l'interrompt) ; le résultat de la dernière course de chaque outil est gardé dans data/tools/state.json
+
+| État | Libellé | Sens |
+|---|---|---|
+| `running` (départ) | En cours | le script ou la commande Beets tourne ; sa sortie s'affiche en direct |
+| `done` (final) | Terminé | fini sans erreur ; son résumé s'affiche sur la carte de l'outil |
+| `failed` (final) | Échec | fini avec une erreur (voir la sortie) |
+| `stopped` (final) | Arrêté | arrêté avec le bouton « Arrêter » |
+
+```mermaid
+stateDiagram-v2
+  [*] --> running
+  running --> done
+  running --> failed
+  running --> stopped
+  done --> [*]
+  failed --> [*]
+  stopped --> [*]
 ```
 
 <a id="downloadcard"></a>

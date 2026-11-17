@@ -398,4 +398,4 @@ async function testConnection({ url, user, password }) {
   return { music, serverVersion: ping.serverVersion || ping.version || '', realPath };
 }
 
-module.exports = { isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, checkRealPath, realPathStatus, CLIENT, _internals: { pickMatch, isRealPath } };
+module.exports = { isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, checkRealPath, realPathStatus, CLIENT, _internals: { pickMatch, isRealPath, sub } };

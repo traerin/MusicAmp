@@ -205,9 +205,10 @@ async function downloadAlbumTrackByTrack(ctx) {
   const checkedPlan = await recheckWhileSearching(searchId, responses, (r) => planAlbum(r, planOptions).best);
   responses = checkedPlan.responses;
   let planned = planAlbum(responses, planOptions);
-  // Repli de qualité (réglé par profil), seulement si aucune piste n'a encore été reçue : jamais un album à moitié Lossless, à moitié MP3
+  // Repli de qualité (réglé par profil), seulement si aucune piste n'a encore été TÉLÉCHARGÉE : jamais un album à moitié Lossless,
+  // à moitié MP3. Les pistes déjà dans la bibliothèque ne comptent pas (elles y sont déjà, quelle que soit leur qualité).
   let usedQuality = qualityMode;
-  if (!planned.best && have.size === 0) {
+  if (!planned.best && keptBefore === 0) {
     for (const q of qualityChainOf(payload, qualityMode).slice(1)) {
       const p2 = planAlbum(responses, { ...planOptions, qualityMode: q });
       if (p2.best) { planned = p2; usedQuality = q; noteQualityFallback(qualityMode, q, 'album'); break; }

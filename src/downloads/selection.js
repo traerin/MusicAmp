@@ -228,6 +228,42 @@ function versionWordsOf(title) {
   return versionGroups.flatMap((g) => wordsOf(g)).filter((w) => !VERSION_GENERIC.has(w));
 }
 
+/**
+ * Version que le titre officiel n'a pas (ex. « Vida (Extended Mix By Fuvi Clan) » pour « VIDA ») : pour une piste d'album, on veut
+ * la version de l'album, jamais un remix, un extended, un live ou un edit. « Original Mix », « Remastered », « Album Version » passent.
+ * @param {string} officialTitle titre de la piste dans la liste officielle
+ * @param {string} fileName nom du fichier chez la source
+ */
+function hasExtraVersion(officialTitle, fileName) {
+  const tokens = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\.[a-z0-9]{2,4}$/, '').replace(/[_]+/g, ' ').replace(/\boriginal\s+(mix|version)\b/g, ' ').split(/[^a-z0-9]+/).filter(Boolean);
+  const official = new Set(tokens(officialTitle));
+  return tokens(String(fileName || '').split(/[\\/]/).pop()).some((w) => OTHER_VERSION_WORDS.has(w) && !official.has(w));
+}
+/**
+ * Le nom du fichier porte-t-il bien CE titre, et pas un autre titre qui le contient ? Pour une piste d'album prise hors de son
+ * dossier (album réuni, piste reprise ailleurs). Ex. pour « FOLIE » : « 03-guizmo_da_uzi-folie-f07bff31 » et
+ * « Guizmo, Da Uzi - Folie » oui ; « 27-guizmo-fou_divresse_ivre_de_folie » non (autre morceau).
+ * Le nom est découpé sur les tirets (« artiste - titre », « 03-artiste-titre-code ») ; le morceau du nom qui contient tous les mots
+ * du titre ne doit avoir qu'un mot en plus au maximum (parenthèses, « feat. », numéros et codes de fichier ignorés).
+ * Aucun morceau ne contient le titre (ex. titre lui-même avec des tirets, « Fu-Gee-La ») : on ne refuse pas.
+ */
+function titleFitsTrack(officialTitle, fileName) {
+  const clean = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[(\[][^()\[\]]*[)\]]/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/, ' ').replace(/['’`]/g, '');
+  const words = (t) => clean(t).split(/[^a-z0-9]+/).filter((w) => w && !/^\d+$/.test(w) && !(/^[0-9a-f]{8}$/.test(w) && /\d/.test(w)));
+  const wanted = words(officialTitle);
+  if (!wanted.length) return true;
+  const base = String(fileName || '').split(/[\\/]/).pop().replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_/g, ' ');
+  const segments = base.split(/\s*[-\u2013\u2014]\s*/).map(words).filter((w) => w.length);
+  const holding = segments.filter((seg) => wanted.every((w) => seg.includes(w)));
+  if (!holding.length) return true;
+  return holding.some((seg) => seg.filter((w) => !wanted.includes(w)).length <= 1);
+}
+
+/** Mots d'une autre version que celle de l'album (« remaster », « album version » : même enregistrement, acceptés). */
+const OTHER_VERSION_WORDS = new Set(['remix', 'mix', 'edit', 'dub', 'vip', 'bootleg', 'rework', 'refix', 'flip', 'extended', 'club', 'radio', 'live', 'acoustic', 'instrumental', 'cover', 'session', 'karaoke', 'acapella', 'sped', 'slowed']);
+
 /** Le fichier correspond-il au morceau voulu (nom, artiste imposé) ? Sans tenir compte de la qualité ni de la file d'attente. */
 function trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords }) {
   const cleanFileTitle = fileMatchKey(path.parse(path.basename(f.normalizedPath)).name);
@@ -283,7 +319,7 @@ function availableQualities(responses, { cleanTargetTitle, matchWords = null, re
 }
 
 /** Qualités à essayer pour une demande : la qualité demandée, puis le repli réglé dans son profil (voir libraryProfiles.qualityChainFor). */
-const qualityChainOf = (payload, requested) => libraryProfiles.qualityChainFor(payload.profileId, requested);
+const qualityChainOf = (payload, requested) => libraryProfiles.qualityChainFor(payload.profileId, requested, { retry: Boolean(payload.retryOf) });
 
 /** Note un repli de qualité dans les logs et dans « Recherches en cours ». */
 function noteQualityFallback(requested, used, what) {
@@ -382,6 +418,7 @@ function matchAlbumFiles(officialTracks, remoteFiles) {
 
     remoteFiles.forEach((remote, fileIndex) => {
       const filename = (remote.filename || remote.cleanName || remote.path || '').split(/[/\\]/).pop();
+      if (hasExtraVersion(official.title, filename)) return; // remix, extended, live… : pas la version de l'album
       const remoteTitle = cleanForCompare(filename);
 
       const similarity = fuzzball.token_set_ratio(officialTitle, remoteTitle) / 100;
@@ -540,6 +577,8 @@ const VERSION_WORDS = /\b(remix|mix|edit|dub|vip|live|acoustic|instrumental|vers
 
 module.exports = {
   versionWordsOf,
+  hasExtraVersion,
+  titleFitsTrack,
   QUALITY_LABELS,
   VERSION_WORDS,
   availableQualities,

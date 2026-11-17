@@ -177,6 +177,29 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
   return last;
 }
 
+/**
+ * Repli de qualité quand les SOURCES ont échoué (et pas seulement quand la recherche ne trouve rien) : une demande dont toutes les
+ * sources de la qualité choisie ont échoué (file d'attente trop longue, refus, source partie…) et dont aucun fichier n'est arrivé
+ * est relancée TOUT DE SUITE dans la qualité suivante du repli de son profil (ex. Lossless → 320), au lieu d'attendre la relance
+ * automatique dans la même qualité. L'entrée « Échecs » garde cette nouvelle qualité pour ses essais suivants.
+ * Rien si le profil n'a pas de repli, si on est déjà à la dernière qualité, si les relances sont en pause, ou si le repli est réglé
+ * « seulement pour les relances » et que c'était le premier essai.
+ * @returns {boolean} true si un nouvel essai est lancé
+ */
+function fallbackToNextQuality(entry, { profileId, qualityMode, what }) {
+  if (!entry || retriesPaused()) return false;
+  // Repli réglé « seulement pour les relances » : rien au premier essai (attempts = 1), la demande attend sa relance dans « Échecs »
+  const retry = (entry.attempts || 0) >= 2;
+  const next = libraryProfiles.qualityChainFor(profileId, qualityMode || 'greater', { retry })[1];
+  if (!next) return false;
+  const updated = failures.updateQuality(entry.id, next);
+  const target = updated && updated !== 'conflict' && updated !== false ? (updated.merged || updated) : null;
+  if (!target || !target.id) return false;
+  log(`🎚️ Repli de qualité : aucune source ${QUALITY_LABELS[qualityMode] || qualityMode} n'a donné ${what}. Nouvel essai tout de suite en ${QUALITY_LABELS[next] || next}.`);
+  setTimeout(() => { retryFailure(target.id).catch((err) => log(`⚠️ Repli de qualité impossible : ${err.message}`)); }, 1500).unref?.();
+  return true;
+}
+
 /** Réessaie une entrée de la liste « Échecs » avec son texte de recherche actuel. */
 async function retryFailure(id) {
   const entry = failures.get(id);
@@ -581,6 +604,8 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
   });
   emitDownloadEvent('failed', albumMetadata.failureKey, { reason: `Transfert échoué chez ${username} (${reason})` });
   log(`📋 « ${exactQuery} » replacée dans « Échecs » (essai ${entry.attempts}/${failures.list().find((f) => f.id === entry.id)?.maxAttempts ?? '?'}).`);
+  // Toutes les sources de cette qualité ont échoué : repli de qualité tout de suite, si le profil en a un
+  fallbackToNextQuality(entry, { profileId: albumMetadata.profileId, qualityMode: albumMetadata.qualityMode, what: albumMetadata.mode === 'album' ? 'l\'album' : 'le morceau' });
 }
 
 // =============================================================================
@@ -589,6 +614,7 @@ module.exports = {
   lostDownloadWatch,
   retriesPaused,
   setRetriesPaused,
+  fallbackToNextQuality,
   getRetryPauseState,
   autoDownloadWithFallback,
   retryFailure,

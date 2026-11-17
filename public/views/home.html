@@ -1098,6 +1098,54 @@
 
     const typeLabel = (m) => (m.isAlbum ? 'Album' : 'Titre');
 
+    /**
+     * Album d'un morceau, cliquable vers sa page. Avec un identifiant (Deezer, MusicBrainz) : page directe ; sinon
+     * (YouTube Music, Bandcamp, Beatport) la page album le retrouve d'après l'artiste et le titre. Les noms de remplacement
+     * (« Single / Inconnu », « SoundCloud Single », « Vidéo YouTube ») ne sont pas des albums : rien n'est affiché.
+     */
+    const NOT_AN_ALBUM = new Set(['single / inconnu', 'soundcloud single', 'vidéo youtube', 'album inconnu']);
+    function trackAlbum(m) {
+      const name = typeof m.item.album === 'string' ? m.item.album.trim() : '';
+      if (m.isAlbum || !name || NOT_AN_ALBUM.has(name.toLowerCase())) return null;
+      const artist = m.artist && m.artist !== UNKNOWN_ARTIST && !m.item.artistIsAccount ? m.artist : '';
+      const id = m.item.albumId || albumIdMemo.get(albumMemoKey(artist, name));
+      const url = id
+        ? `/album?mbid=${encodeURIComponent(id)}`
+        : `/album?album=${encodeURIComponent(name)}${artist ? `&artist=${encodeURIComponent(artist)}` : ''}`;
+      // Sans identifiant : à compléter après l'affichage (resolveAlbumLinks), sauf si on sait déjà qu'il est introuvable
+      return { name, url, find: !id && !albumIdMemo.has(albumMemoKey(artist, name)) ? { artist, name } : null };
+    }
+    const trackAlbumLinkHtml = (a, cls) => `<a href="${a.url}" data-link${a.find ? ` data-album-find data-artist="${escapeHtml(a.find.artist)}" data-album="${escapeHtml(a.find.name)}"` : ''} class="${cls} hover:underline hover:text-teal-300 transition" title="Voir l'album « ${escapeHtml(a.name)} »">${escapeHtml(a.name)}</a>`;
+
+    /**
+     * Liens d'album sans identifiant (morceau YouTube Music, Bandcamp, Beatport…) : leurs identifiants sont demandés en une
+     * fois au catalogue après l'affichage, puis les liens pointent directement vers la page de l'album. Mémorisé pour la session.
+     */
+    const albumIdMemo = new Map();
+    const albumMemoKey = (artist, name) => `${String(artist || '').toLowerCase().trim()}|${String(name || '').toLowerCase().trim()}`;
+    async function resolveAlbumLinks() {
+      const links = [...resultsContainer.querySelectorAll('a[data-album-find]')];
+      const pairs = []; const seen = new Set();
+      for (const a of links) {
+        const k = albumMemoKey(a.dataset.artist, a.dataset.album);
+        if (!seen.has(k) && !albumIdMemo.has(k)) { seen.add(k); pairs.push({ artist: a.dataset.artist, title: a.dataset.album }); }
+      }
+      for (let i = 0; i < pairs.length; i += 40) {
+        const chunk = pairs.slice(i, i + 40);
+        try {
+          const r = await fetch('/api/album/find-many', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pairs: chunk }) });
+          if (!r.ok) return;
+          const { ids } = await r.json();
+          chunk.forEach((p, j) => albumIdMemo.set(albumMemoKey(p.artist, p.title), ids[j] || null));
+        } catch (e) { return; }
+      }
+      for (const a of resultsContainer.querySelectorAll('a[data-album-find]')) {
+        const id = albumIdMemo.get(albumMemoKey(a.dataset.artist, a.dataset.album));
+        if (id) a.setAttribute('href', `/album?mbid=${encodeURIComponent(id)}`);
+        if (id !== undefined) a.removeAttribute('data-album-find');
+      }
+    }
+
     /** Infos « électro » d'un résultat (BPM, tonalité, label, genre) en petites pastilles ; vide si aucune n'est connue. */
     function electroChipsHtml(item) {
       const chip = (text, title) => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700/60 text-[10px] font-semibold whitespace-nowrap" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`;
@@ -1131,7 +1179,7 @@
             <p class="text-slate-400 text-sm truncate mb-1">${artistLinkHtml(m)}</p>
             ${item.featuring ? `<p class="text-slate-500 text-[11px] truncate mb-1" title="${escapeHtml(item.featuring)}">${escapeHtml(item.featuring)}</p>` : ''}
 
-            ${item.album && !m.isAlbum ? `<p class="text-slate-500 text-[11px] truncate mb-1"><i class="fa-solid fa-compact-disc mr-1"></i>${escapeHtml(item.album)}</p>` : ''}
+            ${trackAlbum(m) ? `<p class="text-slate-500 text-[11px] truncate mb-1"><i class="fa-solid fa-compact-disc mr-1"></i>${trackAlbumLinkHtml(trackAlbum(m), 'text-slate-400')}</p>` : ''}
             ${item.year ? `<p class="text-slate-500 text-[11px] mb-3"><i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(item.year)}</p>` : ''}
             ${electroChipsHtml(item) ? `<div class="mb-3 -mt-1">${electroChipsHtml(item)}</div>` : ''}
           </div>
@@ -1165,7 +1213,7 @@
               </div>
               <p class="text-slate-400 text-sm truncate">
                 ${artistLinkHtml(m)}
-                ${item.album && !m.isAlbum ? `<span class="text-slate-600">&bull;</span> <span class="text-slate-400 text-xs">${escapeHtml(item.album)}</span>` : ''}
+                ${trackAlbum(m) ? `<span class="text-slate-600">&bull;</span> ${trackAlbumLinkHtml(trackAlbum(m), 'text-slate-400 text-xs')}` : ''}
                 ${item.year ? `<span class="text-slate-600">&bull;</span> <span class="text-slate-400 text-xs">${escapeHtml(item.year)}</span>` : ''}
               </p>
               ${electroChipsHtml(item) ? `<div class="mt-1">${electroChipsHtml(item)}</div>` : ''}
@@ -1274,6 +1322,7 @@
 
       resultsContainer.className = isGrid ? GRID_CLASS : LIST_CLASS;
       resultsContainer.innerHTML = rawCard + items.map((item) => (isGrid ? gridCardHtml : listRowHtml)(buildItemModel(item))).join('');
+      resolveAlbumLinks();
     }
 
     /** Bandeau du mode électro : morceaux masqués faute d'info, et sources qui n'ont pas répondu. */

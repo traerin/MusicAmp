@@ -193,6 +193,7 @@ async function searchDeezer(c) {
     artist: item.artist ? item.artist.name : 'Artiste inconnu',
     artistId: item.artist ? String(item.artist.id) : null,
     album: item.album ? item.album.title : 'Single / Inconnu',
+    albumId: item.album?.id ? String(item.album.id) : null, // page album (Deezer)
     year: null,
     cover: getCachedCoverUrl(item.album?.cover_xl || item.album?.cover_big || item.album?.cover_medium || item.album?.cover || null),
     preview: item.preview ? proxyPreviewUrl(item.preview) : null,

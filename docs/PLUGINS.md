@@ -234,6 +234,67 @@ une fois par minute pour la même) et n'arrête jamais l'application.
 | `plugin.telegram.send(texte, { chatId })` | Envoie un message par le bot. Sans `chatId` : à toutes les discussions autorisées (Réglages › Sécurité › Telegram). |
 | `plugin.telegram.command(nom, { description, run(arguments, { chatId, user }) })` | Ajoute une commande au bot (ex. `/stats`). `run` renvoie le texte de la réponse (ou rien). Les commandes des plugins apparaissent dans le menu « / » du bot (elles remplacent alors la liste réglée chez BotFather). `/start`, `/help`, `/aide` et `/settings` sont réservées. |
 | `plugin.mail.send({ subject, text, html, to })` | Envoie un mail avec le serveur d'envoi des Réglages. Sans `to` : aux destinataires du résumé des échecs. |
+| `plugin.tools.add({ … })` | Ajoute un outil à la page Outils (voir « Page Outils » ci-dessous). |
+| `plugin.tools.override(id, { … })` | Change un outil existant : ses textes, ou la commande qu'il lance. |
+| `plugin.tools.node(fichier, arguments)` | Commande qui lance un fichier JavaScript du dossier du plugin, à renvoyer par `run`. |
+
+### Page Outils
+
+Un plugin peut ajouter ses propres outils à la page Outils, ou changer ceux de l'application. Un outil de plugin a tout
+ce qu'ont les autres : sa carte, ses champs, ses boutons, la console en direct, le résumé de la dernière course, le
+compte rendu et, s'il le veut, une vue « Résultat ». Il est lancé de la même façon : un seul outil à la fois, et une
+action qui modifie (`kind: 'write'`) demande une confirmation et attend la fin des téléchargements.
+
+```js
+module.exports = (plugin) => {
+  plugin.tools.add({
+    id: 'compter-flac',                       // identifiant dans le plugin (minuscules, chiffres, tirets)
+    title: 'Compter les FLAC',
+    description: 'Compte les fichiers FLAC, dossier par dossier.',
+    group: 'infos',                           // onglet : doublons, nettoyage, infos, sync, beets, diag ; sinon « Plugins »
+    icon: 'fa-calculator',                    // icône Font Awesome (facultatif)
+    acts: ['files'],                          // où il agit : files, beets, server, deezer (étiquettes de la carte)
+    fields: [{ name: 'dossier', label: 'Seulement le dossier…', placeholder: 'vide : toute la bibliothèque' }],
+    actions: [{ id: 'scan', label: 'Compter' }],  // kind: 'write' pour une action qui modifie ; after: 'scan' pour l'exiger avant
+    run: (action, fields, library) => plugin.tools.node('compter.js', [library.musicDir, fields.dossier]),
+    results: async (library) => ({            // facultatif : vue « Résultat » (bouton « Voir le résultat »)
+      summary: '4 fichiers FLAC.',
+      items: [{ id: 'air', title: 'Air/Moon Safari', badge: { level: 'info', text: '2 FLAC' } }]
+    })
+  });
+};
+```
+
+- `run(action, champs, bibliothèque)` renvoie la commande à lancer : `{ cmd, args, env }` (ou une Promise).
+  `plugin.tools.node(fichier, arguments)` construit celle d'un fichier JavaScript du dossier du plugin. `bibliothèque`
+  donne le profil choisi en haut de la page (`id`, `name`, `musicDir`, `beetsConfig`…).
+- Ce que la commande écrit s'affiche dans la console. Une dernière ligne `@@résumé {"level":"ok","text":"…"}`
+  (`level` : `ok`, `info`, `warn` ou `error`) donne le résumé de la carte ; avec `"report": { "did": […], "untouched": "…",
+  "failed": […], "next": "…" }`, elle donne aussi le compte rendu d'une réparation.
+- Champs : `text`, `checkbox`, `select` (`options: [[valeur, libellé], …]`) et `hidden`. Les valeurs sont vérifiées
+  comme celles de l'application (longueur, choix connus, pas d'option déguisée).
+- `results(bibliothèque)` renvoie `null` (pas encore de résultat) ou `{ summary, explain: [texte], legend, filters,
+  items: [{ id, title, badge: { level, text }, sections: [{ label, text | list }], actions: [{ tool, action, fields,
+  kind, label, confirm }] }] }`, comme les outils de l'application.
+- Les outils d'un plugin portent l'étiquette « Plugin <nom> ». Leur identifiant complet est `plugin-<plugin>-<id>`.
+
+Changer un outil existant : textes, ou commande lancée. `original` est la fonction d'avant, pour l'adapter plutôt que
+la réécrire.
+
+```js
+plugin.tools.override('health-zerofiles', { description: 'Mon texte.' });
+plugin.tools.override('beet-stats', {
+  run: (action, fields, library, original) => {
+    const command = original(action, fields, library);
+    return { ...command, args: [...command.args, '-e'] };   // ici : toujours la taille exacte
+  }
+});
+plugin.on('tool:finished', (e) => { if (e.status === 'failed') plugin.telegram.send(`${e.title} : échec`); });
+```
+
+Les identifiants des outils de l'application sont ceux de `/api/tools` (ex. `split-albums`, `health-dupes`,
+`health-songs`, `beet-stats`, `server-doublons`). Comme le reste de la partie serveur, ces ajouts et changements
+s'appliquent au redémarrage qui suit l'activation du plugin.
 
 ### Événements
 
@@ -249,6 +310,7 @@ une fois par minute pour la même) et n'arrête jamais l'application.
 | `set:analyzed` | La reconnaissance des morceaux d'un set est terminée. | `{ title, url, duration, found, tracks }` |
 | `library:deleted` | Des fichiers ont été supprimés de la bibliothèque. | `{ files }` |
 | `library:moved` | Des fichiers ont été déplacés vers un autre profil. | `{ profile, moved: [{ from, to }] }` |
+| `tool:finished` | Un outil de la page Outils vient de finir (analyse ou réparation). Côté serveur seulement. | `{ tool, title, action, label, kind, status, summary, profile }` (`status` : `done`, `failed` ou `stopped` ; `summary` : `{ level, text, report }` ou `null`) |
 
 Chaque plugin reçoit sa propre copie des données : la modifier ne change rien pour l'application.
 Les événements n'attendent pas les plugins : un plugin lent ne ralentit pas les téléchargements.

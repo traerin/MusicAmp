@@ -221,14 +221,14 @@ async function prepareTrackTags(filePath, tracked) {
  * Tags d'album imposés (album réuni depuis plusieurs sources, ou piste d'un album) : album, artiste de l'album, année, numéro de
  * piste d'après la liste officielle ; disque et marque « compilation » effacés (sinon Beets range les pistes dans plusieurs dossiers).
  * Le titre et l'artiste de la piste ne changent pas (sauf s'ils sont vides).
+ * Un fichier dont un cadre ID3v2 est mal formé (ex. UFID sans propriétaire) ne pouvait pas être réécrit : la bibliothèque échoue à
+ * l'enregistrement (« Argument null: text was not provided »). On retire alors les cadres illisibles, puis on réessaie.
  * @returns {boolean} true si le fichier a été écrit
  */
 function applyAlbumTags(filePath, { album, albumArtist, year, track, trackCount, title, artist }) {
   let taglib;
   try { taglib = require('node-taglib-sharp'); } catch (e) { log(`⚠️ Tags : bibliothèque node-taglib-sharp absente (${e.message}).`); return false; }
-  let file = null;
-  try {
-    file = taglib.File.createFromPath(filePath);
+  const write = (file) => {
     const tag = file.tag;
     if (album) tag.album = album;
     if (albumArtist) tag.albumArtists = [albumArtist];
@@ -240,10 +240,33 @@ function applyAlbumTags(filePath, { album, albumArtist, year, track, trackCount,
     if (!text(tag.title) && title) tag.title = title;
     if (!text((tag.performers || [])[0]) && artist) tag.performers = [artist];
     file.save();
+  };
+  const name = path.basename(filePath);
+  let file = null;
+  try {
+    file = taglib.File.createFromPath(filePath);
+    write(file);
     return true;
   } catch (err) {
-    log(`⚠️ Tags d'album non écrits pour « ${path.basename(filePath)} » : ${err.message}`);
-    return false;
+    if (file) { try { file.dispose(); } catch (e) { /* déjà libéré */ } file = null; }
+    // 2e essai : sans les cadres ID3v2 que la bibliothèque ne sait pas réécrire
+    try {
+      file = taglib.File.createFromPath(filePath);
+      const id3 = typeof file.getTag === 'function' ? file.getTag(taglib.TagTypes.Id3v2, false) : null;
+      const dropped = [];
+      if (id3 && Array.isArray(id3.frames)) {
+        for (const frame of [...id3.frames]) {
+          try { frame.render(id3.version); } catch (e) { dropped.push(String(frame.frameId || '?')); id3.removeFrame(frame); }
+        }
+      }
+      if (!dropped.length) throw err;
+      write(file);
+      log(`🩹 Tags d'album de « ${name} » : ${dropped.length} cadre(s) ID3 mal formé(s) retiré(s) (${[...new Set(dropped)].join(', ')}), tags écrits.`);
+      return true;
+    } catch (err2) {
+      log(`⚠️ Tags d'album non écrits pour « ${name} » : ${err.message}`);
+      return false;
+    }
   } finally {
     if (file) { try { file.dispose(); } catch (e) { /* déjà libéré */ } }
   }

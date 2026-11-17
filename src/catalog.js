@@ -197,6 +197,7 @@ async function searchMusicBrainz(query, type = 'all') {
             featuring: searchResultFeaturing(rec, rec.title),
             artistId: creditArtistId(rec),
             album: release ? release.title : 'Single / Inconnu',
+            albumId: release?.id || null, // page album (MusicBrainz)
             year: yearOf(release?.date),
             cover: release ? getCachedCoverUrl(`${COVER_ART_ARCHIVE}/release/${release.id}/front-500`) : null,
             preview: null
@@ -328,6 +329,7 @@ async function searchDeezerTracks(q, offset) {
     title: item.title || 'Titre inconnu',
     ...deezerArtist(item),
     album: item.album ? item.album.title : 'Single / Inconnu',
+    albumId: item.album?.id ? String(item.album.id) : null, // page album (Deezer)
     year: null,
     cover: getCachedCoverUrl(pickCover(item.album)),
     preview: proxyPreviewUrl(item.preview)
@@ -457,8 +459,14 @@ function mergeAndRank(rawResults, query) {
     if (main.source === 'soundcloud') score *= 0.75;
     else if (main.isVideo) score *= 0.8;
 
+    // Album du morceau, pour le lien vers sa page : celui de la source retenue ; sinon celui de Deezer ou MusicBrainz
+    // s'il porte le même nom (Beatport, Bandcamp… n'ont pas de page album ici)
+    const sameAlbum = (other) => other?.albumId && safeCleanTitle(other.album) === safeCleanTitle(main.album);
+    const albumId = main.albumId || (sameAlbum(deezer) ? deezer.albumId : sameAlbum(musicbrainz) ? musicbrainz.albumId : null);
+
     return {
       ...main,
+      albumId,
       preview: soundcloud?.preview || deezer?.preview || group.find((i) => i.preview)?.preview || null, // Beatport fournit aussi un extrait
       // Version Deezer en secours si l'extrait SoundCloud ne se lit pas
       previewFallback: soundcloud?.preview && deezer?.preview ? deezer.preview : null,
@@ -470,6 +478,32 @@ function mergeAndRank(rawResults, query) {
   });
 
   return merged.sort((a, b) => b._score - a._score);
+}
+
+/** Même artiste, en souplesse (« Daft Punk » / « Daft Punk feat. … ») ; un artiste vide passe. */
+function sameArtistLoose(x, y) {
+  const a = safeCleanTitle(x || ''); const b = safeCleanTitle(y || '');
+  return !a || !b || a === b || a.includes(b) || b.includes(a);
+}
+
+/**
+ * Lien d'album des morceaux : un morceau sans identifiant d'album (YouTube Music, Bandcamp, Beatport, ou Deezer / MusicBrainz
+ * d'une autre édition) reprend celui d'un autre résultat de la même recherche, même album et même artiste : un album
+ * Deezer ou MusicBrainz trouvé, ou un morceau qui a l'identifiant.
+ */
+function shareAlbumIds(results) {
+  const known = []; // { album, artist, id }
+  for (const r of results) {
+    if (r.type === 'album' && r.id && (r.source === 'deezer' || r.source === 'musicbrainz')) known.push({ album: safeCleanTitle(r.title), artist: r.artist, id: String(r.id) });
+    else if (r.type !== 'album' && r.albumId && r.album) known.push({ album: safeCleanTitle(r.album), artist: r.artist, id: String(r.albumId) });
+  }
+  if (!known.length) return results;
+  return results.map((r) => {
+    if (r.type === 'album' || r.albumId || !r.album) return r;
+    const t = safeCleanTitle(r.album);
+    const hit = t && known.find((k) => k.album === t && sameArtistLoose(k.artist, r.artist));
+    return hit ? { ...r, albumId: hit.id } : r;
+  });
 }
 
 /**
@@ -583,7 +617,7 @@ async function smartSearch(q, { type = 'all', offset = 0, sources, hint = {} } =
 
   const sourcesMs = Date.now() - started;
   const mergeStart = Date.now();
-  const results = mergeAndRank(raw, info ? [q, info.used] : [q]);
+  const results = shareAlbumIds(mergeAndRank(raw, info ? [q, info.used] : [q]));
   perf.mergeMs = Date.now() - mergeStart;
   perf.sourcesMs = sourcesMs;
   perf.serverMs = Date.now() - started;
@@ -899,8 +933,82 @@ async function getArtistProfileByName(name, title) {
   return id ? getArtistProfile(id) : null;
 }
 
+/**
+ * Retrouve un album du catalogue d'après son artiste et son titre (lien « album » d'un morceau trouvé sur une source sans
+ * page album : YouTube Music, Bandcamp, Beatport). Deezer d'abord, puis MusicBrainz (groupe de sorties).
+ * Titre identique (après nettoyage) de préférence, sinon un titre qui commence pareil (« Discovery (Deluxe) »).
+ * @returns {Promise<string|null>} identifiant pour /album?mbid=…
+ */
+const albumIdCache = new Map(); // « artiste|titre » -> identifiant ou null (liens d'album des résultats)
+/**
+ * Identifiants de plusieurs albums d'après leur nom, pour les liens d'album des résultats de recherche : Deezer seulement
+ * (rapide, sans la limite d'une requête par seconde de MusicBrainz), 4 à la fois, mémorisés. Ce qui n'est pas trouvé garde
+ * son lien par nom : la page album cherchera aussi dans MusicBrainz.
+ */
+const albumKey = (artist, title) => `${safeCleanTitle(artist || '')}|${safeCleanTitle(title || '')}`;
+async function findAlbumIds(pairs) {
+  const out = {};
+  const todo = [];
+  for (const { artist = '', title = '' } of pairs) {
+    const key = albumKey(artist, title);
+    if (!safeCleanTitle(title) || key in out) continue;
+    if (albumIdCache.has(key)) out[key] = albumIdCache.get(key); else { out[key] = null; todo.push({ key, artist, title }); }
+  }
+  for (let i = 0; i < todo.length; i += 4) {
+    await Promise.all(todo.slice(i, i + 4).map(async ({ key, artist, title }) => {
+      const id = await findAlbumId(artist, title, { deezerOnly: true }).catch(() => null);
+      out[key] = id;
+      if (albumIdCache.size > 5000) albumIdCache.delete(albumIdCache.keys().next().value);
+      albumIdCache.set(key, id);
+    }));
+  }
+  return out;
+}
+
+async function findAlbumId(artist, title, { deezerOnly = false } = {}) {
+  const a = safeCleanTitle(artist);
+  const t = safeCleanTitle(title);
+  if (!t) return null;
+  // Meilleur candidat : titre exact avant titre qui commence pareil, artiste exact avant artiste approchant,
+  // album avant single / EP / compilation (« Human After All » existe aussi en single chez Daft Punk).
+  const pick = (list) => {
+    let best = null; let bestScore = -1;
+    for (const x of list) {
+      const xa = safeCleanTitle(x.artist); const xt = safeCleanTitle(x.title);
+      if (a && xa && xa !== a && !xa.includes(a) && !a.includes(xa)) continue;
+      const title = xt === t ? 4 : (xt && (xt.startsWith(t) || t.startsWith(xt)) ? 1 : 0);
+      if (!title) continue;
+      const score = title + (a && xa === a ? 2 : 0) + (x.isAlbum ? 1 : 0);
+      if (score > bestScore) { best = x; bestScore = score; }
+    }
+    return best;
+  };
+  // Deezer : recherche simple « artiste titre » (la syntaxe artist:"…" album:"…" n'est pas fiable sur la recherche d'albums),
+  // puis le titre seul si rien ne correspond
+  const deezer = async (q) => {
+    const { data } = await axios.get('https://api.deezer.com/search/album', { params: { q, limit: 25 }, timeout: 5000 });
+    return pick((data?.data || []).map((x) => ({ id: String(x.id), title: x.title, artist: x.artist?.name, isAlbum: x.record_type === 'album' })));
+  };
+  try {
+    const found = (artist ? await deezer(`${artist} ${title}`) : null) || await deezer(title);
+    if (found) return found.id;
+  } catch (err) { /* MusicBrainz ensuite */ }
+  if (deezerOnly) return null;
+  try {
+    const query = `releasegroup:"${String(title).replace(/"/g, '')}"${artist ? ` AND artist:"${String(artist).replace(/"/g, '')}"` : ''}`;
+    const { data } = await axios.get('https://musicbrainz.org/ws/2/release-group/', { params: { query, fmt: 'json', limit: 25 }, headers: config.MUSICBRAINZ_HEADERS, timeout: 8000 });
+    const found = pick((data?.['release-groups'] || []).map((x) => ({ id: x.id, title: x.title, artist: creditName(x), isAlbum: x['primary-type'] === 'Album' && !(x['secondary-types'] || []).length })));
+    if (found) return found.id;
+  } catch (err) { /* introuvable */ }
+  return null;
+}
+
 module.exports = {
   smartSearch,
+  findAlbumId,
+  findAlbumIds,
+  albumKey,
+  _shareAlbumIds: shareAlbumIds,
   getSoundCloudClientId,
   withSoundCloudClientId,
   getArtistProfileByName,

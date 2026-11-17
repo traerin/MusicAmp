@@ -42,7 +42,9 @@ const api = axios.create({
 
 const FEAT_RE = /\s+(?:feat\.?|ft\.?|featuring)\s+.*$/i;
 /** Comparaison tolérante : sans accents, casse ni ponctuation. */
-const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+// Lettres et chiffres de TOUS les alphabets (cyrillique, japonais, grec…) : avec [a-z0-9] seulement, « ТУЧА – Токсік » et
+// « 高田渡 – ごあいさつ » devenaient un nom vide et tombaient dans le même faux groupe.
+const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Tous les albums de la section (pagination Plex). */
 async function fetchAlbums() {
@@ -79,7 +81,9 @@ async function main() {
   // Groupes par titre + artiste (sans « feat. … »)
   const groups = new Map();
   for (const a of albums) {
-    const key = `${norm(a.title)}|${norm((a.parentTitle || '').replace(FEAT_RE, ''))}`;
+    const title = norm(a.title);
+    if (!title) continue; // titre vide une fois nettoyé (que de la ponctuation) : jamais regroupé
+    const key = `${title}|${norm((a.parentTitle || '').replace(FEAT_RE, ''))}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(a);
   }

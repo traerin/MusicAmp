@@ -348,4 +348,4 @@ async function testConnection({ url, apiKey }) {
   return { sections, music: sections.filter((s) => s.type === 'music'), users, serverName: info?.ServerName || '', version: info?.Version || '' };
 }
 
-module.exports = { isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, listUsers, _internals: { pickMatch, authHeader } };
+module.exports = { isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, listUsers, _internals: { pickMatch, authHeader, jf } };

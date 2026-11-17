@@ -25,6 +25,8 @@
  *       defaultQuality qualité proposée par défaut (import par lot, applications externes) : greater (FLAC…, défaut) / exact (320) / lower.
  *       qualityFallback repli de qualité quand la qualité demandée est introuvable (voir qualityChainFor) : none (défaut, aucun
  *                      repli) / lossless-320 / lossless-320-lower / 320-lower.
+ *       qualityFallbackWhen quand ce repli joue : first (défaut, dès le premier téléchargement) / retries (seulement pour les
+ *                      relances depuis « Échecs » : le premier essai reste dans la qualité demandée).
  *     Pour le profil « Par défaut (.env) », elles sont gardées dans envOptions. Une demande garde le profil actif au moment où elle
  *     est faite : ses options la suivent jusqu'au rangement, même si le profil actif change entre-temps.
  *
@@ -65,7 +67,8 @@ const FALLBACK_CHAINS = Object.freeze({
   'lossless-320-lower': ['greater', 'exact', 'lower'],
   '320-lower': ['exact', 'lower']
 });
-const OPTION_DEFAULTS = Object.freeze({ lossless: LOSSLESS_FORMATS, tagging: 'missing', defaultQuality: 'greater', qualityFallback: 'none' });
+const FALLBACK_WHEN = Object.freeze(['first', 'retries']);
+const OPTION_DEFAULTS = Object.freeze({ lossless: LOSSLESS_FORMATS, tagging: 'missing', defaultQuality: 'greater', qualityFallback: 'none', qualityFallbackWhen: 'first' });
 
 /** Options d'un profil, complétées par les valeurs par défaut (ce qui est enregistré peut être partiel ou ancien). */
 function readOptions(stored) {
@@ -75,7 +78,8 @@ function readOptions(stored) {
     lossless: lossless.length ? lossless : [...OPTION_DEFAULTS.lossless],
     tagging: TAGGING_MODES.includes(o.tagging) ? o.tagging : OPTION_DEFAULTS.tagging,
     defaultQuality: QUALITY_MODES.includes(o.defaultQuality) ? o.defaultQuality : OPTION_DEFAULTS.defaultQuality,
-    qualityFallback: Object.prototype.hasOwnProperty.call(FALLBACK_CHAINS, o.qualityFallback) ? o.qualityFallback : OPTION_DEFAULTS.qualityFallback
+    qualityFallback: Object.prototype.hasOwnProperty.call(FALLBACK_CHAINS, o.qualityFallback) ? o.qualityFallback : OPTION_DEFAULTS.qualityFallback,
+    qualityFallbackWhen: FALLBACK_WHEN.includes(o.qualityFallbackWhen) ? o.qualityFallbackWhen : OPTION_DEFAULTS.qualityFallbackWhen
   };
 }
 
@@ -479,6 +483,10 @@ function setOptions(id, patch) {
     if (!Object.prototype.hasOwnProperty.call(FALLBACK_CHAINS, patch.qualityFallback)) throw new ProfileError('Demande invalide.');
     next.qualityFallback = patch.qualityFallback;
   }
+  if (patch.qualityFallbackWhen !== undefined) {
+    if (!FALLBACK_WHEN.includes(patch.qualityFallbackWhen)) throw new ProfileError('Demande invalide.');
+    next.qualityFallbackWhen = patch.qualityFallbackWhen;
+  }
   if (id === ENV_ID) {
     store = { ...store, envOptions: next };
   } else {
@@ -488,7 +496,7 @@ function setOptions(id, patch) {
     store = { ...store, items };
   }
   writeFile();
-  log(`📚 Profil « ${profile.name} » : formats sans perte ${next.lossless.map((f) => f.toUpperCase()).join(', ')} · tags : ${OPTION_LABELS[next.tagging]} · qualité par défaut : ${OPTION_LABELS[next.defaultQuality]} · repli : ${OPTION_LABELS[next.qualityFallback || 'none']}`);
+  log(`📚 Profil « ${profile.name} » : formats sans perte ${next.lossless.map((f) => f.toUpperCase()).join(', ')} · tags : ${OPTION_LABELS[next.tagging]} · qualité par défaut : ${OPTION_LABELS[next.defaultQuality]} · repli : ${OPTION_LABELS[next.qualityFallback || 'none']}${next.qualityFallback && next.qualityFallback !== 'none' ? (next.qualityFallbackWhen === 'retries' ? ' (seulement pour les relances)' : ' (dès le premier téléchargement)') : ''}`);
   return view();
 }
 
@@ -501,9 +509,13 @@ function optionsFor(profileId) {
  * Qualités à essayer pour une demande, dans l'ordre : la qualité demandée, puis celles du repli de son profil qui la suivent.
  * Ex. repli « Lossless → 320 → < 320 » : demande en Lossless → [greater, exact, lower] ; demande en 320 → [exact, lower].
  * Qualité demandée absente de la chaîne (ex. Lossless avec le repli « 320 → < 320 ») : pas de repli, [qualité demandée].
+ * Repli réglé « seulement pour les relances » : premier téléchargement (retry faux) → [qualité demandée].
+ * @param {{retry?: boolean}} [opts] retry : la demande est une relance depuis « Échecs »
  */
-function qualityChainFor(profileId, requested) {
-  const chain = FALLBACK_CHAINS[optionsFor(profileId).qualityFallback] || [];
+function qualityChainFor(profileId, requested, { retry = true } = {}) {
+  const options = optionsFor(profileId);
+  if (options.qualityFallbackWhen === 'retries' && !retry) return [requested];
+  const chain = FALLBACK_CHAINS[options.qualityFallback] || [];
   const at = chain.indexOf(requested);
   return at < 0 ? [requested] : chain.slice(at);
 }
@@ -521,4 +533,4 @@ function setActive(id) {
   return view();
 }
 
-module.exports = { ProfileError, ENV_ID, LOSSLESS_FORMATS, FALLBACK_CHAINS, list, byId, current, ownerOf, inPlaceConfig, allMusicDirs, forPath, view, appearanceOverride, setLook, setOptions, optionsFor, losslessFormatsFor, qualityChainFor, create, update, remove, setActive, _internals: { writeBeetsConfig, BEETS_DIR, setPaths, basePaths, cleanPaths } };
+module.exports = { ProfileError, ENV_ID, LOSSLESS_FORMATS, FALLBACK_CHAINS, FALLBACK_WHEN, list, byId, current, ownerOf, inPlaceConfig, allMusicDirs, forPath, view, appearanceOverride, setLook, setOptions, optionsFor, losslessFormatsFor, qualityChainFor, create, update, remove, setActive, _internals: { writeBeetsConfig, BEETS_DIR, setPaths, basePaths, cleanPaths } };

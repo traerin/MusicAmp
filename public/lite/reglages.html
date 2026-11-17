@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Réglages · Music App light</title>
 <script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="/lite/assets/lite.css?v=6">
-<script src="/lite/assets/lite.js?v=6" defer></script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=9">
+<script src="/lite/assets/lite.js?v=9" defer></script>
 </head>
 <body>
 <h1>Réglages</h1>
@@ -140,6 +140,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ${select('po-profile', 'Profil', lib.profiles.map((p) => [p.id, p.name + (p.active ? ' (actif)' : '')]), opt.id)}
       ${select('po-quality', 'Qualité par défaut', [['greater', 'Lossless'], ['exact', 'MP3 320 kbps'], ['lower', 'MP3 < 320 kbps']], o.defaultQuality || 'greater')}
       ${select('po-fallback', 'Repli si la qualité demandée est introuvable', [['none', 'Aucun repli'], ['lossless-320', 'Lossless → 320 kbps'], ['lossless-320-lower', 'Lossless → 320 kbps → moins'], ['320-lower', '320 kbps → moins']], o.qualityFallback || 'none')}
+      ${check('po-fallback-first', 'Tenter le repli dès le premier téléchargement', (o.qualityFallbackWhen || 'first') !== 'retries', 'Coché : si rien n\'arrive dans la qualité demandée, la qualité suivante est essayée tout de suite, avant «&nbsp;Échecs&nbsp;». Décoché : le repli ne sert qu\'aux relances depuis «&nbsp;Échecs&nbsp;».')}
       <p class="muted">Formats sans perte acceptés :</p>${((lib.optionChoices && lib.optionChoices.lossless) || []).map((c) => `<label class="check"><input type="checkbox" data-lossless="${esc(c.id)}"${(o.lossless || []).includes(c.id) ? ' checked' : ''}><span>${esc(c.label)}</span></label>`).join('')}
       <p class="muted">Tags avant le rangement :</p>${radios('po-tagging', [['missing', 'Compléter les tags manquants'], ['request', 'Ranger dans l\'album demandé'], ['off', 'Ne rien modifier']], o.tagging || 'missing')}
       <p><button type="button" class="main" id="po-save">Enregistrer les réglages du profil</button></p><p class="muted" id="msg-po"></p>`;
@@ -332,7 +333,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const lossless = [...document.querySelectorAll('[data-lossless]')].filter((c) => c.checked).map((c) => c.dataset.lossless);
       if (!lossless.length) return msg('po', 'Sélectionne au moins un format sans perte.', 'error');
       try {
-        lib = await api('/api/library-profiles/options', { id: val('po-profile'), lossless, tagging: radio('po-tagging') || 'missing', defaultQuality: val('po-quality'), qualityFallback: val('po-fallback') });
+        lib = await api('/api/library-profiles/options', { id: val('po-profile'), lossless, tagging: radio('po-tagging') || 'missing', defaultQuality: val('po-quality'), qualityFallback: val('po-fallback'), qualityFallbackWhen: document.getElementById('po-fallback-first').checked ? 'first' : 'retries' });
         editing = { optionsFor: val('po-profile') };
         render(); msg('po', 'Enregistré. S\'applique aux prochaines demandes.');
       } catch (err) { msg('po', err.message, 'error'); }

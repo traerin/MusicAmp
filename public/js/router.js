@@ -11,7 +11,8 @@ const routes = {
   '/artist': '/views/artist.html',
   '/album': '/views/album.html',
   '/log': '/views/log.html',
-  '/settings': '/views/settings.html'
+  '/settings': '/views/settings.html',
+  '/outils': '/views/tools.html' // Outils : gestion de la bibliothèque (les Logs en sont l'autre partie)
 };
 window.MusicAppCoreRoutes = Object.keys(routes); // les plugins ne peuvent pas prendre ces adresses (voir js/plugins.js)
 
@@ -38,10 +39,47 @@ function runViewScripts(container) {
   });
 }
 
+/**
+ * Historique de navigation dans l'application : chaque page ajoutée à l'historique reçoit un numéro (history.state.idx),
+ * et son adresse est notée (sessionStorage) pour que le bouton « Retour » d'une page sache où il ramène.
+ */
+const NAV_KEY = 'app-nav-urls';
+const navStack = () => { try { return JSON.parse(sessionStorage.getItem(NAV_KEY)) || {}; } catch (e) { return {}; } };
+const saveNavStack = (s) => { try { sessionStorage.setItem(NAV_KEY, JSON.stringify(s)); } catch (e) { /* stockage indisponible */ } };
+const navIdx = () => (Number.isInteger(window.history.state?.idx) ? window.history.state.idx : 0);
+function pushNav(url) {
+  const idx = navIdx() + 1;
+  const stack = navStack();
+  Object.keys(stack).forEach((k) => { if (Number(k) >= idx) delete stack[k]; }); // la suite « Suivant » est abandonnée
+  stack[idx] = url;
+  saveNavStack(stack);
+  window.history.pushState({ idx }, '', url);
+}
+/** Page précédente dans l'application ({ url, path }), ou null si on est arrivé directement sur cette page. */
+window.MusicAppPreviousPage = () => {
+  const idx = navIdx();
+  const url = idx > 0 ? navStack()[idx - 1] : null;
+  return url ? { url, path: url.split('?')[0] } : null;
+};
+/**
+ * Bouton « Retour » d'une page (album, artiste) : ramène à la page d'avant (discographie, autre album…) par l'historique,
+ * avec un libellé qui la nomme ; « Retour à la recherche » quand on est arrivé directement.
+ */
+window.MusicAppBackButton = (link) => {
+  const prev = window.MusicAppPreviousPage();
+  if (!link || !prev) return;
+  const label = { '/': 'Retour à la recherche', '/artist': 'Retour à l\'artiste', '/album': 'Retour à l\'album', '/download': 'Retour aux téléchargements', '/import': 'Retour à l\'import', '/outils': 'Retour aux outils' }[prev.path] || 'Retour';
+  const span = link.querySelector('span');
+  if (span) span.textContent = label;
+  link.removeAttribute('data-link');
+  link.setAttribute('href', prev.url);
+  link.addEventListener('click', (e) => { e.preventDefault(); window.history.back(); });
+};
+
 /** Page ajoutée par un plugin (voir js/plugins.js) : il la dessine lui-même dans <main>. */
 function showPluginPage(page, { path, search, url, push, navigationId }) {
   if (navigationId !== navigationCounter) return;
-  if (push) window.history.pushState({}, '', url);
+  if (push) pushNav(url);
   const appContent = document.getElementById('app-content');
   appContent.innerHTML = '';
   if (window.scrollY) window.scrollTo(0, 0);
@@ -81,7 +119,7 @@ async function navigateTo(url, push = true) {
     if (navigationId !== navigationCounter) return;
 
     // L'URL est mise à jour AVANT l'injection : les scripts des vues lisent location.search
-    if (push) window.history.pushState({}, '', url);
+    if (push) pushNav(url);
 
     const appContent = document.getElementById('app-content');
     appContent.innerHTML = html;
@@ -116,5 +154,10 @@ window.addEventListener('popstate', () => {
 
 // Chargement initial
 document.addEventListener('DOMContentLoaded', () => {
+  // Nouvel onglet (ou adresse tapée) : l'historique de l'application repart de cette page
+  if (!Number.isInteger(window.history.state?.idx)) {
+    window.history.replaceState({ ...(window.history.state || {}), idx: 0 }, '', window.location.href);
+    saveNavStack({ 0: window.location.pathname + window.location.search });
+  }
   navigateTo(window.location.pathname + window.location.search, false);
 });

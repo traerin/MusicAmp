@@ -121,6 +121,7 @@ const recordingToItem = (rec) => {
     featuring: searchResultFeaturing(rec, rec.title),
     artistId: creditArtistId(rec),
     album: release ? release.title : 'Single / Inconnu',
+    albumId: release?.id || null, // page album (MusicBrainz)
     year: yearOf(release?.date),
     cover: release ? getCachedCoverUrl(`${COVER_ART_ARCHIVE}/release/${release.id}/front-500`) : null,
     preview: null,

@@ -188,9 +188,10 @@
           <i class="fa-solid fa-file-import text-sm sm:text-xs text-emerald-400"></i>
           <span class="hidden sm:inline">Import</span>
         </a>
-        <a href="/log" data-link title="Logs" aria-label="Logs" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
-          <i class="fa-solid fa-terminal text-sm sm:text-xs text-emerald-400"></i>
-          <span class="hidden sm:inline">Logs</span>
+        <!-- Outils : gestion de la bibliothèque et logs (deux parties de la même page) -->
+        <a href="/outils" data-link title="Outils : gestion de la bibliothèque et logs" aria-label="Outils" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+          <i class="fa-solid fa-screwdriver-wrench text-sm sm:text-xs text-emerald-400"></i>
+          <span class="hidden sm:inline">Outils</span>
         </a>
         <!-- Version légère (/lite), pour les connexions lentes : une page à part, pas une vue du routeur.
              Icône seule, à côté des réglages : un outil d'appoint, pas une rubrique du site (texte au survol) -->
@@ -218,7 +219,7 @@
   <div id="mnav-menu" role="menu" aria-label="Menu principal">
     <a href="/download" data-link role="menuitem"><i class="fa-solid fa-download"></i>Téléchargements</a>
     <a href="/import" data-link role="menuitem"><i class="fa-solid fa-file-import"></i>Import</a>
-    <a href="/log" data-link role="menuitem"><i class="fa-solid fa-terminal"></i>Logs</a>
+    <a href="/outils" data-link role="menuitem"><i class="fa-solid fa-screwdriver-wrench"></i>Outils</a>
     <a href="/settings" data-link role="menuitem"><i class="fa-solid fa-gear"></i>Réglages</a>
     <a href="/lite/" role="menuitem" data-lite-link><i class="fa-solid fa-feather"></i>Version légère</a>
     <button type="button" id="mnav-theme" role="menuitem"><i class="fa-solid fa-circle-half-stroke"></i>Changer de thème</button>

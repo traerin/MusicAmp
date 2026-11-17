@@ -180,7 +180,7 @@
    * Sur ordinateur, en haut. Sur téléphone, une barre en bas (comme le site normal) avec un bouton « Menu ».
    */
   function header(current) {
-    const pages = [['/lite/', 'Recherche'], ['/lite/telechargements.html', 'Téléchargements'], ['/lite/import.html', 'Import'], ['/lite/reglages.html', 'Réglages'], ['/lite/logs.html', 'Logs']];
+    const pages = [['/lite/', 'Recherche'], ['/lite/telechargements.html', 'Téléchargements'], ['/lite/import.html', 'Import'], ['/lite/outils.html', 'Outils'], ['/lite/reglages.html', 'Réglages']];
     const links = pages.map(([href, label]) => (href === current ? `<b aria-current="page">${label}</b>` : `<a href="${href}">${label}</a>`)).join('');
     const box = document.createElement('header');
     box.className = 'top';

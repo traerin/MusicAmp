@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outils · Music App light</title>
+<script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=9">
+<script src="/lite/assets/lite.js?v=9" defer></script>
+</head>
+<body>
+<div class="row"><h1 class="grow">Outils</h1><button type="button" class="main" id="refresh">Actualiser</button></div>
+<nav class="tabs" aria-label="Partie des outils"><a href="/lite/outils.html" aria-current="page">Gestion de la bibliothèque</a><a href="/lite/logs.html">Logs</a></nav>
+<p class="muted">Analyser et réparer ta bibliothèque, piloter Beets et ton serveur multimédia. Ce qui modifie se fait en deux temps : l'analyse (ou la simulation), puis l'application, avec confirmation.</p>
+<p class="row" id="profile-row" hidden><label>Bibliothèque <select id="profile" style="width:auto"></select></label></p>
+<div id="notice" class="notice" hidden></div>
+<div id="busy" class="notice warn" hidden></div>
+
+<h2>Console <span class="muted" id="job-state"></span></h2>
+<p class="row"><button type="button" id="copy">Copier</button><button type="button" id="stop" hidden>Arrêter</button><a id="report" hidden target="_blank" rel="noopener">Rapport complet</a><a id="output" hidden>Fichier produit</a></p>
+<pre id="out" class="logs" style="max-height:50vh;overflow:auto">Aucun outil lancé.</pre>
+
+<section id="results" hidden></section>
+<div class="tabs" id="groups"></div>
+<ul class="list" id="tools"></ul>
+
+<script>
+/*
+ * Outils (version light) : mêmes outils et mêmes adresses que la page Outils du site normal (/api/tools).
+ * Rien ne se met à jour tout seul, sauf la console pendant qu'un outil tourne (nouvelles lignes toutes les 2 s).
+ */
+document.addEventListener('DOMContentLoaded', () => {
+  const { $, esc, api, when, notice, header } = Lite;
+  header('/lite/outils.html');
+  const GROUPS = [['doublons', 'Doublons'], ['nettoyage', 'Nettoyage'], ['infos', 'Infos'], ['sync', 'Synchro'], ['beets', 'Beets'], ['diag', 'Diagnostic']];
+  let data = null; let group = 'doublons'; let profile = '';
+  let jobId = null; let total = 0; let poll = null; let lines = [];
+  const values = {};
+
+  /** Valeur d'un champ ; liste de choix : la valeur gardée seulement si elle existe pour ce serveur (sinon le premier choix,
+   *  ex. « Vider la corbeille » de Plex après être passé à une bibliothèque Navidrome). */
+  function fieldValue(t, f) {
+    const v = values[`${t.id}.${f.name}`];
+    if (f.type !== 'select') return v ?? '';
+    return f.options.some(([val]) => val === v) ? v : (f.options[0] || [''])[0];
+  }
+
+  function toolRow(t) {
+    const last = data.lastRuns[t.id];
+    const running = data.job && data.job.status === 'running';
+    const fields = t.fields.filter((f) => f.type !== 'hidden').map((f) => {
+      const key = `${t.id}.${f.name}`; const v = values[key];
+      if (f.type === 'checkbox') return `<label><input type="checkbox" data-field="${esc(key)}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;
+      if (f.type === 'select') return `<label>${esc(f.label)} <select data-field="${esc(key)}" style="width:auto">${f.options.map(([val, l]) => `<option value="${esc(val)}" ${fieldValue(t, f) === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+      return `<label style="display:block">${esc(f.label)}<input type="text" data-field="${esc(key)}" value="${esc(v || '')}" placeholder="${esc(f.placeholder || '')}"></label>`;
+    }).join('');
+    const resBtn = t.results && last ? `<button type="button" data-results="${esc(t.id)}">Voir le résultat</button>` : '';
+    const buttons = resBtn + t.actions.filter((a) => !a.hidden).map((a) => {
+      const ready = (!a.after && !a.gated) || t.ready[a.id] === true;
+      const off = running || !ready || (a.kind === 'write' && data.busy);
+      return `<button type="button" class="${a.kind === 'write' ? 'main' : ''}" data-run="${esc(t.id)}" data-action="${esc(a.id)}" ${off ? 'disabled' : ''} ${!ready ? `title="${esc(typeof t.ready[a.id] === 'string' ? t.ready[a.id] : 'Lance d\'abord l\'analyse')}"` : ''}>${esc(a.label)}</button>${!ready && typeof t.ready[a.id] === 'string' ? ` <span class="muted">${esc(t.ready[a.id])}</span>` : ''}`;
+    }).join('');
+    const tone = { ok: 'ok', warn: 'warn', error: 'error' }[last?.summary?.level] || '';
+    const acts = (t.acts || []).map((a) => ({ files: 'Fichiers', beets: 'Beets', server: data.serverLabel, deezer: 'Deezer', plugin: t.plugin ? `Plugin ${t.plugin}` : 'Plugin' }[a])).filter(Boolean);
+    return `<li><div class="info" style="flex:1 1 100%"><b>${esc(t.title)}</b>${acts.length ? ` ${acts.map((a) => `<span class="tag">${esc(a)}</span>`).join('')}` : ''}<div class="muted">${esc(t.description)}</div>
+      ${last ? `<div class="${tone}">${esc(last.action === 'scan' ? 'Analyse' : last.label)} ${esc(when(last.at))} : ${esc(last.summary?.text || last.status)}${t.results ? '' : ` · <a href="/api/tools/runs/${esc(encodeURIComponent(last.file))}" target="_blank" rel="noopener">détails</a>`}</div>` : '<div class="muted">Jamais lancé.</div>'}
+      ${fields ? `<div style="margin-top:6px">${fields}</div>` : ''}
+      <p class="row" style="margin:6px 0 0">${buttons}${t.output ? `<a href="/api/tools/output/${esc(t.id)}">Fichier</a>` : ''}</p></div></li>`;
+  }
+
+  // ---------------------------------------------------------------- Résultat d'une analyse
+  let resultsTool = null; let results = null; let filter = 'all';
+  const checked = new Set();
+  // Albums éclatés : dossier gardé et informations modifiés au crayon (id -> { dir, album, albumartist, year })
+  const edits = new Map(); let editing = null;
+  // Doublons de morceaux : exemplaires à garder (id -> numéros), cochés à la main ; valables pour une seule analyse
+  const keeps = new Map(); let keepsAt = null;
+  const choiceOk = (it) => { const k = keeps.get(it.id); return Boolean(k && k.size >= 1 && k.size < it.copies.length); };
+  const canCheck = (it) => it.selectable && (!it.copies || choiceOk(it));
+  const copiesHtml = (it) => { const k = keeps.get(it.id) || new Set();
+    return `<div class="muted" style="margin-top:6px"><strong>Les ${it.copies.length} exemplaires</strong> (coche ceux à garder)</div><ul>${it.copies.map((c, ci) => `<li><label><input type="checkbox" data-keep="${esc(it.id)}" data-keep-n="${ci}" ${k.has(ci) ? 'checked' : ''}> <strong>Garder</strong></label> · <span class="tag">${esc(c.kindLabel)}</span><strong>${esc(c.quality)}</strong>${c.length ? ` · ${esc(c.length)}` : ''}${c.album ? ` · ${esc(c.album)}${c.year ? ` (${esc(c.year)})` : ''}` : ''}<br><span class="muted">${esc(c.dir)}/${esc(c.file)}</span>${c.note ? ` <span class="warn">${esc(c.note)}</span>` : ''}${k.size ? (k.has(ci) ? ' <span class="ok">gardé</span>' : ' <span class="muted">mis de côté</span>') : ''}</li>`).join('')}</ul>`; };
+  const INFO = [['album', 'Album'], ['albumartist', 'Artiste'], ['year', 'Année']];
+  const mergeOf = (it) => it.sections && it.sections.find((s) => s.merge)?.merge;
+  function mergeState(m, id) {
+    const e = edits.get(id) || {};
+    const choice = m.choices.find((c) => c.dir === e.dir) || m.choices[0];
+    const info = {}; for (const [k] of INFO) info[k] = e[k] !== undefined ? e[k] : choice.info[k];
+    return { e, choice, info, moving: choice.moves.reduce((n, x) => n + x.count, 0) };
+  }
+  const groupEntry = (id) => (edits.has(id) ? { key: id, ...edits.get(id) } : id);
+  const pen = (id, f, title, off) => `<button type="button" class="pen" data-edit="${f}" data-edit-id="${esc(id)}" title="${esc(title)}" aria-label="${esc(title)}" ${off ? 'disabled' : ''}>✎</button>`;
+  const okNo = '<button type="button" class="ok-btn" data-edit-ok aria-label="Valider">✓</button><button type="button" class="no-btn" data-edit-cancel aria-label="Annuler">✕</button>';
+  function mergeHtml(m, id) {
+    const { e, choice, info } = mergeState(m, id);
+    const ing = (f) => editing && editing.id === id && editing.field === f;
+    const tag = ' <span class="muted">(modifié)</span>';
+    const kept = ing('dir')
+      ? `<div>Dossier gardé :</div>${m.choices.map((c, ci) => `<label style="display:block;margin:4px 0"><input type="radio" name="dir-${esc(id)}" data-edit-dir="${ci}" ${c.dir === editing.value ? 'checked' : ''}> ${esc(c.label)}${c.hint ? ` <span class="warn">(${esc(c.hint)})</span>` : ''}${ci === 0 ? ' <span class="muted">(proposé)</span>' : ''}</label>`).join('')}<p class="row" style="margin:4px 0">${okNo}</p>`
+      : `<div>Album gardé : <b>${esc(choice.label)}</b>${choice.hint ? ` <span class="warn">(${esc(choice.hint)})</span>` : ''}${e.dir ? tag : ''} ${pen(id, 'dir', m.choices.length < 2 ? 'Un seul dossier peut être gardé' : 'Choisir le dossier gardé', m.choices.length < 2)}</div>`;
+    const row = ([k, label]) => (ing(k)
+      ? `<li>${esc(label)} : <input type="text" data-edit-input value="${esc(editing.value)}" ${k === 'year' ? 'inputmode="numeric" maxlength="4" style="width:6em"' : ''}> ${okNo}${editing.error ? ` <span class="error">${esc(editing.error)}</span>` : ''}</li>`
+      : `<li>${esc(label)} : ${info[k] ? `<b>${esc(info[k])}</b>` : '<span class="muted">aucune</span>'}${e[k] !== undefined ? tag : ''} ${pen(id, k, `Modifier : ${label.toLowerCase()}`)}</li>`);
+    return `<div style="margin-left:12px">${kept}
+    <ul>${choice.moves.map((x) => `<li><b>${x.count} morceau${x.count > 1 ? 'x' : ''}</b> ${x.dir ? `de <code>${esc(x.dir)}</code> : ` : ''}${esc(x.text)}</li>`).join('') || '<li>Rien à déplacer.</li>'}</ul>
+    ${choice.dupes ? `<div class="warn">${choice.dupes} morceau(x) en double reste(nt) à sa/leur place.</div>` : ''}
+    <div>Informations appliquées :</div><ul>${INFO.map(row).join('')}</ul>
+    ${Object.keys(e).length ? `<p><button type="button" data-edit-reset="${esc(id)}">Revenir à la proposition</button></p>` : ''}
+    <div class="muted">${m.notes.map(esc).join(' · ')}</div></div>`;
+  }
+  function commitEdit() {
+    const it = results.items.find((x) => x.id === editing.id); const m = it && mergeOf(it);
+    if (!m) { editing = null; return renderResults(); }
+    const e = { ...(edits.get(editing.id) || {}) }; const v = String(editing.value || '').trim();
+    if (editing.field === 'dir') { if (v === m.choices[0].dir) delete e.dir; else e.dir = v; }
+    else {
+      if (editing.field !== 'year' && !v) { editing.error = 'Ne peut pas être vide.'; return renderResults(); }
+      if (editing.field === 'year' && v && !/^\d{4}$/.test(v)) { editing.error = 'Quatre chiffres, ou vide.'; return renderResults(); }
+      const choice = m.choices.find((c) => c.dir === e.dir) || m.choices[0];
+      if (v === choice.info[editing.field]) delete e[editing.field]; else e[editing.field] = v;
+    }
+    if (Object.keys(e).length) edits.set(editing.id, e); else edits.delete(editing.id);
+    editing = null; renderResults();
+  }
+  async function openResults(id) {
+    if (resultsTool !== id) edits.clear();
+    resultsTool = id; filter = 'all'; checked.clear(); editing = null;
+    try { results = (await api(`/api/tools/results/${encodeURIComponent(id)}?profile=${encodeURIComponent(profile)}`)).results; } catch (err) { results = { error: err.message }; }
+    // Modifications gardées pour les albums encore à réunir
+    const open = new Map((results.items || []).filter((it) => !it.done).map((it) => [it.id, mergeOf(it)]));
+    if (results.createdAt !== keepsAt) { keeps.clear(); keepsAt = results.createdAt || null; }
+    for (const [k, e] of edits) { const m = open.get(k); if (!m || (e.dir && !m.choices.some((c) => c.dir === e.dir))) edits.delete(k); }
+    renderResults();
+    $('results').scrollIntoView({ block: 'start' });
+  }
+  function renderResults() {
+    const box = $('results');
+    box.hidden = !resultsTool;
+    // Résultat ouvert : la liste des outils s'efface (page plus courte)
+    $('groups').hidden = Boolean(resultsTool); $('tools').hidden = Boolean(resultsTool);
+    if (!resultsTool) { box.innerHTML = ''; return; }
+    if (!results || results.error) { box.innerHTML = `<p class="row"><button type="button" id="close-results">Fermer le résultat</button></p><p class="muted">${esc(results?.error || 'Chargement…')}</p>`; return; }
+    const r = results; const running = data.job && data.job.status === 'running';
+    const tone = (l) => ({ ok: 'ok', warn: 'warn', done: 'muted' }[l] || 'muted');
+    const shown = r.items.filter((i) => filter === 'all' || i.filter === filter || (filter === 'again' && i.again));
+    box.innerHTML = `<h2>${esc(r.title)}</h2>
+      <p class="row"><button type="button" id="close-results">Fermer le résultat</button><button type="button" data-run="${esc(resultsTool)}" data-action="scan" ${running ? 'disabled' : ''}>Relancer l'analyse</button></p>
+      ${liteReport(r)}
+      <p><b>${esc(r.summary)}</b></p>${r.explain.map((t) => `<p class="muted">${esc(t)}</p>`).join('')}
+      ${r.legend.map((l) => `<p><b class="${tone(l.level)}">${esc(l.label)}</b> : ${esc(l.text)}</p>`).join('')}
+      ${r.filters.length > 1 ? `<div class="tabs">${r.filters.map((f) => `<button type="button" data-filter="${esc(f.id)}" aria-pressed="${f.id === filter}">${esc(f.label)} (${f.count})</button>`).join('')}</div>` : ''}
+      ${r.bulk.map((b, i) => `<div class="notice"><b>Ce que fera ce bouton</b><ul>${(b.plan || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul><button type="button" class="main" data-bulk="${i}" ${running || !b.ready || data.busy ? 'disabled' : ''}>${esc(b.label)}</button>${!b.ready ? ' <span class="muted">Relance l\'analyse d\'abord.</span>' : ''}</div>`).join('')}
+      ${r.selection && r.items.some((i) => i.selectable) ? (() => {
+        const n = r.items.filter((i) => canCheck(i) && checked.has(i.id)).length;
+        const sel = shown.filter(canCheck);
+        const all = sel.length && sel.every((i) => checked.has(i.id));
+        return `<div class="notice">${r.selection.copies ? '' : `<label><input type="checkbox" data-check-all ${all ? 'checked' : ''}> ${all ? 'Tout décocher' : 'Tout cocher'}</label> · `}${n} ${r.selection.copies ? 'choisi(s)' : 'coché(s)'}
+          <p class="muted">${esc(r.selection.plan.join(' '))}</p>
+          <button type="button" class="main" data-run-selection ${!n || running || data.busy || r.selectionReady === false ? 'disabled' : ''}>${esc(r.selection.verb)} les ${r.selection.many} ${r.selection.copies ? 'choisis' : 'cochés'}</button></div>`;
+      })() : ''}
+      <ul class="list">${shown.map((it) => `<li><div class="info" style="flex:1 1 100%">${it.selectable && !it.copies ? `<label><input type="checkbox" data-check="${esc(it.id)}" ${checked.has(it.id) ? 'checked' : ''} ${canCheck(it) ? '' : 'disabled title="Choisis d\'abord les exemplaires à garder"'}> </label>` : ''}<b>${esc(it.title)}</b>${it.badge ? ` · <span class="${tone(it.badge.level)}">${esc(it.badge.text)}</span>` : ''}
+        ${it.sections.map((sec) => `${sec.label ? `<div class="muted" style="margin-top:6px"><b>${esc(sec.label)}</b></div>` : ''}${sec.text ? `<div>${esc(sec.text)}</div>` : ''}${sec.list ? `<ul>${sec.list.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${sec.merge ? mergeHtml(sec.merge, it.id) : ''}`).join('')}
+        ${it.parts.length ? `<div class="muted" style="margin-top:6px"><b>${it.parts.length > 1 ? `Les ${it.parts.length} dossiers` : 'Dossier'}</b></div>${it.parts.map((p) => `<details><summary>${esc(p.title)}${p.hint ? ` <span class="warn">(${esc(p.hint)})</span>` : ''}${(mergeOf(it) && p.dir ? p.dir === mergeState(mergeOf(it), it.id).choice.dir : p.kept) ? ' <b>(gardé)</b>' : ''} · <span class="muted">${esc(p.meta)}</span></summary><pre class="logs">${esc(p.tracks.join('\n'))}</pre></details>`).join('')}` : ''}
+        ${it.copies ? copiesHtml(it) : ''}
+        ${it.actions.length ? `<p class="row" style="margin:6px 0 0">${it.actions.map((a, ai) => `<button type="button" class="${a.label.includes('quand même') ? '' : 'main'}" data-item="${r.items.indexOf(it)}" data-item-action="${ai}" ${running || !a.ready || data.busy || (a.needsChoice && !choiceOk(it)) ? 'disabled' : ''}>${esc(a.label)}</button>`).join('')}</p>` : ''}
+      </div></li>`).join('') || `<li class="muted">${esc(r.items.length ? 'Rien dans ce filtre.' : r.empty)}</li>`}</ul>`;
+    const input = box.querySelector('[data-edit-input]');
+    if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  }
+  /** Compte rendu de la dernière réparation (même contenu que sur le site normal). */
+  function liteReport(r) {
+    const fix = data.lastFixes && data.lastFixes[resultsTool];
+    if (!fix || (r.createdAt && new Date(r.createdAt) - new Date(fix.at) > 15 * 60 * 1000)) return '';
+    const rep = fix.summary?.report || {};
+    const ok = fix.status === 'done' && !(rep.failed || []).length;
+    const remaining = r.items.filter((i) => i.filter !== 'done').length;
+    const after = new Date(r.createdAt) >= new Date(fix.at) ? (remaining ? `L'analyse relancée trouve encore ${remaining} élément(s), listés plus bas.` : 'L\'analyse relancée ne trouve plus rien à réparer.') : 'Relance l\'analyse pour voir ce qui reste.';
+    return `<details class="notice ${ok ? 'ok' : 'warn'}" open><summary><b style="display:inline">${fix.status !== 'done' ? 'La réparation a échoué' : ok ? 'Réparation terminée' : 'Réparation terminée, avec des échecs'}</b> · « ${esc(fix.label)} » <span class="muted">(toucher pour réduire)</span></summary>
+      ${rep.did && rep.did.length ? `<p><b>Ce qui a été fait</b></p><ul>${rep.did.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p>${esc(fix.summary?.text || '')}</p>`}
+      ${rep.untouched ? `<p><b>Ce qui n'a pas été touché</b> : ${esc(rep.untouched)}</p>` : ''}
+      ${(rep.failed || []).length ? `<p><b>Ce qui n'a pas marché</b></p><ul>${rep.failed.slice(0, 10).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <p><b>Et maintenant</b> : ${esc([after, rep.next].filter(Boolean).join(' '))}</p>
+      ${rep.nextAction ? `<button type="button" data-next-action>${esc(rep.nextAction.label)}</button> ` : ''}<a href="/api/tools/runs/${esc(encodeURIComponent(fix.file))}" target="_blank" rel="noopener">Journal complet</a></details>`;
+  }
+  async function runSpec(spec, b) {
+    if (!confirm(spec.plan ? spec.plan.join('\n') : (spec.confirm || spec.label))) return;
+    b.disabled = true;
+    try { const r = await api('/api/tools/run', { tool: spec.tool, action: spec.action, fields: spec.fields || {}, profile }); data.job = r.job; jobId = null; render(); pull(); $('out').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    catch (err) { notice(err.message, 'error'); b.disabled = false; }
+  }
+
+  function render() {
+    const shown = data.tools.some((t) => t.group === 'plugins') ? [...GROUPS, ['plugins', 'Plugins']] : GROUPS;
+    $('groups').innerHTML = shown.map(([id, label]) => `<button type="button" data-group="${id}" aria-pressed="${id === group}">${esc(label)}</button>`).join('');
+    const list = data.tools.filter((t) => t.group === group);
+    $('tools').innerHTML = (list.some((t) => (t.acts || []).includes('server')) && !data.serverConfigured ? `<li class="warn">${esc(data.serverLabel)} n'est pas configuré pour cette bibliothèque (Réglages › Bibliothèque).</li>` : '') + list.map(toolRow).join('');
+    $('busy').hidden = !data.busy;
+    $('busy').textContent = data.busy ? `${data.busy} : les outils qui modifient la bibliothèque attendent la fin.` : '';
+    $('profile-row').hidden = data.profiles.length < 2;
+    $('profile').innerHTML = data.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === data.profile ? 'selected' : ''}>${esc(p.name)} · ${esc(p.serverLabel)}</option>`).join('');
+  }
+
+  function paintJob(job) {
+    const label = { running: 'en cours…', done: 'terminé', failed: 'échec', stopped: 'arrêté' }[job.status] || '';
+    $('job-state').textContent = `· ${job.title} · ${job.label} · ${label}${job.summary && job.status !== 'running' ? ` · ${job.summary.text}` : ''}`;
+    $('stop').hidden = job.status !== 'running';
+    $('report').hidden = job.status === 'running';
+    $('report').href = `/api/tools/runs/${encodeURIComponent(job.file)}`;
+    const tool = data && data.tools.find((t) => t.id === job.tool);
+    $('output').hidden = job.status !== 'done' || !tool?.output;
+    $('output').href = `/api/tools/output/${encodeURIComponent(job.tool)}`;
+  }
+
+  /** Nouvelles lignes de la console ; relance toutes les 2 s tant que l'outil tourne. */
+  async function pull() {
+    clearTimeout(poll);
+    try {
+      const r = await api(`/api/tools/job?since=${total}`);
+      if (!r.job) return;
+      if (r.job.id !== jobId) { jobId = r.job.id; total = 0; lines = []; return pull(); }
+      lines.push(...r.lines); if (lines.length > 3000) lines = lines.slice(-3000);
+      total = r.from + r.lines.length;
+      const out = $('out'); const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+      out.textContent = lines.join('\n') || '…';
+      if (atBottom) out.scrollTop = out.scrollHeight;
+      paintJob(r.job);
+      if (r.job.status === 'running') poll = setTimeout(pull, 2000);
+      else if (data && data.job && data.job.status === 'running') {
+        data.job = r.job;
+        const tool = data.tools.find((t) => t.id === r.job.tool);
+        await load();
+        if (r.job.status === 'done' && /^health-/.test(r.job.tool) && r.job.action !== 'scan' && resultsTool === r.job.tool) {
+          // Réparation terminée : l'analyse est relancée pour montrer ce qui reste
+          try { await api('/api/tools/run', { tool: r.job.tool, action: 'scan', fields: {}, profile }); jobId = null; pull(); } catch (e) { openResults(r.job.tool); }
+        } else if (r.job.status === 'done' && tool?.results && (r.job.action === 'scan' || resultsTool === r.job.tool)) openResults(r.job.tool);
+      }
+    } catch (err) { notice(err.message, 'error'); }
+  }
+
+  async function load() {
+    $('refresh').disabled = true;
+    try {
+      data = await api(`/api/tools${profile ? `?profile=${encodeURIComponent(profile)}` : ''}`);
+      profile = data.profile;
+      render();
+      if (data.job) pull();
+    } catch (err) { notice(err.message, 'error'); }
+    $('refresh').disabled = false;
+  }
+
+  document.body.addEventListener('click', async (e) => {
+    const rb = e.target.closest('[data-results]');
+    if (rb) return openResults(rb.dataset.results);
+    if (e.target.id === 'close-results') { resultsTool = null; results = null; return renderResults(); }
+    const fl = e.target.closest('[data-filter]');
+    if (fl) { filter = fl.dataset.filter; return renderResults(); }
+    if (e.target.closest('[data-next-action]')) return runSpec(data.lastFixes[resultsTool].summary.report.nextAction, e.target.closest('[data-next-action]'));
+    if (e.target.closest('[data-run-selection]')) {
+      const items = results.items.filter((i) => canCheck(i) && checked.has(i.id));
+      const sel = results.selection;
+      if (sel.copies) {
+        const value = JSON.stringify({ at: keepsAt, items: items.map((i) => ({ key: i.id, keep: [...keeps.get(i.id)].sort((a, b) => a - b) })) });
+        return runSpec({ tool: sel.tool, action: sel.action, fields: { [sel.field]: value }, label: `${sel.verb} les ${sel.many} cochés`, plan: [`${items.length} morceau(x) coché(s).`, ...sel.plan] }, e.target.closest('[data-run-selection]'));
+      }
+      const nEdit = items.filter((i) => edits.has(i.id)).length;
+      const value = nEdit ? JSON.stringify(items.map((i) => groupEntry(i.id))) : items.map((i) => i.id).join('\n');
+      return runSpec({ tool: sel.tool, action: sel.action, fields: { [sel.field]: value }, label: `${sel.verb} les ${sel.many} cochés`, plan: [`${items.length} coché(s)${nEdit ? `, dont ${nEdit} avec tes modifications` : ''}.`, ...sel.plan] }, e.target.closest('[data-run-selection]'));
+    }
+    const bk = e.target.closest('[data-bulk]');
+    if (bk) return runSpec(results.bulk[Number(bk.dataset.bulk)], bk);
+    const ed = e.target.closest('[data-edit]');
+    if (ed && !ed.disabled) {
+      const it = results.items.find((x) => x.id === ed.dataset.editId); const { choice, info } = mergeState(mergeOf(it), it.id);
+      editing = { id: it.id, field: ed.dataset.edit, value: ed.dataset.edit === 'dir' ? choice.dir : info[ed.dataset.edit] };
+      return renderResults();
+    }
+    if (e.target.closest('[data-edit-ok]')) return commitEdit();
+    if (e.target.closest('[data-edit-cancel]')) { editing = null; return renderResults(); }
+    const rs = e.target.closest('[data-edit-reset]');
+    if (rs) { edits.delete(rs.dataset.editReset); editing = null; return renderResults(); }
+    const ia = e.target.closest('[data-item-action]');
+    if (ia) {
+      const it = results.items[Number(ia.dataset.item)]; const spec = it.actions[Number(ia.dataset.itemAction)]; const m = mergeOf(it);
+      if (spec.needsChoice) {
+        if (!choiceOk(it)) return;
+        const k = [...keeps.get(it.id)].sort((a, b) => a - b);
+        return runSpec({ ...spec, fields: { groups: JSON.stringify({ at: keepsAt, items: [{ key: it.id, keep: k }] }) }, confirm: `« ${it.title} » : garder ${k.length} exemplaire(s) et mettre de côté les ${it.copies.length - k.length} autre(s) dans « .a-supprimer » ? Rien n'est effacé.` }, ia);
+      }
+      if (m && edits.has(it.id)) {
+        const { choice, info, moving } = mergeState(m, it.id); const sel = results.selection;
+        return runSpec({ ...spec, action: sel.action, fields: { [sel.field]: JSON.stringify([groupEntry(it.id)]) },
+          confirm: `Réunir « ${it.title} » ? ${moving} morceau(x) rejoignent « ${choice.label} ». Informations : « ${info.album} », ${info.albumartist}${info.year ? `, ${info.year}` : ', sans année'}.` }, ia);
+      }
+      return runSpec(spec, ia);
+    }
+    const g = e.target.closest('[data-group]');
+    if (g) { group = g.dataset.group; render(); return; }
+    const b = e.target.closest('[data-run]');
+    if (b) {
+      const t = data.tools.find((x) => x.id === b.dataset.run); const a = t.actions.find((x) => x.id === b.dataset.action);
+      if (a.confirm && !confirm(a.confirm)) return;
+      const fields = {};
+      for (const f of t.fields) fields[f.name] = fieldValue(t, f);
+      b.disabled = true;
+      try {
+        const r = await api('/api/tools/run', { tool: t.id, action: a.id, fields, profile });
+        notice('', 'info'); data.job = r.job; jobId = null; render(); pull();
+        $('out').scrollIntoView({ block: 'start', behavior: 'smooth' });
+      } catch (err) { notice(err.message, 'error'); b.disabled = false; }
+      return;
+    }
+    if (e.target.id === 'copy') {
+      const text = $('out').textContent.trim();
+      if (!text || text === 'Aucun outil lancé.') return notice('Rien à copier.', 'warn');
+      try {
+        if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+        else { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); const ok = document.execCommand('copy'); a.remove(); if (!ok) throw new Error(); }
+        notice('Console copiée.', 'ok');
+      } catch (err) { notice('Copie impossible sur cet appareil : sélectionne le texte à la main.', 'warn'); }
+      return;
+    }
+    if (e.target.id === 'stop') { try { await api('/api/tools/stop', {}); } catch (err) { notice(err.message, 'error'); } pull(); }
+    if (e.target.id === 'refresh') load();
+  });
+  const keep = (e) => { const k = e.target.dataset.field; if (k) values[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; };
+  document.body.addEventListener('input', (e) => { if (e.target.matches('[data-edit-input]') && editing) editing.value = e.target.value; else keep(e); });
+  document.body.addEventListener('keydown', (e) => {
+    if (!e.target.matches('[data-edit-input]')) return;
+    if (e.key === 'Enter') { e.preventDefault(); commitEdit(); } else if (e.key === 'Escape') { e.preventDefault(); editing = null; renderResults(); }
+  });
+  document.body.addEventListener('change', (e) => {
+    if (e.target.matches('[data-edit-dir]') && editing) { editing.value = mergeOf(results.items.find((x) => x.id === editing.id)).choices[Number(e.target.dataset.editDir)].dir; renderResults(); return; }
+    if (e.target.matches('[data-check]')) { e.target.checked ? checked.add(e.target.dataset.check) : checked.delete(e.target.dataset.check); renderResults(); return; }
+    if (e.target.matches('[data-keep]')) {
+      const id = e.target.dataset.keep; const k = new Set(keeps.get(id) || []); const n = Number(e.target.dataset.keepN);
+      e.target.checked ? k.add(n) : k.delete(n);
+      if (k.size) keeps.set(id, k); else keeps.delete(id);
+      if (choiceOk(results.items.find((x) => x.id === id))) checked.add(id); else checked.delete(id);
+      renderResults(); return;
+    }
+    if (e.target.matches('[data-check-all]')) { results.items.filter((i) => canCheck(i) && (filter === 'all' || i.filter === filter || (filter === 'again' && i.again))).forEach((i) => (e.target.checked ? checked.add(i.id) : checked.delete(i.id))); renderResults(); return; }
+    keep(e); if (e.target.id === 'profile') { profile = e.target.value; resultsTool = null; results = null; renderResults(); load(); } });
+  load();
+});
+</script>
+</body>
+</html>

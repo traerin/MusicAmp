@@ -1,7 +1,7 @@
 <div class="max-w-6xl mx-auto w-full">
   <!-- En-tête / Bouton Retour -->
   <header class="flex justify-between items-center mb-8">
-    <a href="/" data-link class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold glass text-slate-300 hover:text-white transition group cursor-pointer">
+    <a href="/" data-link id="btn-back" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold glass text-slate-300 hover:text-white transition group cursor-pointer">
       <i class="fa-solid fa-arrow-left group-hover:-translate-x-1 transition-transform"></i>
       <span>Retour à la recherche</span>
     </a>
@@ -73,6 +73,7 @@
   </main>
 </div>
 <script>
+  window.MusicAppBackButton?.(document.getElementById('btn-back')); // « Retour » : page d'avant (voir js/router.js)
   /**
    * Vue « Artiste » : /artist?id=<id>. Charge /api/artist/<id> et affiche la photo,
    * les titres populaires (avec extrait audio et téléchargement) et la discographie.

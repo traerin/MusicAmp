@@ -11,3 +11,7 @@ docker-compose.yml
 beets.db*
 beets.log*
 *.bak*
+src/telegram_sessions.json
+src/cache/
+import-non-lance*.json
+plugins/

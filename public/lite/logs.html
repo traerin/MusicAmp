@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Logs · Music App light</title>
+<title>Logs · Outils · Music App light</title>
 <script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="/lite/assets/lite.css?v=6">
-<script src="/lite/assets/lite.js?v=6" defer></script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=9">
+<script src="/lite/assets/lite.js?v=9" defer></script>
 </head>
 <body>
-<div class="row"><h1 class="grow">Logs</h1><button type="button" class="main" id="refresh">Actualiser</button></div>
+<div class="row"><h1 class="grow">Outils</h1><button type="button" class="main" id="refresh">Actualiser</button></div>
+<nav class="tabs" aria-label="Partie des outils"><a href="/lite/outils.html">Gestion de la bibliothèque</a><a href="/lite/logs.html" aria-current="page">Logs</a></nav>
 <p class="row">
   <label>Lignes <select id="count" style="width:auto"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select></label>
   <button type="button" id="copy">Copier</button>
@@ -22,7 +23,7 @@
 /* Logs (version light) : les dernières lignes à la demande (GET /api/logs), sans flux en temps réel. Les plus récentes en haut. */
 document.addEventListener('DOMContentLoaded', () => {
   const { $, api, notice, header } = Lite;
-  header('/lite/logs.html');
+  header('/lite/outils.html'); // les Logs sont une partie des Outils
   let lines = [];
 
   async function refresh() {

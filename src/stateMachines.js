@@ -39,7 +39,7 @@ const MACHINES = {
     title: 'Demande en échec',
     entity: 'une recherche qui n\'a rien donné, dans la liste « Échecs » (réessayée automatiquement)',
     files: ['src/failedStore.js', 'src/downloads/retries.js'],
-    shownIn: ['public/views/downloads.html (onglet Échecs)', 'public/lite/telechargements.html'],
+    shownIn: ['public/views/downloads.html (onglet Échecs)', 'public/lite/echecs.html'],
     stored: 'data/failed-searches.json',
     initial: 'waiting',
     states: {
@@ -224,6 +224,23 @@ const MACHINES = {
     final: ['completed'],
     transitions: { downloading: ['completed'] },
     exit: 'retiré du suivi après le rangement, en cas d\'échec du transfert, ou au redémarrage (le suivi est en mémoire)'
+  },
+
+  toolRun: {
+    title: 'Outil de la page Outils',
+    entity: 'une course d\'un outil (analyse, réparation, action Beets ou serveur) lancée depuis la page Outils',
+    files: ['src/tools.js'],
+    shownIn: ['public/views/tools.html', 'public/lite/outils.html'],
+    initial: 'running',
+    states: {
+      running: { label: 'En cours', meaning: 'le script ou la commande Beets tourne ; sa sortie s\'affiche en direct' },
+      done: { label: 'Terminé', meaning: 'fini sans erreur ; son résumé s\'affiche sur la carte de l\'outil' },
+      failed: { label: 'Échec', meaning: 'fini avec une erreur (voir la sortie)' },
+      stopped: { label: 'Arrêté', meaning: 'arrêté avec le bouton « Arrêter »' }
+    },
+    final: ['done', 'failed', 'stopped'],
+    transitions: { running: ['done', 'failed', 'stopped'] },
+    exit: 'en mémoire pendant la course (un redémarrage l\'interrompt) ; le résultat de la dernière course de chaque outil est gardé dans data/tools/state.json'
   },
 
   downloadCard: {

@@ -1,0 +1,920 @@
+<!-- Page « Outils » (en-tête) : gestion de la bibliothèque (analyses, réparations, Beets, serveur multimédia, diagnostic).
+     Les logs sont l'autre partie des Outils (vue log.html, même barre « Gestion de la bibliothèque | Logs »).
+     Données : /api/tools (voir src/tools.js) ; sortie en direct par Socket.IO (tools:lines, tools:job). -->
+<div id="tools-view">
+  <!-- EN-TÊTE (commun à toutes les pages : .page-head) -->
+  <header class="page-head page-width">
+    <span class="page-head-icon"><i class="fa-solid fa-screwdriver-wrench"></i></span>
+    <h1>Outils</h1>
+    <label id="tl-profile-box" class="page-head-extra hidden items-center gap-2 text-sm">
+      <span class="text-slate-400">Bibliothèque</span>
+      <select id="tl-profile" class="bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2 text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500"></select>
+    </label>
+  </header>
+
+  <main class="page-width pb-24 lg:pb-16">
+  <!-- Parties des outils (même composant que Téléchargements / Échecs) -->
+  <div class="dl-tabs" role="tablist" aria-label="Parties des outils">
+    <a href="/outils" data-link role="tab" aria-selected="true" class="dl-tab"><i class="fa-solid fa-folder-tree"></i> Gestion de la bibliothèque</a>
+    <a href="/log" data-link role="tab" aria-selected="false" class="dl-tab"><i class="fa-solid fa-terminal"></i> Logs</a>
+  </div>
+
+  <div id="tl-busy" class="hidden mb-4 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-sm px-4 py-2.5">
+    <i class="fa-solid fa-hourglass-half"></i><span id="tl-busy-text"></span>
+  </div>
+  <div id="tl-error" class="hidden mb-4 rounded-xl border border-red-500/40 bg-red-500/10 text-red-400 text-sm px-4 py-3"></div>
+
+  <!-- Catégories -->
+  <div class="dl-tabs tl-cat-tabs" role="tablist" id="tl-tabs" aria-label="Catégories d'outils"></div>
+  <p id="tl-intro" class="text-sm text-slate-400 mb-5"></p>
+
+  <div id="tl-grid" class="grid lg:grid-cols-[minmax(0,1fr)_380px] gap-5 items-start">
+    <div id="tl-cards" class="grid sm:grid-cols-2 gap-4"><p class="text-sm text-slate-400">Chargement…</p></div>
+
+    <!-- Console : à droite sur ordinateur ; panneau en bas sur téléphone (ouvert quand un outil démarre) -->
+    <aside id="tl-console" class="tl-console rounded-2xl border border-slate-700/60 overflow-hidden" data-open="false">
+      <button type="button" id="tl-con-head" class="w-full flex items-center gap-2 px-4 py-2.5 border-b border-slate-700/60 bg-slate-900/60 text-left">
+        <span id="tl-con-dot" class="w-2 h-2 rounded-full bg-slate-500 shrink-0"></span>
+        <span id="tl-con-title" class="text-sm font-semibold text-white truncate">Console</span>
+        <span id="tl-con-time" class="ml-auto text-xs text-slate-400 shrink-0"></span>
+        <i class="fa-solid fa-chevron-up text-xs text-slate-400 tl-con-chevron"></i>
+      </button>
+      <div class="tl-con-body">
+        <div class="h-1 bg-slate-800 overflow-hidden"><div id="tl-con-bar" class="tl-con-bar h-1"></div></div>
+        <pre id="tl-con-out" class="tl-con-out text-[12px] leading-5 p-4 overflow-auto whitespace-pre-wrap break-words font-mono m-0"></pre>
+        <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-t border-slate-700/60 text-xs">
+          <button type="button" id="tl-stop" class="hidden bg-red-500/15 text-red-300 border border-red-500/30 px-2.5 py-1.5 rounded-lg font-semibold"><i class="fa-solid fa-stop"></i> Arrêter</button>
+          <button type="button" id="tl-copy" class="bg-slate-800 border border-slate-700/60 text-slate-200 px-2.5 py-1.5 rounded-lg" title="Copier tout le contenu de la console"><i class="fa-solid fa-copy"></i> <span>Copier</span></button>
+          <a id="tl-report" class="hidden bg-slate-800 border border-slate-700/60 text-slate-200 px-2.5 py-1.5 rounded-lg" target="_blank" rel="noopener"><i class="fa-solid fa-file-lines"></i> Rapport</a>
+          <a id="tl-output" class="hidden bg-slate-800 border border-slate-700/60 text-slate-200 px-2.5 py-1.5 rounded-lg"><i class="fa-solid fa-download"></i> Fichier produit</a>
+          <label class="flex items-center gap-1.5 ml-auto text-slate-400"><span class="sr-only">Courses précédentes</span>
+            <select id="tl-runs" class="bg-slate-800 border border-slate-700/60 rounded-lg px-2 py-1.5 text-slate-200 max-w-[180px]"><option value="">Précédents…</option></select>
+          </label>
+        </div>
+      </div>
+    </aside>
+  </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const view = $('tools-view');
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Onglets : par ce qu'on veut faire ; chaque carte dit où elle agit (Fichiers, Beets, serveur, Deezer)
+  const GROUPS = [['doublons', 'fa-clone', 'Doublons'], ['nettoyage', 'fa-broom', 'Nettoyage'], ['infos', 'fa-tags', 'Infos'], ['sync', 'fa-arrows-rotate', 'Synchro'], ['beets', 'fa-database', 'Beets'], ['diag', 'fa-stethoscope', 'Diagnostic']];
+  // Onglet « Plugins » : seulement si un plugin a ajouté un outil qui n'a pas choisi d'autre onglet
+  const groupsShown = () => (data && data.tools.some((t) => t.group === 'plugins') ? [...GROUPS, ['plugins', 'fa-puzzle-piece', 'Plugins']] : GROUPS);
+  const LEVEL = { ok: ['text-emerald-400', 'fa-check'], info: ['text-slate-400', 'fa-circle-info'], warn: ['text-amber-300', 'fa-triangle-exclamation'], error: ['text-red-400', 'fa-circle-xmark'] };
+  let data = null;
+  let group = sessionStorage.getItem('tools-group') || 'doublons';
+  let profileId = sessionStorage.getItem('tools-profile') || '';
+  let shownJob = null; // id de la course affichée dans la console
+  let total = 0; // lignes déjà affichées
+  let timer = null;
+  const values = {}; // champs saisis, gardés quand la page se redessine
+
+  async function api(url, body) {
+    const res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json.success === false) throw new Error(json.message || json.error || `Erreur ${res.status}`);
+    return json;
+  }
+  const when = (iso) => {
+    if (!iso) return '';
+    const min = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (min < 1) return 'à l\'instant';
+    if (min < 60) return `il y a ${min} min`;
+    if (min < 48 * 60) return `il y a ${Math.round(min / 60)} h`;
+    return `il y a ${Math.round(min / 1440)} j`;
+  };
+  function showError(msg) { $('tl-error').textContent = msg || ''; $('tl-error').classList.toggle('hidden', !msg); }
+
+  // ------------------------------------------------------------------ Alertes (chiffre des onglets)
+  // Un outil « à regarder » : sa dernière course s'est terminée par un avertissement ou une erreur, et on n'a pas dit « C'est vu ».
+  // « C'est vu » vaut pour CETTE course : la prochaine course de l'outil recompte normalement.
+  const ackList = () => { try { return JSON.parse(localStorage.getItem('tools-ack') || '[]'); } catch (e) { return []; } };
+  const isWarn = (t) => ['warn', 'error'].includes(data.lastRuns[t.id]?.summary?.level);
+  const pending = (t) => isWarn(t) && !ackList().includes(data.lastRuns[t.id].file);
+
+  // ------------------------------------------------------------------ Affichage
+  function renderTabs() {
+    $('tl-tabs').innerHTML = groupsShown().map(([id, icon, label]) => {
+      const list = data.tools.filter((t) => t.group === id && pending(t));
+      const tip = list.length ? `À regarder : ${list.map((t) => t.title).join(', ')}` : '';
+      return `<button type="button" role="tab" data-group="${id}" aria-selected="${id === group}" class="dl-tab"><i class="fa-solid ${icon}"></i> ${esc(label)}${list.length ? ` <span class="dl-tab-count warn" title="${esc(tip)}" aria-label="${esc(tip)}">${list.length}</span>` : ''}</button>`;
+    }).join('');
+  }
+
+  function fieldHtml(t, f) {
+    const key = `${t.id}.${f.name}`;
+    const v = values[key];
+    const id = `tf-${t.id}-${f.name}`;
+    if (f.type === 'hidden') return '';
+    if (f.type === 'checkbox') return `<label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer"><input type="checkbox" id="${id}" data-field="${esc(key)}" class="mt-0.5 accent-teal-500" ${v ? 'checked' : ''}><span>${esc(f.label)}</span></label>`;
+    if (f.type === 'select') return `<label class="block text-xs text-slate-400"><span class="block mb-1">${esc(f.label)}</span><select id="${id}" data-field="${esc(key)}" class="w-full bg-slate-950/60 border border-slate-700/60 rounded-lg px-3 py-1.5 text-sm text-slate-200">${f.options.map(([val, label]) => `<option value="${esc(val)}" ${fieldValue(t, f) === val ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>`;
+    return `<label class="block text-xs text-slate-400"><span class="block mb-1">${esc(f.label)}${f.required ? '' : ' <span class="text-slate-500">(facultatif)</span>'}</span><input type="text" id="${id}" data-field="${esc(key)}" value="${esc(v || '')}" placeholder="${esc(f.placeholder || '')}" class="w-full bg-slate-950/60 border border-slate-700/60 rounded-lg px-3 py-1.5 text-sm text-slate-200" autocomplete="off" spellcheck="false"></label>`;
+  }
+
+  function cardHtml(t) {
+    const last = data.lastRuns[t.id];
+    const running = data.job && data.job.status === 'running';
+    const mine = running && data.job.tool === t.id;
+    const lvl = last?.summary?.level || 'info';
+    const [color, icon] = LEVEL[lvl] || LEVEL.info;
+    const status = last ? `<p class="text-xs ${color} mb-0"><i class="fa-solid ${icon}"></i> ${esc(last.action === 'scan' ? 'Analyse' : last.label)} ${esc(when(last.at))} : ${esc(last.summary?.text || (last.status === 'done' ? 'terminé' : 'échec'))}${t.results ? '' : ` · <button type="button" class="underline" data-show-run="${esc(last.file)}">détails</button>`}</p>`
+      : '<p class="text-xs text-slate-500 mb-0">Jamais lancé.</p>';
+    const resultsBtn = t.results && last ? `<button type="button" data-open-results="${esc(t.id)}" class="bg-slate-800 border border-teal-500/50 text-teal-300 px-3 py-2 rounded-xl text-sm font-semibold transition active:scale-95"><i class="fa-solid fa-list-check text-xs"></i> Voir le résultat</button>` : '';
+    const buttons = resultsBtn + t.actions.filter((a) => !a.hidden).map((a) => {
+      const ready = (!a.after && !a.gated) || t.ready[a.id] === true;
+      const blocked = running || !ready || (a.kind === 'write' && data.busy);
+      const why = running ? 'Un outil est déjà en cours' : !ready && typeof t.ready[a.id] === 'string' ? t.ready[a.id] : !ready ? `Lance d'abord « ${t.actions.find((x) => x.id === a.after)?.label || 'l\'analyse'} »` : (a.kind === 'write' && data.busy) ? data.busy : '';
+      const cls = a.kind === 'write' ? 'bg-teal-600 text-onacc' : 'bg-slate-800 border border-slate-700/60 text-slate-200';
+      return `<button type="button" data-run="${esc(t.id)}" data-action="${esc(a.id)}" class="${cls} px-3 py-2 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed" ${blocked ? 'disabled' : ''} ${why ? `title="${esc(why)}"` : ''}>${a.kind === 'read' ? '<i class="fa-solid fa-play text-xs"></i> ' : ''}${esc(a.label)}${a.confirm ? '…' : ''}</button>`;
+    }).join('');
+    const ack = isWarn(t) ? (pending(t)
+      ? `<button type="button" data-ack="${esc(last.file)}" class="self-start text-xs text-slate-300 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700/60 transition active:scale-95" title="Retire l'alerte (chiffre de l'onglet) jusqu'à la prochaine course de cet outil"><i class="fa-solid fa-eye-slash text-[10px]"></i> C'est vu</button>`
+      : `<button type="button" data-unack="${esc(last.file)}" class="self-start text-xs text-slate-500 underline" title="Remettre l'alerte">Alerte masquée · la remettre</button>`) : '';
+    return `<section id="tl-card-${esc(t.id)}" class="tl-card rounded-2xl border ${pending(t) ? 'border-amber-500/40' : 'border-slate-700/60'} bg-slate-900/60 p-4 flex flex-col gap-3 ${mine ? 'ring-2 ring-teal-500/60' : ''}">
+      <div class="flex items-start gap-3"><i class="fa-solid ${esc(t.icon)} text-teal-400 mt-1 w-4 text-center"></i><div class="min-w-0 flex flex-col gap-1.5"><h3 class="font-semibold text-white mb-0">${esc(t.title)}</h3>${actsHtml(t)}<p class="text-xs text-slate-400 mb-0">${esc(t.description)}</p></div></div>
+      ${status}${ack}
+      ${t.fields.some((f) => f.type !== 'hidden') ? `<div class="flex flex-col gap-2">${t.fields.map((f) => fieldHtml(t, f)).join('')}</div>` : ''}
+      <div class="flex flex-wrap gap-2 mt-auto">${buttons}${t.output ? `<a href="/api/tools/output/${esc(t.id)}" class="px-3 py-2 rounded-xl text-sm font-semibold text-slate-300 underline">Fichier</a>` : ''}</div>
+    </section>`;
+  }
+
+  const INTRO = {
+    doublons: 'Le même album ou le même morceau en plusieurs exemplaires. Ordre conseillé : albums éclatés, doublons de qualité, doublons de morceaux, puis le serveur.',
+    nettoyage: 'Ce qui ne devrait plus être là. Ordre conseillé : fichiers vides, entrées fantômes, fichiers hors Beets, dossiers sans musique, puis vider « .a-supprimer ».',
+    infos: 'Tags incomplets ou faux, pochettes manquantes, rangement des fichiers d\'après les tags.',
+    sync: 'Ce que voit ton serveur multimédia, son entretien, et ce qui manque par rapport à Deezer.',
+    beets: 'Les commandes Beets courantes, sans ligne de commande. Celles qui modifient se simulent d\'abord.',
+    diag: 'Pour comprendre un problème de recherche, de réseau ou de lien.',
+    plugins: 'Outils ajoutés par tes plugins (Réglages › Plugins).'
+  };
+  /** Où agit l'outil : petites étiquettes sur la carte. */
+  const actsHtml = (t) => (t.acts && t.acts.length ? `<div class="flex flex-wrap gap-1.5">${t.acts.map((a) => `<span class="tl-act tl-act-${a}">${esc({ files: 'Fichiers', beets: 'Beets', server: data.serverLabel, deezer: 'Deezer', plugin: t.plugin ? `Plugin ${t.plugin}` : 'Plugin' }[a] || a)}</span>`).join('')}</div>` : '');
+  function renderCards() {
+    $('tl-tabs').classList.toggle('hidden', Boolean(resultsTool));
+    $('tl-intro').classList.toggle('hidden', Boolean(resultsTool));
+    if (resultsTool) return renderResults();
+    $('tl-intro').textContent = INTRO[group] || '';
+    const list = data.tools.filter((t) => t.group === group);
+    const intro = list.some((t) => (t.acts || []).includes('server')) && !data.serverConfigured
+      ? `<p class="sm:col-span-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 text-sm px-4 py-3 mb-0">${esc(data.serverLabel)} n'est pas configuré pour cette bibliothèque : Réglages › Bibliothèque.</p>` : '';
+    const todo = list.filter(pending);
+    const watch = todo.length ? `<section class="sm:col-span-2 rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4 flex flex-col gap-2">
+        <h2 class="text-sm font-semibold text-white mb-0"><i class="fa-solid fa-triangle-exclamation text-amber-300 text-xs"></i> À regarder (${todo.length})</h2>
+        <ul class="list-none pl-0 mb-0 flex flex-col gap-1.5">${todo.map((t) => `<li class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"><b class="text-white">${esc(t.title)}</b><span class="text-slate-400 min-w-0">${esc(data.lastRuns[t.id].summary?.text || '')}</span><button type="button" data-goto="${esc(t.id)}" class="text-xs text-teal-300 underline">Voir la carte</button></li>`).join('')}</ul>
+      </section>` : '';
+    $('tl-cards').className = 'grid sm:grid-cols-2 gap-4';
+    $('tl-cards').innerHTML = intro + watch + list.map(cardHtml).join('');
+  }
+
+  // ------------------------------------------------------------------ Résultats
+  let resultsTool = sessionStorage.getItem('tools-results') || null; // outil dont le résultat est affiché
+  let results = null; // résultat chargé
+  let resultsFilter = 'all';
+  const checked = new Set(); // éléments cochés (ids) dans le résultat ouvert
+  // Albums éclatés : dossier gardé et informations modifiés à la main (id -> { dir, album, albumartist, year })
+  const edits = new Map();
+  let editing = null; // { id, field ('dir' | 'album' | 'albumartist' | 'year'), value }
+  // Doublons de morceaux : exemplaires à garder, cochés à la main (id du morceau -> numéros des exemplaires) ; rien d'avance
+  const keeps = new Map();
+  let keepsAt = null; // date de l'analyse à laquelle se rapportent ces numéros
+  /** Choix valable : au moins un exemplaire gardé, et au moins un mis de côté. */
+  const choiceOk = (it) => { const k = keeps.get(it.id); return Boolean(k && k.size >= 1 && k.size < it.copies.length); };
+  const canCheck = (it) => it.selectable && (!it.copies || choiceOk(it));
+  // Albums incomplets : morceaux manquants cochés (id de l'album -> numéros des morceaux) ; rien d'avance
+  const picks = new Map();
+  let pickNotice = ''; // message après l'envoi à l'Import par lot
+  // Qualité demandée pour ces téléchargements : celle du profil (comme la page Import), tant qu'on n'en a pas choisi une autre
+  const QUALITIES = [['greater', 'Lossless'], ['exact', 'MP3 320 kbps'], ['lower', 'MP3 < 320 kbps']];
+  let pickQuality = null;
+  async function loadPickQuality() {
+    if (pickQuality) return;
+    try { const st = await api('/api/batch?limit=1'); if (!pickQuality && QUALITIES.some(([v]) => v === st.defaultQuality)) { pickQuality = st.defaultQuality; renderResults(); } } catch (e) { /* « Lossless » par défaut */ }
+  }
+  const pickCount = () => [...picks.values()].reduce((n, set) => n + set.size, 0);
+  function setPicks(it, on) { if (on) picks.set(it.id, new Set(it.tracks.map((_, i) => i))); else picks.delete(it.id); on ? checked.add(it.id) : checked.delete(it.id); }
+  const BADGE = { ok: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30', warn: 'bg-amber-500/15 text-amber-300 border-amber-500/30', done: 'bg-slate-700/40 text-slate-300 border-slate-600/50', info: 'bg-slate-700/40 text-slate-300 border-slate-600/50' };
+  const badgeHtml = (b) => (b ? `<span class="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full border ${BADGE[b.level] || BADGE.info}">${b.level === 'done' ? '<i class="fa-solid fa-check"></i> ' : ''}${esc(b.text)}</span>` : '');
+
+  async function openResults(toolId) {
+    resultsTool = toolId; resultsFilter = 'all'; results = null; checked.clear(); edits.clear(); editing = null; keeps.clear(); keepsAt = null; picks.clear(); pickNotice = '';
+    sessionStorage.setItem('tools-results', toolId);
+    renderCards();
+    window.scrollTo({ top: 0 });
+    await loadResults();
+  }
+  function closeResults() { resultsTool = null; results = null; showTech = false; sessionStorage.removeItem('tools-results'); renderCards(); syncConsole(); }
+  async function loadResults() {
+    if (!resultsTool) return;
+    checked.clear(); picks.clear(); // nouveau résultat : rien de coché (les albums réunis ne sont plus proposés)
+    try { results = (await api(`/api/tools/results/${encodeURIComponent(resultsTool)}?profile=${encodeURIComponent(profileId)}`)).results; }
+    catch (err) { results = { error: err.message }; }
+    // Modifications à la main : gardées pour les albums encore à réunir (avec le même dossier possible), oubliées sinon
+    const open = new Map((results.items || []).filter((it) => !it.done).map((it) => [it.id, mergeOf(it)]));
+    for (const [id, e] of edits) { const m = open.get(id); if (!m || (e.dir && !m.choices.some((c) => c.dir === e.dir))) edits.delete(id); }
+    if (editing && !open.get(editing.id)) editing = null;
+    // Exemplaires gardés : numéros valables pour une seule analyse
+    if (results.createdAt !== keepsAt) { keeps.clear(); keepsAt = results.createdAt || null; }
+    renderResults();
+  }
+
+  function itemHtml(it, i) {
+    const running = data.job && data.job.status === 'running';
+    const sections = it.sections.map((sec) => `<div>${sec.label ? `<h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">${esc(sec.label)}</h4>` : ''}${sec.text ? `<p class="text-sm text-slate-300 mb-0">${esc(sec.text)}</p>` : ''}${sec.list ? `<ul class="text-sm text-slate-300 list-disc pl-5 space-y-1 mb-0">${sec.list.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}${sec.merge ? mergeHtml(sec.merge, it.id) : ''}</div>`).join('');
+    const m = mergeOf(it);
+    const keptDir = m ? mergeState(m, it.id).choice.dir : null;
+    it.parts.forEach((p) => { if (keptDir && p.dir) p.kept = p.dir === keptDir; });
+    const parts = it.parts.length ? `<div><h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">${it.parts.length > 1 ? `Les ${it.parts.length} dossiers` : 'Dossier'}</h4><div class="flex flex-col gap-2">${it.parts.map((p) => `
+      <details class="rounded-xl border ${p.kept ? 'border-teal-500/40 bg-teal-500/5' : 'border-slate-700/60 bg-slate-950/30'} px-3 py-2">
+        <summary class="cursor-pointer list-none flex items-start gap-2">
+          <i class="fa-solid fa-folder${p.kept ? '-open text-teal-400' : ' text-slate-500'} mt-0.5"></i>
+          <span class="min-w-0 flex-1"><span class="block text-sm text-slate-200 break-words">${esc(p.title)}${hintHtml(p.hint)}</span><span class="block text-xs text-slate-400">${esc(p.meta)} · voir les morceaux</span></span>
+          ${p.kept ? '<span class="shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-300 border border-teal-500/30">gardé</span>' : ''}
+        </summary>
+        <pre class="text-xs text-slate-400 font-mono whitespace-pre-wrap mt-2 mb-0">${esc(p.tracks.join('\n'))}</pre>
+      </details>`).join('')}</div></div>` : '';
+    const noChoice = (a) => a.needsChoice && !choiceOk(it);
+    const actions = it.actions.map((a, ai) => `<button type="button" data-item="${i}" data-item-action="${ai}" class="${a.label.includes('quand même') ? 'bg-slate-800 border border-amber-500/50 text-amber-300' : 'bg-teal-600 text-onacc'} px-3 py-2 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed" ${running || !a.ready || data.busy || noChoice(a) ? 'disabled' : ''} ${!a.ready ? 'title="Relance l\'analyse d\'abord"' : noChoice(a) ? 'title="Coche « Garder » sur au moins un exemplaire, pas sur tous"' : ''}>${esc(a.label)}…</button>`).join('')
+      + (it.actions.some(noChoice) ? '<span class="text-xs text-slate-400 self-center">Coche « Garder » sur le ou les exemplaires à conserver.</span>' : '');
+    // Doublons de morceaux : pas de case devant le titre (le morceau est pris dès qu'un choix « Garder » est fait)
+    const pk = it.tracks ? (picks.get(it.id) || new Set()) : null;
+    const check = it.tracks ? `<input type="checkbox" data-check-album="${esc(it.id)}" ${pk.size === it.tracks.length ? 'checked' : ''} data-indet="${pk.size > 0 && pk.size < it.tracks.length}" aria-label="Cocher tous les morceaux manquants de ${esc(it.title)}" class="mt-1 w-4 h-4 shrink-0 accent-teal-500 cursor-pointer">`
+      : it.selectable && !it.copies ? `<input type="checkbox" data-check="${esc(it.id)}" ${checked.has(it.id) ? 'checked' : ''} ${canCheck(it) ? '' : 'disabled title="Choisis d\'abord les exemplaires à garder"'} aria-label="Cocher ${esc(it.title)}" class="mt-1 w-4 h-4 shrink-0 accent-teal-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40">` : '';
+    return `<article class="rounded-2xl border ${checked.has(it.id) ? 'border-teal-500/60 ring-1 ring-teal-500/30' : it.badge?.level === 'warn' ? 'border-amber-500/40' : 'border-slate-700/60'} bg-slate-900/60 p-4 flex flex-col gap-3 ${it.done ? 'opacity-70' : ''}">
+      <div class="flex items-start justify-between gap-3"><label class="flex items-start gap-3 min-w-0 ${it.selectable ? 'cursor-pointer' : ''}">${check}<h3 class="font-semibold text-white mb-0 min-w-0 break-words">${esc(it.title)}</h3></label>${badgeHtml(it.badge)}</div>
+      ${sections}${parts}${it.copies ? copiesHtml(it) : ''}${it.tracks ? tracksHtml(it, pk) : ''}
+      ${actions ? `<div class="flex flex-wrap gap-2">${actions}</div>` : ''}
+    </article>`;
+  }
+
+  /** Vue des résultats : la console (sortie technique) s'efface, sauf pendant une course ou si on la demande. */
+  let showTech = false;
+  function syncConsole() {
+    const running = data && data.job && data.job.status === 'running';
+    const hide = Boolean(resultsTool) && !running && !showTech;
+    $('tl-console').classList.toggle('hidden', hide);
+    $('tl-grid').classList.toggle('lg:grid-cols-[minmax(0,1fr)_380px]', !hide);
+  }
+  /** Albums incomplets : les morceaux manquants, chacun avec sa case. */
+  function tracksHtml(it, pk) {
+    return `<div><h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">${it.tracks.length > 1 ? `Les ${it.tracks.length} morceaux manquants` : 'Le morceau manquant'}</h4>
+      <div class="flex flex-col gap-1">${it.tracks.map((t, ti) => `<label class="flex items-start gap-3 rounded-lg px-2 py-1.5 cursor-pointer ${pk.has(ti) ? 'bg-teal-500/10' : ''}">
+        <input type="checkbox" data-pick="${esc(it.id)}" data-pick-n="${ti}" ${pk.has(ti) ? 'checked' : ''} class="mt-0.5 w-4 h-4 shrink-0 accent-teal-500">
+        <span class="text-sm ${pk.has(ti) ? 'text-white' : 'text-slate-300'} min-w-0 break-words">${esc(t.label)}</span></label>`).join('')}</div></div>`;
+  }
+  /** Doublons de morceaux : un exemplaire par ligne (type, album, qualité, durée, dossier), case « Garder » ; rien d'avance. */
+  const KIND_CLS = { album: 'border-slate-600/60 text-slate-300', single: 'border-slate-600/60 text-slate-300', compilation: 'border-amber-500/40 text-amber-300', outside: 'border-amber-500/40 text-amber-300' };
+  function copiesHtml(it) {
+    const k = keeps.get(it.id) || new Set();
+    const all = k.size === it.copies.length;
+    return `<div><h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Les ${it.copies.length} exemplaires</h4>
+      <div class="flex flex-col gap-2">${it.copies.map((c, ci) => {
+        const on = k.has(ci);
+        return `<label class="flex items-start gap-3 rounded-xl border px-3 py-2 cursor-pointer ${on ? 'border-teal-500/60 bg-teal-500/10' : k.size ? 'border-slate-700/60 bg-slate-950/30 opacity-80' : 'border-slate-700/60 bg-slate-950/30'}">
+          <input type="checkbox" data-keep="${esc(it.id)}" data-keep-n="${ci}" ${on ? 'checked' : ''} class="mt-1 w-4 h-4 shrink-0 accent-teal-500">
+          <span class="min-w-0 flex-1 flex flex-col gap-0.5">
+            <span class="flex flex-wrap items-center gap-1.5"><span class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full border ${KIND_CLS[c.kind] || KIND_CLS.album}">${esc(c.kindLabel)}</span>
+              <b class="text-sm text-white">${esc(c.quality)}</b>${c.length ? `<span class="text-sm text-slate-300">${esc(c.length)}</span>` : ''}
+              <span class="text-xs font-semibold ${on ? 'text-teal-300' : k.size ? 'text-slate-400' : 'text-slate-500'}">${on ? 'Gardé' : k.size ? 'Mis de côté' : 'Garder ?'}</span></span>
+            ${c.album ? `<span class="text-sm text-slate-200 break-words">${esc(c.album)}${c.year ? ` (${esc(c.year)})` : ''}</span>` : ''}
+            <span class="text-xs text-slate-400 break-words">${esc(c.dir)}/${esc(c.file)}</span>
+            ${c.note ? `<span class="text-xs text-amber-300">${esc(c.note)}</span>` : ''}
+          </span></label>`;
+      }).join('')}</div>
+      ${all ? '<p class="text-xs text-amber-300 mt-1.5 mb-0">Tous les exemplaires sont gardés : rien ne sera fait pour ce morceau.</p>' : ''}</div>`;
+  }
+
+  /** Albums éclatés : la réunion telle qu'elle sera faite (dossier gardé et informations, modifiés ou non). */
+  const mergeOf = (it) => it.sections && it.sections.find((sec) => sec.merge)?.merge;
+  const INFO_FIELDS = [['album', 'Album'], ['albumartist', 'Artiste'], ['year', 'Année']];
+  function mergeState(m, id) {
+    const e = edits.get(id) || {};
+    const choice = m.choices.find((c) => c.dir === e.dir) || m.choices[0];
+    const info = {};
+    for (const [k] of INFO_FIELDS) info[k] = e[k] !== undefined ? e[k] : choice.info[k];
+    return { e, choice, info, moving: choice.moves.reduce((n, x) => n + x.count, 0) };
+  }
+  /** Entrée envoyée au script : la clé seule, ou la clé avec ce qui a été modifié. */
+  function groupEntry(id) {
+    const e = edits.get(id);
+    return e && Object.keys(e).length ? { key: id, ...e } : id;
+  }
+
+  const editBtn = (id, field, title, disabled) => `<button type="button" data-edit="${esc(field)}" data-edit-id="${esc(id)}" class="tl-edit-btn" title="${esc(title)}" aria-label="${esc(title)}" ${disabled ? 'disabled' : ''}><i class="fa-solid fa-pen"></i></button>`;
+  /** Ce qui distingue un nom de dossier d'un autre qui s'affiche pareil (apostrophe ’ ou ', accent, espace…). */
+  const hintHtml = (h) => (h ? ` <span class="text-[11px] font-semibold text-amber-300 whitespace-nowrap">(${esc(h)})</span>` : '');
+  const okCancel = `<button type="button" data-edit-ok class="tl-edit-ok" title="Valider" aria-label="Valider"><i class="fa-solid fa-check"></i></button><button type="button" data-edit-cancel class="tl-edit-cancel" title="Annuler" aria-label="Annuler"><i class="fa-solid fa-xmark"></i></button>`;
+  const changedTag = '<span class="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-teal-500/15 text-teal-300 border border-teal-500/30">modifié</span>';
+
+  /** « Si tu réunis » : dossier gardé, ce qui bouge (dossier par dossier), informations appliquées, puis les détails.
+   *  Crayon : le dossier gardé se choisit parmi ceux de l'album ; album, artiste et année se modifient sur place. */
+  function mergeHtml(m, id) {
+    const { e, choice, info } = mergeState(m, id);
+    const isEditing = (f) => editing && editing.id === id && editing.field === f;
+    const moves = choice.moves.length ? `<ul class="text-sm text-slate-300 space-y-1.5 mb-0 pl-0 list-none">${choice.moves.map((x) => `<li class="flex gap-2"><i class="fa-solid ${x.dir ? 'fa-arrow-right-to-bracket' : 'fa-link'} text-teal-400 text-xs mt-1.5 w-3 shrink-0"></i><span><b class="text-white">${x.count} morceau${x.count > 1 ? 'x' : ''}</b> ${x.dir ? `de <span class="text-slate-200 italic break-words">${esc(x.dir)}</span> : ` : ''}${esc(x.text)}</span></li>`).join('')}</ul>`
+      : '<p class="text-sm text-slate-300 mb-0">Rien à déplacer : les seuls morceaux à part sont en double.</p>';
+
+    // Dossier gardé
+    const oneDir = m.choices.length < 2;
+    const kept = isEditing('dir')
+      ? `<div class="flex flex-col gap-2"><span class="text-sm text-slate-500">Dossier gardé :</span>
+          <div class="flex flex-col gap-1.5" role="radiogroup" aria-label="Dossier gardé">${m.choices.map((c, ci) => `
+            <label class="flex items-start gap-2 text-sm cursor-pointer rounded-lg border px-2.5 py-2 ${c.dir === editing.value ? 'border-teal-500/60 bg-teal-500/10 text-white' : 'border-slate-700/60 text-slate-300'}">
+              <input type="radio" name="tl-dir-${esc(id)}" data-edit-dir="${ci}" ${c.dir === editing.value ? 'checked' : ''} class="mt-0.5 accent-teal-500">
+              <span class="min-w-0 break-words">${esc(c.label)}${hintHtml(c.hint)}${ci === 0 ? ' <span class="text-slate-500">(proposé)</span>' : ''}</span></label>`).join('')}</div>
+          <div class="flex gap-2">${okCancel}</div></div>`
+      : `<div class="flex items-start gap-2 text-sm text-slate-300"><span class="min-w-0 pt-1"><span class="text-slate-500">Album gardé :</span> <b class="text-white break-words">${esc(choice.label)}</b>${hintHtml(choice.hint)}${e.dir ? ` ${changedTag}` : ''}</span>
+          ${editBtn(id, 'dir', oneDir ? 'Un seul dossier peut être gardé : les autres ne contiennent que des morceaux téléchargés seuls' : 'Choisir le dossier gardé', oneDir)}</div>`;
+
+    // Informations appliquées
+    const infoRow = ([k, label]) => {
+      if (isEditing(k)) {
+        return `<li class="pl-3 flex items-center gap-2 flex-wrap"><label for="tl-edit-input" class="text-slate-500">${esc(label)} :</label>
+          <input id="tl-edit-input" data-edit-input type="text" ${k === 'year' ? 'inputmode="numeric" maxlength="4" placeholder="ex. 2019" class="tl-edit-input w-24"' : 'class="tl-edit-input flex-1 min-w-[10rem]"'} value="${esc(editing.value)}" aria-invalid="${editing.error ? 'true' : 'false'}">
+          <span class="flex gap-2">${okCancel}</span>
+          ${editing.error ? `<span class="basis-full text-xs text-red-400">${esc(editing.error)}</span>` : ''}</li>`;
+      }
+      const v = info[k];
+      return `<li class="pl-3 flex items-start gap-2"><span class="min-w-0 pt-1"><span class="text-slate-500">${esc(label)} :</span> ${v ? `<b class="text-white break-words">${esc(v)}</b>` : '<span class="text-slate-500 italic">aucune</span>'}${e[k] !== undefined ? ` ${changedTag}` : ''}</span>${editBtn(id, k, `Modifier : ${label.toLowerCase()}`)}</li>`;
+    };
+    const anyEdit = Object.keys(e).length;
+    return `<div class="flex flex-col gap-2.5 rounded-xl border border-slate-700/60 bg-slate-950/30 p-3">
+      ${kept}
+      ${moves}
+      ${choice.dupes ? `<p class="text-sm text-amber-300 mb-0"><i class="fa-solid fa-triangle-exclamation text-xs"></i> ${choice.dupes} morceau${choice.dupes > 1 ? 'x en double restent' : ' en double reste'} à ${choice.dupes > 1 ? 'leur' : 'sa'} place.</p>` : ''}
+      <div class="text-sm text-slate-300"><span class="text-slate-500">Informations appliquées :</span><ul class="mt-1 mb-0 pl-0 list-none space-y-1">${INFO_FIELDS.map(infoRow).join('')}</ul></div>
+      ${anyEdit ? `<div><button type="button" data-edit-reset="${esc(id)}" class="text-xs text-slate-400 underline">Revenir à la proposition</button></div>` : ''}
+      <p class="text-xs text-slate-500 mb-0">${m.notes.map(esc).join(' · ')}</p>
+    </div>`;
+  }
+
+  /** Valide le champ en cours : vide refusé pour l'album et l'artiste ; année sur quatre chiffres, ou vide. */
+  function commitEdit() {
+    if (!editing) return;
+    const it = results.items.find((x) => x.id === editing.id);
+    const m = it && mergeOf(it);
+    if (!m) { editing = null; return renderResults(); }
+    const e = { ...(edits.get(editing.id) || {}) };
+    const v = String(editing.value || '').trim();
+    if (editing.field === 'dir') {
+      if (v === m.choices[0].dir) delete e.dir; else e.dir = v;
+    } else {
+      if (editing.field !== 'year' && !v) { editing.error = 'Ne peut pas être vide.'; return renderResults(); }
+      if (editing.field === 'year' && v && !/^\d{4}$/.test(v)) { editing.error = 'Quatre chiffres (ex. 2019), ou vide.'; return renderResults(); }
+      // Valeur identique à celle proposée (pour le dossier choisi) : pas une modification
+      const choice = m.choices.find((c) => c.dir === e.dir) || m.choices[0];
+      if (v === choice.info[editing.field]) delete e[editing.field]; else e[editing.field] = v;
+    }
+    if (Object.keys(e).length) edits.set(editing.id, e); else edits.delete(editing.id);
+    editing = null;
+    renderResults();
+  }
+
+  /** Barre de sélection : tout cocher / décocher (filtre affiché), et réunir les éléments cochés. */
+  function selectionHtml(r, shown) {
+    const sel = r.selection;
+    if (!sel) return '';
+    if (sel.tracks) {
+      if (!r.items.length) return '';
+      loadPickQuality();
+      const all = shown.length && shown.every((it) => (picks.get(it.id) || new Set()).size === it.tracks.length);
+      const n = pickCount();
+      const albums = [...picks.values()].filter((x) => x.size).length;
+      return `<section class="tl-selbar rounded-2xl border border-teal-500/40 bg-slate-900/90 backdrop-blur p-3 flex flex-wrap items-center gap-3">
+        <p class="basis-full text-sm text-slate-200 mb-0"><i class="fa-solid fa-list-ol text-teal-400 mr-1"></i>Les morceaux cochés sont envoyés à l'<a href="/import" data-link class="font-semibold underline">Import par lot</a>, qui les cherche sur Soulseek puis les télécharge. Leur avancement se suit dans la page Import.</p>
+        <label class="flex items-center gap-2 text-sm text-slate-200 cursor-pointer select-none">
+          <input type="checkbox" data-check-all ${all ? 'checked' : ''} class="w-4 h-4 accent-teal-500"> ${all ? 'Tout décocher' : `Cocher tous les albums${resultsFilter !== 'all' ? ` (${shown.length} ${esc(r.filters.find((f) => f.id === resultsFilter)?.label.toLowerCase() || '')})` : ''}`}
+        </label>
+        <span class="text-sm text-slate-400">${n ? `${n} ${n > 1 ? sel.many : sel.one} coché${n > 1 ? 's' : ''}${albums > 1 ? ` dans ${albums} albums` : ''}` : 'Aucun morceau coché'}</span>
+        <span class="flex-1"></span>
+        <label class="flex items-center gap-2 text-sm text-slate-400">Qualité
+          <select data-pick-quality class="bg-slate-800 border border-slate-700/60 rounded-lg px-2 py-1.5 text-slate-200">${QUALITIES.map(([v, l]) => `<option value="${v}" ${v === (pickQuality || 'greater') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+        </label>
+        <button type="button" data-run-selection class="bg-teal-600 text-onacc px-4 py-2 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed" ${n ? '' : 'disabled'}><i class="fa-solid fa-list-ol text-xs"></i> Envoyer ${n > 1 ? `les ${n} morceaux` : n ? 'le morceau' : 'les morceaux cochés'} à l'Import par lot…</button>
+        ${pickNotice ? `<p class="basis-full text-sm text-emerald-400 mb-0">${pickNotice}</p>` : ''}
+      </section>`;
+    }
+    const selectable = shown.filter(canCheck);
+    if (!r.items.some((it) => it.selectable)) return '';
+    const n = [...checked].filter((id) => r.items.some((it) => it.id === id && it.selectable)).length;
+    const nCheck = r.items.filter((it) => checked.has(it.id) && it.filter === 'check').length;
+    const all = selectable.length && selectable.every((it) => checked.has(it.id));
+    const running = data.job && data.job.status === 'running';
+    const ready = r.selectionReady !== false;
+    return `<section class="tl-selbar rounded-2xl border border-teal-500/40 bg-slate-900/90 backdrop-blur p-3 flex flex-wrap items-center gap-3">
+      ${sel.copies ? '' : `<label class="flex items-center gap-2 text-sm text-slate-200 cursor-pointer select-none">
+        <input type="checkbox" data-check-all ${all ? 'checked' : ''} ${selectable.length ? '' : 'disabled'} class="w-4 h-4 accent-teal-500"> ${all ? 'Tout décocher' : `Tout cocher${resultsFilter !== 'all' ? ` (${selectable.length} ${esc(r.filters.find((f) => f.id === resultsFilter)?.label.toLowerCase() || '')})` : ''}`}
+      </label>`}
+      <span class="text-sm text-slate-400">${n ? `${n} ${n > 1 ? sel.many : sel.one} ${sel.copies ? 'choisi' : 'coché'}${n > 1 ? 's' : ''}${nCheck ? `, dont ${nCheck} « à vérifier »` : ''}` : sel.copies ? 'Aucun morceau choisi : coche « Garder » sur les exemplaires à conserver' : 'Aucun coché'}</span>
+      <span class="flex-1"></span>
+      <button type="button" data-run-selection class="bg-teal-600 text-onacc px-4 py-2 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed" ${!n || running || data.busy || !ready ? 'disabled' : ''}>${esc(sel.verb)} ${n > 1 ? `les ${n} ${sel.many} ${sel.copies ? 'choisis' : 'cochés'}` : n ? `${/^[aeiouyéè]/i.test(sel.one) ? 'l\'' : 'le '}${sel.one} ${sel.copies ? 'choisi' : 'coché'}` : `les ${sel.many} ${sel.copies ? 'choisis' : 'cochés'}`}…</button>
+    </section>`;
+  }
+
+  function renderResults() {
+    syncConsole();
+    const box = $('tl-cards');
+    box.className = 'flex flex-col gap-4 min-w-0';
+    const tool = data.tools.find((t) => t.id === resultsTool);
+    const back = `<button type="button" data-close-results class="self-start text-sm text-slate-300 flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700/60 transition active:scale-95"><i class="fa-solid fa-arrow-left text-xs"></i> Tous les outils</button>`;
+    if (!results) { box.innerHTML = `${back}<p class="text-sm text-slate-400">Chargement du résultat…</p>`; return; }
+    if (results.error) { box.innerHTML = `${back}<p class="text-sm text-slate-400">${esc(results.error)}</p>`; return; }
+    const r = results;
+    const running = data.job && data.job.status === 'running';
+    const scan = tool && tool.actions.find((a) => a.id === 'scan');
+    const shown = r.items.filter((it) => resultsFilter === 'all' || it.filter === resultsFilter || (resultsFilter === 'again' && it.again));
+    const date = r.createdAt ? new Date(r.createdAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    box.innerHTML = `${back}
+      ${reportHtml(r)}
+      <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0"><h2 class="text-lg font-bold text-white mb-0">${esc(r.title)}</h2><p class="text-xs text-slate-400 mb-0">Analyse du ${esc(date)}</p></div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-tech class="text-slate-400 px-3 py-2 rounded-xl text-sm font-semibold underline">${showTech ? 'Masquer' : 'Voir'} les détails techniques</button>
+            ${scan ? `<button type="button" data-run="${esc(tool.id)}" data-action="scan" class="bg-slate-800 border border-slate-700/60 text-slate-200 px-3 py-2 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-45" ${running ? 'disabled' : ''}><i class="fa-solid fa-rotate-right text-xs"></i> Relancer l'analyse</button>` : ''}
+          </div>
+        </div>
+        <p class="text-sm text-white font-medium mb-0">${esc(r.summary)}</p>
+        ${r.explain.map((t) => `<p class="text-sm text-slate-400 mb-0">${esc(t)}</p>`).join('')}
+        ${r.legend.length ? `<div class="flex flex-col gap-2">${r.legend.map((l) => `<div class="flex items-start gap-2 text-sm">${badgeHtml({ level: l.level, text: l.label })}<span class="text-slate-400 pt-0.5">${esc(l.text)}</span></div>`).join('')}</div>` : ''}
+      </section>
+      ${r.bulk.map((b, bi) => `<section class="rounded-2xl border border-teal-500/40 bg-slate-900/60 p-4 flex flex-col gap-3">
+        <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-0">Ce que fera ce bouton</h4>
+        ${b.plan && b.plan.length ? `<ul class="text-sm text-slate-300 list-disc pl-5 space-y-1 mb-0">${b.plan.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        <div><button type="button" data-bulk="${bi}" class="bg-teal-600 text-onacc px-4 py-2 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed" ${running || !b.ready || data.busy ? 'disabled' : ''} ${!b.ready ? 'title="Relance l\'analyse d\'abord"' : ''}>${esc(b.label)}</button>
+        ${!b.ready ? '<span class="text-xs text-slate-400 ml-2">Relance l\'analyse d\'abord.</span>' : ''}</div>
+      </section>`).join('')}
+      ${r.filters.length > 1 ? `<div class="flex flex-wrap items-center gap-2">${r.filters.map((f) => `<button type="button" data-filter="${esc(f.id)}" aria-pressed="${f.id === resultsFilter}" class="px-3 py-1.5 rounded-full text-sm font-semibold border transition ${f.id === resultsFilter ? 'bg-teal-600 text-onacc border-teal-600' : 'bg-slate-900/60 text-slate-300 border-slate-700/60'}">${esc(f.label)} <span class="opacity-75">${f.count}</span></button>`).join('')}</div>` : ''}
+      ${selectionHtml(r, shown)}
+      ${shown.length ? shown.map((it) => itemHtml(it, r.items.indexOf(it))).join('') : (r.items.length ? '<p class="text-sm text-slate-400">Rien dans ce filtre.</p>' : '')}`;
+    box.querySelectorAll('[data-indet="true"]').forEach((el) => { el.indeterminate = true; });
+    // Champ en cours de modification : le curseur y reste (à la fin du texte)
+    const input = box.querySelector('[data-edit-input]');
+    if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  }
+
+  /**
+   * Compte rendu de la dernière réparation (montré en haut du résultat si elle a eu lieu autour de cette analyse) :
+   * ce qui a été fait, ce qui n'a pas été touché, les échecs, et la suite.
+   */
+  const reportClosed = () => { try { return JSON.parse(sessionStorage.getItem('tools-report-closed') || '[]'); } catch (e) { return []; } };
+  function reportHtml(r) {
+    const fix = data.lastFixes && data.lastFixes[resultsTool];
+    if (!fix) return '';
+    // Une analyse (action qui ne modifie rien) n'a pas de compte rendu de réparation (anciennes courses enregistrées à tort)
+    const fixAct = data.tools.find((t) => t.id === resultsTool)?.actions.find((a) => a.id === fix.action);
+    if (fixAct && fixAct.kind !== 'write') return '';
+    // Une réparation ancienne (bien avant cette analyse) n'a plus rien à dire
+    if (r.createdAt && new Date(r.createdAt) - new Date(fix.at) > 15 * 60 * 1000) return '';
+    const rep = fix.summary?.report || {};
+    const failedRun = fix.status !== 'done';
+    const lvl = failedRun ? 'error' : (fix.summary?.level || 'ok');
+    const tone = { ok: ['border-emerald-500/40', 'text-emerald-400', 'fa-circle-check', 'Terminé'], warn: ['border-amber-500/40', 'text-amber-300', 'fa-triangle-exclamation', 'Terminé, avec des échecs'], error: ['border-red-500/40', 'text-red-400', 'fa-circle-xmark', 'Échec'], info: ['border-slate-600/50', 'text-slate-300', 'fa-circle-info', 'Terminé'] }[lvl];
+    const date = new Date(fix.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+    const block = (label, body) => `<div><h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">${label}</h4>${body}</div>`;
+    const list = (items, cls = 'text-slate-300') => `<ul class="text-sm ${cls} list-disc pl-5 space-y-1 mb-0">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    const remaining = r.items.filter((i) => i.filter !== 'done').length;
+    const after = new Date(r.createdAt) >= new Date(fix.at)
+      ? (remaining ? `L'analyse relancée après la réparation trouve encore ${remaining} élément${remaining > 1 ? 's' : ''} : ${remaining > 1 ? 'ils sont listés' : 'il est listé'} plus bas.` : 'L\'analyse relancée après la réparation ne trouve plus rien à réparer.')
+      : 'Relance l\'analyse pour voir ce qui reste.';
+    const next = [after, rep.next].filter(Boolean).join(' ');
+    const nextBtn = rep.nextAction ? `<button type="button" data-next-action class="mt-2 bg-slate-800 border border-slate-700/60 text-slate-200 px-3 py-2 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-45" ${data.job && data.job.status === 'running' ? 'disabled' : ''}>${esc(rep.nextAction.label)}…</button>` : '';
+    // Réductible : réduit, il ne garde que sa ligne de titre et le résumé (choix retenu pour cette réparation)
+    const closed = reportClosed().includes(fix.file);
+    const toggle = `<button type="button" data-report-toggle="${esc(fix.file)}" aria-expanded="${!closed}" class="ml-auto text-xs text-slate-300 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700/60 transition active:scale-95"><i class="fa-solid fa-chevron-${closed ? 'down' : 'up'} text-[10px]"></i> ${closed ? 'Afficher' : 'Réduire'}</button>`;
+    if (closed) {
+      return `<section class="rounded-2xl border ${tone[0]} bg-slate-900/60 px-4 py-3 flex flex-wrap items-center gap-2"><i class="fa-solid ${tone[2]} ${tone[1]}"></i><h3 class="font-semibold text-white mb-0">${tone[3]}</h3><span class="text-xs text-slate-400 min-w-0">« ${esc(fix.label)} » · ${esc(date)} · ${esc(fix.summary?.text || '')}</span>${toggle}</section>`;
+    }
+    return `<section class="rounded-2xl border ${tone[0]} bg-slate-900/60 p-4 flex flex-col gap-3">
+      <div class="flex flex-wrap items-center gap-2"><i class="fa-solid ${tone[2]} ${tone[1]}"></i><h3 class="font-semibold text-white mb-0">${tone[3]}</h3><span class="text-xs text-slate-400">« ${esc(fix.label)} » · ${esc(date)}</span>
+        <button type="button" class="ml-auto text-xs text-slate-400 underline" data-show-run="${esc(fix.file)}">Journal complet</button>${toggle.replace('ml-auto ', '')}</div>
+      ${rep.did && rep.did.length ? block('Ce qui a été fait', list(rep.did)) : (!failedRun && !(rep.failed || []).length ? block('Ce qui a été fait', `<p class="text-sm text-slate-300 mb-0">${esc(fix.summary?.text || 'Rien à faire.')}</p>`) : '')}
+      ${rep.untouched ? block('Ce qui n\'a pas été touché', `<p class="text-sm text-slate-300 mb-0">${esc(rep.untouched)}</p>`) : ''}
+      ${(rep.failed || []).length || failedRun ? block('Ce qui n\'a pas marché', list(rep.failed && rep.failed.length ? [...rep.failed.slice(0, 10), ...(rep.failedCount > 10 ? [`… et ${rep.failedCount - 10} autres (voir le journal complet)`] : [])] : [fix.summary?.text || 'Erreur : voir le journal complet.'], 'text-red-400')) : ''}
+      ${block('Et maintenant', `<p class="text-sm text-slate-300 mb-0">${esc(next)}</p>${nextBtn}`)}
+    </section>`;
+  }
+
+  /** Bouton d'un résultat ou bouton groupé : lance l'action de l'outil concerné (avec confirmation). */
+  async function runResultAction(spec, button) {
+    if (!await confirmDialog(spec.label, spec.plan ? spec.plan.join(' ') : (spec.confirm || 'Lancer ?'), spec.label)) return;
+    button.disabled = true;
+    try {
+      const { job } = await api('/api/tools/run', { tool: spec.tool, action: spec.action, fields: spec.fields || {}, profile: profileId });
+      showError(''); data.job = job; await attachJob(job);
+      if (isPhone()) openConsole(true);
+      renderCards();
+    } catch (err) { showError(err.message); button.disabled = false; }
+  }
+
+  function renderAll() {
+    renderTabs();
+    renderCards();
+    $('tl-busy').classList.toggle('hidden', !data.busy);
+    $('tl-busy').classList.toggle('flex', Boolean(data.busy));
+    $('tl-busy-text').textContent = data.busy ? `${data.busy} : les outils qui modifient la bibliothèque attendent la fin.` : '';
+    const box = $('tl-profile-box');
+    box.classList.toggle('hidden', data.profiles.length < 2);
+    box.classList.toggle('flex', data.profiles.length >= 2);
+    $('tl-profile').innerHTML = data.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === data.profile ? 'selected' : ''}>${esc(p.name)} · ${esc(p.serverLabel)}</option>`).join('');
+  }
+
+  async function load() {
+    try {
+      data = await api(`/api/tools${profileId ? `?profile=${encodeURIComponent(profileId)}` : ''}`);
+      profileId = data.profile;
+      if (!groupsShown().some(([g]) => g === group)) group = GROUPS[0][0];
+      showError('');
+      renderAll();
+      if (resultsTool && !results) loadResults();
+      if (data.job && data.job.id !== shownJob) attachJob(data.job);
+      else if (data.job) paintJob(data.job);
+    } catch (err) { showError(`Outils indisponibles : ${err.message}`); }
+  }
+
+  // ------------------------------------------------------------------ Console
+  function paintJob(job) {
+    const running = job.status === 'running';
+    if (resultsTool) syncConsole();
+    $('tl-con-title').textContent = `${job.title} · ${job.label}`;
+    $('tl-con-dot').className = `w-2 h-2 rounded-full shrink-0 ${running ? 'bg-emerald-400 animate-pulse' : job.status === 'done' ? 'bg-teal-500' : job.status === 'stopped' ? 'bg-amber-400' : 'bg-red-500'}`;
+    $('tl-con-bar').classList.toggle('running', running);
+    $('tl-stop').classList.toggle('hidden', !running);
+    const rep = $('tl-report');
+    rep.href = `/api/tools/runs/${encodeURIComponent(job.file)}`;
+    rep.classList.toggle('hidden', running);
+    const tool = data && data.tools.find((t) => t.id === job.tool);
+    $('tl-output').classList.toggle('hidden', running || !tool?.output || job.status !== 'done');
+    $('tl-output').href = `/api/tools/output/${encodeURIComponent(job.tool)}`;
+    clearInterval(timer);
+    const tick = () => {
+      const end = job.endedAt ? new Date(job.endedAt) : new Date();
+      const s = Math.max(0, Math.round((end - new Date(job.startedAt)) / 1000));
+      $('tl-con-time').textContent = `${running ? '' : job.status === 'done' ? 'Terminé · ' : job.status === 'stopped' ? 'Arrêté · ' : 'Échec · '}${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    };
+    tick();
+    if (running) timer = setInterval(tick, 1000);
+  }
+
+  function appendLines(lines) {
+    const out = $('tl-con-out');
+    const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+    const frag = document.createDocumentFragment();
+    for (const l of lines) {
+      const div = document.createElement('div');
+      div.textContent = l || ' ';
+      if (/^(■|★)/.test(l.trim())) div.className = 'tl-l-head';
+      else if (/^(⚠|✗|❌)/.test(l.trim())) div.className = 'tl-l-warn';
+      else if (/^(✓|=)/.test(l.trim())) div.className = 'tl-l-ok';
+      frag.appendChild(div);
+    }
+    out.appendChild(frag);
+    while (out.childNodes.length > 5000) out.removeChild(out.firstChild);
+    if (atBottom) out.scrollTop = out.scrollHeight;
+  }
+
+  async function attachJob(job) {
+    shownJob = job.id; total = 0;
+    $('tl-con-out').textContent = '';
+    paintJob(job);
+    try {
+      const r = await api('/api/tools/job?since=0');
+      if (r.job && r.job.id === shownJob) { appendLines(r.lines); total = r.from + r.lines.length; paintJob(r.job); }
+    } catch (e) { /* la suite arrive par Socket.IO */ }
+  }
+
+  async function showRun(file) {
+    try {
+      const res = await fetch(`/api/tools/runs/${encodeURIComponent(file)}`);
+      if (!res.ok) throw new Error('Rapport introuvable');
+      shownJob = null; clearInterval(timer);
+      $('tl-con-out').textContent = '';
+      appendLines((await res.text()).split('\n'));
+      $('tl-con-out').scrollTop = 0;
+      $('tl-con-title').textContent = 'Rapport';
+      $('tl-con-time').textContent = '';
+      $('tl-con-dot').className = 'w-2 h-2 rounded-full bg-slate-500 shrink-0';
+      $('tl-con-bar').classList.remove('running');
+      $('tl-stop').classList.add('hidden'); $('tl-output').classList.add('hidden');
+      $('tl-report').href = `/api/tools/runs/${encodeURIComponent(file)}`;
+      $('tl-report').classList.remove('hidden');
+      // Dans la vue des résultats, la console est masquée : on la montre (sinon « détail » semblerait ne rien faire)
+      if (resultsTool && !showTech) { showTech = true; renderResults(); }
+      openConsole(true);
+      if (!isPhone()) $('tl-console').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } catch (err) { showError(err.message); }
+  }
+
+  async function loadRuns() {
+    try {
+      const { runs } = await api('/api/tools/runs');
+      $('tl-runs').innerHTML = `<option value="">Précédents…</option>${runs.map((r) => `<option value="${esc(r.file)}">${esc(r.at)} · ${esc(r.title)} · ${esc(r.action)}</option>`).join('')}`;
+    } catch (e) { /* liste facultative */ }
+  }
+
+  /** Copie tout le contenu de la console (comme « Copier » des logs). Sans HTTPS (http://IP:port), l'API moderne est
+   *  indisponible : ancienne méthode. Retour bref sur le bouton. */
+  async function copyConsole(button) {
+    const label = button.querySelector('span');
+    const flash = (t) => { label.textContent = t; clearTimeout(button._t); button._t = setTimeout(() => { label.textContent = 'Copier'; }, 2000); };
+    const text = [...$('tl-con-out').childNodes].map((n) => n.textContent).join('\n').trim();
+    if (!text) return flash('Rien à copier');
+    try {
+      if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+      else {
+        const area = document.createElement('textarea');
+        area.value = text; area.setAttribute('readonly', ''); area.style.position = 'fixed'; area.style.top = '-1000px';
+        document.body.appendChild(area); area.select();
+        const ok = document.execCommand('copy'); area.remove();
+        if (!ok) throw new Error('copie refusée');
+      }
+      flash('Copié ✓');
+    } catch (err) { flash('Copie impossible'); }
+  }
+
+  const isPhone = () => window.matchMedia('(max-width: 1023px)').matches;
+  function openConsole(open) { $('tl-console').dataset.open = open ? 'true' : 'false'; }
+
+  // ------------------------------------------------------------------ Confirmation
+  function confirmDialog(title, text, okLabel) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60';
+      overlay.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="tl-dlg-title" class="w-full max-w-sm rounded-2xl border border-slate-700/60 bg-slate-900 p-5 shadow-2xl">
+        <h2 id="tl-dlg-title" class="text-base font-semibold text-white mb-2">${esc(title)}</h2>
+        <p class="text-sm text-slate-300 mb-0">${esc(text)}</p>
+        <div class="flex justify-end gap-2 mt-5">
+          <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 transition active:scale-95">Annuler</button>
+          <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 text-onacc transition active:scale-95">${esc(okLabel)}</button>
+        </div></div>`;
+      const close = (v) => { document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(v); };
+      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(false); } };
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) return close(false);
+        const a = e.target.closest('[data-answer]')?.dataset.answer;
+        if (a) close(a === 'yes');
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+      overlay.querySelector('[data-answer="yes"]').focus();
+    });
+  }
+
+  // ------------------------------------------------------------------ Actions
+  /** Valeur d'un champ ; liste de choix : la valeur gardée seulement si elle existe pour ce serveur (sinon le premier choix,
+   *  ex. « Vider la corbeille » de Plex après être passé à une bibliothèque Navidrome). */
+  function fieldValue(t, f) {
+    const v = values[`${t.id}.${f.name}`];
+    if (f.type !== 'select') return v ?? '';
+    return f.options.some(([val]) => val === v) ? v : (f.options[0] || [''])[0];
+  }
+
+  async function run(toolId, actionId, button, silent) {
+    const t = data.tools.find((x) => x.id === toolId);
+    const a = t.actions.find((x) => x.id === actionId);
+    const fields = {};
+    for (const f of t.fields) fields[f.name] = fieldValue(t, f);
+    if (a.confirm && !silent && !await confirmDialog(`${t.title} · ${a.label}`, a.confirm, a.label)) return;
+    if (button) button.disabled = true;
+    try {
+      const { job } = await api('/api/tools/run', { tool: toolId, action: actionId, fields, profile: profileId });
+      showError('');
+      data.job = job;
+      await attachJob(job);
+      if (isPhone()) openConsole(true);
+      renderCards();
+    } catch (err) {
+      showError(err.message);
+      if (button) button.disabled = false;
+    }
+  }
+
+  view.addEventListener('click', async (e) => {
+    const tab = e.target.closest('[data-group]');
+    if (tab) { group = tab.dataset.group; sessionStorage.setItem('tools-group', group); renderTabs(); renderCards(); return; }
+    const b = e.target.closest('[data-run]');
+    if (b) return run(b.dataset.run, b.dataset.action, b);
+    const open = e.target.closest('[data-open-results]');
+    if (open) return openResults(open.dataset.openResults);
+    if (e.target.closest('[data-close-results]')) return closeResults();
+    if (e.target.closest('[data-tech]')) { showTech = !showTech; if (showTech && isPhone()) openConsole(true); return renderResults(); }
+    const filter = e.target.closest('[data-filter]');
+    if (filter) { resultsFilter = filter.dataset.filter; return renderResults(); }
+    if (e.target.closest('[data-run-selection]')) return runSelection(e.target.closest('[data-run-selection]'));
+    if (e.target.closest('[data-batch-resume]')) {
+      try { await api('/api/batch/resume', {}); pickNotice = 'File de l\'Import par lot reprise : les morceaux vont être cherchés sur Soulseek, puis téléchargés. <a href="/import" data-link class="underline">Voir l\'avancement</a>'; } catch (err) { showError(err.message); }
+      return renderResults();
+    }
+    const ackBtn = e.target.closest('[data-ack], [data-unack]');
+    if (ackBtn) {
+      const file = ackBtn.dataset.ack || ackBtn.dataset.unack;
+      const list = ackList().filter((f) => f !== file);
+      if (ackBtn.dataset.ack) list.push(file);
+      try { localStorage.setItem('tools-ack', JSON.stringify(list.slice(-200))); } catch (err) { /* navigation privée */ }
+      renderTabs(); return renderCards();
+    }
+    const go = e.target.closest('[data-goto]');
+    if (go) { const card = $(`tl-card-${go.dataset.goto}`); if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); card.classList.add('ring-2', 'ring-amber-400/70'); setTimeout(() => card.classList.remove('ring-2', 'ring-amber-400/70'), 1600); } return; }
+    const rt = e.target.closest('[data-report-toggle]');
+    if (rt) {
+      const list = reportClosed().filter((f) => f !== rt.dataset.reportToggle);
+      if (rt.getAttribute('aria-expanded') === 'true') list.push(rt.dataset.reportToggle);
+      try { sessionStorage.setItem('tools-report-closed', JSON.stringify(list.slice(-20))); } catch (err) { /* navigation privée */ }
+      return renderResults();
+    }
+    if (e.target.closest('[data-next-action]')) { const fix = data.lastFixes[resultsTool]; return runResultAction(fix.summary.report.nextAction, e.target.closest('[data-next-action]')); }
+    const bulk = e.target.closest('[data-bulk]');
+    if (bulk) return runResultAction(results.bulk[Number(bulk.dataset.bulk)], bulk);
+    // Albums éclatés : crayon, valider, annuler, revenir à la proposition
+    const ed = e.target.closest('[data-edit]');
+    if (ed && !ed.disabled) {
+      const it = results.items.find((x) => x.id === ed.dataset.editId);
+      const { choice, info } = mergeState(mergeOf(it), it.id);
+      editing = { id: it.id, field: ed.dataset.edit, value: ed.dataset.edit === 'dir' ? choice.dir : info[ed.dataset.edit] };
+      return renderResults();
+    }
+    if (e.target.closest('[data-edit-ok]')) return commitEdit();
+    if (e.target.closest('[data-edit-cancel]')) { editing = null; return renderResults(); }
+    const reset = e.target.closest('[data-edit-reset]');
+    if (reset) { edits.delete(reset.dataset.editReset); if (editing && editing.id === reset.dataset.editReset) editing = null; return renderResults(); }
+    const ia = e.target.closest('[data-item-action]');
+    if (ia) {
+      const it = results.items[Number(ia.dataset.item)];
+      const spec = it.actions[Number(ia.dataset.itemAction)];
+      const m = mergeOf(it);
+      // Doublons de morceaux : les exemplaires gardés partent avec l'action
+      if (spec.needsChoice) {
+        if (!choiceOk(it)) return;
+        const k = [...keeps.get(it.id)].sort((a, b) => a - b);
+        const drop = it.copies.length - k.length;
+        return runResultAction({ ...spec, fields: { groups: JSON.stringify({ at: keepsAt, items: [{ key: it.id, keep: k }] }) },
+          confirm: `« ${it.title} » : garder ${k.length > 1 ? `${k.length} exemplaires` : 'l\'exemplaire choisi'} et mettre de côté ${drop > 1 ? `les ${drop} autres` : 'l\'autre'} dans « .a-supprimer » (retiré${drop > 1 ? 's' : ''} de Beets) ? Rien n'est effacé.` }, ia);
+      }
+      // Dossier gardé ou informations modifiés : la réunion part avec ces choix
+      if (m && edits.has(it.id)) {
+        const { e: ch, choice, info, moving } = mergeState(m, it.id);
+        const sel = results.selection;
+        const infoText = ['album', 'albumartist', 'year'].some((k) => ch[k] !== undefined) ? ` Informations : « ${info.album} », ${info.albumartist}${info.year ? `, ${info.year}` : ', sans année'}.` : '';
+        return runResultAction({ ...spec, action: sel.action, fields: { [sel.field]: JSON.stringify([groupEntry(it.id)]) },
+          confirm: `${it.filter === 'check' ? 'Cet album est « à vérifier ». ' : ''}Réunir « ${it.title} » ? ${moving ? `${moving} morceau${moving > 1 ? 'x rejoignent' : ' rejoint'} l'album gardé « ${choice.label} ».` : 'Rien à déplacer.'}${infoText}` }, ia);
+      }
+      return runResultAction(spec, ia);
+    }
+    const show = e.target.closest('[data-show-run]');
+    if (show) return showRun(show.dataset.showRun);
+    if (e.target.closest('#tl-copy')) return copyConsole(e.target.closest('#tl-copy'));
+    if (e.target.closest('#tl-stop')) { try { await api('/api/tools/stop', {}); } catch (err) { showError(err.message); } return; }
+    if (e.target.closest('#tl-con-head') && isPhone()) openConsole($('tl-console').dataset.open !== 'true');
+  });
+  // Champ modifié : Entrée valide, Échap annule ; choix du dossier gardé
+  view.addEventListener('keydown', (e) => {
+    if (!e.target.matches('[data-edit-input]')) return;
+    if (e.key === 'Enter') { e.preventDefault(); commitEdit(); } else if (e.key === 'Escape') { e.preventDefault(); editing = null; renderResults(); }
+  });
+  view.addEventListener('input', (e) => { if (e.target.matches('[data-edit-input]') && editing) { editing.value = e.target.value; if (editing.error) { editing.error = null; e.target.setAttribute('aria-invalid', 'false'); } } });
+  // Cases à cocher du résultat
+  view.addEventListener('change', (e) => {
+    if (e.target.matches('[data-keep]')) {
+      const id = e.target.dataset.keep; const n = Number(e.target.dataset.keepN);
+      const k = new Set(keeps.get(id) || []);
+      e.target.checked ? k.add(n) : k.delete(n);
+      if (k.size) keeps.set(id, k); else keeps.delete(id);
+      // Choix valable : morceau coché pour « Appliquer tes choix » ; sinon décoché
+      const it = results.items.find((x) => x.id === id);
+      if (choiceOk(it)) checked.add(id); else checked.delete(id);
+      return renderResults();
+    }
+    if (e.target.matches('[data-edit-dir]') && editing) {
+      const it = results.items.find((x) => x.id === editing.id);
+      editing.value = mergeOf(it).choices[Number(e.target.dataset.editDir)].dir;
+      return renderResults();
+    }
+    if (e.target.matches('[data-pick]')) {
+      const id = e.target.dataset.pick; const set = new Set(picks.get(id) || []);
+      e.target.checked ? set.add(Number(e.target.dataset.pickN)) : set.delete(Number(e.target.dataset.pickN));
+      if (set.size) { picks.set(id, set); checked.add(id); } else { picks.delete(id); checked.delete(id); }
+      pickNotice = '';
+      return renderResults();
+    }
+    if (e.target.matches('[data-pick-quality]')) { pickQuality = e.target.value; return; }
+    if (e.target.matches('[data-check-album]')) { setPicks(results.items.find((x) => x.id === e.target.dataset.checkAlbum), e.target.checked); pickNotice = ''; return renderResults(); }
+    if (e.target.matches('[data-check-all]') && results.selection && results.selection.tracks) {
+      results.items.filter((it) => resultsFilter === 'all' || it.filter === resultsFilter).forEach((it) => setPicks(it, e.target.checked));
+      pickNotice = '';
+      return renderResults();
+    }
+    if (e.target.matches('[data-check]')) { e.target.checked ? checked.add(e.target.dataset.check) : checked.delete(e.target.dataset.check); renderResults(); }
+    else if (e.target.matches('[data-check-all]')) {
+      const shown = results.items.filter((it) => canCheck(it) && (resultsFilter === 'all' || it.filter === resultsFilter || (resultsFilter === 'again' && it.again)));
+      shown.forEach((it) => (e.target.checked ? checked.add(it.id) : checked.delete(it.id)));
+      renderResults();
+    }
+  });
+  async function runSelection(button) {
+    const sel = results.selection;
+    if (sel.download) return downloadPicks(button);
+    const items = results.items.filter((it) => canCheck(it) && checked.has(it.id));
+    if (!items.length) return;
+    if (sel.copies) {
+      const drop = items.reduce((s, it) => s + it.copies.length - keeps.get(it.id).size, 0);
+      const value = JSON.stringify({ at: keepsAt, items: items.map((it) => ({ key: it.id, keep: [...keeps.get(it.id)].sort((a, b) => a - b) })) });
+      return runResultAction({ tool: sel.tool, action: sel.action, fields: { [sel.field]: value }, label: `${sel.verb} ${items.length > 1 ? `les ${items.length} ${sel.many} choisis` : `le ${sel.one} choisi`}`,
+        confirm: `${items.length} ${items.length > 1 ? sel.many : sel.one} : ${drop} exemplaire${drop > 1 ? 's' : ''} non gardé${drop > 1 ? 's' : ''} ${drop > 1 ? 'partent' : 'part'} dans « .a-supprimer ». ${sel.plan.slice(1).join(' ')}` }, button);
+    }
+    const nCheck = items.filter((it) => it.filter === 'check').length;
+    const anyEdit = items.some((it) => edits.has(it.id));
+    const nEdit = items.filter((it) => edits.has(it.id)).length;
+    const text = `${items.length} ${items.length > 1 ? sel.many : sel.one} coché${items.length > 1 ? 's' : ''}${nCheck ? `, dont ${nCheck} « à vérifier »` : ''}${nEdit ? `, dont ${nEdit} avec tes modifications (dossier ou informations)` : ''}. ${sel.plan.join(' ')}`;
+    const value = anyEdit ? JSON.stringify(items.map((it) => groupEntry(it.id))) : items.map((it) => it.id).join('\n');
+    await runResultAction({ tool: sel.tool, action: sel.action, fields: { [sel.field]: value }, label: `${sel.verb} ${items.length > 1 ? `les ${items.length} ${sel.many} cochés` : `l'${sel.one} coché`}`, confirm: text }, button);
+  }
+  /** Albums incomplets : les morceaux cochés partent dans l'Import par lot (recherche et téléchargement, un par un). */
+  async function downloadPicks(button) {
+    const list = results.items.flatMap((it) => [...(picks.get(it.id) || [])].sort((a, b) => a - b).map((i) => it.tracks[i]));
+    if (!list.length) return;
+    const n = list.length;
+    const quality = pickQuality || 'greater';
+    const qLabel = QUALITIES.find(([v]) => v === quality)[1];
+    if (!await confirmDialog(`Envoyer ${n > 1 ? `${n} morceaux` : 'un morceau'} à l'Import par lot`, `Qualité : ${qLabel}. ${n > 1 ? `Les ${n} morceaux cochés vont` : 'Le morceau coché va'} dans la file de l'Import par lot : chacun y est cherché sur Soulseek (artiste, titre, album) puis téléchargé. Ce qui n'est pas trouvé va dans « Échecs ». L'avancement se suit dans la page Import, pas ici.`, 'Envoyer')) return;
+    button.disabled = true;
+    let added = 0; let skipped = 0;
+    try {
+      for (let i = 0; i < list.length; i += 200) {
+        const r = await api('/api/batch/import', { mode: 'track', qualityMode: quality, items: list.slice(i, i + 200).map((t) => ({ artist: t.artist, title: t.title, album: t.album, mode: 'track', qualityMode: quality })) });
+        added += r.added || 0; skipped += r.skipped || 0;
+      }
+      showError('');
+      picks.clear(); checked.clear();
+      pickNotice = `${added > 1 ? `${added} morceaux ajoutés` : added ? '1 morceau ajouté' : 'Rien d\'ajouté'} à l'Import par lot${skipped ? ` (${skipped} déjà en attente)` : ''}.`;
+      await batchNotice(added);
+    } catch (err) { showError(err.message); }
+    renderResults();
+  }
+  /** Après l'envoi : où en est la file de l'Import par lot (en pause, lignes avant, durée d'une recherche). */
+  async function batchNotice(added) {
+    let st = null;
+    try { st = await api('/api/batch?limit=1'); } catch (e) { /* état indisponible */ }
+    const c = (st && st.counts) || {};
+    const before = Math.max(0, (c.pending || 0) + (c.working || 0) - added);
+    const link = '<a href="/import" data-link class="underline">Voir l\'avancement</a>';
+    if (st && st.paused) {
+      pickNotice += ` <span class="text-amber-300">La file de l'Import par lot est en pause : rien ne part tant qu'elle n'est pas reprise.</span> <button type="button" data-batch-resume class="underline font-semibold text-amber-300">Reprendre la file</button> · ${link}`;
+    } else {
+      pickNotice += `${before ? ` ${before > 1 ? `${before} lignes passent` : '1 ligne passe'} avant.` : ''} Chaque morceau est d'abord cherché sur Soulseek, ce qui prend souvent une minute avant le téléchargement. ${link}`;
+    }
+  }
+  view.addEventListener('input', (e) => { const k = e.target.dataset.field; if (k) values[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; });
+  view.addEventListener('change', (e) => {
+    const k = e.target.dataset.field; if (k) values[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    if (e.target.id === 'tl-profile') { profileId = e.target.value; sessionStorage.setItem('tools-profile', profileId); resultsTool = null; results = null; sessionStorage.removeItem('tools-results'); load(); }
+    if (e.target.id === 'tl-runs' && e.target.value) { showRun(e.target.value); e.target.value = ''; }
+  });
+  $('tl-runs').addEventListener('focus', loadRuns);
+
+  // ------------------------------------------------------------------ Temps réel
+  const socket = window.socket || (window.io ? io() : null);
+  const onLines = (msg) => {
+    if (!shownJob || msg.id !== shownJob) return;
+    if (msg.from > total) { attachJob(data.job); return; } // lignes manquées : on relit tout
+    appendLines(msg.lines.slice(total - msg.from));
+    total = msg.from + msg.lines.length;
+  };
+  const onJob = (job) => {
+    if (!data || !job) return;
+    data.job = job;
+    if (job.id !== shownJob && job.status === 'running') attachJob(job);
+    else if (job.id === shownJob) paintJob(job);
+    if (job.status !== 'running') {
+      // Analyse d'un outil à résultat terminée : on montre le résultat ; réparation terminée : le résultat est relu
+      const tool = data.tools.find((t) => t.id === job.tool);
+      if (job.status === 'done' && tool?.results && job.action === 'scan' && resultsTool !== job.tool) { load().then(() => openResults(job.tool)); return; }
+      // Réparation d'une analyse de santé terminée depuis son résultat : l'analyse est relancée pour montrer ce qui reste
+      if (job.status === 'done' && /^health-/.test(job.tool) && job.tool === resultsTool && job.action !== 'scan') {
+        load().then(() => run(job.tool, 'scan', null, true));
+        return;
+      }
+      load().then(() => { if (resultsTool) loadResults(); });
+    } else renderCards();
+  };
+  if (socket) { socket.on('tools:lines', onLines); socket.on('tools:job', onJob); }
+  // État des téléchargements (bandeau « en cours ») : relu au plus toutes les 15 s quand il change
+  let lastBusyCheck = 0;
+  const onProgress = () => { if (Date.now() - lastBusyCheck > 15000) { lastBusyCheck = Date.now(); load(); } };
+  if (socket) socket.on('download_progress', onProgress);
+
+  function leave() {
+    if (document.getElementById('tools-view') === view) return;
+    if (socket) { socket.off('tools:lines', onLines); socket.off('tools:job', onJob); socket.off('download_progress', onProgress); }
+    clearInterval(timer);
+    window.removeEventListener('page-loaded', leave);
+  }
+  window.addEventListener('page-loaded', leave);
+
+  load();
+})();
+</script>

@@ -547,6 +547,38 @@ async function artistRoute(req, res) {
   }
 }
 
+/**
+ * GET /api/album/find?artist=&title= : identifiant d'un album du catalogue d'après son nom (lien « album » d'un morceau
+ * trouvé sur YouTube Music, Bandcamp ou Beatport, qui n'ont pas de page album ici). 404 s'il est introuvable.
+ */
+async function albumFindRoute(req, res) {
+  const artist = String(req.query.artist || '').trim().slice(0, 200);
+  const title = String(req.query.title || '').trim().slice(0, 200);
+  if (!title) return res.status(400).json({ error: 'Titre d\'album manquant' });
+  try {
+    const id = await catalog.findAlbumId(artist, title);
+    return id ? res.json({ id }) : res.status(404).json({ error: 'Album introuvable dans le catalogue' });
+  } catch (err) {
+    log(`Erreur recherche d'album « ${artist} - ${title} » : ${err.message}`);
+    return res.status(500).json({ error: 'Recherche de l\'album impossible' });
+  }
+}
+
+/**
+ * POST /api/album/find-many { pairs: [{ artist, title }] } : identifiants d'albums pour les liens des résultats de recherche
+ * (Deezer seulement, 40 au plus). Réponse { ids: [identifiant ou null, dans l'ordre des paires] }.
+ */
+async function albumFindManyRoute(req, res) {
+  const pairs = (Array.isArray(req.body?.pairs) ? req.body.pairs : []).slice(0, 40)
+    .map((p) => ({ artist: String(p?.artist || '').slice(0, 200), title: String(p?.title || '').slice(0, 200) }));
+  try {
+    const found = await catalog.findAlbumIds(pairs);
+    return res.json({ ids: pairs.map((p) => found[catalog.albumKey(p.artist, p.title)] || null) });
+  } catch (err) {
+    return res.status(500).json({ error: 'Recherche des albums impossible' });
+  }
+}
+
 /** GET /api/album/:id (ou /api/album/mbid/:mbid) : détails d'un album et de ses pistes. */
 async function albumRoute(req, res) {
   try {
@@ -706,8 +738,8 @@ const profilesCreateRoute = profilesGuard((b) => libraryProfiles.create(b));
 const profilesUpdateRoute = profilesGuard((b) => libraryProfiles.update(String(b.id || ''), b));
 const profilesDeleteRoute = profilesGuard((b) => libraryProfiles.remove(String(b.id || '')));
 const profilesActivateRoute = profilesGuard((b) => libraryProfiles.setActive(String(b.id || '')));
-/** POST /api/library-profiles/options { id, lossless?, tagging?, defaultQuality?, qualityFallback? } : réglages propres à un profil. */
-const profilesOptionsRoute = profilesGuard((b) => libraryProfiles.setOptions(String(b.id || ''), { lossless: b.lossless, tagging: b.tagging, defaultQuality: b.defaultQuality, qualityFallback: b.qualityFallback }));
+/** POST /api/library-profiles/options { id, lossless?, tagging?, defaultQuality?, qualityFallback?, qualityFallbackWhen? } : réglages propres à un profil. */
+const profilesOptionsRoute = profilesGuard((b) => libraryProfiles.setOptions(String(b.id || ''), { lossless: b.lossless, tagging: b.tagging, defaultQuality: b.defaultQuality, qualityFallback: b.qualityFallback, qualityFallbackWhen: b.qualityFallbackWhen }));
 
 /**
  * POST /api/plex/playlist/add { groupId | historyIds[] | historyItems[{id, files?}], playlistId | title }
@@ -1121,6 +1153,8 @@ function registerRoutes(app) {
   app.get('/api/metadata', metadataRoute);
   app.get('/api/artist/search', artistSearchRoute); // avant /:id, sinon « search » serait pris pour un id
   app.get('/api/artist/:id', artistRoute);
+  app.get('/api/album/find', albumFindRoute);
+  app.post('/api/album/find-many', albumFindManyRoute); // avant /api/album/:id (sinon « find » serait pris pour un identifiant)
   app.get('/api/album/:id', albumRoute);
   app.get('/api/album/mbid/:mbid', albumRoute);
 

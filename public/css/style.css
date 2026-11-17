@@ -138,3 +138,142 @@ html .drop-zone > i { color: rgb(var(--acc-400)); }
 .page-drop-card > i { font-size: 46px; color: rgb(var(--acc-400)); }
 .page-drop-title { margin: 0; font-size: 22px; font-weight: 700; }
 .page-drop-text { margin: 0; max-width: 34rem; font-size: 14.5px; color: rgb(var(--n-300)); }
+
+
+/* ============================================================================================================
+ * ONGLETS DE PAGE (.dl-tabs) : Téléchargements / Échecs, Outils (Gestion de la bibliothèque / Logs, catégories)
+ * (forme Apple et repère qui glisse : css/apple.css et js/seg-slider.js)
+ * ============================================================================================================ */
+.dl-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 20px;
+  background: rgb(var(--n-900));
+  border: 1px solid rgb(var(--n-700));
+  border-radius: 12px;
+}
+
+.dl-tab {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgb(var(--n-400));
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+@media (max-width: 420px) {
+  .dl-tab { padding: 9px 6px; gap: 6px; font-size: 13px; }
+  .dl-tab > i { display: none; }
+}
+
+@media (hover: hover) {
+  .dl-tab:hover { color: rgb(var(--n-200)); }
+}
+
+.dl-tab[aria-selected="true"] {
+  background: rgb(var(--n-800));
+  color: rgb(var(--n-50, 248 250 252));
+}
+
+.dl-tab-count {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  background: rgb(var(--red-500) / 0.18);
+  color: rgb(var(--red-400));
+}
+
+/* Onglet qui mène à une autre page (Outils / Logs) : même allure qu'un bouton */
+a.dl-tab { text-decoration: none; }
+.dl-tab-count.warn { background: rgb(var(--amber-500, 245 158 11) / 0.18); color: rgb(var(--amber-400)); }
+
+/* ============================================================================================================
+ * PAGE OUTILS (views/tools.html) et LOGS : bascule « Gestion de la bibliothèque | Logs », console des outils
+ * ============================================================================================================ */
+.tl-console { background: rgb(var(--n-950)); }
+.tl-con-out { height: 26rem; color: rgb(var(--n-300)); background: rgb(var(--n-950)); }
+.tl-con-out:empty::before { content: 'La sortie des outils s\2019 affiche ici.'; color: rgb(var(--n-500)); }
+.tl-con-out .tl-l-head { color: rgb(var(--fg)); font-weight: 600; }
+.tl-con-out .tl-l-warn { color: rgb(var(--amber-400)); }
+.tl-con-out .tl-l-ok { color: rgb(var(--green-400)); }
+.tl-con-bar { width: 0; background: rgb(var(--acc-500)); }
+.tl-con-bar.running { width: 35%; animation: tl-bar 1.4s ease-in-out infinite; }
+@keyframes tl-bar { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .tl-con-bar.running { animation: none; width: 100%; opacity: 0.6; } }
+#tl-console .tl-con-chevron { display: none; transition: transform 0.2s ease; }
+@media (min-width: 1024px) { .tl-console { position: sticky; top: 1rem; } #tl-con-head { cursor: default; } }
+/* Téléphone et tablette : la console est un panneau en bas de l'écran, replié (une barre) ou ouvert */
+@media (max-width: 1023px) {
+  /* Sur la même ligne que le bouton rond des téléchargements (en bas à gauche, 48 px), à sa droite et à sa hauteur ;
+     ouverte, elle se déplie vers le haut sur toute la largeur. --mbar-h : barre du bas des téléphones (< 640 px). */
+  .tl-console { position: fixed; left: calc(1rem + 48px + 0.5rem); right: 1rem; bottom: calc(var(--mbar-h, 0.25rem) + 0.75rem); z-index: 60; box-shadow: 0 -8px 30px rgb(0 0 0 / 0.35); }
+  .tl-console[data-open="false"] .tl-con-body { display: none; }
+  .tl-console[data-open="false"] #tl-con-head { height: calc(var(--dock-h, 48px) - 2px); border-bottom: 0; }
+  /* Ouverte : toute la largeur, par-dessus le bouton des téléchargements (le temps de la lire) */
+  .tl-console[data-open="true"] { left: 1rem; right: 1rem; z-index: 10001; }
+  .tl-console[data-open="true"] .tl-con-out { height: 44vh; }
+  #tools-view { padding-bottom: 12rem; }
+  #tl-console .tl-con-chevron { display: inline-block; }
+  .tl-console[data-open="true"] .tl-con-chevron { transform: rotate(180deg); }
+}
+/* Écran moyen avec souris : laisse la place du bouton « Remonter en haut » (en bas à droite) */
+@media (min-width: 769px) and (max-width: 1023px) and (hover: hover) and (pointer: fine) { .tl-console[data-open="false"] { right: calc(1rem + 48px + 0.5rem); } }
+/* Style Apple : repliée, une gélule comme le bouton rond */
+@media (max-width: 1023px) { html[data-style="apple"] .tl-console[data-open="false"] { border-radius: 9999px; } }
+
+/* Outils, résultat : la barre « Tout cocher / Réunir les albums cochés » reste visible pendant le défilement */
+/* Outils : six catégories ; sur téléphone, deux lignes de trois */
+@media (max-width: 640px) {
+  .dl-tabs.tl-cat-tabs:not(.hidden) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html[data-style="apple"] .dl-tabs.tl-cat-tabs { border-radius: 24px !important; }
+  /* Sur deux lignes, le repère qui glisse (js/seg-slider.js) ne sait pas changer de ligne : l'onglet actif garde son propre fond */
+  .dl-tabs.tl-cat-tabs > .seg-thumb { display: none !important; }
+  html:not([data-style="apple"]) .dl-tabs.tl-cat-tabs.seg-animated > .dl-tab[aria-selected="true"] { background: rgb(var(--n-800)); }
+  html[data-style="apple"] .dl-tabs.tl-cat-tabs.seg-animated > .dl-tab[aria-selected="true"] { background: var(--seg-glass) !important; box-shadow: var(--seg-glass-edge) !important; }
+}
+
+/* Outils : où agit l'outil (Fichiers, Beets, serveur, Deezer) */
+.tl-act { display: inline-flex; align-items: center; font-size: 11px; line-height: 1; font-weight: 600; padding: 3px 7px; border-radius: 999px; border: 1px solid rgb(var(--n-600) / .6); color: rgb(var(--n-300)); background: rgb(var(--n-800) / .7); }
+.tl-act-server { border-color: rgb(var(--acc-500) / .45); color: rgb(var(--acc-400)); background: rgb(var(--acc-500) / .1); }
+.tl-act-deezer { border-color: rgb(162 56 255 / .4); color: #a238ff; background: rgb(162 56 255 / .08); }
+
+/* Albums éclatés : crayon, champ modifié, valider (vert) et annuler (rouge) */
+.tl-edit-btn { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; flex-shrink: 0; border-radius: .5rem; font-size: .75rem; color: rgb(var(--n-400)); border: 1px solid rgb(var(--n-700) / .6); background: rgb(var(--n-800)); transition: background-color .15s, color .15s; }
+.tl-edit-btn:disabled { opacity: .35; cursor: not-allowed; }
+@media (hover: hover) { .tl-edit-btn:not(:disabled):hover { color: rgb(var(--acc-400)); border-color: rgb(var(--acc-500) / .6); } }
+.tl-edit-ok, .tl-edit-cancel { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; flex-shrink: 0; border-radius: .5rem; color: #fff; font-size: .875rem; transition: transform .1s, filter .15s; }
+.tl-edit-ok { background: #059669; }
+.tl-edit-cancel { background: #dc2626; }
+.tl-edit-ok:active, .tl-edit-cancel:active { transform: scale(.94); }
+@media (hover: hover) { .tl-edit-ok:hover, .tl-edit-cancel:hover { filter: brightness(1.1); } }
+.tl-edit-input { height: 2rem; padding: 0 .625rem; border-radius: .5rem; font-size: .875rem; color: rgb(var(--fg)); background: rgb(var(--n-950)); border: 1px solid rgb(var(--acc-500) / .7); outline: none; }
+.tl-edit-input:focus { box-shadow: 0 0 0 3px rgb(var(--acc-500) / .25); }
+.tl-edit-input[aria-invalid="true"] { border-color: #dc2626; box-shadow: 0 0 0 3px rgb(220 38 38 / .2); }
+
+.tl-selbar { position: sticky; top: 0.5rem; z-index: 20; box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); background: rgb(var(--n-900)) !important; backdrop-filter: none !important; }
+
+/* Largeur commune des pages (Téléchargements, Import, Outils, Logs, Réglages) : les titres tombent au même endroit */
+:root { --page-width: 64rem; }
+.page-width { max-width: var(--page-width); margin-left: auto; margin-right: auto; }
+
+/* ============================================================================================================
+ * EN-TÊTE DE PAGE (.page-head) : même titre, même écart avec la barre de menu sur toutes les pages
+ * (Téléchargements, Import, Outils, Logs, Réglages). La largeur suit le conteneur de chaque page.
+ * ============================================================================================================ */
+.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0; margin-bottom: 1.5rem; padding: 0; border: 0; } /* (marges gauche/droite laissées à .page-width : centrage) */
+#app-content .page-head h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; color: rgb(var(--fg)); }
+.page-head-icon { width: 2.25rem; height: 2.25rem; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 0.65rem;
+  background: rgb(var(--acc-500) / 0.15); color: rgb(var(--acc-400)); border: 1px solid rgb(var(--acc-500) / 0.3); font-size: 0.95rem; }
+.page-head-extra { margin-left: auto; }

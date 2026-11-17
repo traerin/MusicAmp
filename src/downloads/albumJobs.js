@@ -20,7 +20,7 @@ const activity = require('../activity'); // « Recherches en cours » de la page
 const { activeDownloadsTracker, describeRequest, emitDownloadEvent, emitProgress, getIo, isBackgroundDownload } = require('./core');
 const { cancelSlskdTransfers, recordInHistory, removeTemporaryFiles, schedulePurge } = require('./cleanup');
 const { blacklistPeer, isPeerBlacklisted, notBlacklisted, pollSearchResponses, setSearchQuery, startSlskdSearch } = require('./search');
-const { cleanForCompare, formatQuality, formatSpeed, groupAlbumFolders, obtainedQuality, queueKindOf, reportCandidates, scorePeer, selectBestTrack, sourceFacts, versionWordsOf, withQueueFallback, wordsOf } = require('./selection');
+const { cleanForCompare, formatQuality, formatSpeed, groupAlbumFolders, hasExtraVersion, obtainedQuality, queueKindOf, reportCandidates, scorePeer, selectBestTrack, sourceFacts, titleFitsTrack, versionWordsOf, withQueueFallback, wordsOf } = require('./selection');
 const { createTrackedDownload, enqueueTransfers } = require('./transfers');
 
 // ALBUMS SUIVIS PISTE PAR PISTE (albums avec liste officielle des pistes)
@@ -97,6 +97,7 @@ function matchAlbumTracks(officialTracks, remoteFiles) {
     const numberRegex = new RegExp(`(^|[^0-9])0?${trackNum}([^0-9]|$)`);
     remoteFiles.forEach((remote, fileIndex) => {
       const filename = (remote.filename || remote.cleanName || remote.path || '').split(/[/\\]/).pop();
+      if (hasExtraVersion(official.title, filename)) return; // remix, extended, live… : pas la version de l'album
       const remoteTitle = cleanForCompare(filename);
       const similarity = fuzzball.token_set_ratio(officialTitle, remoteTitle) / 100;
       const lengthPenalty = Math.abs(remoteTitle.length - officialTitle.length) * 0.03;
@@ -138,7 +139,8 @@ function planAlbumPass(responses, { qualityMode, officialTracks, maxQueue, forma
     const isComplete = needed.every((trackIndex) => pairs.has(trackIndex));
     // Dossier complet : mêmes règles qu'avant. Dossier incomplet (assemblage) : seulement les pistes au titre bien reconnu
     const matched = new Map([...pairs]
-      .filter(([, pair]) => isComplete || pair.similarity >= ASSEMBLY_MIN_SIMILARITY)
+      .filter(([trackIndex, pair]) => isComplete || (pair.similarity >= ASSEMBLY_MIN_SIMILARITY
+        && titleFitsTrack(officialTracks[trackIndex].title, pair.remote.filename || pair.remote.cleanName || '')))
       .map(([trackIndex, pair]) => [trackIndex, pair.remote]));
     const covers = needed.filter((trackIndex) => matched.has(trackIndex));
     if (covers.length) folders.push({ group, matched, covers, score: scorePeer(group) });
@@ -377,7 +379,12 @@ async function replaceSlot(job, i, reason) {
   const { best, alternatives = [] } = selectBestTrack(responses, {
     cleanTargetTitle: titleMatchKey(slot.title), qualityMode: job.qualityMode, requireWords: artistWords, versionWords: versionWordsOf(slot.title), formats, queueKind: job.queueKind
   });
-  for (const c of best ? [best, ...alternatives] : []) {
+  // Pour une piste d'album : jamais un remix, un extended, un live… que le titre officiel n'a pas,
+  // ni un autre morceau dont le titre contient celui-ci (« Fou d'ivresse, ivre de folie » pour « FOLIE »)
+  const all = best ? [best, ...alternatives] : [];
+  const candidates = all.filter((c) => !hasExtraVersion(slot.title, c.cleanFilename || c.rawFilename) && titleFitsTrack(slot.title, c.cleanFilename || c.rawFilename));
+  if (candidates.length < all.length) log(`🚫 Piste ${slot.index} (« ${slot.title} ») : ${all.length - candidates.length} fichier(s) écarté(s), autre version ou autre morceau (${all.filter((c) => !candidates.includes(c)).map((c) => c.cleanFilename).slice(0, 3).join(' ; ')}).`);
+  for (const c of candidates) {
     if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
     const part = { username: c.username, folderName: c.parentDir, codec: c.codec, isLossless: c.isLossless, bitrate: c.bitrate,
       tracks: [{ slot: i, file: { filename: c.rawFilename, cleanName: c.cleanFilename, size: c.size } }] };
@@ -448,6 +455,7 @@ async function finalizeJob(job, missing) {
     const { applyAlbumTags } = require('../trackTags');
     const sourceDirs = new Set();
     const used = new Set();
+    const untagged = []; // pistes dont les tags d'album n'ont pas pu être écrits
     for (const { s } of present) {
       let name = path.basename(s.localPath);
       if (used.has(name.toLowerCase())) name = `${String(s.index).padStart(2, '0')} - ${name}`;
@@ -460,16 +468,25 @@ async function finalizeJob(job, missing) {
           s.libraryOriginal = s.localPath;
           await fs.move(s.localPath, dest, { overwrite: false });
           s.localPath = dest;
-          applyAlbumTags(dest, { album: job.meta?.title, albumArtist: job.meta?.artist, year: job.meta?.year, track: s.index, trackCount: job.slots.length, title: s.title, artist: job.meta?.artist });
+          if (!applyAlbumTags(dest, { album: job.meta?.title, albumArtist: job.meta?.artist, year: job.meta?.year, track: s.index, trackCount: job.slots.length, title: s.title, artist: job.meta?.artist })) untagged.push(s);
           continue;
         }
         sourceDirs.add(path.dirname(s.localPath));
         await fs.move(s.localPath, dest, { overwrite: true });
         s.localPath = dest;
-        applyAlbumTags(dest, { album: job.meta?.title, albumArtist: job.meta?.artist, year: job.meta?.year, track: s.index, trackCount: job.slots.length, title: s.title, artist: job.meta?.artist });
+        if (!applyAlbumTags(dest, { album: job.meta?.title, albumArtist: job.meta?.artist, year: job.meta?.year, track: s.index, trackCount: job.slots.length, title: s.title, artist: job.meta?.artist })) untagged.push(s);
       } catch (err) {
         log(`⚠️ Album « ${jobLabel(job)} » : fichier ${s.localPath} non déplacé (${err.message}).`);
       }
+    }
+    // Beets (import « tel quel ») prend le nom d'album, l'année… du PREMIER fichier du dossier : un fichier aux tags non réécrits
+    // ne doit jamais passer en premier (sinon tout l'album part dans le dossier de son ancien album). Renommé pour passer en dernier.
+    if (untagged.length && untagged.length < present.length) {
+      for (const s of untagged) {
+        const last = path.join(path.dirname(s.localPath), `~${path.basename(s.localPath)}`);
+        try { await fs.move(s.localPath, last, { overwrite: false }); s.localPath = last; } catch (err) { log(`⚠️ ${path.basename(s.localPath)} non renommé (${err.message}).`); }
+      }
+      log(`⚠️ Album « ${jobLabel(job)} » : ${untagged.length} piste(s) aux tags non réécrits, placée(s) en fin de dossier pour que Beets prenne le nom d'album officiel.`);
     }
     log(`💿 Album « ${jobLabel(job)} » réuni (${present.length}/${job.slots.length} pistes${missing.length ? `, ${missing.length} manquante(s)` : ''}) : tags d'album alignés sur la liste officielle, lancement de Beets...`);
     // Pistes venues de la bibliothèque : leurs lignes Beets sont retirées d'abord (sinon Beets prendrait l'album pour un doublon)
@@ -541,8 +558,12 @@ async function failIncompleteJob(job, missing) {
   const request = describeRequest({ mode: 'album', qualityMode: job.qualityMode, profileId: job.profileId, origin: job.origin, telegramChatId: job.telegramChatId,
     meta: { ...meta, album: meta.album || meta.title || '' } }, job.searchQuery || `${meta.artist || ''} ${meta.title || ''}`.trim());
   const existing = failures.findByKey(job.failureKey || failures.keyOf(request));
-  failures.record(request, { message, code: 'ALBUM_INCOMPLETE', retryOf: existing ? existing.id : null });
+  const entry = failures.record(request, { message, code: 'ALBUM_INCOMPLETE', retryOf: existing ? existing.id : null });
   emitDownloadEvent('failed', job.failureKey, { reason: message });
+  // Aucune piste reçue lors de cet essai (celles déjà dans la bibliothèque ne comptent pas) : toutes les sources de cette qualité ont
+  // échoué. Repli de qualité tout de suite si le profil en a un ; jamais un album à moitié Lossless, à moitié MP3.
+  const received = job.slots.filter((s) => s.status === 'completed' && s.localPath && !s.fromLibrary).length;
+  if (!received) require('./retries').fallbackToNextQuality(entry, { profileId: job.profileId, qualityMode: job.qualityMode, what: 'l\'album' });
   if (job.telegramChatId) {
     sendTelegramMessage(job.telegramChatId, `❌ Album incomplet : *${jobLabel(job)}*. ${message}\n📋 Il est dans la liste des échecs.`).catch(() => {});
   }

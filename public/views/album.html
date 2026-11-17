@@ -79,6 +79,7 @@
 
   </div>
 <script>
+  window.MusicAppBackButton?.(document.getElementById('btn-back')); // « Retour » : page d'avant (voir js/router.js)
   /**
    * Vue « Album » : /album?mbid=<id>. Charge /api/album/<id> et affiche la pochette,
    * les infos, les boutons « télécharger l'album » et la liste des pistes.
@@ -191,7 +192,26 @@
       }
     }
 
-    const mbid = new URLSearchParams(window.location.search).get('mbid');
+    const params = new URLSearchParams(window.location.search);
+    const mbid = params.get('mbid');
+    // Lien « album » d'un morceau trouvé sur une source sans page album (YouTube Music, Bandcamp, Beatport) :
+    // /album?album=<titre>&artist=<artiste> ; l'album est retrouvé dans le catalogue, puis l'adresse devient /album?mbid=…
+    if (!mbid && params.get('album')) {
+      (async () => {
+        try {
+          const res = await fetch(`/api/album/find?title=${encodeURIComponent(params.get('album'))}&artist=${encodeURIComponent(params.get('artist') || '')}`);
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.id) throw new Error(data.error || 'introuvable');
+          history.replaceState(history.state, '', `/album?mbid=${encodeURIComponent(data.id)}`);
+          loadAlbum(data.id);
+        } catch (err) {
+          const q = [params.get('artist'), params.get('album')].filter(Boolean).join(' ');
+          showLoaderMessage('fa-triangle-exclamation text-4xl text-amber-500',
+            `Album « ${MusicUI.escapeHtml(params.get('album'))} » introuvable dans le catalogue. <a href="/?q=${encodeURIComponent(q)}" data-link class="text-teal-400 underline">Le chercher</a>`);
+        }
+      })();
+      return;
+    }
     if (!mbid) {
       if (typeof showToast === 'function') showToast("Aucun identifiant d'album fourni.", 'error');
       showLoaderMessage('fa-triangle-exclamation text-4xl text-amber-500', 'Album introuvable. <a href="/" data-link class="text-teal-400 underline">Retourner à la recherche</a>');

@@ -1,6 +1,6 @@
   <style>
     /* Styles de la vue « Logs » : le bloc de logs suit le thème (sombre / clair) */
-    .logs-view { max-width: 1100px; margin: 0 auto; }
+    .logs-view { max-width: var(--page-width); margin: 0 auto; } /* même largeur que les autres pages (.page-width) */
     .logs-view .header {
       display: flex;
       justify-content: space-between;
@@ -9,7 +9,7 @@
       padding-bottom: 10px;
       margin-bottom: 10px;
     }
-    .logs-view h1 {
+    .logs-view .header h2 {
       color: rgb(var(--fg));
       font-size: 1.1rem;
       font-weight: 600;
@@ -66,9 +66,18 @@
     } }
   </style>
 <div class="logs-view">
+  <header class="page-head ">
+    <span class="page-head-icon"><i class="fa-solid fa-screwdriver-wrench"></i></span>
+    <h1>Outils</h1>
+  </header>
+  <!-- Les Logs sont une partie de la page Outils : mêmes onglets que la gestion de la bibliothèque (composant de Téléchargements) -->
+  <div class="dl-tabs" role="tablist" aria-label="Parties des outils">
+    <a href="/outils" data-link role="tab" aria-selected="false" class="dl-tab"><i class="fa-solid fa-folder-tree"></i> Gestion de la bibliothèque</a>
+    <a href="/log" data-link role="tab" aria-selected="true" class="dl-tab"><i class="fa-solid fa-terminal"></i> Logs</a>
+  </div>
 <!-- EN-TÊTE : titre et boutons -->
   <div class="header">
-    <h1>📜 Logs en temps réel</h1>
+    <h2>📜 Logs en temps réel</h2>
     <div class="btn-actions">
       <button type="button" class="btn-action" id="logs-copy" title="Copier toutes les lignes affichées">📋 Copier</button>
       <button type="button" class="btn-action" id="logs-export" title="Télécharger les lignes affichées dans un fichier .log">💾 Exporter (.log)</button>

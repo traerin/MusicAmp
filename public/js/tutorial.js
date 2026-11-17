@@ -102,7 +102,7 @@
       only: 'mobile',
       target: q('#mnav-btn'),
       title: () => 'Le menu',
-      text: () => 'Tout le reste est ici : Téléchargements (avancement, file d\'attente, historique), Import, Logs, Réglages, la version légère et le thème. Le tutoriel se relance depuis Réglages › Apparence.'
+      text: () => 'Tout le reste est ici : Téléchargements (avancement, file d\'attente, historique), Import, Outils (gestion de la bibliothèque et logs), Réglages, la version légère et le thème. Le tutoriel se relance depuis Réglages › Apparence.'
     },
     {
       title: () => 'C\'est parti !',

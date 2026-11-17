@@ -394,57 +394,7 @@
       word-break: break-all;
     }
 
-    /* --- ONGLETS (Téléchargements / Échecs) --- */
-    .dl-tabs {
-      display: flex;
-      gap: 6px;
-      padding: 4px;
-      margin-bottom: 20px;
-      background: rgb(var(--n-900));
-      border: 1px solid rgb(var(--n-700));
-      border-radius: 12px;
-    }
-
-    .dl-tab {
-      flex: 1;
-      min-width: 0;
-      white-space: nowrap;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 9px 14px;
-      border-radius: 9px;
-      font-size: 14px;
-      font-weight: 600;
-      color: rgb(var(--n-400));
-      transition: background 0.2s ease, color 0.2s ease;
-    }
-
-    @media (max-width: 420px) {
-      .dl-tab { padding: 9px 6px; gap: 6px; font-size: 13px; }
-      .dl-tab > i { display: none; }
-    }
-
-    @media (hover: hover) {
-      .dl-tab:hover { color: rgb(var(--n-200)); }
-    }
-
-    .dl-tab[aria-selected="true"] {
-      background: rgb(var(--n-800));
-      color: rgb(var(--n-50, 248 250 252));
-    }
-
-    .dl-tab-count {
-      min-width: 20px;
-      padding: 1px 7px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      text-align: center;
-      background: rgb(var(--red-500) / 0.18);
-      color: rgb(var(--red-400));
-    }
+    /* --- ONGLETS (Téléchargements / Échecs) : .dl-tabs, partagés avec la page Outils, sont dans css/style.css --- */
 
     /* --- ÉCHECS --- */
     .failure-card {
@@ -532,17 +482,13 @@
   </style>
 
   <!-- EN-TÊTE -->
-  <header class="max-w-5xl mx-auto p-4 flex items-center justify-between border-b border-slate-800/80 mb-6">
-    <div class="flex items-center gap-3">
-      <div class="w-8 h-8 rounded-lg bg-teal-600/20 text-teal-400 flex items-center justify-center border border-teal-500/30">
-        <i class="fa-solid fa-download text-sm"></i>
-      </div>
-      <h1 class="text-lg font-bold text-white tracking-wide mb-0">Téléchargements</h1>
-    </div>
+  <header class="page-head page-width">
+    <span class="page-head-icon"><i class="fa-solid fa-download"></i></span>
+    <h1>Téléchargements</h1>
   </header>
 
   <!-- LISTES (remplies par le script ci-dessous) -->
-  <main class="max-w-5xl mx-auto px-4">
+  <main class="page-width">
     <div class="container">
       <!-- Onglets -->
       <div class="dl-tabs" role="tablist" aria-label="Sections de la page">
@@ -719,10 +665,10 @@
     };
 
     /** Pastille d'état ; en file avec une place connue : « En file · 3e », pour la voir d'un coup d'œil. */
-    function getStatusBadge(status, queued, place) {
+    function getStatusBadge(status, queued, place, waitingSource) {
       const key = isDone(status) ? 'completed' : isFailed(status) ? 'failed' : (status === 'processing' ? 'processing' : queued ? 'queued' : 'downloading');
       const { classes, icon, text } = STATUS_BADGES[key];
-      const label = key === 'queued' && place ? `${text} · ${place}${place === 1 ? 're' : 'e'}` : text;
+      const label = key === 'queued' && waitingSource ? 'En attente' : key === 'queued' && place ? `${text} · ${place}${place === 1 ? 're' : 'e'}` : text;
       return `<span class="${BADGE_BASE} ${classes}" ${key === 'queued' && place ? `title="${placeText(place)} dans la file d'attente de la source"` : ''}><i class="fa-solid ${icon}"></i> ${label}</span>`;
     }
 
@@ -742,22 +688,25 @@
     const placeText = (n) => `${n}${n === 1 ? 're' : 'e'} place`;
 
     /**
-     * File d'attente sur la carte (sans avoir à la déplier) : « en file d'attente chez la source (3e place) » quand tout attend,
-     * « 8 morceaux en file chez la source (3e place) » quand une partie arrive déjà. Place : la meilleure connue (slskd la demande à la source).
+     * File d'attente sur la carte (sans avoir à la déplier).
+     * - Tout attend : « en file d'attente chez la source (3e place) », avec la meilleure place connue.
+     * - Une partie arrive déjà : seulement le nombre, « 8 morceaux en file d'attente » (une place à côté d'un album qui
+     *   télécharge serait trompeuse) ; la place de chaque morceau reste dans le détail, en face du morceau.
      */
     function queueMetaHtml(album) {
       if (isDone(album.status) || album.status === 'processing') return '';
-      const place = album.placeInQueue ? `<span class="dl-place">${placeText(album.placeInQueue)}</span>` : '';
-      if (album.queued) return ` · en file d'attente chez la source${place ? ` (${place})` : ''}`;
+      if (album.queuedLocally) return ' · en attente de réponse de la source';
+      if (album.queued) return ` · en file d'attente chez la source${album.placeInQueue ? ` (<span class="dl-place">${placeText(album.placeInQueue)}</span>)` : album.placeUnknown ? ' (place non communiquée)' : ''}`;
       const n = Number(album.queuedCount) || 0;
-      if (n > 0) return ` · ${n} ${n > 1 ? 'morceaux' : 'morceau'} en file chez la source${place ? ` (${place})` : ''}`;
+      if (n > 0) return ` · <span class="dl-place">${n} ${n > 1 ? 'morceaux' : 'morceau'} en file d'attente</span>`;
       return '';
     }
 
     function trackRowHtml(track) {
       const [cssClass, text] = isDone(track.status) ? ['status-completed', 'Terminé']
         : isFailed(track.status) ? ['status-failed', 'Échec']
-        : track.queued ? ['status-queued', track.placeInQueue ? `En file · ${placeText(track.placeInQueue)}` : 'En file']
+        : track.queuedLocally ? ['status-queued', 'En attente de la source']
+        : track.queued ? ['status-queued', track.placeInQueue ? `En file · ${placeText(track.placeInQueue)}` : track.placeUnknown ? 'En file · place non communiquée' : 'En file']
         : ['status-downloading', 'En cours'];
 
       return `
@@ -841,7 +790,7 @@
             </div>
             </div>
             <div class="dl-actions flex items-center gap-3">
-              ${getStatusBadge(album.status, album.queued, album.placeInQueue)}
+              ${getStatusBadge(album.status, album.queued, album.placeInQueue, album.queuedLocally)}
               ${pluginActionsHtml('download', { id: album.id, kind: album.mode === 'album' ? 'album' : 'track', title: album.metaTitle || album.title || '', artist: album.artist || '', status: album.status, progress: progressPercent })}
               ${playlistButtonHtml(album)}
               ${cancelButtonHtml(album)}

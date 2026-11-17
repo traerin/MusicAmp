@@ -35,6 +35,7 @@
     if (path.startsWith('/import')) return '/lite/import.html';
     if (path.startsWith('/settings')) return '/lite/reglages.html';
     if (path.startsWith('/log')) return '/lite/logs.html';
+    if (path.startsWith('/outils')) return '/lite/outils.html';
     if (path.startsWith('/album') && params.get('mbid')) return `/lite/album.html?mbid=${encodeURIComponent(params.get('mbid'))}`;
     if (path.startsWith('/artist') && (params.get('id') || params.get('q'))) return `/lite/artiste.html?${params.get('id') ? `id=${encodeURIComponent(params.get('id'))}` : `q=${encodeURIComponent(params.get('q'))}`}`;
     const input = document.getElementById('search-input');

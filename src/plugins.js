@@ -49,7 +49,8 @@ const EVENTS = [
   'library:scan',       // un scan de la bibliothèque (Plex, Jellyfin ou Navidrome) vient d'être demandé
   'set:analyzed',       // la reconnaissance des morceaux d'un set est terminée
   'library:deleted',    // des fichiers ont été supprimés de la bibliothèque
-  'library:moved'       // des fichiers ont été déplacés vers un autre profil
+  'library:moved',      // des fichiers ont été déplacés vers un autre profil
+  'tool:finished'       // un outil de la page Outils vient de finir (analyse ou réparation)
 ];
 /** Événements aussi envoyés aux navigateurs ouverts (pour app.on côté navigateur). */
 const BROWSER_EVENTS = new Set(['request:created', 'download:started', 'download:completed', 'download:failed', 'set:analyzed', 'library:deleted', 'library:moved']);
@@ -373,6 +374,23 @@ function createContext(plugin, entry) {
         if (RESERVED_COMMANDS.has(clean)) throw new Error(`telegram.command : /${clean} est réservée à l'application.`);
         if (typeof run !== 'function') throw new Error('telegram.command(nom, { run }) : la fonction run manque.');
         entry.commands.set(clean, { description: text(description, 200), run });
+      }
+    }),
+
+    /**
+     * Page Outils : ajouter un outil (carte, champs, actions, console, compte rendu, vue « Résultat »), ou changer un outil
+     * existant (textes, ou commande lancée). La commande d'un outil est lancée comme celles de l'application : sortie en
+     * direct, une seule à la fois, refusée pendant un téléchargement si elle modifie. Voir docs/PLUGINS.md.
+     */
+    tools: Object.freeze({
+      add: (def) => require('./tools').registerPluginTool(plugin.id, plugin.name, def),
+      override: (toolId, patch) => require('./tools').overrideTool(plugin.id, toolId, patch),
+      /** Commande « node <fichier du plugin> <arguments> » (le fichier doit être dans le dossier du plugin). */
+      node(file, args = [], extra = {}) {
+        const dir = path.join(PLUGINS_DIR, plugin.id);
+        const full = path.resolve(dir, String(file || ''));
+        if (!full.startsWith(dir + path.sep) || !fs.existsSync(full)) throw new Error(`tools.node : « ${file} » introuvable dans le dossier du plugin.`);
+        return { cmd: process.execPath, args: [full, ...args.map(String)], ...extra };
       }
     }),
 

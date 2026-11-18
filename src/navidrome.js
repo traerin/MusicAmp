@@ -38,6 +38,16 @@ const normId = (value) => (/^\d{1,9}$/.test(String(value ?? '').trim()) ? String
  * Appel à l'API Subsonic. `conn` ({ url, user, password }) sert aux tests de connexion ; sinon la configuration.
  * Les paramètres en tableau sont répétés (songId=a&songId=b), comme l'attend l'API Subsonic.
  */
+/** Pochette (getCoverArt) : { data, type } ; l'image brute, pas du JSON. */
+async function coverArt(id, size = 160) {
+  const conn = currentConn();
+  const salt = crypto.randomBytes(8).toString('hex');
+  const token = crypto.createHash('md5').update(String(conn.password || '') + salt).digest('hex');
+  const query = new URLSearchParams({ u: conn.user || '', t: token, s: salt, v: API_VERSION, c: CLIENT, id: String(id), size: String(size) });
+  const res = await axios.get(`${baseOf(conn.url)}/rest/getCoverArt`, { params: query, timeout: TIMEOUT, responseType: 'arraybuffer' });
+  return { data: Buffer.from(res.data), type: res.headers['content-type'] || 'image/jpeg' };
+}
+
 async function sub(method, params = {}, conn = currentConn(), timeout = TIMEOUT) {
   const salt = crypto.randomBytes(8).toString('hex');
   const token = crypto.createHash('md5').update(String(conn.password || '') + salt).digest('hex');
@@ -398,4 +408,6 @@ async function testConnection({ url, user, password }) {
   return { music, serverVersion: ping.serverVersion || ping.version || '', realPath };
 }
 
-module.exports = { isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, checkRealPath, realPathStatus, CLIENT, _internals: { pickMatch, isRealPath, sub } };
+module.exports = { isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, checkRealPath, realPathStatus, CLIENT, _internals: { pickMatch, isRealPath, sub },
+  _ops: { sub, playlistSongIds, list, requireConfigured, coverArt } // outil Playlists (src/playlistManager.js)
+};

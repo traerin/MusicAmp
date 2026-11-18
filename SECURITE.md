@@ -52,9 +52,9 @@ Après quelques jours sans message `Content Security Policy`, ajoute `CSP_ENFORC
 `PROXY_ALLOWED_HOSTS=exemple.com,autre.org` (les sous-domaines sont inclus).
 
 ## 6. Hors application (à vérifier sur le serveur)
-- Ne redirige pas les ports de Proxmox, slskd, qBittorrent, Plex… : chacun doit être derrière le reverse proxy avec authentification, ou le VPN.
+- Ne redirige pas les ports de Proxmox, slskd, qBittorrent, Plex, Jellyfin, Navidrome… : chacun doit être derrière le reverse proxy avec authentification, ou le VPN.
 - Docker : pas de montage de `/var/run/docker.sock`, conteneurs mis à jour régulièrement, `npm audit` de temps en temps.
-- Garde les clés (`SLSKD_API_KEY`, `PLEX_TOKEN`, token Telegram) dans un fichier `.env` en lecture seule, hors de tout dépôt.
+- Garde les clés (`SLSKD_API_KEY`, `PLEX_TOKEN`, `JELLYFIN_API_KEY`, `NAVIDROME_PASSWORD`, token Telegram) dans un fichier `.env` en lecture seule, hors de tout dépôt.
 
 ## 7. Page Réglages (roue crantée dans l'en-tête)
 Onglet **Sécurité** : identifiant et mot de passe de connexion, identifiants Telegram autorisés, politique CSP bloquante, sites

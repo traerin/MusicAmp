@@ -9,6 +9,50 @@ Ajouts du 10 novembre :
 - La **place dans la file d'attente** de la source s'affiche enfin sur la page Téléchargements.
 - Des **tutoriels pas à pas** s'ouvrent à la première visite de l'Accueil, des Téléchargements et de l'Import après l'installation. Ils se relancent depuis Réglages › Apparence.
 
+Ajouts du 18 novembre :
+- Un outil **Playlists**, dans son propre onglet de la page Outils : créer, renommer, supprimer et consulter ses playlists, et les remplir en cherchant dans sa bibliothèque.
+- Sur ordinateur, les rubriques de l'en-tête ouvrent au survol un **menu de leurs parties**.
+
+### Outil Playlists
+Un nouvel onglet **Playlists**, le premier de la page Outils, gère les playlists du serveur de la bibliothèque choisie : Plex, Jellyfin ou Navidrome. Il a deux parties, accessibles par deux onglets.
+
+**Playlists**
+- La liste des playlists, les dernières modifiées en haut, avec leur nombre de titres.
+- Créer, renommer (crayon) et supprimer (corbeille, après confirmation ; les fichiers ne sont pas touchés).
+- Un clic sur une playlist la déplie : ses titres s'affichent dans l'ordre, avec numéro, pochette, titre, artiste et durée, par paquets de 50 au fil du défilement. Le bouton **−** retire un titre. S'il figure deux fois, seule la ligne choisie part.
+
+**Morceaux**
+- Une recherche dans la bibliothèque du serveur, par artiste, album ou titre, avec une croix pour vider le champ.
+- Les résultats sont présentés comme dans un lecteur : d'abord les albums avec leur pochette, qui se déplient en liste numérotée, puis les titres avec pochette, artiste et durée, par paquets de 50 au fil du défilement.
+- Le **+** d'un titre ouvre la liste de toutes les playlists, chacune avec une case : déjà cochée si le titre y est. Cocher ajoute, décocher retire. Un champ filtre la liste quand il y a beaucoup de playlists.
+- Une mention discrète « dans N playlists » signale les titres déjà classés.
+
+**À savoir**
+- Une nouvelle playlist est créée sur le serveur au premier titre ajouté : Plex ne sait pas créer une playlist vide.
+- Deux playlists ne peuvent pas porter le même nom.
+- Les playlists intelligentes de Plex (à règles automatiques) ne sont pas affichées : elles ne se remplissent pas à la main.
+- Avec Jellyfin, l'ordre « dernières modifiées » ne tient compte que des ajouts : renommer une playlist ou en retirer un titre ne la fait pas remonter.
+- Plex et Jellyfin ne trouvent eux-mêmes que les titres dont le nom correspond à la recherche : l'outil ajoute ceux des artistes et des albums trouvés. Avec Navidrome, la recherche est limitée à la bibliothèque du profil, comme avec les deux autres.
+
+**Technique**
+- Nouveau fichier `src/playlistManager.js`. Nouvelles adresses : `GET /api/playlists` (avec le contenu de chaque playlist), `/api/playlists/search`, `/album`, `/items`, `/art`, et `POST /api/playlists/set`, `/remove-entry`, `/rename`, `/delete`.
+- Les pochettes passent par `/api/playlists/art` : le jeton du serveur reste côté serveur, et les images sont gardées en cache 30 jours.
+
+### En-tête : un menu pour chaque rubrique (ordinateur)
+- Au survol, Téléchargements, Import, Outils et Réglages ouvrent un menu de leurs parties :
+  - **Téléchargements** : Téléchargements, Échecs ;
+  - **Import** : Liste, Playlists et sets, Fichiers ;
+  - **Outils** : Bibliothèque, Logs ;
+  - **Réglages** : Sécurité, Cache, Téléchargements, Bibliothèque, Apparence, Plugins.
+- Chaque entrée ouvre directement la bonne partie. Les pages Téléchargements, Import et Outils acceptent maintenant `?tab=` dans leur adresse, comme les Réglages (ex. `/download?tab=failures`, `/outils?tab=playlists`).
+- Un clic sur la rubrique mène toujours à sa page. Le menu s'ouvre aussi au clavier, se ferme après un choix, et n'apparaît pas sur écran tactile : le menu du téléphone ne change pas.
+
+### Plex, Jellyfin et Navidrome partout dans la documentation
+- La page d'accueil GitHub (README), le guide d'installation (`docs/INSTALLATION.md`, `INSTALLATION.txt`), `SECURITE.md` et le script `installer.sh` ne parlaient que de Plex à plusieurs endroits. Ils présentent maintenant les trois serveurs au choix, et `INSTALLATION.txt` liste aussi les variables Jellyfin, Navidrome et `MEDIA_SERVER`.
+- Interface : le bouton « Playlist » de l'historique et le texte du changement de bibliothèque ne disent plus « Plex » par défaut. Les textes propres à Plex (fusion des fiches, corbeille, playlists Deezer → Plex) ne changent pas.
+- `LISEZMOI.txt`, journal des anciennes mises à jour, n'est pas modifié : ses passages datent d'avant Jellyfin et Navidrome.
+- L'assistant d'installation gérait déjà les trois serveurs. Il a été vérifié de bout en bout avec chacun, sur une installation neuve.
+
 ### Version light du site (/lite)
 - Nouvelle adresse **/lite** (ex. http://192.168.1.45:PORT/lite) : tout le site en version très légère, pour les connexions lentes. Le site normal ne change pas. Les deux marchent en même temps, avec la même connexion, les mêmes téléchargements et le même historique. Le lien « Site complet » ramène au site normal.
 - Aucune bibliothèque, police, icône ni animation. Les polices sont celles de l'appareil. Un bouton **« Thème : Auto / Clair / Sombre »** dans l'en-tête choisit les couleurs : Auto suit le réglage de l'appareil, et le choix est gardé dans le navigateur. Une page pèse 8 à 13 Ko au total, contre 550 à 700 Ko pour le site normal. La feuille de style et le script sont gardés une semaine par le navigateur.

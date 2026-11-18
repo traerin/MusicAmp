@@ -13,7 +13,7 @@ cd music-automation
 1. Le script vérifie Docker, puis s'assure de ne **rien écraser** : il s'arrête si un `docker-compose.yml` ou un `slskd/slskd.yml` existe déjà dans ce dossier, si un conteneur `music-app` ou `music-app-slskd` existe, ou si le port choisi est occupé. Il n'écrit que dans le dossier du projet ; un compose « principal » ailleurs (ex. `/opt/docker`) n'est jamais touché.
 2. Il pose deux questions : **port du site** (3000 par défaut) et **dossier de la bibliothèque musicale** sur le serveur (ex. `/NAS/Musique`, créé s'il n'existe pas et que tu le demandes).
 3. Il crée `docker-compose.yml` (projet Docker séparé nommé `music-app`), `slskd/slskd.yml` (clé d'API générée), les dossiers `data/` et `downloads/`, construit et lance Music App + slskd, puis affiche l'adresse et le **code d'installation**.
-4. Ouvre l'adresse : l'**assistant** demande le code, le compte administrateur, ton **compte Soulseek** (écrit directement dans la configuration de slskd, qui se connecte aussitôt), vérifie les dossiers, puis Plex, Telegram, Beatport, Brave Search en facultatif.
+4. Ouvre l'adresse : l'**assistant** demande le code, le compte administrateur, ton **compte Soulseek** (écrit directement dans la configuration de slskd, qui se connecte aussitôt), vérifie les dossiers, puis ton serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram, Beatport, Brave Search en facultatif.
 
 Ensuite :
 
@@ -78,7 +78,7 @@ Exemple (adapte les chemins) :
 
 /mnt/nas/                          ← NAS_PATH (vu comme /NAS dans les conteneurs)
 ├── downloads/                     ← DOWNLOADS_DIR = /NAS/downloads
-└── Musique/                       ← MUSIC_DIR     = /NAS/Musique (bibliothèque Plex)
+└── Musique/                       ← MUSIC_DIR     = /NAS/Musique (bibliothèque Plex, Jellyfin ou Navidrome)
 ```
 
 Les deux conteneurs voient le stockage au **même chemin** (`/NAS`) : c'est indispensable pour que Music App retrouve les fichiers que slskd a téléchargés.
@@ -142,7 +142,7 @@ DOWNLOADS_DIR=/NAS/downloads
 MUSIC_DIR=/NAS/Musique
 ```
 
-Avec l'assistant d'installation (étape 8), seuls les chemins, le port et le compte Soulseek (`SLSKD_USER` / `SLSKD_PASS`) sont nécessaires dans le `.env` : slskd, dossiers, Plex, Telegram… se règlent dans le navigateur. Tu peux aussi tout mettre dans le `.env` : voir la [référence des variables](#10-référence--toutes-les-variables).
+Avec l'assistant d'installation (étape 8), seuls les chemins, le port et le compte Soulseek (`SLSKD_USER` / `SLSKD_PASS`) sont nécessaires dans le `.env` : slskd, dossiers, serveur multimédia, Telegram… se règlent dans le navigateur. Tu peux aussi tout mettre dans le `.env` : voir la [référence des variables](#10-référence--toutes-les-variables).
 
 > ⚠️ Le `.env` contient tes mots de passe : il est listé dans `.gitignore` et ne doit **jamais** être publié.
 
@@ -236,7 +236,7 @@ Roue crantée en haut à droite :
 |---|---|
 | **Sécurité** | Identifiant + mot de passe si le site est accessible hors de chez toi ; conversations Telegram autorisées |
 | **Téléchargements** | Choix des sources, relance des échecs, résumé par mail (serveur SMTP), veille automatique de slskd, clé Brave Search pour Bandcamp |
-| **Bibliothèque** | Profils (plusieurs dossiers / bibliothèques Plex) et nommage Beets |
+| **Bibliothèque** | Profils (plusieurs dossiers / bibliothèques Plex, Jellyfin ou Navidrome) et nommage Beets |
 | **Apparence** | Couleur, nom de l'application |
 
 Les réglages faits dans l'interface sont enregistrés dans `data/settings.json` et **priment** sur le `.env`.
@@ -280,7 +280,7 @@ Légende : 🟢 obligatoire · ⚪ facultatif · 🔧 avancé (rarement utile).
 
 ### Jellyfin (au choix à la place de Plex)
 
-Chaque profil de bibliothèque utilise Plex ou Jellyfin (Réglages › Bibliothèque). Ces variables servent au profil « Par défaut » et à la connexion ; l'assistant et les Réglages les remplissent aussi.
+Chaque profil de bibliothèque utilise Plex, Jellyfin ou Navidrome (Réglages › Bibliothèque). Ces variables servent au profil « Par défaut » et à la connexion ; l'assistant et les Réglages les remplissent aussi.
 
 | Variable | | Défaut | Rôle |
 |---|---|---|---|
@@ -371,7 +371,7 @@ Puis **Ctrl + F5** dans le navigateur. Le dossier `data/` (réglages, historique
 |---|---|
 | Pastille « Slskd hors ligne » | `SLSKD_URL` doit être l'IP du serveur (pas `localhost`) ; `SLSKD_API_KEY` identique à `slskd.yml` ; slskd redémarré après modification |
 | Téléchargé mais pas dans la bibliothèque | `docker logs music-automation` ; vérifier `MUSIC_DIR` = `directory` de Beets, et les droits d'écriture sur le NAS |
-| Rien n'apparaît dans Plex | `PLEX_URL`, `PLEX_TOKEN`, `PLEX_SECTION_ID` ; le dossier de la bibliothèque Plex doit être `MUSIC_DIR` |
+| Rien n'apparaît dans Plex, Jellyfin ou Navidrome | La connexion au serveur (Réglages › Bibliothèque, ou `PLEX_*`, `JELLYFIN_*`, `NAVIDROME_*`) ; le dossier de la bibliothèque du serveur doit être `MUSIC_DIR` |
 | Playlists Navidrome incomplètes | Réglages › Bibliothèque : avertissement « Chemins réels désactivés » ? Voir la section Navidrome ci-dessus |
 | Rien n'apparaît dans Jellyfin | Réglages › Bibliothèque › « Connexion » (adresse, clé d'API) ; le dossier de la bibliothèque Jellyfin doit être celui du profil ; logs `[Jellyfin]` |
 | Le bot Telegram ne répond pas | `TELEGRAM_TOKEN` ; ton identifiant dans la liste autorisée (Réglages › Sécurité › Telegram) |

@@ -2,9 +2,9 @@
 
 # 🎵 Music App
 
-**Trouve un morceau ou un album, choisis la qualité, et il arrive tout seul — tagué, rangé — dans ta bibliothèque Plex.**
+**Trouve un morceau ou un album, choisis la qualité, et il arrive tout seul — tagué, rangé — dans ta bibliothèque Plex, Jellyfin ou Navidrome.**
 
-Application web auto-hébergée (Docker) qui pilote [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) et [Plex](https://www.plex.tv).
+Application web auto-hébergée (Docker) qui pilote [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) et ton serveur multimédia : [Plex](https://www.plex.tv), [Jellyfin](https://jellyfin.org) ou [Navidrome](https://www.navidrome.org).
 
 ![Version](https://img.shields.io/badge/version-1.9.6-orange)
 ![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
@@ -45,7 +45,8 @@ Application web auto-hébergée (Docker) qui pilote [slskd](https://github.com/s
         ├──► slskd (Soulseek) : trouve les fichiers, choisit la meilleure
         │                       source et lance le téléchargement
         ├──► Beets : tags, pochette, renommage, rangement
-        └──► Plex  : rescan → le morceau apparaît dans Plexamp
+        └──► Plex, Jellyfin ou Navidrome : rescan → le morceau apparaît
+                       dans ton lecteur (Plexamp, appli Jellyfin, Subsonic…)
 ```
 
 Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et réessayée automatiquement plus tard.
@@ -65,7 +66,7 @@ Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et rées
 - Choix automatique de la meilleure source : qualité exacte demandée, vitesse, file d'attente, liste noire temporaire des sources défaillantes.
 - Recherches de repli (titre simplifié, sans « feat. », etc.) quand la première ne donne rien.
 - Suivi en temps réel (progression, vitesse), notifications à l'écran.
-- **Historique** : retrouver ses téléchargements, les ajouter à une **playlist Plex**, les changer de bibliothèque, les supprimer.
+- **Historique** : retrouver ses téléchargements, les ajouter à une **playlist** (Plex, Jellyfin ou Navidrome), les changer de bibliothèque, les supprimer.
 - **Échecs** : relance automatique (délai et nombre d'essais réglables), relance manuelle, « relancer pour X essais », sélection multiple, modification du texte de recherche ou de la qualité.
 - **Résumé des échecs** par mail et/ou Telegram (téléchargés, en attente, abandonnés), à la fréquence voulue, regroupé par profil.
 - **Import par lot** : une liste de recherches (CSV, JSON ou texte) traitée plusieurs à la fois, même page fermée.
@@ -74,9 +75,10 @@ Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et rées
 
 ### 📚 Bibliothèque
 - **Beets** : tags, pochettes intégrées, nommage des dossiers et fichiers personnalisable.
-- **Profils de bibliothèque** : plusieurs dossiers / bibliothèques Plex (ex. « Musique » et « Électro »), chacun avec son nommage Beets, sa couleur et son nom d'application ; changement rapide depuis l'accueil.
-- **Plex, Jellyfin ou Navidrome** (au choix pour chaque bibliothèque) : rescan automatique après chaque import, playlists.
-- **Page Outils** (gestion de la bibliothèque et logs) : albums éclatés, fichiers hors Beets, doublons de qualité, tags incomplets, pochettes manquantes, dossiers sans musique ; actions Beets (statistiques, recherche, mise à jour, rangement, modification…) ; outils du serveur (comparaison Beets / serveur, doublons, scans, entretien, playlists) ; diagnostics. Tout se lance depuis la page, avec la sortie en direct, en deux temps (analyse puis application) pour ce qui modifie. « Doublons de morceaux » repère le même morceau rangé dans plusieurs albums, singles ou compilations (fichiers hors Beets compris) et te laisse choisir les exemplaires à garder. Un plugin peut ajouter ses propres outils à cette page, ou changer ceux de l'application (voir `docs/PLUGINS.md`, « Page Outils »). Les outils sont rangés par but (Doublons, Nettoyage, Infos, Synchro, Beets, Diagnostic) ; chaque carte dit où elle agit (fichiers, Beets, serveur, Deezer). Pour les albums éclatés, on peut choisir au crayon le dossier gardé et corriger l'album, l'artiste et l'année avant de réunir.
+- **Profils de bibliothèque** : plusieurs dossiers / bibliothèques du serveur (ex. « Musique » et « Électro »), chacun avec son nommage Beets, sa couleur et son nom d'application ; changement rapide depuis l'accueil.
+- **Plex, Jellyfin ou Navidrome** (au choix pour chaque bibliothèque) : rescan automatique après chaque import, playlists. Tout fonctionne de la même façon avec les trois.
+- **Outil Playlists** (page Outils) : créer, renommer, supprimer et consulter les playlists du serveur, et les remplir en cherchant dans la bibliothèque (une case par playlist pour chaque titre).
+- **Page Outils** (gestion de la bibliothèque et logs) : albums éclatés, fichiers hors Beets, doublons de qualité, tags incomplets, pochettes manquantes, dossiers sans musique ; actions Beets (statistiques, recherche, mise à jour, rangement, modification…) ; outils du serveur (comparaison Beets / serveur, doublons, scans, entretien, playlists) ; diagnostics. Tout se lance depuis la page, avec la sortie en direct, en deux temps (analyse puis application) pour ce qui modifie. « Doublons de morceaux » repère le même morceau rangé dans plusieurs albums, singles ou compilations (fichiers hors Beets compris) et te laisse choisir les exemplaires à garder. Un plugin peut ajouter ses propres outils à cette page, ou changer ceux de l'application (voir `docs/PLUGINS.md`, « Page Outils »). Les outils sont rangés par but (Playlists, Doublons, Nettoyage, Infos, Synchro, Beets, Diagnostic) ; chaque carte dit où elle agit (fichiers, Beets, serveur, Deezer). Pour les albums éclatés, on peut choisir au crayon le dossier gardé et corriger l'album, l'artiste et l'année avant de réunir.
 
 ### 🤖 Bot Telegram
 - Envoie un lien ou « artiste titre » au bot, choisis le résultat et la qualité : le téléchargement part. Liste blanche des conversations autorisées.
@@ -94,7 +96,7 @@ Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et rées
 
 ## Installation rapide
 
-Prérequis : un serveur Linux avec **Docker** et **Docker Compose**. Plex, Telegram et le reste sont facultatifs.
+Prérequis : un serveur Linux avec **Docker** et **Docker Compose**. Le serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram et le reste sont facultatifs.
 
 ```bash
 git clone https://github.com/TON_PSEUDO/music-automation.git
@@ -102,7 +104,7 @@ cd music-automation
 ./installer.sh
 ```
 
-Le script pose **deux questions** (port du site, dossier de ta bibliothèque musicale), lance Music App et slskd, puis affiche l'adresse du site et un **code d'installation**. Ouvre l'adresse : un assistant te demande le code, puis ton compte, ton compte Soulseek, Plex, Telegram… et teste chaque réglage. Aucun fichier à modifier.
+Le script pose **deux questions** (port du site, dossier de ta bibliothèque musicale), lance Music App et slskd, puis affiche l'adresse du site et un **code d'installation**. Ouvre l'adresse : un assistant te demande le code, puis ton compte, ton compte Soulseek, ton serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram… et teste chaque réglage. Aucun fichier à modifier.
 
 Le script n'écrit que dans ce dossier et refuse de remplacer quoi que ce soit d'existant (docker-compose, conteneur du même nom, port déjà pris).
 
@@ -130,6 +132,6 @@ Ne publie jamais ton fichier `.env` ni le dossier `data/` : ils contiennent tes 
 
 ## Avertissement
 
-Cet outil automatise des logiciels existants (slskd, Beets, Plex). Tu es seul responsable de ce que tu télécharges : respecte le droit d'auteur et les conditions d'utilisation des services utilisés. Soutiens les artistes — achète leur musique (Bandcamp, Beatport, Qobuz…).
+Cet outil automatise des logiciels existants (slskd, Beets, Plex, Jellyfin, Navidrome). Tu es seul responsable de ce que tu télécharges : respecte le droit d'auteur et les conditions d'utilisation des services utilisés. Soutiens les artistes — achète leur musique (Bandcamp, Beatport, Qobuz…).
 
 <!-- Licence : choisis-en une sur GitHub (Add file > Create new file > nommer « LICENSE » > « Choose a license template »), puis ajoute ici : « Distribué sous licence MIT » par exemple. -->

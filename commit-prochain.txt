@@ -1,0 +1,79 @@
+Outil Playlists, menus de l'en-tête, outils de bibliothèque, liens d'album
+
+Albums éclatés
+- La réunion rattache vraiment les morceaux à l'album gardé dans Beets
+  (album_id + move), vérifie le dossier final et retire l'album vide.
+- Plus de retours après réunion : même album dans deux dossiers, entrées
+  Beets sans fichier, marque « compilation », album déjà retiré (Booba).
+- Dossier gardé, album, artiste et année modifiables au crayon ; dossier
+  avec l'année préféré ; indices pour les noms qui se ressemblent ;
+  éditions et abréviations (pt/part, vol/volume, chiffres romains) réunies.
+- Rubrique « Déjà réuni, revenu » ; annulation possible une seule fois ;
+  compte rendu repliable ; « Détail (N) » retiré.
+
+Nouveaux outils et outils revus
+- « Doublons de morceaux » : rien de choisi d'avance, compilations
+  signalées, fichiers hors Beets inclus, sans « Tout cocher ».
+- « Fichiers vides » : fichiers de 0 octet ou remplis de zéros, dossiers
+  vides ou sans audio.
+- Albums en double sur le serveur : vue « Résultat », diagnostic par album
+  et corrections en un clic. « Garder « … » » réécrit les tags même quand
+  Beets a déjà la bonne valeur, relit les fichiers pour vérifier, puis,
+  sur Plex, actualise les fiches et les fusionne si elles restent séparées.
+- Nouvel outil « Albums incomplets » (onglet Infos) : chaque album
+  comparé à sa liste officielle (MusicBrainz par identifiant, sinon
+  Deezer puis MusicBrainz par nom) ; morceaux manquants à cocher un par
+  un, par album ou tous, puis envoyés à l'Import par lot avec la qualité
+  choisie. Albums complets d'après leurs tags non redemandés, listes en
+  cache 30 jours, limites Deezer / MusicBrainz respectées ; file en pause
+  signalée avec un bouton « Reprendre la file ».
+- Albums sans pochette : les pochettes intégrées aux fichiers et les
+  images d'un autre nom (« Front Cover.jpg », « <album>.jpg »…) comptent.
+- Fusion Plex : noms en cyrillique, japonais, grec… reconnus.
+- Outils classés en six onglets ; chiffre des onglets expliqué, encadré
+  « À regarder » et bouton « C'est vu » ; bouton « Copier » de la console ;
+  une analyse n'affiche plus « Terminé, avec des échecs » ; repasse
+  complète des textes.
+- Téléphone : la barre de l'outil en cours se place à côté du bouton des
+  téléchargements, et prend toute la largeur une fois ouverte.
+
+Outil Playlists (nouvel onglet de la page Outils)
+- Onglet Playlists : créer, renommer, supprimer ; déplier une playlist pour
+  voir ses titres (pochette, titre, artiste, durée) et en retirer.
+- Onglet Morceaux : recherche dans la bibliothèque du serveur (albums à
+  déplier, titres par paquets de 50) ; le + d'un titre ouvre la liste des
+  playlists à cocher / décocher, avec un filtre.
+- Plex, Jellyfin et Navidrome ; pochettes servies par /api/playlists/art
+  (jeton gardé côté serveur, cache 30 jours). src/playlistManager.js.
+
+En-tête (ordinateur)
+- Menu au survol de Téléchargements, Import, Outils et Réglages, vers
+  chaque partie de la page (?tab= accepté par Téléchargements, Import et
+  Outils).
+
+Documentation
+- README (page GitHub), docs/INSTALLATION.md, INSTALLATION.txt,
+  SECURITE.md, installer.sh : Plex, Jellyfin ou Navidrome au lieu de
+  « Plex » seul ; variables Jellyfin / Navidrome / MEDIA_SERVER listées.
+- Assistant d'installation vérifié de bout en bout avec les 3 serveurs.
+
+Plugins
+- plugin.tools.add / override / node : un plugin peut ajouter un outil
+  (onglet « Plugins ») ou modifier un outil existant ; événement
+  tool:finished. Documenté dans docs/PLUGINS.md.
+
+Recherche et navigation
+- Liens d'album des morceaux : identifiant repris d'un autre résultat de
+  la même recherche, sinon demandé à Deezer en une fois après l'affichage
+  (POST /api/album/find-many).
+- Recherche d'album par nom : requête Deezer simple (« artiste titre »),
+  et un album passe avant un single, un EP ou des remixes du même nom.
+- Bouton « Retour » des pages album et artiste : ramène à la page d'avant
+  (« Retour à l'artiste », « Retour à l'album »…), « Retour à la
+  recherche » quand on arrive directement.
+
+Détail complet dans CHANGELOG.md, section « Version 2.0 — à venir ».
+La version reste 1.9.9.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nd1sXYeKw24sLe5pN2gCrK

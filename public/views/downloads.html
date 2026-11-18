@@ -525,9 +525,9 @@
         <span id="history-selected" class="text-xs text-slate-400"></span>
         <div class="flex items-center gap-2 ml-auto">
           <button type="button" id="history-playlist-selected" disabled
-                  title="Ajouter les lignes sélectionnées à une playlist Plex"
+                  title="Ajouter les lignes sélectionnées à une playlist du serveur (Plex, Jellyfin ou Navidrome)"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-            <i class="fa-solid fa-folder-plus mr-1"></i> <span id="history-playlist-label">Playlist Plex</span>
+            <i class="fa-solid fa-folder-plus mr-1"></i> <span id="history-playlist-label">Playlist</span>
           </button>
           <button type="button" id="history-move-selected" disabled
                   title="Changer de profil de bibliothèque : déplace les fichiers sélectionnés vers un autre dossier / une autre bibliothèque Plex, Jellyfin ou Navidrome"
@@ -1393,7 +1393,7 @@
                 <span class="min-w-0 text-sm text-slate-200 break-words">${escapeHtml(p.name)}${currentIds.includes(p.id) ? ' <span class="text-xs text-slate-500">(actuel)</span>' : ''}
                   <span class="block text-xs text-slate-500 font-mono break-all">${escapeHtml(p.musicDir)}</span></span>
               </label>`).join('')}</div>
-            <p class="text-xs text-slate-500 mt-3 mb-0">Les fichiers sont déplacés dans le dossier du profil choisi (même sous-dossier Artiste/Album), puis Plex rescanne les deux bibliothèques. Un fichier déjà présent à l'arrivée n'est jamais écrasé.</p>
+            <p class="text-xs text-slate-500 mt-3 mb-0">Les fichiers sont déplacés dans le dossier du profil choisi (même sous-dossier Artiste/Album), puis le serveur multimédia (Plex, Jellyfin ou Navidrome) rescanne les deux bibliothèques. Un fichier déjà présent à l'arrivée n'est jamais écrasé.</p>
             <div class="flex justify-end gap-2 mt-5">
               <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
               <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95">Déplacer</button>
@@ -2132,7 +2132,9 @@
 
     function setupTabs() {
       document.querySelectorAll('.dl-tab').forEach((btn) => btn.addEventListener('click', () => selectDownloadsTab(btn.dataset.tab)));
-      selectDownloadsTab(window.downloadsTab || 'downloads', true); // ouverture de la page : tout de suite
+      // Onglet demandé par l'adresse (?tab=failures : menu de l'en-tête), sinon le dernier ouvert
+      const asked = new URLSearchParams(window.location.search).get('tab');
+      selectDownloadsTab(['downloads', 'failures'].includes(asked) ? asked : (window.downloadsTab || 'downloads'), true); // ouverture de la page : tout de suite
     }
 
     let failuresReloadTimer = null;

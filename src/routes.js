@@ -691,6 +691,25 @@ async function deleteDownloadRoute(req, res) {
   }
 }
 
+/**
+ * Outil « Playlists » (page Outils), sur le serveur d'un profil (?profile= ou champ profile ; sinon le profil actif) :
+ *   GET    /api/playlists                     playlists modifiables (récentes d'abord) et leur contenu (members)
+ *   GET    /api/playlists/search?q=           morceaux et albums de la bibliothèque du serveur
+ *   POST   /api/playlists/set                 { playlistId | title, tracks: [id], albums: [id], on } : coche (ajoute ; title :
+ *                                             nouvelle playlist créée avec ce premier ajout) ou décoche (retire)
+ *   POST   /api/playlists/rename              { id, title }
+ *   POST   /api/playlists/delete              { id }
+ */
+const playlistRoute = (fn) => async (req, res) => {
+  try {
+    return res.json({ success: true, ...(await fn(req)) });
+  } catch (err) {
+    const status = err instanceof HttpError ? err.status : 500;
+    if (status >= 500) log(`❌ Playlists : ${err.message}`);
+    return res.status(status).json({ success: false, error: err instanceof HttpError ? err.message : 'Erreur inattendue' });
+  }
+};
+
 /** GET /api/plex/playlists : playlists musicales de Plex (pour le choix « Ajouter à une playlist »). */
 async function plexPlaylistsRoute(req, res) {
   if (!plexPlaylists.isConfigured()) return res.json({ configured: false, playlists: [] });
@@ -762,7 +781,7 @@ async function plexPlaylistAddRoute(req, res) {
     return res.json({ success: true, ...result });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    log(`❌ Erreur ajout à une playlist Plex : ${err.message}`);
+    log(`❌ Erreur ajout à une playlist (Plex, Jellyfin ou Navidrome) : ${err.message}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -1154,7 +1173,22 @@ function registerRoutes(app) {
   app.get('/api/artist/search', artistSearchRoute); // avant /:id, sinon « search » serait pris pour un id
   app.get('/api/artist/:id', artistRoute);
   app.get('/api/album/find', albumFindRoute);
-  app.post('/api/album/find-many', albumFindManyRoute); // avant /api/album/:id (sinon « find » serait pris pour un identifiant)
+  app.post('/api/album/find-many', albumFindManyRoute);
+  const playlistManager = require('./playlistManager');
+  app.get('/api/playlists', playlistRoute((req) => playlistManager.list(req.query.profile)));
+  app.get('/api/playlists/search', playlistRoute((req) => playlistManager.search(req.query.q, req.query.profile)));
+  app.get('/api/playlists/album', playlistRoute((req) => playlistManager.albumTracks(req.query.id, req.query.profile)));
+  app.get('/api/playlists/items', playlistRoute((req) => playlistManager.items(req.query.id, req.query.profile)));
+  app.post('/api/playlists/remove-entry', playlistRoute((req) => playlistManager.removeEntry(req.body || {})));
+  app.get('/api/playlists/art', async (req, res) => {
+    try {
+      const img = await playlistManager.art(req.query.id, req.query.profile);
+      res.set('Content-Type', img.type).set('Cache-Control', 'private, max-age=86400').send(img.data);
+    } catch (err) { res.status(err instanceof HttpError ? err.status : 500).end(); }
+  });
+  app.post('/api/playlists/set', playlistRoute((req) => playlistManager.set(req.body || {})));
+  app.post('/api/playlists/rename', playlistRoute((req) => playlistManager.rename((req.body || {}).id, (req.body || {}).title, (req.body || {}).profile)));
+  app.post('/api/playlists/delete', playlistRoute((req) => playlistManager.remove((req.body || {}).id, (req.body || {}).profile))); // avant /api/album/:id (sinon « find » serait pris pour un identifiant)
   app.get('/api/album/:id', albumRoute);
   app.get('/api/album/mbid/:mbid', albumRoute);
 

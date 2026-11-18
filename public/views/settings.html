@@ -2270,7 +2270,7 @@
       });
     });
 
-    // ---------- Bibliothèque : profils (bibliothèque Plex ou Jellyfin + dossier) ----------
+    // ---------- Bibliothèque : profils (bibliothèque Plex, Jellyfin ou Navidrome + dossier) ----------
     const esc = MusicUI.escapeHtml;
     let lib = null;              // { active, profiles, servers }
     const libSectionsBy = {};    // serveur -> { configured, sections, error }
@@ -2542,7 +2542,7 @@
       return libSectionsBy[server];
     }
 
-    /** Serveur du formulaire (Plex / Jellyfin) : boutons, libellés et bloc de connexion. */
+    /** Serveur du formulaire (Plex / Jellyfin / Navidrome) : boutons, libellés et bloc de connexion. */
     const SERVER_ON = 'px-4 py-1.5 rounded-lg text-sm font-semibold transition bg-teal-600 text-onacc';
     const SERVER_OFF = 'px-4 py-1.5 rounded-lg text-sm font-semibold transition text-slate-400 hover:text-white';
     function renderServerChoice() {

@@ -154,6 +154,14 @@ window.addEventListener('popstate', () => {
 
 // Chargement initial
 document.addEventListener('DOMContentLoaded', () => {
+  // Menus de l'en-tête : après un choix, le menu se ferme (et se rouvrira au prochain survol)
+  document.addEventListener('click', (e) => {
+    const item = e.target.closest('.nav-dd-menu a');
+    if (!item) return;
+    const dd = item.closest('.nav-dd');
+    dd.classList.add('nav-dd-closed'); item.blur();
+    dd.addEventListener('mouseleave', () => dd.classList.remove('nav-dd-closed'), { once: true });
+  });
   // Nouvel onglet (ou adresse tapée) : l'historique de l'application repart de cette page
   if (!Number.isInteger(window.history.state?.idx)) {
     window.history.replaceState({ ...(window.history.state || {}), idx: 0 }, '', window.location.href);

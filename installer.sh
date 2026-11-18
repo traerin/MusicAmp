@@ -6,7 +6,7 @@
 #                             de ce dossier, lance Music App + slskd, puis affiche l'adresse et le code d'installation.
 #   ./installer.sh --force    remplace un docker-compose.yml / slskd.yml existant (l'ancien est gardé en copie datée)
 #
-# Le reste (compte du site, compte Soulseek, Plex, Telegram…) se règle ensuite dans le navigateur.
+# Le reste (compte du site, compte Soulseek, serveur multimédia Plex / Jellyfin / Navidrome, Telegram…) se règle ensuite dans le navigateur.
 # Ne touche à rien en dehors de ce dossier : un docker-compose « principal » ailleurs (ex. /opt/docker) n'est jamais lu ni modifié.
 # =============================================================================
 set -euo pipefail

@@ -1177,7 +1177,9 @@
   }
   root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
   // Un envoi de fichiers en cours (lancé avant de quitter la page) : on revient directement sur son onglet
-  showTab(window.MusicUploads && window.MusicUploads.busy ? 'upload' : 'list');
+  // Onglet demandé par l'adresse (?tab=list|sources|upload : menu de l'en-tête) ; sinon, un envoi en cours ramène à son onglet
+  const askedTab = new URLSearchParams(window.location.search).get('tab');
+  showTab(['list', 'sources', 'upload'].includes(askedTab) ? askedTab : window.MusicUploads && window.MusicUploads.busy ? 'upload' : 'list');
 
   // ===========================================================================
   // ONGLET « PLAYLISTS ET SETS » (BÊTA) : voir src/importSources.js

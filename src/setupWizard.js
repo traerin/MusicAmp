@@ -375,7 +375,7 @@ async function finish(body) {
   const dirs = testDirs(MANAGED ? { downloadsDir: config.DOWNLOADS_DIR, musicDir: config.MUSIC_DIR, create: true } : { ...(b.dirs || {}), create: true });
   if (!dirs.downloads.writable) throw new SetupError(`Dossier des téléchargements inaccessible en écriture : ${dirs.downloads.path}`);
   if (!dirs.music.writable) throw new SetupError(`Bibliothèque musicale inaccessible en écriture : ${dirs.music.path}`);
-  // 4. Serveur multimédia (facultatif) : Plex ou Jellyfin
+  // 4. Serveur multimédia (facultatif) : Plex, Jellyfin ou Navidrome
   const wantsJellyfin = b.mediaServer === 'jellyfin';
   const wantsNavidrome = b.mediaServer === 'navidrome';
   const plexIn = wantsJellyfin || wantsNavidrome ? {} : (b.plex || {});

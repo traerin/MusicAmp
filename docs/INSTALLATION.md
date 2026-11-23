@@ -264,7 +264,7 @@ Légende : 🟢 obligatoire · ⚪ facultatif · 🔧 avancé (rarement utile).
 | `PORT` | ⚪ | `3000` | Port d'écoute (le compose le règle sur `MUSIC_AUTOMATION_PORT`) |
 | `SLSKD_URL` | 🟢 | `http://172.17.0.1:5030` | Adresse de slskd vue depuis le conteneur |
 | `SLSKD_API_KEY` | 🟢 | — | Clé d'API déclarée dans `slskd.yml` |
-| `DOWNLOADS_DIR` | 🟢 | `/NAS/downloads` | Dossier où slskd dépose les fichiers (chemin du conteneur) |
+| `DOWNLOADS_DIR` | 🟢 | `/NAS/downloads` | Dossier où slskd dépose les fichiers (chemin du conteneur) ; aussi modifiable dans Réglages › Téléchargements (doit rester celui de slskd) |
 | `MUSIC_DIR` | 🟢 | `/NAS/Musique` | Bibliothèque finale (doit correspondre à `directory` de Beets) |
 | `BEETS_CONFIG` | 🔧 | `/app/beets-config.yaml` | Fichier de configuration Beets |
 | `TZ` | ⚪ | — | Fuseau horaire, ex. `Europe/Paris` |
@@ -316,9 +316,10 @@ Music App active toute seule le réglage « Report Real Path » de Navidrome pou
 |---|---|---|---|
 | `AUTH_USER` | ⚪ | — | Identifiant de connexion au site (vide = site ouvert) |
 | `AUTH_PASSWORD` | ⚪ | — | Mot de passe (16 caractères ou plus conseillés) |
-| `AUTH_SECRET` | ⚪ | auto | Secret des sessions ; sinon créé et gardé dans `data/settings.json` |
+| `AUTH_SECRET` | ⚪ | auto | Secret des vérifications anti-robot de la page de connexion ; sinon créé et gardé dans `data/settings.json` (les sessions sont dans `data/sessions.json`) |
+| `AUTH_RESET` | ⚪ | — | `true` : mot de passe oublié, les identifiants de la page Réglages sont ignorés (pas effacés) et `AUTH_USER` / `AUTH_PASSWORD` servent. À retirer ensuite. Voir SECURITE.md |
 | `TRUST_PROXY` | ⚪ | — | `1` si le site est derrière un reverse proxy |
-| `CSP_ENFORCE` | ⚪ | `false` | `true` pour rendre la politique CSP bloquante |
+| `CSP_ENFORCE` | ⚪ | `true` | `false` : la politique CSP ne fait que signaler au lieu de bloquer |
 | `PROXY_ALLOWED_HOSTS` | 🔧 | — | Domaines supplémentaires autorisés pour les pochettes / extraits |
 
 ### Sources de recherche

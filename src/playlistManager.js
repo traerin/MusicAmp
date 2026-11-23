@@ -17,6 +17,8 @@ const axios = require('axios');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs-extra');
+const libraryStream = require('./libraryStream');
+const { log } = require('./logger');
 
 const MAX_TITLE = 150;
 const MAX_ADD = 2000; // morceaux par ajout
@@ -50,7 +52,9 @@ const plex = {
   async playlists() {
     const c = await P.plex('get', '/playlists', { playlistType: 'audio' });
     const audio = (c.Metadata || []).filter((p) => !p.playlistType || p.playlistType === 'audio');
-    const playlists = audio.filter((p) => !isSmart(p)).map((p) => ({ id: String(p.ratingKey), title: p.title || '', count: Number(p.leafCount) || 0, updatedAt: (Number(p.updatedAt) || Number(p.addedAt) || 0) * 1000 }));
+    const playlists = audio.filter((p) => !isSmart(p)).map((p) => ({ id: String(p.ratingKey), title: p.title || '', count: Number(p.leafCount) || 0, updatedAt: (Number(p.updatedAt) || Number(p.addedAt) || 0) * 1000,
+      // Image de la playlist (« pl-<id>-<mise à jour> », voir art) : celle choisie dans Plex, sinon la mosaïque qu'il compose
+      art: p.thumb || p.composite ? `pl-${p.ratingKey}-${Number(p.updatedAt) || Number(p.addedAt) || 0}` : '' }));
     return { playlists, skippedSmart: audio.length - playlists.length };
   },
   /** Contenu : [{ key: ratingKey du morceau, entry: playlistItemID (pour le retirer) }] */
@@ -59,7 +63,7 @@ const plex = {
     for (;;) {
       const c = await P.plex('get', `/playlists/${id}/items`, { 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': PAGE });
       const items = c.Metadata || [];
-      for (const m of items) out.push({ key: String(m.ratingKey), entry: String(m.playlistItemID || ''), title: m.title || '', artist: m.originalTitle || m.grandparentTitle || '', duration: Math.round((Number(m.duration) || 0) / 1000), art: String(m.parentRatingKey || '') });
+      for (const m of items) out.push({ key: String(m.ratingKey), entry: String(m.playlistItemID || ''), title: m.title || '', artist: m.originalTitle || m.grandparentTitle || '', duration: Math.round((Number(m.duration) || 0) / 1000), art: String(m.parentRatingKey || ''), album: m.parentTitle || '', albumId: String(m.parentRatingKey || '') });
       start += items.length;
       const total = Number(c.totalSize);
       if (!items.length || (Number.isFinite(total) && start >= total) || (!Number.isFinite(total) && items.length < PAGE)) break;
@@ -87,8 +91,23 @@ const plex = {
     for (const al of of('album').slice(0, 5)) for (const m of (await P.plex('get', `/library/metadata/${al.ratingKey}/children`).catch(() => ({}))).Metadata || []) tracks.push(track(m));
     return { tracks, albums, artists };
   },
-  async art(id) {
-    const res = await axios.get(`${P.baseUrl()}/photo/:/transcode`, { params: { width: 160, height: 160, minSize: 1, upscale: 1, url: `/library/metadata/${id}/thumb`, 'X-Plex-Token': config.PLEX_TOKEN }, responseType: 'arraybuffer', timeout: 15000 });
+  /** Lecture : le fichier (Media/Part) tel que Plex le sert ; en MP3, converti ici par ffmpeg. */
+  async source(id) {
+    const m = ((await P.plex('get', `/library/metadata/${id}`)).Metadata || [])[0];
+    const part = m && m.Media && m.Media[0] && m.Media[0].Part && m.Media[0].Part[0];
+    if (!part || !part.key) throw new HttpError(404, 'Fichier introuvable dans Plex');
+    const url = `${P.baseUrl()}${part.key}?X-Plex-Token=${encodeURIComponent(config.PLEX_TOKEN)}`;
+    return { url, mp3: { ffmpeg: url }, name: part.file || part.key };
+  },
+  async art(id, size = 160) {
+    let url = `/library/metadata/${id}/thumb`;
+    const pl = /^pl-(\d+)-\d+$/.exec(id); // image d'une playlist : son image à elle, ou la mosaïque composée par Plex
+    if (pl) {
+      const m = ((await P.plex('get', `/playlists/${pl[1]}`)).Metadata || [])[0] || {};
+      url = m.thumb || m.composite;
+      if (!url) throw new HttpError(404, 'Pas d\'image');
+    }
+    const res = await axios.get(`${P.baseUrl()}/photo/:/transcode`, { params: { width: size, height: size, minSize: 1, upscale: 1, url, 'X-Plex-Token': config.PLEX_TOKEN }, responseType: 'arraybuffer', timeout: 15000 });
     return { data: Buffer.from(res.data), type: res.headers['content-type'] || 'image/jpeg' };
   },
   async albumTracks(albumId) {
@@ -120,7 +139,8 @@ const jelly = {
     const userId = await J.playlistUserId();
     const data = await J.jf('get', '/Items', { params: { userId, IncludeItemTypes: 'Playlist', Recursive: true, Fields: 'ChildCount,DateCreated,DateLastMediaAdded' } });
     const playlists = (data.Items || []).filter((p) => !p.MediaType || ['audio', 'unknown'].includes(String(p.MediaType).toLowerCase()))
-      .map((p) => ({ id: jellyfin.normId(p.Id), title: p.Name || '', count: Number(p.ChildCount) || 0, updatedAt: Date.parse(p.DateLastMediaAdded || p.DateCreated || '') || 0 })).filter((p) => p.id);
+      .map((p) => ({ id: jellyfin.normId(p.Id), title: p.Name || '', count: Number(p.ChildCount) || 0, updatedAt: Date.parse(p.DateLastMediaAdded || p.DateCreated || '') || 0,
+        art: p.ImageTags && p.ImageTags.Primary ? jellyfin.normId(p.Id) : '' })).filter((p) => p.id);
     return { playlists, skippedSmart: 0 };
   },
   async entries(id) {
@@ -129,7 +149,7 @@ const jelly = {
     for (;;) {
       const data = await J.jf('get', `/Playlists/${id}/Items`, { params: { userId, StartIndex: start, Limit: PAGE } });
       const items = (data && data.Items) || [];
-      for (const m of items) out.push({ key: jellyfin.normId(m.Id), entry: String(m.PlaylistItemId || ''), title: m.Name || '', artist: (m.Artists || [])[0] || m.AlbumArtist || '', duration: Math.round((Number(m.RunTimeTicks) || 0) / 1e7), art: jellyfin.normId(m.AlbumId || '') });
+      for (const m of items) out.push({ key: jellyfin.normId(m.Id), entry: String(m.PlaylistItemId || ''), title: m.Name || '', artist: (m.Artists || [])[0] || m.AlbumArtist || '', duration: Math.round((Number(m.RunTimeTicks) || 0) / 1e7), art: jellyfin.normId(m.AlbumId || ''), album: m.Album || '', albumId: jellyfin.normId(m.AlbumId || '') });
       start += items.length;
       const total = Number(data && data.TotalRecordCount);
       if (!items.length || (Number.isFinite(total) && start >= total) || (!Number.isFinite(total) && items.length < PAGE)) break;
@@ -163,8 +183,14 @@ const jelly = {
     }
     return { tracks, albums, artists };
   },
-  async art(id) {
-    const res = await axios.get(`${String(config.JELLYFIN_URL).replace(/\/+$/, '')}/Items/${id}/Images/Primary`, { params: { maxWidth: 160, maxHeight: 160, quality: 85 }, headers: { Authorization: J.authHeader(config.JELLYFIN_API_KEY) }, responseType: 'arraybuffer', timeout: 15000 });
+  /** Lecture : le fichier d'origine (static), ou converti en MP3 par Jellyfin. */
+  async source(id) {
+    const base = String(config.JELLYFIN_URL).replace(/\/+$/, '');
+    const headers = { Authorization: J.authHeader(config.JELLYFIN_API_KEY) };
+    return { url: `${base}/Audio/${id}/stream?static=true`, headers, mp3: { url: `${base}/Audio/${id}/stream.mp3?audioCodec=mp3&audioBitRate=320000`, headers } };
+  },
+  async art(id, size = 160) {
+    const res = await axios.get(`${String(config.JELLYFIN_URL).replace(/\/+$/, '')}/Items/${id}/Images/Primary`, { params: { maxWidth: size, maxHeight: size, quality: 85 }, headers: { Authorization: J.authHeader(config.JELLYFIN_API_KEY) }, responseType: 'arraybuffer', timeout: 15000 });
     return { data: Buffer.from(res.data), type: res.headers['content-type'] || 'image/jpeg' };
   },
   async albumTracks(albumId) {
@@ -204,10 +230,10 @@ const navi = {
     const all = N.list(((await N.sub('getPlaylists')).playlists || {}).playlist);
     const user = String(config.NAVIDROME_USER || '').toLowerCase();
     const own = all.filter((p) => !p.owner || String(p.owner).toLowerCase() === user);
-    return { playlists: own.map((p) => ({ id: String(p.id), title: p.name || '', count: Number(p.songCount) || 0, updatedAt: Date.parse(p.changed || p.created || '') || 0 })), skippedSmart: 0 };
+    return { playlists: own.map((p) => ({ id: String(p.id), title: p.name || '', count: Number(p.songCount) || 0, updatedAt: Date.parse(p.changed || p.created || '') || 0, art: p.coverArt ? String(p.coverArt) : '' })), skippedSmart: 0 };
   },
   /** Navidrome retire par position dans la playlist (songIndexToRemove) */
-  async entries(id) { return N.list(((await N.sub('getPlaylist', { id })).playlist || {}).entry).map((e, i) => ({ key: String(e.id), entry: String(i), title: e.title || '', artist: e.artist || '', duration: Number(e.duration) || 0, art: String(e.coverArt || e.albumId || '') })); },
+  async entries(id) { return N.list(((await N.sub('getPlaylist', { id })).playlist || {}).entry).map((e, i) => ({ key: String(e.id), entry: String(i), title: e.title || '', artist: e.artist || '', duration: Number(e.duration) || 0, art: String(e.coverArt || e.albumId || ''), album: e.album || '', albumId: String(e.albumId || '') })); },
   async removeEntries(id, list) { await N.sub('updatePlaylist', { playlistId: id, songIndexToRemove: list.map((e) => e.entry) }); },
   async search(q, sectionId) {
     // La recherche de Navidrome trouve les morceaux par titre, artiste et album ; limitée à la bibliothèque du profil
@@ -222,7 +248,9 @@ const navi = {
     // Pas de getArtist ici : il ignore les bibliothèques ; search3 trouve déjà les albums d'un artiste par son nom
     return { tracks, albums, artists };
   },
-  art: (id) => N.coverArt(id, 160),
+  art: (id, size = 160) => N.coverArt(id, size),
+  /** Lecture : le fichier d'origine (format raw), ou converti en MP3 par Navidrome. */
+  async source(id) { return { url: N.streamUrl(id), mp3: { url: N.streamUrl(id, { mp3: true }) } }; },
   async albumTracks(albumId) {
     const body = await N.sub('getAlbum', { id: albumId });
     return N.list(body.album && body.album.song).map((m) => ({ id: String(m.id), title: m.title || '', artist: m.artist || '', disc: Number(m.discNumber) || 1, no: Number(m.track) || 0, duration: Number(m.duration) || 0 }));
@@ -265,6 +293,13 @@ async function list(profileId) {
     await Promise.all(playlists.slice(i, i + 4).map(async (p) => { members[p.id] = (await ops.entries(p.id).catch(() => [])).map((e) => e.key); }));
   }
   return { server: t.server, label: t.label, profile: t.profile, playlists, members, skippedSmart: skippedSmart || 0 };
+}
+
+/** Playlists seules, sans leur contenu (rapide) : accueil et colonne de gauche du lecteur. */
+async function titles(profileId) {
+  const t = target(profileId);
+  const { playlists } = await OPS[t.server].playlists();
+  return playlists.sort(byRecent);
 }
 
 async function search(query, profileId) {
@@ -349,20 +384,123 @@ function remove(id, profileId) {
  * Le jeton du serveur reste ici : la page ne voit que /api/playlists/art?id=…
  */
 const ART_TTL = 30 * 864e5;
-async function art(id, profileId) {
+// Pochettes demandées au serveur : 4 à la fois au plus (une longue liste de titres en demande des centaines, et Plex
+// redimensionne chaque image) ; une même image demandée plusieurs fois en même temps n'est demandée qu'une fois ;
+// une image absente n'est pas redemandée pendant 10 minutes.
+const ART_PARALLEL = 8; // pochettes demandées en même temps au serveur multimédia (celles déjà en cache ne comptent pas)
+const ART_MISSING_TTL = 10 * 60 * 1000;
+const artInflight = new Map();
+const artMissing = new Map();
+let artActive = 0; const artWaiting = [];
+const artSlot = () => new Promise((resolve) => { if (artActive < ART_PARALLEL) { artActive++; resolve(); } else artWaiting.push(resolve); });
+const artFree = () => { const next = artWaiting.shift(); if (next) next(); else artActive--; };
+
+/** Tailles des pochettes : listes (160), cartes de l'accueil et de la bibliothèque (320), grandes (600 : en-têtes, écran « En cours »). */
+const ART_SIZES = { small: 160, card: 320, big: 600 };
+async function art(id, profileId, big = false) {
   const t = target(profileId); const aid = ids([id])[0];
   if (!aid) throw new HttpError(400, 'Image inconnue');
-  const file = path.join(config.COVER_CACHE_DIR, `srv-${crypto.createHash('md5').update(`${t.server}|${aid}`).digest('hex')}`);
+  const size = big === true ? 600 : ART_SIZES[big] || 160; // big : true (600, compatibilité) ou 'small' / 'card' / 'big'
+  const file = path.join(config.COVER_CACHE_DIR, `srv-${crypto.createHash('md5').update(`${t.server}|${aid}${size !== 160 ? `|${size}` : ''}`).digest('hex')}`);
   try {
     const st = await fs.stat(file);
     if (Date.now() - st.mtimeMs < ART_TTL) { const meta = await fs.readJson(`${file}.json`).catch(() => ({})); return { data: await fs.readFile(file), type: meta.type || 'image/jpeg' }; }
   } catch (e) { /* pas en cache */ }
-  let img;
-  try { img = await OPS[t.server].art(aid); } catch (e) { throw new HttpError(404, 'Pas d\'image'); }
-  if (!img.data.length || !/^image\//.test(img.type)) throw new HttpError(404, 'Pas d\'image');
-  await fs.ensureDir(config.COVER_CACHE_DIR);
-  await fs.writeFile(file, img.data); await fs.writeJson(`${file}.json`, { type: img.type });
-  return img;
+  if ((artMissing.get(file) || 0) > Date.now()) throw new HttpError(404, 'Pas d\'image');
+  if (artInflight.has(file)) return artInflight.get(file);
+  const job = (async () => {
+    await artSlot();
+    try {
+      let img;
+      try { img = await OPS[t.server].art(aid, size); } catch (e) { img = null; }
+      if (!img || !img.data.length || !/^image\//.test(img.type)) {
+        if (artMissing.size > 5000) artMissing.clear();
+        artMissing.set(file, Date.now() + ART_MISSING_TTL);
+        throw new HttpError(404, 'Pas d\'image');
+      }
+      await fs.ensureDir(config.COVER_CACHE_DIR);
+      await fs.writeFile(file, img.data); await fs.writeJson(`${file}.json`, { type: img.type });
+      artCount.covers++; artCount.bytes += img.data.length; // compteur des Réglages du lecteur (voir artStats)
+      return img;
+    } finally { artFree(); }
+  })();
+  artInflight.set(file, job);
+  try { return await job; } finally { artInflight.delete(file); }
+}
+
+/**
+ * Écoute d'un morceau du serveur (lecteur du site) : relaie le flux, ou le convertit en MP3 (?mp3=1) quand le navigateur
+ * ne lit pas le format d'origine. Écrit directement la réponse.
+ */
+async function stream(req, res) {
+  const t = target(req.query.profile); const id = ids([req.query.id])[0];
+  if (!id) return res.status(400).end();
+  let src;
+  try { src = await OPS[t.server].source(id); } catch (err) { return res.status(err instanceof HttpError ? err.status : 502).end(); }
+  if (req.query.mp3 === '1') {
+    if (src.mp3.ffmpeg) return libraryStream.mp3(req, res, src.mp3.ffmpeg);
+    return libraryStream.proxy(req, res, src.mp3.url, src.mp3.headers || {}, { name: 'x.mp3' });
+  }
+  return libraryStream.proxy(req, res, src.url, src.headers || {}, { name: src.name });
+}
+
+// --- Plex : conversion faite par Plex lui-même (flux HLS relayé) --------------------------------
+// Le navigateur ne parle qu'à l'application : les listes HLS de Plex sont réécrites pour que chaque
+// segment passe par /api/playlists/hls (le jeton Plex reste côté serveur). HLS permet d'avancer dans le morceau.
+const HLS_PREFIX = '/music/:/transcode/universal/';
+const PLEX_CLIENT = 'music-app-lecteur';
+
+function hlsParams(id) {
+  const session = crypto.randomUUID();
+  return {
+    path: `/library/metadata/${id}`, mediaIndex: 0, partIndex: 0, protocol: 'hls', fastSeek: 1,
+    directPlay: 0, directStream: 0, directStreamAudio: 0, hasMDE: 1, musicBitrate: 320, session,
+    'X-Plex-Session-Identifier': session, 'X-Plex-Product': 'Music App', 'X-Plex-Platform': 'Chrome', 'X-Plex-Client-Identifier': PLEX_CLIENT,
+    'X-Plex-Client-Profile-Extra': 'add-transcode-target(type=musicProfile&context=streaming&protocol=hls&container=mpegts&audioCodec=aac,mp3)'
+  };
+}
+
+/** Réécrit les adresses d'une liste HLS de Plex vers notre relais. */
+function rewriteHls(text, route, profileQs) {
+  const toProxy = (uri) => {
+    const u = new URL(uri, `http://plex${route}`);
+    return `/api/playlists/hls?p=${encodeURIComponent(u.pathname + u.search)}${profileQs}`;
+  };
+  return text.split(/\r?\n/).map((line) => {
+    if (!line.trim()) return line;
+    if (line.startsWith('#')) return line.replace(/URI="([^"]+)"/g, (m, uri) => `URI="${toProxy(uri)}"`);
+    return toProxy(line.trim());
+  }).join('\n');
+}
+
+/** GET /api/playlists/hls?id=… (début) ou ?p=… (liste ou segment de la session Plex). */
+async function plexHls(req, res) {
+  const t = target(req.query.profile);
+  if (t.server !== 'plex') return res.status(404).end();
+  const profileQs = req.query.profile ? `&profile=${encodeURIComponent(req.query.profile)}` : '';
+  let route; let params = {};
+  if (req.query.id) {
+    const id = ids([req.query.id])[0];
+    if (!id) return res.status(400).end();
+    params = hlsParams(id);
+    // Plex prépare la conversion (décision), puis la lance : on ignore une décision refusée, start dira s'il échoue
+    await axios.get(`${P.baseUrl()}${HLS_PREFIX}decision`, { params, headers: { 'X-Plex-Token': config.PLEX_TOKEN, Accept: 'application/json' }, timeout: 15000 }).catch(() => {});
+    route = `${HLS_PREFIX}start.m3u8`;
+  } else {
+    route = String(req.query.p || '');
+    if (!route.startsWith(`${HLS_PREFIX}session/`) || route.includes('..')) return res.status(400).end();
+  }
+  let r;
+  try {
+    r = await axios.get(`${P.baseUrl()}${route}`, { params, headers: { 'X-Plex-Token': config.PLEX_TOKEN, 'X-Plex-Client-Identifier': PLEX_CLIENT, Accept: '*/*' }, responseType: 'arraybuffer', timeout: 30000, validateStatus: () => true });
+  } catch (err) { return res.status(502).end(); }
+  if (r.status >= 400) { log(`⚠️ Écoute : Plex refuse la conversion (${r.status})`); return res.status(r.status).end(); }
+  res.setHeader('Cache-Control', 'private, no-store');
+  const type = String(r.headers['content-type'] || '');
+  if (/mpegurl/i.test(type) || /\.m3u8($|\?)/.test(route)) {
+    return res.type('application/vnd.apple.mpegurl').send(rewriteHls(Buffer.from(r.data).toString('utf8'), route.split('?')[0], profileQs));
+  }
+  return res.type(type || 'video/mp2t').send(Buffer.from(r.data));
 }
 
 /** Titres d'une playlist, dans l'ordre : [{ key, entry, title, artist, duration, art }] (entry : l'entrée à retirer). */
@@ -397,4 +535,32 @@ async function albumTracks(albumId, profileId) {
   return { tracks: await OPS[t.server].albumTracks(id) };
 }
 
-module.exports = { list, search, set, rename, remove, albumTracks, art, items, removeEntry };
+/**
+ * Nombre et poids des pochettes du serveur en cache (Réglages du lecteur). Relire tout le dossier est lent : le compte est
+ * fait une fois en arrière-plan (au démarrage, puis au plus toutes les 5 minutes quand on le demande), et suivi entre-temps
+ * à chaque pochette ajoutée. La réponse est donc immédiate ; `at` dit de quand date le dernier compte complet.
+ */
+const artCount = { covers: 0, bytes: 0, at: 0, running: null };
+function recountArt() {
+  if (artCount.running) return artCount.running;
+  artCount.running = (async () => {
+    let covers = 0; let bytes = 0;
+    const dir = config.COVER_CACHE_DIR;
+    if (await fs.pathExists(dir)) {
+      for (const name of await fs.readdir(dir)) {
+        if (!name.startsWith('srv-') || name.endsWith('.json')) continue;
+        try { const st = await fs.stat(path.join(dir, name)); covers++; bytes += st.size; } catch (e) { /* disparu */ }
+      }
+    }
+    Object.assign(artCount, { covers, bytes, at: Date.now() });
+  })().catch(() => {}).finally(() => { artCount.running = null; });
+  return artCount.running;
+}
+setTimeout(recountArt, 20 * 1000).unref?.(); // premier compte peu après le démarrage
+function artStats() {
+  if (Date.now() - artCount.at > 5 * 60 * 1000) recountArt(); // en arrière-plan : on répond tout de suite
+  return { covers: artCount.covers, bytes: artCount.bytes, at: artCount.at || null, counting: !artCount.at };
+}
+
+module.exports = { artStats, list, titles, search, set, rename, remove, albumTracks, art, items, removeEntry, stream, plexHls,
+  _player: { target, ids, OPS } }; // lecteur /player (src/playerLibrary.js)

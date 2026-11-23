@@ -1,0 +1,22 @@
+{
+  "name": "Music App · Lecteur",
+  "short_name": "Lecteur",
+  "description": "Écoute ta bibliothèque Plex, Jellyfin ou Navidrome.",
+  "lang": "fr",
+  "id": "/player",
+  "start_url": "/player",
+  "scope": "/player",
+  "display": "standalone",
+  "background_color": "#161719",
+  "theme_color": "#161719",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    { "src": "/player/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/player/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/player/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Rechercher", "url": "/player/recherche", "icons": [{ "src": "/player/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Bibliothèque", "url": "/player/bibliotheque", "icons": [{ "src": "/player/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

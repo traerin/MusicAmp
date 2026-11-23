@@ -7,7 +7,7 @@
  * Un réglage enregistré dans l'interface PRIME sur le docker-compose ; « Revenir au docker-compose » le retire.
  *
  * Le mot de passe saisi dans l'interface n'est jamais stocké en clair : seule son empreinte (scrypt, salée) est écrite.
- * Le secret qui signe les cookies de session (si AUTH_SECRET n'est pas défini) est créé automatiquement et gardé ici aussi.
+ * Le secret qui signe les défis anti-robot de la page de connexion (si AUTH_SECRET n'est pas défini) est créé automatiquement et gardé ici aussi.
  * En cas de blocage (mot de passe oublié) : supprimer data/settings.json puis redémarrer le conteneur.
  *
  * Les valeurs sont relues à chaque requête / message : aucun redémarrage n'est nécessaire après un changement.
@@ -147,11 +147,11 @@ function markSetupDone() {
 }
 
 /**
- * Tutoriels pas à pas (public/js/tutorial.js) : un par page (home, downloads, import), chacun montré à la première
+ * Tutoriels pas à pas (public/js/tutorial.js) : un par page (home, downloads, import, tools), chacun montré à la première
  * visite de sa page après l'assistant d'installation. Une installation existante (mise à jour) ne les voit pas d'elle-même :
  * ils se lancent depuis Réglages › Apparence. seen : tours déjà vus (terminés ou fermés).
  */
-const TUTORIAL_TOURS = ['home', 'downloads', 'import'];
+const TUTORIAL_TOURS = ['home', 'downloads', 'import', 'tools'];
 function getTutorialState() {
   const t = data.tutorial || {};
   const seen = Array.isArray(t.seen) ? t.seen.filter((x) => TUTORIAL_TOURS.includes(x)) : [];
@@ -232,7 +232,7 @@ function getSessionSecret() {
     data = previous;
     authCache = null;
     temporarySecret = secret;
-    log(`⚠️ Secret de session non enregistrable (${err.message}) : les connexions seront perdues au prochain redémarrage. Définis AUTH_SECRET dans le docker-compose ou rends le dossier data/ accessible en écriture.`);
+    log(`⚠️ Secret de session non enregistrable (${err.message}) : les vérifications anti-robot en cours seront à refaire après un redémarrage. Définis AUTH_SECRET dans le docker-compose ou rends le dossier data/ accessible en écriture.`);
   }
   return secret;
 }
@@ -262,7 +262,8 @@ function getAuth() {
   if (authCache) return authCache;
   const stored = data.auth;
 
-  if (stored && typeof stored === 'object') {
+  // AUTH_RESET : récupération d'accès, les identifiants de la page Réglages sont ignorés (voir config.js)
+  if (stored && typeof stored === 'object' && !(config.AUTH_RESET && config.AUTH_USER && config.AUTH_PASSWORD)) {
     if (stored.enabled === false) {
       authCache = { enabled: false, source: 'interface' };
       return authCache;
@@ -426,14 +427,18 @@ function getBlacklistSettings() {
  * Relance automatique des recherches sans résultat (page Téléchargements > Échecs) :
  * { enabled, intervalMinutes (délai entre deux essais), maxAttempts (nombre total d'essais, le premier compris) }.
  */
-const RETRY_DEFAULTS = Object.freeze({ enabled: true, intervalMinutes: 360, maxAttempts: 5 });
+// schedule : « progressive » = délais qui s'allongent (voir failedStore.retryDelayMinutes), « fixed » = intervalMinutes à chaque fois.
+// unlimited : relancer sans limite d'essais (maxAttempts ignoré).
+const RETRY_DEFAULTS = Object.freeze({ enabled: true, intervalMinutes: 360, maxAttempts: 5, schedule: 'progressive', unlimited: false });
 
 function getRetrySettings() {
   const stored = data.retry && typeof data.retry === 'object' ? data.retry : {};
   return {
     enabled: typeof stored.enabled === 'boolean' ? stored.enabled : RETRY_DEFAULTS.enabled,
     intervalMinutes: Number.isFinite(stored.intervalMinutes) && stored.intervalMinutes >= 1 ? stored.intervalMinutes : RETRY_DEFAULTS.intervalMinutes,
-    maxAttempts: Number.isFinite(stored.maxAttempts) && stored.maxAttempts >= 1 ? stored.maxAttempts : RETRY_DEFAULTS.maxAttempts
+    maxAttempts: Number.isFinite(stored.maxAttempts) && stored.maxAttempts >= 1 ? stored.maxAttempts : RETRY_DEFAULTS.maxAttempts,
+    schedule: stored.schedule === 'fixed' ? 'fixed' : RETRY_DEFAULTS.schedule,
+    unlimited: typeof stored.unlimited === 'boolean' ? stored.unlimited : RETRY_DEFAULTS.unlimited
   };
 }
 
@@ -578,6 +583,46 @@ function checkUiStyle(value) {
 /** Nom affiché dans l'en-tête et l'onglet du navigateur (Réglages > Apparence). */
 const DEFAULT_APP_NAME = 'Music App';
 const APP_NAME_MAX = 24;
+/**
+ * Apparence de l'interface, la même sur tous les appareils (enregistrée ici, recopiée sur chaque appareil à l'ouverture) :
+ *   site   : mode clair / sombre du site { mode: light | dark, auto: { on, day: "HH:MM", night: "HH:MM" } }
+ *   lock   : cadenas du lecteur (true : le lecteur suit le site ; false : il a son propre thème et son propre mode)
+ *   player : thème et mode du lecteur quand le cadenas est ouvert { style: id de style ou de thème installé | null, mode, auto }
+ * (Le style du site lui-même est uiStyle, par profil de bibliothèque.)
+ */
+const LOOK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const LOOK_MODE_DEFAULT = Object.freeze({ mode: 'light', auto: Object.freeze({ on: false, day: '07:00', night: '20:00' }) });
+function lookMode(v) {
+  const m = v && typeof v === 'object' ? v : {};
+  const a = m.auto && typeof m.auto === 'object' ? m.auto : {};
+  return { mode: m.mode === 'dark' ? 'dark' : 'light', auto: { on: a.on === true, day: LOOK_TIME.test(a.day) ? a.day : LOOK_MODE_DEFAULT.auto.day, night: LOOK_TIME.test(a.night) ? a.night : LOOK_MODE_DEFAULT.auto.night } };
+}
+function getLook() {
+  const l = data.look && typeof data.look === 'object' ? data.look : {};
+  const p = l.player && typeof l.player === 'object' ? l.player : {};
+  return { saved: Boolean(data.look), site: lookMode(l.site), lock: l.lock !== false, player: { style: typeof p.style === 'string' && p.style ? p.style : null, ...lookMode(p) } };
+}
+/** Préférences du lecteur partagées entre appareils (mode gaucher, lecture automatique). Le volume, la file en cours et la
+ *  musique hors ligne restent propres à chaque appareil. */
+const PLAYER_PREFS_DEFAULT = Object.freeze({ lefty: false, autoplay: true });
+function parsePlayerPrefs(value) {
+  if (!value || typeof value !== 'object') throw new SettingsError('Préférences du lecteur invalides.');
+  const cur = getPlayerPrefs();
+  return { lefty: typeof value.lefty === 'boolean' ? value.lefty : cur.lefty, autoplay: typeof value.autoplay === 'boolean' ? value.autoplay : cur.autoplay };
+}
+function getPlayerPrefs() {
+  const p = data.playerPrefs && typeof data.playerPrefs === 'object' ? data.playerPrefs : {};
+  return { lefty: typeof p.lefty === 'boolean' ? p.lefty : PLAYER_PREFS_DEFAULT.lefty, autoplay: typeof p.autoplay === 'boolean' ? p.autoplay : PLAYER_PREFS_DEFAULT.autoplay };
+}
+
+function parseLook(value) {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object') throw new SettingsError('Apparence invalide.');
+  const p = value.player && typeof value.player === 'object' ? value.player : {};
+  if (p.style != null && (typeof p.style !== 'string' || checkUiStyle(p.style))) throw new SettingsError('Thème du lecteur inconnu.');
+  return { site: lookMode(value.site), lock: value.lock !== false, player: { style: p.style || null, ...lookMode(p) } };
+}
+
 function getAppName() {
   return typeof data.appName === 'string' && data.appName.trim() ? data.appName : DEFAULT_APP_NAME;
 }
@@ -825,7 +870,9 @@ const SETTING_UPDATERS = [
       return {
         enabled: value.enabled,
         intervalMinutes: parseWholeNumber(value.intervalMinutes, 'Délai entre deux essais', 5, 43200),
-        maxAttempts: parseWholeNumber(value.maxAttempts, 'Nombre d\'essais', 1, 50)
+        maxAttempts: parseWholeNumber(value.maxAttempts, 'Nombre d\'essais', 1, 50),
+        schedule: value.schedule === 'fixed' ? 'fixed' : 'progressive',
+        unlimited: value.unlimited === true
       };
     })
   },
@@ -882,6 +929,8 @@ const SETTING_UPDATERS = [
   },
   { key: 'accent', label: 'couleur d\'accentuation', apply: set('accent', parseAccent) },
   { key: 'appName', label: 'nom de l\'application', apply: set('appName', parseAppName) },
+  { key: 'look', label: 'thème et mode clair / sombre', apply: set('look', parseLook) },
+  { key: 'playerPrefs', label: 'préférences du lecteur', apply: set('playerPrefs', parsePlayerPrefs) },
   {
     key: 'uiStyle', label: 'style de l\'interface',
     apply: set('uiStyle', (value) => {
@@ -1170,6 +1219,8 @@ module.exports = {
   getAccent,
   getAppName,
   getUiStyle,
+  getLook,
+  getPlayerPrefs,
   checkUiStyle,
   UI_STYLES,
   DEFAULT_UI_STYLE,

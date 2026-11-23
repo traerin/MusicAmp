@@ -42,7 +42,8 @@ const summary = (a) => {
   return {
     id: a.id, label: a.label, kind: a.kind, mode: a.mode, status: a.status, startedAt: a.startedAt, updatedAt: a.updatedAt,
     endedAt: a.endedAt || null, result: a.result || '', nextAttemptAt: a.nextAttemptAt || null,
-    step: last ? last.text : '', stepCount: a.steps.length, rev: a.rev
+    step: last ? last.text : '', stepCount: a.steps.length, rev: a.rev,
+    cancelling: Boolean(a.cancelRequested && !a.endedAt), cancelled: Boolean(a.cancelRequested && a.endedAt)
   };
 };
 
@@ -93,6 +94,26 @@ function addStep(a, { tone = 'info', text, detail = '', facts = [], key = null }
  * @param {{tone?: 'search'|'wait'|'info'|'ok'|'warn'|'fail', text: string, detail?: string, facts?: string[], key?: string}} s
  *   facts : petites pastilles (format, file d'attente, vitesse…) ; key : met à jour l'étape précédente si elle a la même clé
  */
+/**
+ * Arrêt d'une demande pendant sa recherche (bouton de la page Téléchargements). Arrêt « coopératif » : la demande est
+ * marquée, et le moteur s'arrête à la prochaine étape qui vérifie (attente des résultats Soulseek, nouvelle recherche,
+ * juste avant de lancer le téléchargement). Rien n'est ajouté aux « Échecs ».
+ */
+class CancelledError extends Error {
+  constructor() { super('Recherche arrêtée à ta demande.'); this.cancelled = true; }
+}
+const isCancelled = () => { const a = als.getStore(); return Boolean(a && a.cancelRequested); };
+function throwIfCancelled() { if (isCancelled()) throw new CancelledError(); }
+function cancel(id) {
+  const a = items.get(String(id || ''));
+  if (!a || a.endedAt) return false;
+  if (!a.cancelRequested) {
+    a.cancelRequested = true;
+    addStep(a, { tone: 'warn', text: 'Arrêt demandé', detail: 'La recherche s\'arrête à la prochaine étape.' });
+  }
+  return true;
+}
+
 function step(s) {
   const a = als.getStore();
   if (!a || a.endedAt || !s) return;
@@ -131,6 +152,11 @@ function run(info, fn) {
       finish(a, result);
       return result;
     } catch (err) {
+      if (err && err.cancelled) {
+        const result = { success: false, cancelled: true, message: err.message, finalText: 'Recherche arrêtée' };
+        finish(a, result);
+        return result; // pas une erreur : les appelants n'enregistrent rien dans « Échecs »
+      }
       finish(a, { success: false, message: err.message, error: true });
       throw err;
     }
@@ -163,4 +189,4 @@ function finish(a, result) {
   scheduleEmit();
 }
 
-module.exports = { run, step, setLabel, list, get, setSocketServer };
+module.exports = { run, step, setLabel, list, get, setSocketServer, cancel, isCancelled, throwIfCancelled, CancelledError };

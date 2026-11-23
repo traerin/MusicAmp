@@ -49,3 +49,16 @@ html:root[data-ui-theme][data-theme="light"] {
   --n-950: 240 225 255;                 /* fond lavande */
   --fg: 40 0 80;                        /* texte violet très foncé */
 }
+
+/* ==================================================================================================================
+ * LECTEUR (/player) : le lecteur charge ce thème comme le reste du site. Ses couleurs, polices et arrondis suivent les
+ * variables ci-dessus ; ici, ce qui fait la signature du thème sur le lecteur (panneaux, barre de lecture, boutons).
+ * Repères : #side (colonne de gauche), #main (contenu), #queue (file d'attente), #bar (barre de lecture),
+ * .bar-track (titre en cours), #np (écran « En cours »), .btn-play / .ctl-play / .card-play (boutons ▶), #tabs (onglets
+ * du téléphone), #menu, #plpop, #confirm (menus et fenêtres), .az (barre # A … Z).
+ * ================================================================================================================== */
+/* Verre violet du style Apple et police Plus Jakarta Sans : le lecteur les prend tels quels.
+ * Ici : boutons ▶ ronds lumineux et pochettes très arrondies, comme les cartes. */
+html[data-ui-theme] :is(.card-cover, .hero-art, .np-art img) { border-radius: var(--r-xl) !important; }
+html[data-ui-theme] :is(.btn-play, .card-play) { box-shadow: 0 8px 22px rgb(var(--acc-600) / 0.45) !important; }
+html[data-ui-theme] .bar-cover { border-radius: var(--r-lg); }

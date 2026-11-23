@@ -32,6 +32,7 @@ function createTrackedDownload(fields) {
  * @param {Array} entries un objet par fichier (même ordre), avec au moins `rawFilename`
  */
 async function enqueueTransfers(username, files, entries) {
+  activity.throwIfCancelled(); // arrêtée pendant la recherche : on ne lance pas le téléchargement
   await prepareSoulseekWork();
   // Pseudo encodé : un pseudo Soulseek peut contenir « / », « ? », « # », des espaces… (sinon slskd répond 405 ou 500)
   await slskdApi.post(`/api/v0/transfers/downloads/${encodeURIComponent(username)}`, files);

@@ -96,7 +96,9 @@ function scanTransfers(downloads, now) {
     // En file d'attente chez la source (« Queued ») : on patiente jusqu'au délai réglé (Réglages › Téléchargements, 90 s par défaut,
     // comme avant), puis source suivante. Les 90 s sans progression ne comptent qu'une fois le téléchargement démarré.
     if (state.startsWith('Queued')) {
-      const waitMs = settings.getQueueLimitSettings(tracked.albumMetadata?.queueKind || tracked.queueKind || 'direct').maxWaitSeconds * 1000; // 0 = illimitée
+      // 0 = illimitée : réglage, ou « Attendre sans limite » sur la carte (page Téléchargements) pour ce téléchargement
+      const waitMs = tracked.waitForever || tracked.albumMetadata?.waitForever ? 0
+        : settings.getQueueLimitSettings(tracked.albumMetadata?.queueKind || tracked.queueKind || 'direct').maxWaitSeconds * 1000;
       const patience = formatWait(waitMs / 1000);
       if (!tracked.queuedSince) {
         tracked.queuedSince = tracked.lastProgressTime || now; // depuis le lancement, ou la dernière progression (du fichier ou d'un frère)
@@ -139,14 +141,24 @@ function scanTransfers(downloads, now) {
  * demande que dans le second cas : avant, la source ne peut pas répondre. Dès que le fichier arrive dans sa file, la
  * place est demandée tout de suite (sans attendre le délai entre deux demandes).
  */
+/**
+ * Rythme de la file de la source : première et dernière place connues (avec l'heure). La page Téléchargements en déduit
+ * quand le fichier passera, et prévient si ce sera après l'abandon de la source (bouton « Sans limite »).
+ */
+function notePlace(tracked, place, now = Date.now()) {
+  if (!tracked.placeFirstAt || place > (tracked.placeFirst || 0)) { tracked.placeFirst = place; tracked.placeFirstAt = now; } // départ, ou recul dans la file
+  tracked.placeLast = place; tracked.placeLastAt = now;
+}
+
 function noteTransferState(tracked, file) {
   const state = String(file.state || '');
+  tracked.transferState = state; // état brut de slskd (Requested, Initializing, InProgress…) : étapes détaillées sur la page
   tracked.transferQueued = state.startsWith('Queued');
   const remote = tracked.transferQueued && !/Locally/i.test(state); // « Queued, Remotely » (ou « Queued » seul, anciennes versions de slskd)
-  if (remote && !tracked.remoteQueued) { tracked.queuePlaceNextAt = 0; tracked.knownPlace = 0; } // nouvelle entrée dans la file de la source
+  if (remote && !tracked.remoteQueued) { tracked.queuePlaceNextAt = 0; tracked.knownPlace = 0; tracked.placeFirstAt = 0; } // nouvelle entrée dans la file de la source
   tracked.remoteQueued = remote;
   const place = Number(file.placeInQueue);
-  if (remote && Number.isFinite(place) && place > 0) tracked.knownPlace = place;
+  if (remote && Number.isFinite(place) && place > 0) { tracked.knownPlace = place; notePlace(tracked, place); }
   tracked.placeInQueue = remote && tracked.knownPlace > 0 ? tracked.knownPlace : null;
 }
 
@@ -171,6 +183,7 @@ function askQueuePlace(tracked, file, now = Date.now()) {
       if (!Number.isFinite(place) || place <= 0) return;
       if (!tracked.knownPlace) log(`📍 ${tracked.filename} : place ${place} dans la file de ${tracked.username}.`);
       tracked.knownPlace = place;
+      notePlace(tracked, place);
       tracked.queuePlaceFailures = 0;
       if (tracked.remoteQueued) tracked.placeInQueue = place;
     })

@@ -162,6 +162,7 @@ async function pollSearchResponses(searchId, { minPeers, minFiles, attempts = SE
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     await sleep(SEARCH_POLL_DELAY_MS);
+    activity.throwIfCancelled(); // « Arrêter » sur la page Téléchargements
 
     const progress = await searchProgress(searchId);
     if (progress && !progress.started) {

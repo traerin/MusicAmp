@@ -7,8 +7,10 @@
  * aucun cookie). Une clé ne donne accès qu'à ces routes : pas aux réglages, à la suppression, à la bibliothèque…
  *
  *   GET  /info                        état : nom de la clé, profil de rangement, Soulseek connecté ?
- *   GET  /search?q=texte&limit=20     morceaux trouvés dans les catalogues (Deezer, MusicBrainz, Beatport…)
- *   POST /requests                    { artist, title, album?, year?, cover?, quality: flac|320|mp3 } → demande de téléchargement
+ *   GET  /search?q=texte&limit=20&type=track|album|all   morceaux (par défaut) et / ou albums trouvés dans les catalogues
+ *   POST /requests                    { artist, title, album?, year?, cover?, quality: flac|320|mp3, sourceUrl?, query? } → demande de téléchargement
+ *                                     (query : texte libre « Artiste - Titre » si l'artiste et le titre ne sont pas séparés ;
+ *                                     kind : track (par défaut) ou album, title étant alors le titre de l'album)
  *   GET  /requests?ids=a,b            demandes de cette clé (les plus récentes, ou celles listées)
  *   GET  /requests/:id                une demande
  *
@@ -111,6 +113,7 @@ function refresh(r) {
 
 const publicRequest = (r) => ({
   id: r.id,
+  kind: r.kind || 'track',
   artist: r.artist,
   title: r.title,
   album: r.album || '',
@@ -119,6 +122,7 @@ const publicRequest = (r) => ({
   status: r.status,
   message: r.message || '',
   obtainedQuality: r.obtainedQuality || '',
+  sourceUrl: r.sourceUrl || '',
   createdAt: r.createdAt,
   updatedAt: r.updatedAt
 });
@@ -149,7 +153,7 @@ async function handle(r) {
   const searchId = await downloader.startSlskdSearch(query);
   log(`🔌 API externe (${r.keyName}) : « ${query} » (${QUALITY_NAMES[QUALITIES[r.quality]]})`);
   const result = await downloader.autoDownloadWithFallback(String(searchId), {
-    mode: 'track',
+    mode: r.kind === 'album' ? 'album' : 'track',
     qualityMode: QUALITIES[r.quality],
     searchText: query,
     origin: 'api',
@@ -162,6 +166,8 @@ async function handle(r) {
   } else if (result.failureId) {
     const entry = failures.get(result.failureId);
     setState(r, 'waiting', `${result.message || 'Aucune source pour l\'instant'} — nouvel essai automatique plus tard.`, { key: entry?.key || null, failureId: result.failureId });
+  } else if (result.cancelled) {
+    setState(r, 'cancelled', result.message || 'Recherche arrêtée.');
   } else {
     setState(r, 'failed', result.message || 'Erreur pendant la recherche.');
   }
@@ -260,7 +266,15 @@ function profileOf(key) {
   return { id: p.id, name: p.name, followsActive: !key.profileId };
 }
 
-function createRouter() {
+/** Pseudo-clé du lecteur (« Trouver en ligne ») : mêmes routes, mais avec la session du site au lieu d'une clé d'API.
+ *  Les demandes vont dans le profil de bibliothèque actif. */
+const PLAYER_KEY = Object.freeze({ id: 'player', name: 'Lecteur', profileId: null });
+
+/**
+ * @param {{ session?: boolean }} [opts]  session : routes montées APRÈS la connexion du site (/api/player/online),
+ *   pour le lecteur ; sans clé d'API, avec la pseudo-clé PLAYER_KEY.
+ */
+function createRouter({ session = false } = {}) {
   const router = express.Router();
   router.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   router.use(security.rateLimit({ windowMs: 60 * 1000, max: 120 }));
@@ -268,7 +282,14 @@ function createRouter() {
     if (!settings.isSetupDone()) return res.status(503).json({ error: 'Music App n\'est pas encore installé.' });
     return next();
   });
-  router.use(authenticate);
+  if (session) {
+    router.use((req, res, next) => {
+      // Bibliothèque affichée par le lecteur sur cet appareil (?profile= ou champ profile) ; sinon le profil actif
+      const pid = String(req.query.profile || (req.body && req.body.profile) || '');
+      req.apiKey = pid && libraryProfiles().byId(pid) ? { ...PLAYER_KEY, profileId: pid } : PLAYER_KEY;
+      next();
+    });
+  } else router.use(authenticate);
   router.use(express.json({ limit: '20kb' }));
 
   router.get('/info', wrap(async (req, res) => {
@@ -290,7 +311,8 @@ function createRouter() {
     const q = text(req.query.q, 150);
     if (q.length < 2) throw new ApiError(400, 'Recherche trop courte.');
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
-    const { results } = await require('./catalog').smartSearch(q, { type: 'track' });
+    const type = ['track', 'album', 'all'].includes(req.query.type) ? req.query.type : 'track';
+    const { results } = await require('./catalog').smartSearch(q, { type });
     // Pochettes : adresse publique d'origine (celle de notre proxy /api/cover exige d'être connecté à Music App)
     const httpUrl = (u) => {
       let url = String(u || '');
@@ -298,8 +320,9 @@ function createRouter() {
       return /^https:\/\//i.test(url) ? url : '';
     };
     res.json({
-      results: results.filter((r) => r.type === 'track' && r.title).slice(0, limit).map((r) => ({
+      results: results.filter((r) => (type === 'all' ? ['track', 'album'].includes(r.type) : r.type === type) && r.title).slice(0, limit).map((r) => ({
         id: String(r.id || ''),
+        type: r.type,
         source: r.source || '',
         artist: r.artist || '',
         title: r.title,
@@ -312,16 +335,23 @@ function createRouter() {
 
   router.post('/requests', wrap(async (req, res) => {
     const b = req.body || {};
-    const artist = text(b.artist);
-    const title = text(b.title);
+    let artist = text(b.artist);
+    let title = text(b.title);
+    // Texte libre (« Artiste - Titre » d'une page web dont on ne sait pas séparer l'artiste du titre) : cherché tel quel
+    const free = text(b.query, 200);
+    if (!title && free) {
+      const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(free);
+      if (m && !artist) { artist = m[1]; title = m[2]; } else title = free;
+    }
     if (!title) throw new ApiError(400, 'Titre manquant.');
     const quality = String(b.quality || defaultQualityOf(req.apiKey)).toLowerCase();
     if (!QUALITIES[quality]) throw new ApiError(400, 'Qualité inconnue (flac, 320 ou mp3).');
     const mine = requests.filter((r) => r.keyId === req.apiKey.id);
     if (mine.filter((r) => ['queued', 'searching'].includes(r.status)).length >= MAX_PENDING_PER_KEY) throw new ApiError(429, 'Trop de demandes en attente : réessaie dans un moment.');
     // Même morceau, même qualité, déjà en cours : on renvoie la demande existante
+    const kind = b.kind === 'album' ? 'album' : 'track';
     const same = mine.find((r) => ['queued', 'searching', 'downloading', 'waiting'].includes(r.status)
-      && r.quality === quality && r.artist.toLowerCase() === artist.toLowerCase() && r.title.toLowerCase() === title.toLowerCase());
+      && (r.kind || 'track') === kind && r.quality === quality && r.artist.toLowerCase() === artist.toLowerCase() && r.title.toLowerCase() === title.toLowerCase());
     if (same) return res.status(200).json({ request: publicRequest(same), duplicate: true });
 
     const now = Date.now();
@@ -330,11 +360,14 @@ function createRouter() {
       keyId: req.apiKey.id,
       keyName: req.apiKey.name,
       profileId: req.apiKey.profileId || null,
+      kind,
       artist, title,
-      album: text(b.album),
+      album: kind === 'album' ? title : text(b.album),
       year: Number.isInteger(b.year) ? b.year : null,
       cover: /^https:\/\//i.test(String(b.cover || '')) ? String(b.cover).slice(0, 500) : '',
       sourceId: text(b.id, 80) || null,
+      // Page d'origine (extension du navigateur : vidéo YouTube, page Bandcamp…), pour mémoire
+      sourceUrl: /^https:\/\//i.test(String(b.sourceUrl || '')) ? String(b.sourceUrl).slice(0, 500) : '',
       quality,
       status: 'queued',
       message: 'En file d\'attente.',
@@ -371,4 +404,4 @@ function start() {
   if (requests.some((r) => r.status === 'queued')) setTimeout(pump, 10 * 1000).unref?.();
 }
 
-module.exports = { createRouter, start, _internals: { QUALITIES, get requests() { return requests; } } };
+module.exports = { createRouter, start, PLAYER_KEY, _internals: { QUALITIES, get requests() { return requests; } } };

@@ -88,6 +88,18 @@
     },
     {
       only: 'desktop',
+      target: q('#app-header .nav-desktop a[href="/outils"]'),
+      title: () => 'Outils',
+      text: () => 'L\'entretien de ta bibliothèque : doublons, albums éclatés, tags et pochettes, playlists du serveur, actions Beets, diagnostics et logs. Chaque outil analyse d\'abord sans rien changer, puis applique si tu le veux. La page a son propre petit tour.'
+    },
+    {
+      only: 'desktop',
+      target: q('#app-header .nav-desktop a[href="/player"]'),
+      title: () => 'Lecteur',
+      text: () => `Pour écouter ta bibliothèque ${serverName} comme dans une appli de streaming : recherche, file d'attente, lecture automatique en fin de file, cœur pour les titres aimés, playlists gardées sur l'appareil pour une écoute sans réseau. « Trouver en ligne » et la discographie d'un artiste permettent d'ajouter ce qui manque. Il s'installe comme une appli sur le téléphone.`
+    },
+    {
+      only: 'desktop',
       target: q('#settings-link'),
       title: () => 'Réglages',
       text: () => 'Bibliothèques (Plex, Jellyfin ou Navidrome), apparence, sécurité, sources Soulseek, plugins… C\'est aussi là que ce tutoriel se relance.'
@@ -102,7 +114,7 @@
       only: 'mobile',
       target: q('#mnav-btn'),
       title: () => 'Le menu',
-      text: () => 'Tout le reste est ici : Téléchargements (avancement, file d\'attente, historique), Import, Outils (gestion de la bibliothèque et logs), Réglages, la version légère et le thème. Le tutoriel se relance depuis Réglages › Apparence.'
+      text: () => 'Tout le reste est ici : Téléchargements (avancement, file d\'attente, historique), Import, Outils (gestion de la bibliothèque et logs), le Lecteur (écouter ta bibliothèque, aussi sans réseau), Réglages, la version légère et le thème. Le tutoriel se relance depuis Réglages › Apparence.'
     },
     {
       title: () => 'C\'est parti !',
@@ -156,11 +168,41 @@
     }
   ];
 
+  const TOOLS_STEPS = [
+    {
+      target: q('#tl-tabs'),
+      title: () => 'Outils',
+      text: () => 'Les outils sont rangés par but : Playlists, Doublons, Nettoyage, Infos (tags, pochettes), Synchro avec le serveur, Beets et Diagnostic. Un chiffre orange sur un onglet : un résultat attend ta décision.'
+    },
+    {
+      target: () => document.querySelector('#tl-cards .tl-card'),
+      title: () => 'Une carte, un outil',
+      text: () => 'Chaque carte dit ce qu\'elle fait et où elle agit (fichiers, Beets, serveur). « Analyser » ne modifie rien ; ensuite seulement, « Appliquer » sur le résultat. La plupart des applications ont leur « Annuler ».'
+    },
+    {
+      only: 'desktop',
+      target: q('#tl-console'),
+      title: () => 'Le suivi',
+      text: () => 'Ce que fait l\'outil en cours, en direct, puis son résultat. Les outils qui modifient la bibliothèque attendent la fin des téléchargements en cours.'
+    },
+    {
+      target: () => document.querySelector('#tl-tabs [data-group="diag"]'),
+      title: () => 'Diagnostic',
+      text: () => 'Pour comprendre un problème : sources de recherche, réseau, liens de plateformes, et « Fichiers restés dans les téléchargements » (lecture seule : il explique, il ne supprime rien).'
+    },
+    {
+      target: q('.dl-tabs a[href="/log"]'),
+      title: () => 'Logs',
+      text: () => 'Le journal détaillé de l\'application, pour aller plus loin qu\'une étape « Recherches en cours » ou un message d\'erreur.'
+    }
+  ];
+
   /** Les tours : page où il s'ouvre, élément qui dit que la page est prête, étapes. */
   const TOURS = {
     home: { path: '/', ready: '#text-input-container', steps: HOME_STEPS },
     downloads: { path: '/download', ready: '#tab-btn-downloads', steps: DOWNLOADS_STEPS },
-    import: { path: '/import', ready: '#tabbtn-list', steps: IMPORT_STEPS }
+    import: { path: '/import', ready: '#tabbtn-list', steps: IMPORT_STEPS },
+    tools: { path: '/outils', ready: '#tl-cards .tl-card', steps: TOOLS_STEPS }
   };
   const tourOfPath = (p) => Object.keys(TOURS).find((k) => TOURS[k].path === p) || null;
 

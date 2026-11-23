@@ -145,7 +145,7 @@
   /** Reprend la couleur effective sur le serveur (celle du profil de bibliothèque actif s'il en a une, sinon celle des Réglages ; même couleur sur tous les appareils) ; sans effet si elle n'a pas changé (sauf `force`). */
   function syncFromServer(force) {
     if (typeof fetch !== 'function') return Promise.resolve();
-    return fetch('/api/appearance', { headers: { Accept: 'application/json' } })
+    return fetch(location.pathname === '/login' ? '/api/auth/appearance' : '/api/appearance', { headers: { Accept: 'application/json' } })
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (data) {
         if (!data || data.ok !== true) return;
@@ -154,6 +154,13 @@
           if (UiStyle.sync) UiStyle.sync(data.style, data.theme || null); // style + thème installé éventuel (dossier themes/)
           else if (data.style !== UiStyle.stored()) { UiStyle.store(data.style); UiStyle.apply(data.style); }
         }
+        // Mode clair / sombre, cadenas et thème du lecteur : les mêmes sur tous les appareils (js/theme-mode.js)
+        if (window.ThemeMode && ThemeMode.fromServer && data.look) ThemeMode.fromServer(data.look, data.playerLook || null);
+        // Nom de l'application : gardé ici aussi pour les pages qui n'ont pas js/appname.js (lecteur : titre de l'onglet)
+        try {
+          var name = String(data.appName || '').trim();
+          if (name && name !== (localStorage.getItem('appName') || '')) { localStorage.setItem('appName', name); window.dispatchEvent(new Event('appname')); }
+        } catch (e) { /* stockage indisponible */ }
         var serverHex = normalize(data.accent);
         if (!force && serverHex === stored()) return;
         store(serverHex);

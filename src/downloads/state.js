@@ -10,6 +10,69 @@ const failures = require('../failedStore');
 const { activeDownloadsTracker, emitDownloadEvent, emitProgress, getIo, groupIdOf, isBackgroundDownload } = require('./core');
 const { cancelSlskdTransfers, removeTemporaryFiles } = require('./cleanup');
 const { groupSpeeds } = require('./monitor');
+const settings = require('../settingsStore');
+const config = require('../config');
+
+/**
+ * Étape d'un transfert qui n'est ni en file chez la source ni en train de recevoir des octets :
+ *   requested  : demande envoyée à la source (slskd « Requested ») ;
+ *   connecting : connexion à la source (« Initializing ») ;
+ *   starting   : transfert ouvert, mais aucun octet reçu (« InProgress » à 0).
+ * Sans octet reçu pendant DOWNLOAD_TIMEOUT_MS, la source est abandonnée : giveUpAt donne ce moment.
+ */
+const PHASES = ['requested', 'connecting', 'starting'];
+function phaseOf(track) {
+  if (track.status !== 'downloading' || track.transferQueued === true || track.bytes > 0) return null;
+  const s = String(track.transferState || '');
+  if (!s) return null;
+  if (/Requested/i.test(s)) return 'requested';
+  if (/Initializing/i.test(s)) return 'connecting';
+  if (/InProgress/i.test(s)) return 'starting';
+  return null;
+}
+const giveUpAtOf = (track) => (phaseOf(track) && track.lastProgressTime ? track.lastProgressTime + config.DOWNLOAD_TIMEOUT_MS : null);
+
+/**
+ * Fin de la patience d'un morceau en file d'attente chez la source (horodatage), ou null : pas en file, patience
+ * illimitée (réglage à 0), ou « Attendre sans limite » demandé pour ce téléchargement.
+ */
+function queueDeadlineOf(track) {
+  if (track.status !== 'downloading' || track.transferQueued !== true || track.bytes > 0 || !track.queuedSince) return null;
+  if (track.waitForever || track.albumMetadata?.waitForever) return null;
+  const waitMs = settings.getQueueLimitSettings(track.albumMetadata?.queueKind || track.queueKind || 'direct').maxWaitSeconds * 1000;
+  return waitMs > 0 ? track.queuedSince + waitMs : null;
+}
+
+/**
+ * Quand le morceau devrait sortir de la file de la source, au rythme observé (horodatage), ou null : pas assez de recul
+ * (moins de 3 minutes d'observation). `stuck` : la file n'a pas avancé depuis au moins 5 minutes.
+ */
+const QUEUE_PACE_MIN_MS = 3 * 60 * 1000;
+function queuePaceOf(track) {
+  if (track.status !== 'downloading' || track.remoteQueued !== true || !(track.placeLast > 0) || !track.placeFirstAt) return null;
+  const span = track.placeLastAt - track.placeFirstAt;
+  if (span < QUEUE_PACE_MIN_MS) return null;
+  const moved = track.placeFirst - track.placeLast;
+  if (moved <= 0) return span >= 5 * 60 * 1000 ? { stuck: true, eta: null } : null;
+  return { stuck: false, eta: Math.round(track.placeLastAt + (track.placeLast / moved) * span) };
+}
+
+/**
+ * « Attendre sans limite » : les morceaux de ce téléchargement en file d'attente chez la source y restent, quel que soit
+ * le délai réglé (Réglages › Téléchargements), jusqu'à ce que la source les envoie. Vaut aussi pour les morceaux qui
+ * remplaceraient l'un d'eux (album).
+ */
+function waitForeverGroup(groupId) {
+  const entries = Array.from(activeDownloadsTracker.entries()).filter(([key, t]) => groupIdOf(key, t) === String(groupId));
+  if (entries.length === 0) throw new HttpError(404, 'Téléchargement introuvable (peut-être déjà terminé ou retiré)');
+  const live = entries.filter(([, t]) => t.status === 'downloading');
+  if (live.length === 0) throw new HttpError(409, 'Le téléchargement est déjà terminé');
+  for (const [, t] of live) { t.waitForever = true; if (t.albumMetadata) t.albumMetadata.waitForever = true; }
+  const first = live[0][1];
+  log(`♾️ Attente sans limite demandée pour "${first.meta?.artist ? `${first.meta.artist} - ` : ''}${first.meta?.title || first.parentDir || first.filename}" : la file d'attente de la source ne sera plus abandonnée.`);
+  emitProgress();
+  return { success: true };
+}
 
 // ÉTAT ENVOYÉ À L'INTERFACE
 // =============================================================================
@@ -149,7 +212,12 @@ function getFormattedDownloadsState() {
       queuedLocally: track.status === 'downloading' && track.transferQueued === true && !track.remoteQueued && !(track.bytes > 0),
       // Dans la file de la source, mais elle n'a pas répondu à la demande de place (au moins une fois)
       placeUnknown: track.status === 'downloading' && track.remoteQueued === true && !track.placeInQueue && (track.queuePlaceFailures || 0) > 0,
-      placeInQueue: track.status === 'downloading' && track.transferQueued === true ? (track.placeInQueue || null) : null
+      placeInQueue: track.status === 'downloading' && track.transferQueued === true ? (track.placeInQueue || null) : null,
+      queueDeadline: queueDeadlineOf(track),
+      phase: phaseOf(track),
+      giveUpAt: giveUpAtOf(track),
+      queuePace: queuePaceOf(track),
+      waitForever: Boolean(track.waitForever || track.albumMetadata?.waitForever)
     });
     if (track.beetsProcessing) processingGroups.add(groupId);
     archivedGroups.set(groupId, (archivedGroups.get(groupId) ?? true) && Boolean(track.archived));
@@ -185,8 +253,23 @@ function getFormattedDownloadsState() {
     group.placeUnknown = group.queued && !group.queuedLocally && waiting.filter((t) => !t.queuedLocally).every((t) => t.placeUnknown);
     const inQueue = group.status === 'downloading' ? waiting.filter((t) => t.queued || Number.isFinite(t.placeInQueue)) : [];
     group.queuedCount = inQueue.length;
+    // Rien en file et rien reçu : l'étape la moins avancée des morceaux restants, et quand la source sera abandonnée
+    const phased = group.status === 'downloading' && !group.queued && !(group.speed > 0) && !(group.bytes > 0) ? waiting.filter((t) => t.phase) : [];
+    group.phase = phased.length && phased.length === waiting.filter((t) => !t.queued).length ? PHASES[Math.min(...phased.map((t) => PHASES.indexOf(t.phase)))] : null;
+    group.giveUpAt = group.phase ? Math.min(...phased.map((t) => t.giveUpAt).filter(Boolean)) || null : null;
     const places = inQueue.map((t) => t.placeInQueue).filter((p) => Number.isFinite(p));
     group.placeInQueue = inQueue.length && places.length ? Math.min(...places) : null;
+    // Patience : le premier morceau en file qui sera abandonné (horodatage), et le bouton « Attendre sans limite »
+    const deadlines = inQueue.map((t) => t.queueDeadline).filter(Boolean);
+    group.queueDeadline = deadlines.length ? Math.min(...deadlines) : null;
+    // Au rythme de la file : le morceau qui va être abandonné le premier passera-t-il avant ? (sinon : « Sans limite » mis en avant)
+    const first = inQueue.filter((t) => t.queueDeadline).sort((a, b) => a.queueDeadline - b.queueDeadline)[0];
+    const pace = first && first.queuePace;
+    group.queueEta = pace && !pace.stuck ? pace.eta : null;
+    group.queueStuck = Boolean(pace && pace.stuck);
+    group.queueLate = Boolean(first && pace && (pace.stuck || pace.eta > first.queueDeadline));
+    group.waitForever = group.tracks.some((t) => t.waitForever);
+    group.canWaitForever = group.status === 'downloading' && deadlines.length > 0;
 
     // Bouton « Supprimer » : seulement si tout est terminé, importé et que l'on sait où sont les fichiers
     group.fileCount = libraryFileCounts.get(group.id) || 0;
@@ -206,5 +289,6 @@ module.exports = {
   getFormattedDownloadsState,
   deleteDownloadedGroup,
   getLibraryFilesOfGroup,
-  cancelDownloadGroup
+  cancelDownloadGroup,
+  waitForeverGroup
 };

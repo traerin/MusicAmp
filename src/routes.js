@@ -25,6 +25,7 @@ const localUpload = require('./localUpload');
 const libraryProfiles = require('./libraryProfiles');
 const libraryMove = require('./libraryMove');
 const history = require('./downloadHistory');
+const libraryStream = require('./libraryStream'); // écoute des morceaux de la bibliothèque
 const plexPlaylists = require('./plexPlaylists');
 const mediaServer = require('./mediaServer'); // Plex ou Jellyfin, selon le profil de bibliothèque
 const jellyfin = require('./jellyfin');
@@ -989,6 +990,19 @@ async function cancelDownloadRoute(req, res) {
   }
 }
 
+/** POST /api/downloads/wait-forever { id } : ce téléchargement attend la source sans limite de temps. */
+function waitForeverRoute(req, res) {
+  const id = req.body?.id;
+  if (!id || typeof id !== 'string') return res.status(400).json({ error: 'Identifiant requis' });
+  try {
+    return res.json(downloader.waitForeverGroup(id));
+  } catch (err) {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    log(`❌ Erreur attente sans limite : ${err.message}`);
+    return res.status(500).json({ error: err.message });
+  }
+}
+
 /** POST /api/slskd/search/:id/auto-download : choisit et lance automatiquement le meilleur résultat. */
 async function slskdAutoDownloadRoute(req, res) {
   try {
@@ -1180,10 +1194,45 @@ function registerRoutes(app) {
   app.get('/api/playlists/album', playlistRoute((req) => playlistManager.albumTracks(req.query.id, req.query.profile)));
   app.get('/api/playlists/items', playlistRoute((req) => playlistManager.items(req.query.id, req.query.profile)));
   app.post('/api/playlists/remove-entry', playlistRoute((req) => playlistManager.removeEntry(req.body || {})));
+  // Écoute dans le lecteur du site : un morceau du serveur (outil Playlists), un fichier de l'historique des téléchargements
+  app.get('/api/playlists/stream', (req, res) => playlistManager.stream(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
+  app.get('/api/playlists/hls', (req, res) => playlistManager.plexHls(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
+
+  // Lecteur maison (/player) : parcourir la bibliothèque du serveur ; recherche, pochettes et lecture : adresses ci-dessus
+  const playerLibrary = require('./playerLibrary');
+  // « Trouver en ligne » du lecteur : mêmes routes que l'API externe (/api/ext/v1 : search, requests, info), avec la session
+  app.use('/api/player/online', require('./extApi').createRouter({ session: true }));
+  app.get('/api/player/home', playlistRoute((req) => playerLibrary.home(req.query.profile)));
+  app.get('/api/player/track-info', playlistRoute((req) => playerLibrary.trackInfo(req.query.id, req.query.profile)));
+  app.get('/api/player/autoplay', playlistRoute((req) => playerLibrary.autoplay(req.query)));
+  app.post('/api/player/like', playlistRoute((req) => playerLibrary.like(req.body)));
+  app.get('/api/player/albums', playlistRoute((req) => playerLibrary.albums(req.query)));
+  app.get('/api/player/artists', playlistRoute((req) => playerLibrary.artists(req.query)));
+  app.get('/api/player/tracks', playlistRoute((req) => playerLibrary.tracks(req.query)));
+  app.get('/api/player/tracks/index', playlistRoute((req) => playerLibrary.tracksIndex(req.query)));
+  app.get('/api/player/artist', playlistRoute((req) => playerLibrary.artist(req.query.id, req.query.profile)));
+  app.get('/api/player/album', playlistRoute((req) => playerLibrary.album(req.query.id, req.query.profile)));
+  app.get('/api/player/album/missing', playlistRoute((req) => playerLibrary.albumMissing(req.query.id, req.query.profile)));
+  app.post('/api/player/downloads/status', playlistRoute((req) => require('./albumMissing').statuses((req.body || {}).tracks)));
+  app.get('/api/player/playlist', playlistRoute((req) => playerLibrary.playlist(req.query.id, req.query.profile)));
+  app.get('/api/player/covers', playlistRoute(() => playerLibrary.coverStats()));
+  app.post('/api/player/covers/preload', playlistRoute((req) => playerLibrary.preloadCovers(req.body || {})));
+  app.post('/api/player/played', playlistRoute((req) => playerLibrary.played((req.body || {}).id, (req.body || {}).profile)));
+  app.get('/api/history/cover', async (req, res) => {
+    const file = history.fileOf(String(req.query.id || ''), req.query.i);
+    if (!file || !libraryProfiles.ownerOf(file) || !(await fs.pathExists(file))) return res.status(404).end();
+    return libraryStream.cover(req, res, file);
+  });
+  app.get('/api/history/stream', async (req, res) => {
+    const file = history.fileOf(String(req.query.id || ''), req.query.i);
+    // Seulement un fichier rangé dans une des bibliothèques, et qui existe encore
+    if (!file || !libraryProfiles.ownerOf(file) || !(await fs.pathExists(file))) return res.status(404).end();
+    return req.query.mp3 === '1' ? libraryStream.mp3(req, res, file) : libraryStream.file(req, res, file);
+  });
   app.get('/api/playlists/art', async (req, res) => {
     try {
-      const img = await playlistManager.art(req.query.id, req.query.profile);
-      res.set('Content-Type', img.type).set('Cache-Control', 'private, max-age=86400').send(img.data);
+      const img = await playlistManager.art(req.query.id, req.query.profile, ['big', 'card'].includes(req.query.size) ? req.query.size : 'small');
+      res.set('Content-Type', img.type).set('Cache-Control', 'private, max-age=2592000').send(img.data); // 30 jours, comme le cache du serveur
     } catch (err) { res.status(err instanceof HttpError ? err.status : 500).end(); }
   });
   app.post('/api/playlists/set', playlistRoute((req) => playlistManager.set(req.body || {})));
@@ -1198,6 +1247,7 @@ function registerRoutes(app) {
   app.post('/api/slskd/download', slskdDownloadRoute);
   app.post('/api/downloads/delete', deleteDownloadRoute);
   app.post('/api/downloads/cancel', cancelDownloadRoute);
+  app.post('/api/downloads/wait-forever', waitForeverRoute);
   // État des téléchargements à la demande (version light du site, sans temps réel) : le même que celui envoyé par Socket.IO
   app.get('/api/downloads/state', (req, res) => res.json({ items: downloader.getFormattedDownloadsState() }));
   app.get('/api/downloads/history', historyListRoute);
@@ -1259,6 +1309,11 @@ function registerRoutes(app) {
   app.get('/api/batch/export', batchExportRoute);
   // Recherches en cours (avant le lancement du téléchargement) : liste, et lignes de log d'une demande
   app.get('/api/activity', (req, res) => res.json({ success: true, items: require('./activity').list() }));
+  // « Arrêter » une demande pendant sa recherche (avant que le téléchargement démarre) : voir activity.cancel
+  app.post('/api/activity/cancel', (req, res) => {
+    const ok = require('./activity').cancel((req.body || {}).id);
+    res.status(ok ? 200 : 404).json(ok ? { success: true } : { success: false, error: 'Cette recherche est déjà terminée.' });
+  });
   app.get('/api/activity/:id', (req, res) => {
     const item = require('./activity').get(req.params.id);
     if (!item) return res.status(404).json({ success: false, message: 'Demande introuvable (terminée depuis plus de 3 minutes ?).' });

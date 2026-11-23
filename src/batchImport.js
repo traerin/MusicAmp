@@ -20,7 +20,15 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { log } = require('./logger');
-const { transition, afterRestart } = require('./stateMachines'); // états : voir src/stateMachines.js
+const { transition: setState, afterRestart } = require('./stateMachines'); // états : voir src/stateMachines.js
+// Changement d'état d'une ligne : l'heure de sa fin (terminée, échouée, annulée) est notée (`endedAt`), pour que le
+// lecteur n'affiche plus un échec au bout de quelques minutes (src/albumMissing.js)
+const ENDS = new Set(['done', 'failed', 'error', 'cancelled']);
+function transition(machine, entity, to) {
+  setState(machine, entity, to);
+  if (machine === 'batchItem') entity.endedAt = ENDS.has(to) ? Date.now() : null;
+  return entity;
+}
 const { HttpError, sleep, plainSearchText } = require('./helpers');
 const settings = require('./settingsStore');
 
@@ -484,6 +492,7 @@ function state({ filter = 'all', limit = STATE_PAGE } = {}) {
       qualityMode: i.qualityMode,
       status: i.status,
       message: i.message || '',
+      endedAt: i.endedAt || null,
       query: i.resolvedQuery || ''
     }))
   };

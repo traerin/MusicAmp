@@ -1,7 +1,7 @@
 /**
  * Sécurité : tout ce qui protège l'application quand elle est joignable depuis Internet.
  *
- *   1. Authentification      identifiant + mot de passe (AUTH_USER / AUTH_PASSWORD), session par cookie.
+ *   1. Authentification      page /login, identifiant + mot de passe, sessions enregistrées sur le serveur (sessions.js).
  *   2. Anti-CSRF             refuse les requêtes qui modifient quelque chose si elles viennent d'un autre site.
  *   3. Limitation de débit   plafonne le nombre de requêtes par adresse IP.
  *   4. En-têtes HTTP         protections standard des navigateurs (+ politique CSP).
@@ -29,21 +29,9 @@ const { log } = require('./logger');
 // 1. AUTHENTIFICATION
 // =============================================================================
 
-const SESSION_COOKIE = 'ma_session';
-const SESSION_MS = 30 * 24 * 3600 * 1000; // 30 jours
-// Secret des cookies : AUTH_SECRET du docker-compose, sinon un secret créé automatiquement et gardé dans
-// data/settings.json (voir settingsStore.js) : dans les deux cas les sessions sont conservées au redémarrage.
-// Lu à la première utilisation seulement, pour ne rien écrire tant que personne n'utilise la connexion.
-let secretCache = null;
-const getSecret = () => (secretCache = secretCache || settings.getSessionSecret());
-
-// Les identifiants enregistrés dans l'interface entrent dans la clé de signature : changer de mot de passe
-// invalide toutes les sessions ouvertes avec l'ancien (celles des identifiants du docker-compose ne changent pas).
-const sign = (payload) => {
-  const { fingerprint } = settings.getAuth();
-  const secret = getSecret();
-  return crypto.createHmac('sha256', fingerprint ? `${secret}:${fingerprint}` : secret).update(payload).digest('hex');
-};
+const sessions = require('./sessions');
+const SESSION_COOKIE = 'ma_sid';
+const LEGACY_COOKIE = 'ma_session'; // ancien cookie signé (avant les sessions enregistrées) : effacé, il faut se reconnecter une fois
 
 function readCookie(req, name) {
   const header = req.headers.cookie || '';
@@ -55,41 +43,24 @@ function readCookie(req, name) {
   }
   return null;
 }
+const sessionToken = (req) => readCookie(req, SESSION_COOKIE);
+const hasValidSession = (req) => Boolean(sessions.check(sessionToken(req), req));
 
-function hasValidSession(req) {
-  const token = readCookie(req, SESSION_COOKIE);
-  if (!token) return false;
-
-  const [expires, signature] = token.split('.');
-  if (!expires || !signature || Number(expires) < Date.now()) return false;
-
-  const expected = sign(expires);
-  return signature.length === expected.length && crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
-}
-
-function hasValidBasicAuth(req, auth = settings.getAuth()) {
-  if (!auth.enabled) return false;
-  const header = req.headers.authorization || '';
-  if (!header.startsWith('Basic ')) return false;
-
-  const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
-  const separator = decoded.indexOf(':');
-  if (separator < 0) return false;
-
-  return auth.check(decoded.slice(0, separator), decoded.slice(separator + 1));
-}
-
-// Échecs de connexion par IP : au-delà de 10 en 15 minutes, on bloque cette IP pendant le reste de la fenêtre
+// Échecs de connexion par IP : au-delà de 10 en 15 minutes, on bloque cette IP pendant le reste de la fenêtre.
+// En plus : chaque échec allonge le délai de réponse (0,5 s, 1 s, 2 s… jusqu'à 8 s), et à partir du 3e échec une
+// preuve de travail est demandée (voir plus bas).
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 10;
+const POW_AFTER = 3;
 const failures = new Map(); // ip → { count, since }
 
-function isBlocked(ip) {
+function failCount(ip) {
   const entry = failures.get(ip);
-  if (!entry) return false;
-  if (Date.now() - entry.since > FAIL_WINDOW_MS) { failures.delete(ip); return false; }
-  return entry.count >= FAIL_MAX;
+  if (!entry) return 0;
+  if (Date.now() - entry.since > FAIL_WINDOW_MS) { failures.delete(ip); return 0; }
+  return entry.count;
 }
+const isBlocked = (ip) => failCount(ip) >= FAIL_MAX;
 
 function recordFailure(ip) {
   const entry = failures.get(ip);
@@ -105,70 +76,152 @@ setInterval(() => {
 
 const isHttps = (req) => req.secure || req.headers['x-forwarded-proto'] === 'https';
 
-/** Ouvre une session (cookie) pour la requête en cours. */
-function issueSession(req, res) {
-  const expires = String(Date.now() + SESSION_MS);
-  // Le cookie sert aux connexions Socket.IO (navigateurs qui n'envoient pas l'identifiant sur le WebSocket)
-  res.cookie(SESSION_COOKIE, `${expires}.${sign(expires)}`, {
-    httpOnly: true, sameSite: 'strict', secure: isHttps(req), maxAge: SESSION_MS
-  });
+/** Ouvre une session enregistrée pour la requête en cours (cookie HttpOnly, SameSite=Lax : il suit un lien venu d'ailleurs). */
+function issueSession(req, res, { remember = true } = {}) {
+  const old = sessionToken(req);
+  if (old) sessions.revokeToken(old); // nouvelle connexion : nouvel identifiant de session
+  const { token, maxAge } = sessions.create(req, { remember });
+  res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: isHttps(req), path: '/', ...(maxAge ? { maxAge } : {}) });
+  res.clearCookie(LEGACY_COOKIE);
 }
 
 /**
- * Icônes de l'application, lisibles SANS connexion : certains navigateurs les téléchargent à part, sans l'identifiant ni le
- * cookie de la page (Firefox sur Android, Safari / iPhone pour l'écran d'accueil). Sans cela, ils affichent une lettre ou un
- * chiffre à la place du logo. Ce ne sont que des images du logo, rien de privé. Liste fermée, lecture seule.
+ * Preuve de travail auto-hébergée (même principe qu'ALTCHA, sans service tiers ni traçage) : après plusieurs échecs, le
+ * navigateur doit trouver un nombre n tel que SHA-256(sel + n) commence par POW_BITS bits à zéro (une à deux secondes
+ * de calcul). Le défi est signé par le serveur, expire au bout de 5 minutes et ne sert qu'une fois.
  */
-const PUBLIC_ICON = /^\/(?:assets\/(?:logo\.svg|favicon-32\.png|apple-touch-icon\.png|icon-192\.png)|api\/icons\/[0-9a-f]{6}\/(?:logo\.svg|favicon-32\.png|apple-touch-icon\.png|icon-192\.png))$/;
-const isPublicIcon = (req) => (req.method === 'GET' || req.method === 'HEAD') && PUBLIC_ICON.test(req.path);
+const POW_BITS = 18;
+const POW_TTL_MS = 5 * 60 * 1000;
+const usedChallenges = new Map(); // sel → expiration
+const powKey = () => crypto.createHash('sha256').update(`pow:${settings.getSessionSecret()}`).digest();
+function newChallenge() {
+  const salt = `${crypto.randomBytes(12).toString('hex')}.${Date.now() + POW_TTL_MS}`;
+  return { salt, bits: POW_BITS, signature: crypto.createHmac('sha256', powKey()).update(salt).digest('hex') };
+}
+function leadingZeroBits(buf) {
+  let n = 0;
+  for (const byte of buf) { if (byte === 0) { n += 8; continue; } n += Math.clz32(byte) - 24; break; }
+  return n;
+}
+function verifyChallenge(pow) {
+  if (!pow || typeof pow.salt !== 'string' || typeof pow.signature !== 'string' || pow.salt.length > 100) return false;
+  const expected = crypto.createHmac('sha256', powKey()).update(pow.salt).digest('hex');
+  if (pow.signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(pow.signature), Buffer.from(expected))) return false;
+  const expires = Number(pow.salt.split('.')[1]);
+  if (!(expires > Date.now()) || usedChallenges.has(pow.salt)) return false;
+  const nonce = String(pow.nonce ?? '');
+  if (!/^\d{1,12}$/.test(nonce)) return false;
+  if (leadingZeroBits(crypto.createHash('sha256').update(pow.salt + nonce).digest()) < POW_BITS) return false;
+  usedChallenges.set(pow.salt, expires);
+  return true;
+}
+setInterval(() => { const t = Date.now(); for (const [s, e] of usedChallenges) if (e < t) usedChallenges.delete(s); }, POW_TTL_MS).unref();
 
-/** Middleware : exige une session valide ou un identifiant correct (fenêtre de connexion du navigateur). */
+/** Adresse de retour après connexion : chemin interne seulement (« /… », jamais « // », « \ » ni adresse complète). */
+function safeNext(value) {
+  const v = String(value || '');
+  if (!v.startsWith('/') || v.startsWith('//') || v.includes('\\') || /^\/[^?#]*:/.test(v) || v.length > 500) return '/';
+  if (v.startsWith('/login')) return '/';
+  return v;
+}
+
+/**
+ * Icônes de l'application, lisibles SANS connexion : certains navigateurs les téléchargent à part, sans le cookie de la
+ * page (Firefox sur Android, Safari / iPhone pour l'écran d'accueil). Ce ne sont que des images du logo, rien de privé.
+ * Même chose pour le manifeste et les icônes du lecteur installable (/player). Liste fermée, lecture seule.
+ */
+const PUBLIC_ICON = /^\/(?:player\/(?:manifest\.webmanifest|icons\/(?:icon-192|icon-512|maskable-512|apple-touch-icon)\.png)|assets\/(?:logo\.svg|favicon-32\.png|apple-touch-icon\.png|icon-192\.png)|api\/icons\/[0-9a-f]{6}\/(?:logo\.svg|favicon-32\.png|apple-touch-icon\.png|icon-192\.png))$/;
+const isPublicIcon = (req) => (req.method === 'GET' || req.method === 'HEAD') && PUBLIC_ICON.test(req.path);
+/** Page de connexion et ce qu'elle charge : accessibles sans session. */
+// Même thème que le site : mêmes scripts d'apparence (theme-mode, ui-style, accent, appname), mêmes feuilles, thèmes installés
+const LOGIN_PUBLIC = /^\/(?:login|api\/auth\/(?:login|challenge|appearance)|js\/(?:login|theme-mode|ui-style|accent|appname)\.js|css\/(?:tailwind|theme|fonts|style)\.css|fonts\/.+|vendor\/fontawesome\/.+|themes\/[\w-]+\/.+)$/;
+const isLoginPublic = (req) => LOGIN_PUBLIC.test(req.path);
+
+/**
+ * Middleware : exige une session valide. Sans session, une page demandée par le navigateur renvoie vers /login (puis
+ * revient à l'adresse demandée) ; un appel d'API reçoit 401. Aucun en-tête « WWW-Authenticate » : plus jamais la
+ * fenêtre grise du navigateur. L'accès « Basic » (identifiant dans l'en-tête) n'est plus accepté : les autres
+ * applications passent par les clés d'API (/api/ext/v1).
+ */
 function authMiddleware(req, res, next) {
   const auth = settings.getAuth();
   if (!auth.enabled) return next();
   if (hasValidSession(req)) return next();
-
-  if (isBlocked(req.ip)) {
-    res.setHeader('Retry-After', String(Math.ceil(FAIL_WINDOW_MS / 1000)));
-    return res.status(429).send('Trop de tentatives. Réessaie plus tard.');
-  }
-
-  if (hasValidBasicAuth(req, auth)) {
-    failures.delete(req.ip);
-    issueSession(req, res);
-    return next();
-  }
-
+  if (isLoginPublic(req)) return next();
   // Icône demandée sans connexion : servie quand même (icônes déjà créées seulement, voir accentIcons.js)
-  if (isPublicIcon(req) && !req.headers.authorization) { req.anonymousIcon = true; return next(); }
+  if (isPublicIcon(req)) { req.anonymousIcon = true; return next(); }
 
-  if (req.headers.authorization) {
-    recordFailure(req.ip);
-    log(`🚫 Connexion refusée depuis ${req.ip} (identifiants incorrects)`);
-  }
-  res.setHeader('WWW-Authenticate', 'Basic realm="Music App", charset="UTF-8"');
-  return res.status(401).send('Authentification requise.');
+  const wantsPage = (req.method === 'GET' || req.method === 'HEAD') && !req.path.startsWith('/api/') && /text\/html/.test(String(req.headers.accept || ''));
+  if (wantsPage) return res.redirect(302, `/login?next=${encodeURIComponent(safeNext(req.originalUrl))}`);
+  return res.status(401).type('text').send('Connexion requise.');
 }
 
-/**
- * Pour Socket.IO (allowRequest) : la connexion n'est acceptée qu'avec une session ou un identifiant valide.
- * Mêmes règles que la page : une IP bloquée (trop d'essais) est refusée, et un mauvais identifiant compte comme un essai raté
- * (sinon le temps réel servirait à deviner le mot de passe sans limite). `req.ip` n'existe pas ici (requête hors Express).
- */
+/** Socket.IO (allowRequest) : la connexion temps réel n'est acceptée qu'avec une session valide. */
 function socketAllowRequest(req, callback) {
   const auth = settings.getAuth();
   if (!auth.enabled) return callback(null, true);
-  if (hasValidSession(req)) return callback(null, true);
-  // Derrière un proxy de confiance (TRUST_PROXY), l'adresse du visiteur est celle qu'il transmet, comme pour Express
-  const forwarded = config.TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() : '';
-  const ip = forwarded || req.socket?.remoteAddress || '';
-  if (isBlocked(ip)) return callback(null, false);
-  if (hasValidBasicAuth(req, auth)) { failures.delete(ip); return callback(null, true); }
-  if (req.headers.authorization) {
-    recordFailure(ip);
-    log(`🚫 Connexion temps réel refusée depuis ${ip} (identifiants incorrects)`);
-  }
-  return callback(null, false);
+  return callback(null, hasValidSession(req));
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const GENERIC_ERROR = 'Identifiant ou mot de passe incorrect.';
+
+/** Routes de connexion : page /login, défi, connexion, déconnexion, liste et révocation des sessions. */
+function registerAuthRoutes(app) {
+  const page = require('path').join(config.PUBLIC_DIR, 'login.html');
+  app.get('/login', (req, res) => {
+    if (!settings.getAuth().enabled || hasValidSession(req)) return res.redirect(302, safeNext(req.query.next));
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(page);
+  });
+
+  // Défi de preuve de travail : seulement après quelques échecs depuis cette adresse
+  app.get('/api/auth/challenge', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const count = failCount(req.ip);
+    res.json({ required: count >= POW_AFTER, blocked: count >= FAIL_MAX, ...(count >= POW_AFTER ? newChallenge() : {}) });
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const auth = settings.getAuth();
+    if (!auth.enabled) return res.json({ ok: true, next: '/' });
+    const ip = req.ip;
+    const count = failCount(ip);
+    if (count >= FAIL_MAX) {
+      res.setHeader('Retry-After', String(Math.ceil(FAIL_WINDOW_MS / 1000)));
+      return res.status(429).json({ error: 'Trop de tentatives depuis cette adresse. Réessaie dans un quart d\'heure.' });
+    }
+    const { user, password, remember, pow } = req.body || {};
+    if (count >= POW_AFTER && !verifyChallenge(pow)) return res.status(400).json({ error: 'Vérification anti-robot à refaire.', pow: true });
+    const ok = typeof user === 'string' && typeof password === 'string' && user.length < 200 && password.length < 500 && auth.check(user, password);
+    if (!ok) {
+      recordFailure(ip);
+      log(`🚫 Connexion refusée depuis ${ip} (identifiants incorrects).`);
+      await wait(Math.min(8000, 500 * 2 ** Math.max(0, failCount(ip) - 1))); // délai qui s'allonge à chaque échec
+      return res.status(401).json({ error: GENERIC_ERROR, pow: failCount(ip) >= POW_AFTER });
+    }
+    failures.delete(ip);
+    issueSession(req, res, { remember: remember !== false });
+    log(`🔑 Connexion réussie depuis ${ip} (${remember !== false ? 'se souvenir 90 jours' : 'session du navigateur'}).`);
+    res.json({ ok: true, next: safeNext(req.body && req.body.next) });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = sessionToken(req);
+    if (token) sessions.revokeToken(token);
+    res.clearCookie(SESSION_COOKIE, { path: '/' });
+    res.clearCookie(LEGACY_COOKIE);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/sessions', (req, res) => res.json({ sessions: sessions.list(sessionToken(req)) }));
+  app.post('/api/auth/sessions/revoke', (req, res) => {
+    const id = String((req.body && req.body.id) || '');
+    const mine = sessions.list(sessionToken(req)).find((s) => s.current);
+    if (mine && mine.id === id) return res.status(400).json({ error: 'C\'est la session de cet appareil : utilise « Se déconnecter ».' });
+    res.json({ ok: sessions.revoke(id) });
+  });
+  app.post('/api/auth/sessions/revoke-others', (req, res) => res.json({ ok: true, closed: sessions.revokeOthers(sessionToken(req)) }));
 }
 
 // =============================================================================
@@ -262,7 +315,7 @@ function securityHeaders(req, res, next) {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-  // Par défaut la politique CSP ne fait que SIGNALER (console du navigateur) ; CSP_ENFORCE=true la rend bloquante
+  // Par défaut la politique CSP BLOQUE ; en mode « signalement » (Réglages, ou CSP_ENFORCE=false) elle ne fait que signaler dans la console
   res.setHeader(settings.getCspEnforce() ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only', CSP);
   if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
   next();
@@ -395,10 +448,13 @@ function sandboxProxied(res) {
 /** Rappelle au démarrage ce qui est (ou n'est pas) protégé. */
 function logSecurityStatus() {
   const auth = settings.getAuth();
+  if (config.AUTH_RESET) log(config.AUTH_USER && config.AUTH_PASSWORD
+    ? '⚠️ AUTH_RESET actif : identifiants de la page Réglages ignorés, connexion avec AUTH_USER / AUTH_PASSWORD. Change le mot de passe dans Réglages › Sécurité, puis retire AUTH_RESET et redémarre.'
+    : '⚠️ AUTH_RESET actif mais AUTH_USER / AUTH_PASSWORD ne sont pas définis : sans effet.');
   if (auth.enabled) log(`🔒 Authentification activée (utilisateur : ${auth.user}, réglée depuis ${auth.source === 'interface' ? 'la page Réglages' : 'le docker-compose'}).`);
   else if (auth.source === 'interface') log('⚠️ SÉCURITÉ : authentification désactivée depuis la page Réglages. Ne pas exposer sur Internet.');
   else log('⚠️ SÉCURITÉ : aucune authentification (AUTH_USER / AUTH_PASSWORD non définis, ni réglage dans la page Réglages). Ne pas exposer sur Internet.');
-  if (!settings.getCspEnforce()) log('ℹ️ Politique CSP en mode « signalement » (page Réglages ou CSP_ENFORCE=true pour la rendre bloquante).');
+  if (!settings.getCspEnforce()) log('ℹ️ Politique CSP en mode « signalement » seulement (Réglages › Sécurité pour la rendre bloquante).');
 }
 
 /** Pour la page Réglages : vérifier un mot de passe avec la même protection contre les essais répétés que la connexion. */
@@ -427,6 +483,7 @@ module.exports = {
   sandboxProxied,
   logSecurityStatus,
   issueSession,
+  registerAuthRoutes,
   checkPasswordAttempt,
   BUILTIN_HOSTS,
   get AUTH_ENABLED() { return settings.getAuth().enabled; }

@@ -540,4 +540,4 @@ function registerSetupRoutes(app) {
   app.post('/api/setup/finish', guarded((b) => finish(b)));
 }
 
-module.exports = { start, gate, registerSetupRoutes, _internals: { beetsStatus, writeBeets, newCode, BEETS_TEMPLATE, slskdYaml, currentSoulseekUser } };
+module.exports = { start, gate, registerSetupRoutes, testSlskd, dirStatus, MANAGED, _internals: { beetsStatus, writeBeets, newCode, BEETS_TEMPLATE, slskdYaml, currentSoulseekUser } };

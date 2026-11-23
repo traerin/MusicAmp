@@ -317,3 +317,15 @@ a.dl-tab { text-decoration: none; }
 .tl-plrm { flex-shrink: 0; width: 2rem; height: 2rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; border: 1.5px solid rgb(148 163 184 / 0.45); color: rgb(148 163 184); background: transparent; transition: transform 0.12s, color 0.12s, border-color 0.12s; }
 .tl-plrm:active { transform: scale(0.92); }
 @media (hover: hover) { .tl-plrm:hover { border-color: rgb(248 113 113); color: rgb(248 113 113); } }
+
+/* Outil Playlists : écoute (▶ sur la pochette ou à la place du numéro de piste) */
+.tl-plplay { position: relative; flex-shrink: 0; padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+.tl-plplay > i { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; font-size: 0.8125rem; color: #fff; background: rgb(0 0 0 / 0.45); opacity: 0; transition: opacity 0.12s; }
+.tl-plplay.is-active > i { opacity: 1; }
+@media (hover: hover) { .tl-plrow:hover .tl-plplay > i, .tl-plplay:focus-visible > i { opacity: 1; } }
+@media (hover: none) { .tl-plplay:not(.tl-plplay-no) > i { opacity: 1; inset: auto; right: 2px; bottom: 2px; width: 1.125rem; height: 1.125rem; border-radius: 9999px; font-size: 0.5rem; background: rgb(0 0 0 / 0.6); } }
+.tl-plplay-no { width: 1.5rem; height: 2rem; overflow: visible; }
+.tl-plplay-no > i { background: none; color: inherit; font-size: 0.75rem; }
+@media (hover: hover) { .tl-plrow:hover .tl-plplay-no .tl-plno, .tl-plplay-no.is-active .tl-plno { visibility: hidden; } }
+.tl-plplay-no.is-active > i { color: rgb(45 212 191); }
+@media (hover: none) { .tl-plplay-no .tl-plno { visibility: hidden; } .tl-plplay-no > i { opacity: 1; } }

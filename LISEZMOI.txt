@@ -35,8 +35,10 @@ CE QUI CHANGE
 5. Page Téléchargements : 2 onglets, « Téléchargements » (contenu actuel) et « Échecs » (recherches sans source) :
    essai n/max, dernier essai, heure du prochain essai, texte de recherche modifiable (Enregistrer), « Relancer
    maintenant », corbeille pour retirer. Une pastille rouge indique le nombre d'échecs.
-6. Réglages > Téléchargements > « Relance des échecs » : activer/désactiver, délai entre deux essais (5 min à 30 jours,
-   6 h par défaut), nombre d'essais (1 à 50, 5 par défaut). S'applique tout de suite à toute la liste.
+6. Réglages > Téléchargements > « Relance des échecs » : activer/désactiver ; rythme « progressif » (par défaut : les délais
+   s'allongent, selon qu'aucun résultat n'a été trouvé ou que les sources n'ont rien envoyé) ou « délai fixe » (5 min à
+   30 jours) ; nombre d'essais (1 à 50, 5 par défaut) ou « sans limite ». S'applique tout de suite à toute la liste.
+   Un repli de qualité (ex. Lossless → 320) ne vaut que pour l'essai en cours : la relance suivante repart de la qualité demandée.
    Les échecs sont aussi signalés dans Telegram (heure du prochain essai) et un message prévient si une relance réussit.
 
 POINTS À SAVOIR
@@ -126,8 +128,7 @@ NOM DE L'APPLICATION MODIFIABLE (Réglages > Apparence)
   au chargement des pages. « Réinitialiser » rétablit « Music App ».
 - Le nom est affiché comme du texte simple : « <b>x</b> » s'affiche tel quel, rien n'est interprété. Les caractères de contrôle sont retirés.
 - Sur un petit écran, un nom long est coupé par « … » dans l'en-tête (le nom complet s'affiche au survol).
-- Non modifié : l'icône de l'onglet (image), la fenêtre de connexion du navigateur si une authentification est activée (« Music App »),
-  et le texte de version « v1.5 ».
+- Non modifié : l'icône de l'onglet (image) et le texte de version. La page de connexion (/login) reprend le nom choisi.
 - Si ton index.html diffère de celui du pack : il faut seulement (1) remplacer le texte « Music App » du logo par
   <span id="app-name" style="min-width:0; overflow:hidden; text-overflow:ellipsis;">Music App</span>,
   (2) ajouter style="min-width:0" à la <div class="flex items-end gap-1.5 sm:gap-2"> et au lien <a href="/" data-link ...> qui la suit,

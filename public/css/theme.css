@@ -134,3 +134,9 @@ body {
 .logo .groove { stroke: #5b6066; }
 :root[data-theme="light"] .logo .disc, :root[data-theme="light"] .logo .hole { fill: #2a2c2f; }
 :root[data-theme="light"] .logo .groove { stroke: #565b61; }
+/* Passage automatique clair ↔ sombre selon l'heure (js/theme-mode.js) : les couleurs changent en fondu pendant 5 s.
+   Seulement pendant le passage ; les dégradés et images changent d'un coup. */
+html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *::after {
+  transition: background-color 5s ease, color 5s ease, border-color 5s ease, fill 5s ease, stroke 5s ease,
+    outline-color 5s ease, text-decoration-color 5s ease, box-shadow 5s ease !important;
+}

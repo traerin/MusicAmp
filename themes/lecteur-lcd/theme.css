@@ -182,3 +182,36 @@ html[data-ui-theme] #app-header a[href="/"] svg { height: 1.6rem; width: auto; }
 /* --- Divers ------------------------------------------------------------------------------------------------------ */
 html[data-ui-theme] * { scrollbar-color: rgb(var(--n-600)) rgb(var(--n-950)); }
 html[data-ui-theme] ::selection { background: rgb(var(--lcd-fg)); color: rgb(var(--lcd-bg)); }
+
+/* ==================================================================================================================
+ * LECTEUR (/player) : le lecteur charge ce thème comme le reste du site. Ses couleurs, polices et arrondis suivent les
+ * variables ci-dessus ; ici, ce qui fait la signature du thème sur le lecteur (panneaux, barre de lecture, boutons).
+ * Repères : #side (colonne de gauche), #main (contenu), #queue (file d'attente), #bar (barre de lecture),
+ * .bar-track (titre en cours), #np (écran « En cours »), .btn-play / .ctl-play / .card-play (boutons ▶), #tabs (onglets
+ * du téléphone), #menu, #plpop, #confirm (menus et fenêtres), .az (barre # A … Z).
+ * ================================================================================================================== */
+/* Boîtier en relief : panneaux qui « sortent », écran LCD vert pour le titre en cours */
+html[data-ui-theme] :is(#side, #main, #queue) {
+  background-color: rgb(var(--n-900)) !important;
+  border: 1px solid rgb(var(--bevel-lo));
+  box-shadow: inset 2px 2px 0 rgb(var(--bevel-hi)), inset -2px -2px 0 rgb(var(--n-950) / 0.9) !important;
+}
+html[data-ui-theme] #topbar.is-solid, html[data-ui-theme] .queue-head { background: rgb(var(--n-900)) !important; }
+html[data-ui-theme] #bar { background: linear-gradient(180deg, rgb(var(--bar-1, var(--n-800))), rgb(var(--bar-2, var(--n-900)))) !important; border-top: 1px solid rgb(var(--bevel-hi)); }
+html[data-ui-theme] .bar-track { background: rgb(var(--lcd-bg)); border: 1px solid rgb(var(--bevel-lo)); border-radius: 2px; padding: 5px 12px 5px 5px; box-shadow: inset 2px 2px 0 rgb(0 0 0 / 0.5); }
+html[data-ui-theme] :is(.bar-title, .bar-title a, .bar-artist, .bar-seek .time) { font-family: var(--font-pixel) !important; letter-spacing: 0.04em; }
+html[data-ui-theme] .bar-title, html[data-ui-theme] .bar-title a { color: rgb(var(--lcd-fg)) !important; font-size: 17px; }
+html[data-ui-theme] .bar-artist { color: rgb(var(--lcd-dim)) !important; font-size: 15px; }
+html[data-ui-theme] :is(.side-logo, .greeting, h1.page, .hero-title, .np-title) { font-family: var(--font-pixel) !important; letter-spacing: 0.02em; }
+/* Boutons : touches en relief */
+html[data-ui-theme] :is(.btn-play, .ctl-play, .card-play, .chip) { border-radius: 2px !important; box-shadow: inset 2px 2px 0 rgb(var(--bevel-hi)), inset -2px -2px 0 rgb(0 0 0 / 0.45) !important; }
+html[data-ui-theme] :is(.card-cover, .hero-art, .tile, .np-art img) { border-radius: 2px !important; }
+html[data-ui-theme] .eq b { background: rgb(var(--lcd-fg)); }
+/* Écran « En cours » : le titre sur l'écran LCD */
+html[data-ui-theme] .np-info { background: rgb(var(--lcd-bg)); padding: 10px 14px; border: 1px solid rgb(var(--bevel-lo)); box-shadow: inset 2px 2px 0 rgb(0 0 0 / 0.5); }
+html[data-ui-theme] .np-title { color: rgb(var(--lcd-fg)) !important; }
+html[data-ui-theme] .np-artist { color: rgb(var(--lcd-dim)); font-family: var(--font-pixel); font-size: 18px; }
+html[data-ui-theme] :is(#menu, #plpop, #confirm) { background: rgb(var(--n-900)) !important; border: 1px solid rgb(var(--bevel-lo)); border-radius: 2px !important; box-shadow: inset 2px 2px 0 rgb(var(--bevel-hi)), 4px 4px 0 rgb(0 0 0 / 0.35) !important; }
+html[data-ui-theme] .az { background: rgb(var(--lcd-bg)); border-radius: 2px; }
+html[data-ui-theme] .az button { font-family: var(--font-pixel); font-size: 13px; color: rgb(var(--lcd-fg)); }
+@media (max-width: 899px) { html[data-ui-theme] #main { border: 0; box-shadow: none !important; } html[data-ui-theme] #bar { border: 1px solid rgb(var(--bevel-lo)); border-radius: 2px; } }

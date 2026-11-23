@@ -39,6 +39,15 @@ const normId = (value) => (/^\d{1,9}$/.test(String(value ?? '').trim()) ? String
  * Les paramètres en tableau sont répétés (songId=a&songId=b), comme l'attend l'API Subsonic.
  */
 /** Pochette (getCoverArt) : { data, type } ; l'image brute, pas du JSON. */
+/** Adresse de lecture d'un morceau (stream), authentifiée : l'original, ou converti en MP3 par Navidrome. */
+function streamUrl(id, { mp3 = false } = {}) {
+  const conn = currentConn();
+  const salt = crypto.randomBytes(8).toString('hex');
+  const token = crypto.createHash('md5').update(String(conn.password || '') + salt).digest('hex');
+  const query = new URLSearchParams({ u: conn.user || '', t: token, s: salt, v: API_VERSION, c: CLIENT, id: String(id), ...(mp3 ? { format: 'mp3', maxBitRate: '320' } : { format: 'raw' }) });
+  return `${baseOf(conn.url)}/rest/stream?${query}`;
+}
+
 async function coverArt(id, size = 160) {
   const conn = currentConn();
   const salt = crypto.randomBytes(8).toString('hex');
@@ -409,5 +418,5 @@ async function testConnection({ url, user, password }) {
 }
 
 module.exports = { isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, checkRealPath, realPathStatus, CLIENT, _internals: { pickMatch, isRealPath, sub },
-  _ops: { sub, playlistSongIds, list, requireConfigured, coverArt } // outil Playlists (src/playlistManager.js)
+  _ops: { sub, playlistSongIds, list, requireConfigured, coverArt, streamUrl } // outil Playlists (src/playlistManager.js)
 };

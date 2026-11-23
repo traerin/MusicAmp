@@ -128,6 +128,7 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
     for (const variant of variants) {
       if (!isSoulseekOnline(await getSoulseekState())) break;
       log(`🔁 Nouvelle recherche Soulseek (${variant.why}) : « ${variant.text} »`);
+      activity.throwIfCancelled();
       activity.step({ tone: 'search', text: `Nouvelle recherche : ${variant.why}`, detail: `« ${variant.text} »` });
       if (getIo()) getIo().emit('download_search_retry', { query: original, meta: request.meta, newQuery: variant.text });
       if (typeof payload.onRetry === 'function') {
@@ -181,7 +182,8 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
  * Repli de qualité quand les SOURCES ont échoué (et pas seulement quand la recherche ne trouve rien) : une demande dont toutes les
  * sources de la qualité choisie ont échoué (file d'attente trop longue, refus, source partie…) et dont aucun fichier n'est arrivé
  * est relancée TOUT DE SUITE dans la qualité suivante du repli de son profil (ex. Lossless → 320), au lieu d'attendre la relance
- * automatique dans la même qualité. L'entrée « Échecs » garde cette nouvelle qualité pour ses essais suivants.
+ * automatique dans la même qualité. Ce repli ne vaut que pour CET essai : l'entrée « Échecs » garde la qualité demandée, et
+ * chaque relance suivante repart d'elle (puis redescend la chaîne de repli si besoin).
  * Rien si le profil n'a pas de repli, si on est déjà à la dernière qualité, si les relances sont en pause, ou si le repli est réglé
  * « seulement pour les relances » et que c'était le premier essai.
  * @returns {boolean} true si un nouvel essai est lancé
@@ -192,16 +194,13 @@ function fallbackToNextQuality(entry, { profileId, qualityMode, what }) {
   const retry = (entry.attempts || 0) >= 2;
   const next = libraryProfiles.qualityChainFor(profileId, qualityMode || 'greater', { retry })[1];
   if (!next) return false;
-  const updated = failures.updateQuality(entry.id, next);
-  const target = updated && updated !== 'conflict' && updated !== false ? (updated.merged || updated) : null;
-  if (!target || !target.id) return false;
-  log(`🎚️ Repli de qualité : aucune source ${QUALITY_LABELS[qualityMode] || qualityMode} n'a donné ${what}. Nouvel essai tout de suite en ${QUALITY_LABELS[next] || next}.`);
-  setTimeout(() => { retryFailure(target.id).catch((err) => log(`⚠️ Repli de qualité impossible : ${err.message}`)); }, 1500).unref?.();
+  log(`🎚️ Repli de qualité : aucune source ${QUALITY_LABELS[qualityMode] || qualityMode} n'a donné ${what}. Nouvel essai tout de suite en ${QUALITY_LABELS[next] || next} (la demande garde sa qualité ${QUALITY_LABELS[entry.qualityMode] || entry.qualityMode} pour les relances suivantes).`);
+  setTimeout(() => { retryFailure(entry.id, { qualityMode: next }).catch((err) => log(`⚠️ Repli de qualité impossible : ${err.message}`)); }, 1500).unref?.();
   return true;
 }
 
 /** Réessaie une entrée de la liste « Échecs » avec son texte de recherche actuel. */
-async function retryFailure(id) {
+async function retryFailure(id, opts = {}) {
   const entry = failures.get(id);
   if (!entry) return { success: false, message: 'Entrée introuvable.' };
   if (entry.status === 'retrying') return { success: false, message: 'Un essai est déjà en cours.' };
@@ -216,11 +215,13 @@ async function retryFailure(id) {
     const searchId = await startSlskdSearch(query);
     const meta = { ...entry.meta, artist: entry.artist || entry.meta?.artist, title: entry.title || entry.meta?.title, album: entry.album || entry.meta?.album };
     if (entry.telegramChatId) meta.telegramChatId = entry.telegramChatId;
-    log(`🔁 Relance d'un échec (essai ${entry.attempts + 1}) : « ${query} »`);
+    // qualityMode : celle de la demande ; un repli automatique peut en donner une autre pour CET essai seulement
+    const quality = opts.qualityMode || entry.qualityMode;
+    log(`🔁 Relance d'un échec (essai ${entry.attempts + 1}${quality !== entry.qualityMode ? `, repli en ${QUALITY_LABELS[quality] || quality}` : ''}) : « ${query} »`);
     const result = await autoDownloadWithFallback(searchId, {
-      mode: entry.mode, qualityMode: entry.qualityMode, meta, searchText: query, retryOf: id, origin: entry.origin, matchByWords: Boolean(entry.byWords), rawAlbum: Boolean(entry.rawAlbum), profileId: entry.profileId || undefined
+      mode: entry.mode, qualityMode: quality, meta, searchText: query, retryOf: id, origin: entry.origin, matchByWords: Boolean(entry.byWords), rawAlbum: Boolean(entry.rawAlbum), profileId: entry.profileId || undefined
     });
-    if (!result.success && !result.failureId) {
+    if (!result.success && !result.failureId && !result.cancelled) { // arrêtée à la main : pas un essai raté
       // Échec d'un autre type (ex. liste des pistes indisponible) : l'essai compte quand même
       failures.record(describeRequest({ ...entry, meta }, query), { message: result.message, code: result.code || 'ERROR', retryOf: id });
     }
@@ -603,7 +604,7 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
     retryOf: existing ? existing.id : null // déjà dans la liste (relance) : l'essai compte en plus
   });
   emitDownloadEvent('failed', albumMetadata.failureKey, { reason: `Transfert échoué chez ${username} (${reason})` });
-  log(`📋 « ${exactQuery} » replacée dans « Échecs » (essai ${entry.attempts}/${failures.list().find((f) => f.id === entry.id)?.maxAttempts ?? '?'}).`);
+  log(`📋 « ${exactQuery} » replacée dans « Échecs » (essai ${entry.attempts}/${failures.list().find((f) => f.id === entry.id)?.maxAttempts ?? '∞'}).`);
   // Toutes les sources de cette qualité ont échoué : repli de qualité tout de suite, si le profil en a un
   fallbackToNextQuality(entry, { profileId: albumMetadata.profileId, qualityMode: albumMetadata.qualityMode, what: albumMetadata.mode === 'album' ? 'l\'album' : 'le morceau' });
 }

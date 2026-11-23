@@ -36,6 +36,11 @@ Une recherche qui n'a rien donné, dans la liste « Échecs » (réessayée auto
 - **Enregistré** : `data/failed-searches.json` (survit à un redémarrage)
 - **Au redémarrage** : `retrying` devient `waiting` ; `downloading` devient `waiting`
 - **Fin** : retirée de la liste quand le téléchargement se termine (elle passe dans l'historique des réussites), ou à la main
+- **Relances** (Réglages › Téléchargements › Relance des échecs) : rythme « progressif » par défaut, selon la raison de
+  l'échec (aucun résultat : 1 h, 3 h, 6 h, 12 h, puis 24 h ; sources muettes : 30 min, 1 h, 3 h, 6 h, puis 12 h), ou
+  « délai fixe » ; nombre d'essais limité ou « sans limite » (`src/failedStore.js`, `retryDelayMinutes`)
+- **Qualité** : l'entrée garde toujours la qualité demandée. Un repli automatique (ex. Lossless → 320) ne vaut que pour
+  l'essai qu'il lance ; la relance suivante repart de la qualité demandée (`lastQuality` note la qualité du dernier repli)
 
 | État | Libellé | Sens |
 |---|---|---|
@@ -308,6 +313,19 @@ Un fichier suivi pendant son téléchargement (page Téléchargements).
 | `searching` (départ possible) | Recherche | ligne d'attente affichée pendant qu'on cherche une autre source pour une piste |
 | `downloading` (départ) | Téléchargement | demandé à slskd, en file chez la source ou en transfert |
 | `completed` (final) | Reçu | fichier reçu ; le rangement (Beets) suit |
+
+Pendant `downloading`, la page affiche l'étape réelle d'après l'état de slskd (`phase`, voir `src/downloads/state.js`) :
+
+| Étape | État slskd | Libellé | Sens |
+|---|---|---|---|
+| en file | `Queued…` | En file · place N | la source a accepté, le fichier attend son tour chez elle (estimation de l'attente) |
+| `requested` | `Requested` | Demande envoyée | demande envoyée à la source, pas encore de réponse |
+| `connecting` | `Initializing` | Connexion à la source | connexion en cours avec la source |
+| `starting` | `InProgress` à 0 octet | Démarrage du transfert | transfert ouvert, aucun octet reçu |
+| en cours | `InProgress` | En cours | des octets arrivent |
+
+Sans aucun octet reçu pendant `DOWNLOAD_TIMEOUT_MS` (90 s), la source est abandonnée (source suivante, ou « Échecs ») ;
+la page affiche « abandon de la source dans N s ».
 
 ```mermaid
 stateDiagram-v2

@@ -253,7 +253,7 @@ const TOOLS = [
     ['playlists', 'fa-list', 'Playlists', 'Playlists modifiables, nombre de morceaux, playlists vides.', 'read', 'Vérifier']
   ].map(([act, icon, title, description, kind, label]) => ({
     id: `server-${act}`, group: act === 'doublons' ? 'doublons' : 'sync', acts: ['server'], icon, title, description,
-    fields: act === 'doublons' ? [{ name: 'album', type: 'hidden', label: 'Album' }, { name: 'keep', type: 'hidden', label: 'Artiste' }, { name: 'others', type: 'hidden', label: 'Autres artistes', max: 2000 }]
+    fields: act === 'doublons' ? [{ name: 'album', type: 'hidden', label: 'Album' }, { name: 'keep', type: 'hidden', label: 'Artiste' }, { name: 'others', type: 'hidden', label: 'Autres artistes', max: 2000 }, { name: 'artist', type: 'hidden', label: 'Artiste de l\'album' }, { name: 'plan', type: 'hidden', label: 'Choix de la réunion', max: 20000 }]
       : act === 'actualiser' ? [text('search', 'Seulement…', { placeholder: 'artiste ou album (vide : tout)' })]
       : act === 'entretien' ? [select('task', 'Tâche', {
         plex: [['corbeille', 'Vider la corbeille'], ['nettoyer', 'Nettoyer les fichiers inutiles'], ['optimiser', 'Optimiser la base']],
@@ -264,9 +264,11 @@ const TOOLS = [
     actions: [{ id: act === 'doublons' ? 'scan' : 'run', label, kind: kind === 'write' ? 'write' : 'read', ...(kind === 'write' ? { confirm: 'Lancer cette tâche sur le serveur ?' } : {}) },
       ...(act === 'doublons' ? [
         { id: 'harmoniser', label: 'Mettre le même artiste d\'album', kind: 'write', partial: true, hidden: true },
+        { id: 'reunir', label: 'Mettre le même nom d\'album', kind: 'write', partial: true, hidden: true },
         { id: 'reecrire', label: 'Réécrire les tags de l\'album', kind: 'write', partial: true, hidden: true }] : [])],
     run: (a, f, p) => (a === 'harmoniser' ? node('server-tools.js', ['harmoniser', ...profArgs(p), '--album', mustText(f.album, 'l\'album'), '--garder', mustText(f.keep, 'l\'artiste à garder'), '--autres', mustText(f.others, 'les autres artistes')])
       : a === 'reecrire' ? node('server-tools.js', ['reecrire', ...profArgs(p), '--album', mustText(f.album, 'l\'album')])
+      : a === 'reunir' ? node('server-tools.js', ['reunir', ...profArgs(p), '--plan', reunirPlan(f.plan)])
         : node('server-tools.js', [act, ...profArgs(p), ...opt('--recherche', f.search), ...opt('--tache', f.task)]))
   })),
   {
@@ -303,6 +305,13 @@ const TOOLS = [
     fields: [text('query', 'Recherche', { placeholder: 'daft punk', required: true })],
     actions: [{ id: 'run', label: 'Tester', kind: 'read' }],
     run: (a, f) => node('diag-sources.js', [mustText(f.query, 'une recherche')])
+  },
+  {
+    id: 'downloads-leftovers', group: 'diag', acts: ['files'], icon: 'fa-folder-open', title: 'Fichiers restés dans les téléchargements',
+    description: 'Liste les fichiers restés dans le dossier des téléchargements, avec leur âge, leur taille et leur raison probable (import Beets en échec, copie déjà rangée, fichier incomplet…). Lecture seule : rien n\'est supprimé ni déplacé.',
+    fields: [select('age', 'Plus vieux que', [['2', '2 heures'], ['24', '1 jour'], ['72', '3 jours'], ['168', '1 semaine'], ['0', 'Tous']])],
+    actions: [{ id: 'run', label: 'Analyser', kind: 'read' }],
+    run: (a, f) => node('downloads-leftovers.js', ['--dir', config.DOWNLOADS_DIR, '--age', ['0', '2', '24', '72', '168'].includes(String(f.age)) ? String(f.age) : '2'])
   },
   {
     id: 'diag-reseau', group: 'diag', icon: 'fa-network-wired', title: 'Réseau',
@@ -376,6 +385,15 @@ function songsFile(v) {
   const file = path.join(DATA_DIR, `morceaux-${Date.now()}.json`);
   fs.outputJsonSync(file, { at: String(data.at || ''), items: list });
   return file;
+}
+/** Choix de « Choisir et réunir… » (Albums en double du serveur) : JSON vérifié avant de lancer le script. */
+function reunirPlan(v) {
+  let plan;
+  try { plan = JSON.parse(mustText(v, 'les choix de la réunion')); } catch (e) { if (e instanceof HttpError) throw e; plan = null; }
+  if (!plan || typeof plan !== 'object' || !Number.isInteger(plan.keep) || !String(plan.album || '').trim() || !String(plan.albumartist || '').trim()) {
+    throw new HttpError(400, 'Choix de la réunion incomplets : relance l\'analyse puis « Choisir et réunir… ».');
+  }
+  return JSON.stringify(plan);
 }
 function mustText(v, what) { if (!String(v || '').trim()) throw new HttpError(400, `Indique ${what}.`); return String(v).trim(); }
 function deezerId(v, allowUrl = false) {
@@ -783,6 +801,15 @@ function registerToolsRoutes(app) {
     if (!/^[\w.-]+\.log$/.test(name) || !await fs.pathExists(file)) return res.status(404).json({ success: false, message: 'Rapport introuvable.' });
     res.type('text/plain; charset=utf-8');
     if (req.query.download) res.attachment(name);
+    res.sendFile(file);
+  });
+  // Image d'un dossier de la bibliothèque (pochettes proposées par « Choisir et réunir… ») : seulement une image rangée
+  // dans le dossier de musique d'un profil, ou une pochette intégrée copiée par l'analyse
+  app.get('/api/tools/image', async (req, res) => {
+    const file = path.resolve(String(req.query.path || ''));
+    const embedded = path.join(process.env.LIBRARY_HEALTH_DIR || path.join(ROOT_DIR, 'data', 'library-health'), 'pochettes-integrees') + path.sep;
+    if (!/\.(jpe?g|png|webp)$/i.test(file) || !(profiles.ownerOf(file) || file.startsWith(embedded)) || !await fs.pathExists(file)) return res.status(404).end();
+    res.set('Cache-Control', 'private, max-age=60');
     res.sendFile(file);
   });
   // Fichier produit par un outil (ex. titres Deezer manquants, à charger dans la page Import)

@@ -88,9 +88,17 @@ app.use(security.authMiddleware);
 app.use(security.csrfGuard);
 
 // NB : dans app.use('/api', ...), req.path est relatif au point de montage (« /cover », pas « /api/cover »)
-const isHeavyAsset = (req) => /^\/(cover|proxy|soundcloud|upload)/.test(req.path); // « upload » : un dossier entier = beaucoup de requêtes
+// Pochettes et écoute des morceaux de la bibliothèque (lecteur, outil Playlists, Historique) : une longue liste de titres
+// demande des centaines d'images, et l'écoute d'un titre converti des dizaines de segments. Comptées à part, pour ne
+// jamais bloquer le reste de l'API (état de slskd, téléchargements…).
+const isListening = (req) => /^\/(playlists\/(stream|hls)|history\/stream)/.test(req.path);            // écoute
+const isHeavyAsset = (req) => /^\/(cover|proxy|soundcloud|upload|playlists\/art|history\/cover)/.test(req.path); // « upload » : un dossier entier = beaucoup de requêtes
 app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 600, skip: (req) => !isHeavyAsset(req) })); // pochettes / extraits
-app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 240, skip: isHeavyAsset }));                // le reste de l'API
+// Écoute : ces requêtes arrivent ici déjà connectées (la connexion est vérifiée plus haut). Pas de limite ordinaire,
+// pour ne jamais couper une écoute : seulement un plafond de sécurité très large contre une boucle qui s'emballerait
+// (une écoute normale, sauts et segments compris, en est très loin).
+app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 3000, skip: (req) => !isListening(req) }));
+app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 240, skip: (req) => isHeavyAsset(req) || isListening(req) })); // le reste de l'API
 app.use('/api/slskd', security.rateLimit({ windowMs: 60 * 1000, max: 60 }));                               // actions Soulseek
 
 // --- Fichiers statiques et API ---
@@ -103,6 +111,7 @@ app.use('/js/hls.min.js', express.static(path.join(hlsDist, 'hls.min.js')));
 app.use('/js/hls.min.js.map', express.static(path.join(hlsDist, 'hls.min.js.map')));
 
 app.use(express.json({ limit: '200kb' }));
+security.registerAuthRoutes(app); // page /login, connexion, déconnexion, sessions (voir security.js et sessions.js)
 // Polices et icônes (fichiers qui ne changent pas) : gardées 30 jours par le navigateur, plus de revalidation à chaque page
 app.use('/fonts', express.static(path.join(config.PUBLIC_DIR, 'fonts'), { maxAge: '30d', immutable: true }));
 // Version light (/lite) : sa feuille de style et son script changent d'adresse à chaque version (?v=…), le navigateur
@@ -111,6 +120,18 @@ app.use('/lite/assets', staticGzip(path.join(config.PUBLIC_DIR, 'lite', 'assets'
 app.use('/lite/assets', express.static(path.join(config.PUBLIC_DIR, 'lite', 'assets'), { maxAge: '7d' }));
 app.use('/vendor', staticGzip(path.join(config.PUBLIC_DIR, 'vendor'), { maxAge: '30d', immutable: true }));
 app.use('/vendor', express.static(path.join(config.PUBLIC_DIR, 'vendor'), { maxAge: '30d', immutable: true }));
+// Lecteur maison (/player) : une page à part (application installable), qui gère elle-même ses vues
+const PLAYER_PAGE = /^\/player(?:\/(?:recherche|bibliotheque|hors-ligne|album|artiste|playlist)(?:\/[^/]+)?)?\/?$/;
+// Son service worker couvre aussi l'adresse « /player » sans barre finale (en-tête Service-Worker-Allowed)
+app.get('/player/sw.js', (req, res) => {
+  res.set({ 'Service-Worker-Allowed': '/player', 'Cache-Control': 'no-cache' });
+  res.type('application/javascript').sendFile(path.join(config.PUBLIC_DIR, 'player', 'sw.js'));
+});
+app.get(PLAYER_PAGE, (req, res) => {
+  const playerFile = path.join(config.PUBLIC_DIR, 'player', 'index.html');
+  res.set('Cache-Control', 'no-cache');
+  if (!sendGzipped(req, res, playerFile)) res.sendFile(playerFile);
+});
 app.use(staticGzip(config.PUBLIC_DIR, { maxAge: 0 }));
 app.use(express.static(config.PUBLIC_DIR, { etag: true, lastModified: true, maxAge: 0 }));
 

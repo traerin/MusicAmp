@@ -179,6 +179,14 @@ async function deleteFiles(ids) {
   return result;
 }
 
+/** Fichier n° i d'une ligne de l'historique (écoute dans le lecteur), ou null. */
+function fileOf(id, i) {
+  const e = load().find((x) => x.id === id);
+  const files = e && Array.isArray(e.libraryFiles) ? e.libraryFiles : [];
+  const n = Number(i);
+  return Number.isInteger(n) && n >= 0 && n < files.length ? files[n] : null;
+}
+
 /** Fichiers rangés dans la bibliothèque pour des lignes de l'historique (ids inconnus ignorés). */
 function libraryFilesOf(ids) {
   const wanted = new Set((Array.isArray(ids) ? ids : []).filter((i) => typeof i === 'string'));
@@ -302,4 +310,4 @@ function flush() {
   return writeChain;
 }
 
-module.exports = { HISTORY_FILE, add, list, remove, removeMany, deleteFiles, libraryFilesOf, libraryFilesOfSelection, removeSelection, deleteSelection, moveSelection, onChange, flush };
+module.exports = { HISTORY_FILE, add, list, remove, removeMany, deleteFiles, fileOf, libraryFilesOf, libraryFilesOfSelection, removeSelection, deleteSelection, moveSelection, onChange, flush };

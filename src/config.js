@@ -14,9 +14,12 @@ module.exports = {
   // --- Sécurité (voir security.js) ---
   AUTH_USER: (env.AUTH_USER || '').trim(),         // identifiant de connexion (vide = pas d'authentification)
   AUTH_PASSWORD: env.AUTH_PASSWORD || '',          // mot de passe de connexion
-  AUTH_SECRET: env.AUTH_SECRET || '',              // secret des cookies de session (optionnel : sinon créé automatiquement et gardé dans data/settings.json)
+  // Récupération d'accès (mot de passe oublié) : tant que AUTH_RESET=true, les identifiants enregistrés dans la page
+  // Réglages sont IGNORÉS (pas effacés) et seuls AUTH_USER / AUTH_PASSWORD du docker-compose servent. Voir SECURITE.md.
+  AUTH_RESET: /^(1|true|oui|yes)$/i.test(String(env.AUTH_RESET || '').trim()),
+  AUTH_SECRET: env.AUTH_SECRET || '',              // secret qui signe les défis anti-robot de la page de connexion (optionnel : sinon créé automatiquement et gardé dans data/settings.json). Les sessions, elles, sont enregistrées dans data/sessions.json
   TRUST_PROXY: env.TRUST_PROXY || '',              // ex. « 1 » derrière un reverse proxy (pour voir la vraie IP des visiteurs)
-  CSP_ENFORCE: env.CSP_ENFORCE === 'true',         // true : la politique CSP bloque au lieu de seulement signaler
+  CSP_ENFORCE: env.CSP_ENFORCE !== 'false',        // politique CSP bloquante par défaut ; CSP_ENFORCE=false : seulement signaler (console du navigateur)
   PROXY_ALLOWED_HOSTS: (env.PROXY_ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
   TELEGRAM_ALLOWED_CHAT_IDS: (env.TELEGRAM_ALLOWED_CHAT_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
 

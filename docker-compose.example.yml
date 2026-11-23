@@ -29,6 +29,8 @@ services:
       - AUTH_USER=${AUTH_USER:-}
       - AUTH_PASSWORD=${AUTH_PASSWORD:-}
       - AUTH_SECRET=${AUTH_SECRET:-}
+      # Mot de passe oublié : mettre AUTH_RESET=true (avec AUTH_USER / AUTH_PASSWORD provisoires), relancer, puis le retirer. Voir SECURITE.md
+      # - AUTH_RESET=true
       - TRUST_PROXY=${TRUST_PROXY:-}
       - CSP_ENFORCE=${CSP_ENFORCE:-}
       - PROXY_ALLOWED_HOSTS=${PROXY_ALLOWED_HOSTS:-}

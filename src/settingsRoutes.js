@@ -20,11 +20,13 @@
  *   POST /api/settings/peers          choix des peers Soulseek (pénalités de file d'attente, plafond de vitesse)
  *   POST /api/settings/api-keys/create|profile|delete   clés d'API pour d'autres applications (ex. fadarr), voir extApi.js
  *   GET  /api/tutorial                tutoriels pas à pas à ouvrir tout seuls ({ pending, seen }) : première visite de chaque page
- *   POST /api/tutorial/done { tour }  tour vu (home, downloads ou import ; terminé ou fermé) : il ne s'ouvre plus tout seul
+ *   POST /api/tutorial/done { tour }  tour vu (home, downloads, import ou tools ; terminé ou fermé) : il ne s'ouvre plus tout seul
  *
  * Ces routes passent comme toutes les autres par la connexion (authMiddleware) et la protection anti-CSRF (csrfGuard).
  * Changer ou retirer les identifiants de connexion exige en plus le mot de passe actuel.
  */
+const path = require('path');
+const config = require('./config');
 const security = require('./security');
 const settings = require('./settingsStore');
 const telegram = require('./telegramBot');
@@ -163,12 +165,27 @@ function registerSettingsRoutes(app) {
   app.post('/api/tutorial/done', guarded(async (req, res) => { settings.markTutorialDone(String((req.body || {}).tour || '')); res.json({ ok: true, ...settings.getTutorialState() }); }));
 
   // Léger (pas de statistiques de cache) : lu par chaque page pour appliquer la même couleur sur tous les appareils
+  // Version publique pour la page de connexion (/login, sans session) : seulement l'apparence, sans nom de profil
+  // ni serveur de bibliothèque. Elle permet à la page de connexion d'avoir le même thème que le site.
+  app.get('/api/auth/appearance', guarded(async (req, res) => {
+    const profile = libraryProfiles.appearanceOverride();
+    const look = themes.resolve(profile.uiStyle || settings.getUiStyle());
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), style: look.style, theme: look.theme, look: settings.getLook(), playerLook: null });
+  }));
+  // Réglages du lecteur : seulement l'apparence (styles, thèmes installés, profil) ; /api/settings calcule aussi les
+  // statistiques du cache des pochettes, inutiles et lentes ici
+  app.get('/api/settings/appearance', guarded(async (req, res) => res.json({ appearance: appearanceOfActiveProfile(settings.describe().appearance) })));
   app.get('/api/appearance', guarded(async (req, res) => {
     // Valeurs EFFECTIVES : celles du profil de bibliothèque actif s'il en a, sinon celles de Réglages > Apparence
     const profile = libraryProfiles.appearanceOverride();
     // Style : un style intégré (apple, classic) ou un thème installé (dossier themes/), dont on donne le style de départ et le CSS
     const look = themes.resolve(profile.uiStyle || settings.getUiStyle());
+    // Mode clair / sombre, cadenas et thème du lecteur : les mêmes sur tous les appareils
+    const shared = settings.getLook();
+    const playerLook = shared.player.style ? themes.resolve(shared.player.style) : null;
     res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), style: look.style, theme: look.theme, profile: profile.builtin ? null : profile.name,
+      look: shared, playerLook: playerLook ? { style: playerLook.style, theme: playerLook.theme } : null,
       mediaServer: require('./mediaServer').serverOf(libraryProfiles.current()) }); // Plex ou Jellyfin (message de fin des notifications)
   }));
 
@@ -194,6 +211,58 @@ function registerSettingsRoutes(app) {
     }
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  // Mode clair / sombre, cadenas et thème du lecteur (js/theme-mode.js) : enregistrés ici pour être les mêmes partout
+  app.post('/api/settings/look', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.look === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+    settings.update({ look: body.look });
+    res.json({ ok: true, look: settings.getLook() });
+  }));
+
+  // Préférences du lecteur partagées entre appareils (mode gaucher, lecture automatique)
+  app.get('/api/settings/player-prefs', guarded(async (req, res) => res.json({ ok: true, prefs: settings.getPlayerPrefs() })));
+  app.post('/api/settings/player-prefs', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (!body.prefs) return res.status(400).json({ error: 'Rien à enregistrer.' });
+    settings.update({ playerPrefs: body.prefs });
+    res.json({ ok: true, prefs: settings.getPlayerPrefs() });
+  }));
+
+  // Dossier des téléchargements (là où slskd dépose les fichiers, avant le rangement par Beets). Modifiable seulement s'il
+  // reste le même que celui de slskd (sinon Musicamp ne trouverait plus les fichiers), s'il existe et est inscriptible,
+  // et sans téléchargement en cours. Installation automatique (installer.sh) : fixé par le docker-compose, lecture seule.
+  const downloadsDirView = async () => {
+    const setup = require('./setupWizard');
+    let slskd = null;
+    try { slskd = (await setup.testSlskd({ url: config.SLSKD_URL, apiKey: config.SLSKD_API_KEY })).downloads || null; } catch (e) { /* slskd injoignable */ }
+    return { path: config.DOWNLOADS_DIR, source: (settings.getCoreView().downloadsDir || {}).source || null, managed: setup.MANAGED, slskd, status: setup.dirStatus(config.DOWNLOADS_DIR) };
+  };
+  app.get('/api/settings/downloads-dir', guarded(async (req, res) => res.json({ ok: true, ...(await downloadsDirView()) })));
+  app.post('/api/settings/downloads-dir', limiter, guarded(async (req, res) => {
+    const setup = require('./setupWizard');
+    if (setup.MANAGED) return res.status(400).json({ error: 'Installation automatique : ce dossier est fixé par le docker-compose (voir la carte).' });
+    const raw = (req.body || {}).path;
+    const { activeDownloadsTracker } = require('./downloads/core');
+    if (activeDownloadsTracker && activeDownloadsTracker.size > 0) return res.status(409).json({ error: 'Des téléchargements sont en cours : attends qu\'ils soient terminés avant de changer de dossier.' });
+    if (raw === null || raw === '') { settings.setCore({ downloadsDir: '' }); return res.json({ ok: true, ...(await downloadsDirView()) }); } // retour au docker-compose
+    const target = String(raw || '').trim().replace(/\/+$/, '');
+    if (!target.startsWith('/') || target.length > 400 || /[\r\n\0]/.test(target)) return res.status(400).json({ error: 'Indique un chemin complet, tel que le voit le conteneur (ex. /NAS/downloads).' });
+    if (path.resolve(target) === path.resolve(config.MUSIC_DIR)) return res.status(400).json({ error: 'Ce dossier ne peut pas être celui de la bibliothèque.' });
+    if ((req.body || {}).create) { try { require('fs').mkdirSync(target, { recursive: true }); } catch (e) { /* signalé ci-dessous */ } }
+    const st = setup.dirStatus(target);
+    if (!st.exists) return res.status(400).json({ error: `Le dossier ${target} n'existe pas (coche « Le créer » ou vérifie le chemin).` });
+    if (!st.writable) return res.status(400).json({ error: `Musicamp ne peut pas écrire dans ${target} (droits du dossier).` });
+    let slskd = null;
+    try { slskd = (await setup.testSlskd({ url: config.SLSKD_URL, apiKey: config.SLSKD_API_KEY })).downloads || null; } catch (e) {
+      return res.status(503).json({ error: 'slskd ne répond pas : impossible de vérifier que c\'est aussi son dossier. Réessaie quand il est joignable.' });
+    }
+    if (slskd && path.resolve(slskd) !== path.resolve(target)) {
+      return res.status(409).json({ error: `slskd dépose ses fichiers dans ${slskd}. Les deux doivent être le même dossier : change d'abord celui de slskd (directories.downloads de slskd.yml, et le volume du docker-compose), puis reviens ici.` });
+    }
+    settings.setCore({ downloadsDir: target });
+    res.json({ ok: true, ...(await downloadsDirView()) });
   }));
 
   app.post('/api/settings/peers', limiter, guarded(async (req, res) => {

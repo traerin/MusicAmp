@@ -155,6 +155,8 @@ function record(request, { message = '', code = '', retryOf = null, available } 
     }
   }
   entry.lastAttemptAt = now;
+  // Qualité de ce dernier essai, si un repli automatique l'a changée pour cet essai seulement (la qualité demandée ne bouge pas)
+  if (request.qualityMode && request.qualityMode !== entry.qualityMode) entry.lastQuality = request.qualityMode; else delete entry.lastQuality;
   entry.lastMessage = String(message || '').slice(0, 300);
   entry.code = code;
   // Qualités trouvées au dernier essai (['greater','exact','lower'] ; [] = rien ; absent = inconnu) : filtres de la page Échecs
@@ -330,7 +332,21 @@ function setStatus(id, status) {
 }
 
 /** Nombre d'essais permis pour cette entrée : celui choisi à la main (« Relancer pour X essais »), sinon le réglage général. */
-const limitOf = (entry, retry = settings.getRetrySettings()) => (Number.isInteger(entry.attemptLimit) && entry.attemptLimit > 0 ? entry.attemptLimit : retry.maxAttempts);
+const limitOf = (entry, retry = settings.getRetrySettings()) => (Number.isInteger(entry.attemptLimit) && entry.attemptLimit > 0 ? entry.attemptLimit : (retry.unlimited ? Infinity : retry.maxAttempts));
+
+/**
+ * Délai avant le prochain essai (minutes). Rythme « progressif » : les délais s'allongent, et dépendent de la raison de l'échec.
+ *   - aucun résultat sur Soulseek : le morceau n'y est sans doute pas encore → 1 h, 3 h, 6 h, 12 h, puis une fois par jour ;
+ *   - des sources trouvées mais aucune n'a envoyé (file trop longue, refus, pair parti) → 30 min, 1 h, 3 h, 6 h, puis 12 h au plus.
+ * Rythme « fixe » : le délai réglé, à chaque fois.
+ */
+const PROGRESSIVE_NO_RESULTS = [60, 180, 360, 720, 1440];
+const PROGRESSIVE_SOURCES = [30, 60, 180, 360, 720];
+function retryDelayMinutes(entry, retry = settings.getRetrySettings()) {
+  if (retry.schedule === 'fixed') return retry.intervalMinutes;
+  const steps = entry.code === 'NO_RESULTS' ? PROGRESSIVE_NO_RESULTS : PROGRESSIVE_SOURCES;
+  return steps[Math.min(Math.max(0, (entry.attempts || 1) - 1), steps.length - 1)];
+}
 
 /**
  * « Relancer pour X essais » : l'entrée a droit à X essais de plus à partir de maintenant (celui qui va être lancé compte), puis elle
@@ -362,7 +378,7 @@ function removeMany(ids) {
 /** Date du prochain essai automatique (ms), ou null : relance désactivée, essais épuisés ou essai en cours. */
 function nextAttemptAt(entry, retry = settings.getRetrySettings()) {
   if (!retry.enabled || entry.status === 'retrying' || entry.status === 'downloading' || entry.attempts >= limitOf(entry, retry)) return null;
-  return entry.lastAttemptAt + retry.intervalMinutes * 60 * 1000;
+  return entry.lastAttemptAt + retryDelayMinutes(entry, retry) * 60 * 1000;
 }
 
 /** Entrées à réessayer maintenant. */
@@ -423,10 +439,11 @@ function list() {
       createdAt: e.createdAt,
       lastAttemptAt: e.lastAttemptAt,
       attempts: e.attempts,
-      maxAttempts: limitOf(e, retry),
+      maxAttempts: Number.isFinite(limitOf(e, retry)) ? limitOf(e, retry) : null, // null : sans limite
       customLimit: Number.isInteger(e.attemptLimit) && e.attemptLimit > 0,
       lastMessage: e.lastMessage,
       code: e.code || '',
+      lastQuality: e.lastQuality || null,
       available: availableOf(e),
       status: e.status,
       exhausted: e.attempts >= limitOf(e, retry),

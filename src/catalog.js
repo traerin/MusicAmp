@@ -893,7 +893,8 @@ async function getArtistProfile(id) {
       id: album.id,
       title: album.title,
       cover: getCachedCoverUrl(pickCover(album)),
-      release_date: album.release_date
+      release_date: album.release_date,
+      type: album.record_type || 'album' // album, ep, single, compile (lecteur : discographie absente de la bibliothèque)
     }))
   };
 }
@@ -1016,5 +1017,7 @@ module.exports = {
   fetchAlbumDetails,
   fetchSoundCloudAlbumWithFallback,
   albumDetailsSource,
-  getArtistProfile
+  getArtistProfile,
+  _findDeezerAlbumCandidates: findDeezerAlbumCandidates, // lecteur : morceaux manquants d'un album (src/albumMissing.js)
+  _pickDeezerEdition: pickDeezerEdition
 };

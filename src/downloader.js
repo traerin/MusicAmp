@@ -65,6 +65,7 @@ module.exports = {
   deleteDownloadedGroup: state.deleteDownloadedGroup,
   getLibraryFilesOfGroup: state.getLibraryFilesOfGroup,
   cancelDownloadGroup: state.cancelDownloadGroup,
+  waitForeverGroup: state.waitForeverGroup,
   performAutoDownload: requests.performAutoDownload,
   autoDownloadWithFallback: retries.autoDownloadWithFallback,
   startSlskdSearch: search.startSlskdSearch,

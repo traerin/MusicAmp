@@ -432,7 +432,7 @@ const HEALTH = {
     const label = d.label || 'le serveur';
     const plexy = d.server === 'plex';
     return {
-      title: `Albums en double dans ${label}`,
+      title: `Albums en double dans ${label}`, serverLabel: label,
       summary: d.groups.length ? `${plural(d.groups.length, 'album apparaît', 'albums apparaissent')} plusieurs fois dans ${label}.` : `Aucun album en double dans ${label}.`,
       explain: [`${label} affiche ces albums en plusieurs fiches. Le plus souvent, l'album est éclaté dans ta bibliothèque : une fois réuni, ${label} suit après son scan.`,
         'Pour chaque album, la cause trouvée et le bouton qui corrige.'],
@@ -447,8 +447,23 @@ const HEALTH = {
         const folderArtist = allDirs.length ? path.basename(path.dirname(allDirs[0])) : '';
         const ranked = artists.slice().sort((x, y) => (norm(y) === norm(folderArtist)) - (norm(x) === norm(folderArtist))
           || g.fiches.filter((f) => f.artist === y).reduce((n, f) => n + f.tracks, 0) - g.fiches.filter((f) => f.artist === x).reduce((n, f) => n + f.tracks, 0));
+        // Même artiste, nom d'album écrit autrement (« "LIES" » et « LIES », casse, ponctuation…)
+        const titles = [...new Set(g.fiches.map((f) => f.album).filter(Boolean))];
         let what; let todo; let actions;
-        if (diffArtists) {
+        let pick = null;
+        if (!diffArtists && titles.length > 1) {
+          what = `Le nom de l'album n'est pas écrit pareil d'un morceau à l'autre (${titles.map(quote).join(' et ')}) : ${label} en fait plusieurs albums.`;
+          if (g.beets && g.beets.length) {
+            todo = `« Choisir et réunir… » montre les albums trouvés dans Beets : tu choisis l'album de destination (son dossier et ses références sont gardés), puis le nom, l'année, l'artiste d'album et la pochette. Les morceaux sont réunis dans cet album, rangés dans son dossier, puis ${label} est rescanné${plexy ? ' et ses fiches réunies' : ''}.`;
+            pick = { artist: artists[0] || g.artist, titles, beets: g.beets, orphans: g.orphans || [], fiches: g.fiches.map((f) => ({ id: f.id, album: f.album, year: f.year || null, tracks: f.tracks || 0 })) };
+            actions = [{ tool: 'server-doublons', action: 'reunir', kind: 'write', pick: true, label: 'Choisir et réunir' }];
+          } else {
+            todo = g.beetsError ? `Lecture des albums dans Beets impossible : ${g.beetsError}`
+              : g.beets ? 'Beets ne connaît pas ces albums sous ces noms : lance « Fichiers hors Beets » (onglet Bibliothèque), puis relance cette analyse.'
+              : 'Relance l\'analyse : ce résultat date d\'une version qui ne lisait pas encore les albums de Beets.';
+            actions = [];
+          }
+        } else if (diffArtists) {
           what = `Les morceaux n'ont pas tous le même artiste d'album (${artists.map(quote).join(' et ')}) : ${label} en fait plusieurs albums.`;
           todo = `Choisis l'artiste à garder. Le bouton le met sur tous les morceaux de l'album, puis relance le scan${plexy ? ' et réunit les fiches de Plex' : ''}.`;
           actions = ranked.map((keep) => ({ tool: 'server-doublons', action: 'harmoniser', kind: 'write', fields: { album: g.album, keep, others: artists.filter((x) => x !== keep).join('|||') },
@@ -472,11 +487,12 @@ const HEALTH = {
         return {
           id: `${g.artist}|${g.album}`, title: `${g.artist} — ${g.album}`, badge: { level: 'warn', text: `${g.fiches.length} fiches` },
           sections: [
-            { label: 'Les fiches', list: g.fiches.map((f, i) => `Fiche ${i + 1}${f.artist ? ` · « ${f.artist} »` : ''} · ${f.tracks ? plural(f.tracks, 'morceau', 'morceaux') : 'aucun morceau'}${f.dirs && f.dirs.length ? ` · ${f.dirs.join(' ; ')}` : ''}`) },
+            { label: 'Les fiches', list: g.fiches.map((f, i) => `Fiche ${i + 1}${f.album ? ` · ${quote(f.album)}` : ''}${f.year ? ` (${f.year})` : ''}${f.artist ? ` · « ${f.artist} »` : ''} · ${f.tracks ? plural(f.tracks, 'morceau', 'morceaux') : 'aucun morceau'}${f.dirs && f.dirs.length ? ` · ${f.dirs.join(' ; ')}` : ''}`) },
             { label: 'Ce qui se passe', text: what },
             { label: 'Que faire', text: todo }
           ],
-          actions
+          actions,
+          ...(pick ? { pick } : {})
         };
       })
     };

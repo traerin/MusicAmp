@@ -60,10 +60,50 @@ async function plex(method, route, params = {}) {
 const jf = (...a) => require('../src/jellyfin')._internals.jf(...a);
 const nd = (...a) => require('../src/navidrome')._internals.sub(...a);
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+const HEALTH_DIR = process.env.LIBRARY_HEALTH_DIR || path.join(__dirname, '..', 'data', 'library-health');
+const EMBEDDED_ART_DIR = path.join(HEALTH_DIR, 'pochettes-integrees'); // pochettes intégrées aux fichiers, proposées par « Choisir et réunir… »
 
 function requireServer() {
   if (!mediaServer.isConfigured(SERVER)) { summary('error', `${LABEL} n'est pas configuré`); console.error(`${LABEL} n'est pas configuré (${mediaServer.backend(SERVER).envHint}).`); process.exit(1); }
   if (SERVER !== 'navidrome' && !LIB) { summary('error', 'Aucune bibliothèque choisie pour ce profil'); console.error(`Le profil « ${PROFILE.name} » n'a pas de bibliothèque ${LABEL} (Réglages › Bibliothèque).`); process.exit(1); }
+}
+
+let beetsPy;
+// Beets installé en « egg » (commande beet à en-tête EASY-INSTALL) : importable seulement après pkg_resources.require
+const BEETS_IMPORT = 'try:\n import beets\nexcept ImportError:\n import pkg_resources; pkg_resources.require("beets"); import beets';
+/**
+ * Python qui sait importer Beets (scripts beets-album-info.py et beets-merge-albums.py) : celui de la commande « beet »
+ * (sa première ligne), sinon python3. Dans certaines images Docker, python3 ne connaît pas Beets.
+ */
+async function beetsPython() {
+  if (beetsPy !== undefined) return beetsPy;
+  const candidates = []; let beetPath = '';
+  try {
+    beetPath = (await execFileAsync('sh', ['-c', 'command -v beet'])).stdout.trim();
+    const m = /^#!\s*(\S+)(?:\s+(\S+))?/.exec((await fs.readFile(beetPath, 'utf8')).split('\n')[0]);
+    if (m) candidates.push(/\/env$/.test(m[1]) && m[2] ? m[2] : m[1]);
+  } catch (e) { /* beet introuvable : python3 seulement */ }
+  candidates.push('python3', '/usr/bin/python3');
+  beetsPy = null;
+  const works = async (c, env) => { try { await execFileAsync(c, ['-c', BEETS_IMPORT], { timeout: 20000, env }); return true; } catch (e) { return false; } };
+  for (const c of [...new Set(candidates)]) if (await works(c)) { beetsPy = { py: c, env: process.env }; return beetsPy; }
+  // Dernier recours : demander à « beet » où il charge Beets (python -v affiche chaque fichier importé)
+  if (beetPath) {
+    for (const c of [...new Set(candidates)]) {
+      let out = '';
+      try { const r = await execFileAsync(c, ['-v', beetPath, 'version'], { timeout: 30000, maxBuffer: 64 * 1024 * 1024 }); out = `${r.stdout}${r.stderr}`; } catch (e) { out = `${e.stdout || ''}${e.stderr || ''}`; }
+      const init = (out.match(/\/[^ ']*\/beets\/__init__\.py/) || [])[0];
+      if (!init) continue;
+      const env = { ...process.env, PYTHONPATH: [path.dirname(path.dirname(init)), process.env.PYTHONPATH].filter(Boolean).join(':') };
+      if (await works(c, env)) { beetsPy = { py: c, env }; return beetsPy; }
+    }
+  }
+  return beetsPy;
+}
+async function beetsScript(name, args) {
+  const found = await beetsPython();
+  if (!found) throw Object.assign(new Error('Aucun Python ne sait charger Beets ici (ni celui de la commande « beet », ni python3).'), { noPython: true });
+  return execFileAsync(found.py, [path.join(__dirname, name), ...args], { maxBuffer: 16 * 1024 * 1024, env: found.env });
 }
 
 /** Albums vus par le serveur : [{ artist, album, tracks, id }] */
@@ -73,25 +113,61 @@ async function serverAlbums() {
     for (let start = 0; ; start += 500) {
       const c = await plex('get', `/library/sections/${LIB}/all`, { type: 9, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 500 });
       const page = c.Metadata || [];
-      page.forEach((m) => out.push({ id: String(m.ratingKey), artist: m.parentTitle || '', album: m.title || '', tracks: Number(m.leafCount) || 0 }));
+      page.forEach((m) => out.push({ id: String(m.ratingKey), artist: m.parentTitle || '', album: m.title || '', year: Number(m.year) || null, tracks: Number(m.leafCount) || 0 }));
       if (page.length < 500) break;
     }
   } else if (SERVER === 'jellyfin') {
     for (let start = 0; ; start += 500) {
       const data = await jf('get', '/Items', { params: { ParentId: LIB, IncludeItemTypes: 'MusicAlbum', Recursive: true, Fields: 'ChildCount', StartIndex: start, Limit: 500 } });
       const page = data?.Items || [];
-      page.forEach((m) => out.push({ id: m.Id, artist: m.AlbumArtist || (m.AlbumArtists || [])[0]?.Name || '', album: m.Name || '', tracks: Number(m.ChildCount) || 0 }));
+      page.forEach((m) => out.push({ id: m.Id, artist: m.AlbumArtist || (m.AlbumArtists || [])[0]?.Name || '', album: m.Name || '', year: Number(m.ProductionYear) || null, tracks: Number(m.ChildCount) || 0 }));
       if (page.length < 500) break;
     }
   } else {
     for (let offset = 0; ; offset += 500) {
       const body = await nd('getAlbumList2', { type: 'alphabeticalByName', size: 500, offset });
       const page = list(body.albumList2?.album);
-      page.forEach((m) => out.push({ id: m.id, artist: m.artist || '', album: m.name || '', tracks: Number(m.songCount) || 0 }));
+      page.forEach((m) => out.push({ id: m.id, artist: m.artist || '', album: m.name || '', year: Number(m.year) || null, tracks: Number(m.songCount) || 0 }));
       if (page.length < 500) break;
     }
   }
   return out;
+}
+
+/**
+ * Plex, après une réécriture des tags : un scan ne rattache pas à une autre fiche un morceau déjà classé. Une fois le scan
+ * fini, les fiches sont actualisées (Plex relit les tags) ; si elles restent séparées, elles sont fusionnées (les
+ * fichiers portent maintenant les mêmes tags). `prefer(fiche)` : la fiche à garder ({ artist, title, tracks }).
+ * Rien à faire pour Jellyfin et Navidrome : leur scan suffit.
+ */
+async function waitAndMergePlex(backend, fiches, prefer) {
+  const failed = []; let plexStep = ''; let kept = null;
+  if (SERVER !== 'plex' || fiches.length < 2) return { plexStep, failed, kept };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitScan = async () => { await sleep(3000); for (let i = 0; i < 60; i++) { if ((await backend.isScanning(LIB).catch(() => false)) !== true) return; await sleep(3000); } };
+  const alive = async () => (await Promise.all(fiches.map(async (f) => {
+    try { const m = (await plex('get', `/library/metadata/${f.id}`)).Metadata?.[0]; return m && Number(m.leafCount) > 0 ? { id: String(f.id), artist: m.parentTitle || '', title: m.title || '', tracks: Number(m.leafCount) } : null; } catch (e) { return null; }
+  }))).filter(Boolean);
+  say('Attente de la fin du scan…'); await waitScan();
+  let left = await alive();
+  if (left.length > 1) {
+    say(`Actualisation des ${left.length} fiches dans Plex…`);
+    for (const f of left) await plex('put', `/library/metadata/${f.id}/refresh`, { force: 1 }).catch(() => {});
+    await waitScan(); await sleep(5000);
+    left = await alive();
+  }
+  if (left.length > 1) {
+    left.sort((a, b) => prefer(b) - prefer(a) || b.tracks - a.tracks);
+    const [target, ...rest] = left;
+    try {
+      await plex('put', `/library/metadata/${target.id}/merge`, { ids: rest.map((f) => f.id).join(',') });
+      say(`Fiches fusionnées dans Plex (fiche #${target.id}).`); kept = target.id;
+      plexStep = ` Les ${left.length} fiches de Plex ont été fusionnées en une.`;
+    } catch (e) {
+      failed.push(`Plex n'a pas accepté la fusion des fiches (${e.response?.status || e.message}). Dans Plex, sélectionne les deux albums puis « Fusionner ».`);
+    }
+  } else { plexStep = ' Plex a réuni les fiches.'; kept = left[0] ? left[0].id : null; }
+  return { plexStep, failed, kept };
 }
 
 /** Albums connus de Beets : Map clé -> { artist, album, tracks, dirs } */
@@ -165,12 +241,23 @@ const ACTIONS = {
         } catch (e) { a.dirs = []; }
       }
     }
+    await fs.emptyDir(EMBEDDED_ART_DIR).catch(() => {});
+    // Même artiste, nom d'album écrit autrement : les albums Beets de chaque nom (choix de la destination, du nom, de l'année, de la pochette)
+    for (const l of dups) {
+      const titles = [...new Set(l.map((a) => a.album).filter(Boolean))];
+      if (titles.length < 2 || new Set(l.map((a) => mainArtist(a.artist))).size > 1) continue;
+      try {
+        const { stdout } = await beetsScript('beets-album-info.py', [PROFILE.beetsConfig, l[0].artist, ...titles, '--art-dir', EMBEDDED_ART_DIR]);
+        const info = JSON.parse(stdout.trim().split('\n').pop() || '{}');
+        l.beets = info.albums || []; l.orphans = info.orphans || [];
+      } catch (e) { l.beets = []; l.beetsError = e.noPython ? e.message : String(e.stderr || e.message).trim().split('\n').pop(); }
+    }
     // Résultat détaillé pour la page Outils (vue « Résultat » : fiches, cause probable, suite)
     try {
       const dir = process.env.LIBRARY_HEALTH_DIR || path.join(__dirname, '..', 'data', 'library-health');
       await fs.ensureDir(dir);
       await fs.writeJson(path.join(dir, 'serverdupes.json'), { createdAt: new Date().toISOString(), profile: PROFILE.id, server: SERVER, label: LABEL,
-        groups: dups.map((l) => ({ artist: l[0].artist, album: l[0].album, fiches: l.map((a) => ({ id: a.id, tracks: a.tracks, artist: a.artist, dirs: a.dirs || [] })) })) }, { spaces: 1 });
+        groups: dups.map((l) => ({ artist: l[0].artist, album: l[0].album, ...(l.beets ? { beets: l.beets, orphans: l.orphans || [] } : {}), ...(l.beetsError ? { beetsError: l.beetsError } : {}), fiches: l.map((a) => ({ id: a.id, tracks: a.tracks, artist: a.artist, album: a.album, year: a.year || null, dirs: a.dirs || [] })) })) }, { spaces: 1 });
     } catch (e) { /* résultat détaillé facultatif */ }
     dups.forEach((l) => {
       say(`■ ${l[0].artist} — ${l[0].album} : ${l.length} fiches`);
@@ -225,8 +312,7 @@ const ACTIONS = {
     // Morceaux vus par le serveur mais absents de Beets (non modifiables ici)
     let serverTracks = 0; let fiches = [];
     try {
-      const dir = process.env.LIBRARY_HEALTH_DIR || path.join(__dirname, '..', 'data', 'library-health');
-      const g = ((await fs.readJson(path.join(dir, 'serverdupes.json'))).groups || []).find((x) => x.album === album);
+      const g = ((await fs.readJson(path.join(HEALTH_DIR, 'serverdupes.json'))).groups || []).find((x) => x.album === album);
       fiches = g ? g.fiches : [];
       serverTracks = fiches.reduce((n, f) => n + (Number(f.tracks) || 0), 0);
     } catch (e) { /* résultat d'analyse absent */ }
@@ -235,35 +321,8 @@ const ACTIONS = {
     await backend.requestScan(LIB);
     say(`Scan de ${LABEL} demandé.`);
     const failed = [];
-    // Plex : un scan ne rattache pas à un autre artiste un morceau déjà classé. Une fois le scan fini, les fiches sont
-    // actualisées (Plex relit les tags) ; si elles restent séparées, elles sont fusionnées (les fichiers sont maintenant identiques).
-    let plexStep = '';
-    if (SERVER === 'plex' && wrong !== null && !wrong && fiches.length > 1) {
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const waitScan = async () => { await sleep(3000); for (let i = 0; i < 60; i++) { if ((await backend.isScanning(LIB).catch(() => false)) !== true) return; await sleep(3000); } };
-      const alive = async () => (await Promise.all(fiches.map(async (f) => {
-        try { const m = (await plex('get', `/library/metadata/${f.id}`)).Metadata?.[0]; return m && Number(m.leafCount) > 0 ? { id: String(f.id), artist: m.parentTitle || '', tracks: Number(m.leafCount) } : null; } catch (e) { return null; }
-      }))).filter(Boolean);
-      say('Attente de la fin du scan…'); await waitScan();
-      let left = await alive();
-      if (left.length > 1) {
-        say(`Actualisation des ${left.length} fiches dans Plex…`);
-        for (const f of left) await plex('put', `/library/metadata/${f.id}/refresh`, { force: 1 }).catch(() => {});
-        await waitScan(); await sleep(5000);
-        left = await alive();
-      }
-      if (left.length > 1) {
-        left.sort((a, b) => (b.artist === keep) - (a.artist === keep) || b.tracks - a.tracks);
-        const [target, ...rest] = left;
-        try {
-          await plex('put', `/library/metadata/${target.id}/merge`, { ids: rest.map((f) => f.id).join(',') });
-          say(`Fiches fusionnées dans Plex (fiche #${target.id}).`);
-          plexStep = ` Les ${left.length} fiches de Plex ont été fusionnées en une.`;
-        } catch (e) {
-          failed.push(`Plex n'a pas accepté la fusion des fiches (${e.response?.status || e.message}). Dans Plex, sélectionne les deux albums puis « Fusionner ».`);
-        }
-      } else plexStep = ' Plex a réuni les fiches.';
-    }
+    const merged = wrong !== null && !wrong ? await waitAndMergePlex(backend, fiches, (f) => f.artist === keep) : { plexStep: '', failed: [] };
+    const plexStep = merged.plexStep; failed.push(...merged.failed);
     if (wrong) failed.push(`${pl(wrong, 'fichier garde', 'fichiers gardent')} un autre artiste d'album malgré la réécriture : vérifie qu'ils ne sont pas en lecture seule.`);
     if (outside) failed.push(`${pl(outside, 'morceau vu', 'morceaux vus')} par ${LABEL} ${outside > 1 ? 'ne sont' : 'n\'est'} pas dans Beets, donc pas ${outside > 1 ? 'modifiés' : 'modifié'} : lance « Fichiers hors Beets » (onglet Bibliothèque).`);
     const checked = wrong === 0 ? ' Vérifié dans les fichiers.' : wrong === null ? ' (Vérification des fichiers impossible ici.)' : '';
@@ -271,6 +330,112 @@ const ACTIONS = {
       did: [`${pl(files.length, 'morceau', 'morceaux')} de « ${album} » : artiste d'album « ${keep} », tags des fichiers réécrits.${checked} ${LABEL} a été rescanné.${plexStep}`],
       untouched: 'Aucun fichier n\'a été supprimé.', failed,
       next: `Relance l'analyse dans une minute, le temps que ${LABEL} termine son scan. S'il reste une fiche vide, vide la corbeille de ${LABEL}.` } });
+  },
+
+  /**
+   * Album affiché en plusieurs fiches parce que son nom n'est pas écrit pareil d'un morceau à l'autre (« "LIES" » et
+   * « LIES ») : réunion d'après les choix de l'utilisateur (--plan, JSON) :
+   *   { artist, titles: [noms vus par le serveur], keep: id Beets de l'album de destination, keepTitle: son nom actuel,
+   *     others: [ids Beets],
+   *     items: [ids Beets de morceaux orphelins à rattacher], album, year (0 : sans année), albumartist,
+   *     cover: { file } | { server: id de fiche } | null }
+   * Les morceaux des autres albums rejoignent la destination (son dossier, ses références MusicBrainz, label…) avec le
+   * nom, l'année, l'artiste d'album et la pochette choisis ; Beets réécrit les tags et range les fichiers, puis le
+   * serveur est rescanné et, pour Plex, les fiches réunies (et la pochette choisie envoyée à la fiche gardée).
+   */
+  async reunir() {
+    requireServer();
+    let plan;
+    try { plan = JSON.parse(option('--plan') || ''); } catch (e) { plan = null; }
+    const keepId = Number(plan && plan.keep);
+    const otherIds = (plan && Array.isArray(plan.others) ? plan.others : []).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n !== keepId);
+    const itemIds = (plan && Array.isArray(plan.items) ? plan.items : []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    const album = String((plan && plan.album) || '').trim();
+    const albumartist = String((plan && plan.albumartist) || '').trim();
+    const year = Number(plan && plan.year) || 0;
+    if (!Number.isInteger(keepId) || keepId <= 0 || !album || !albumartist || year < 0 || year > 9999) {
+      console.error('Choix incomplets : album de destination, nom et artiste d\'album attendus.'); process.exit(1);
+    }
+    const titles = (Array.isArray(plan.titles) ? plan.titles : []).map(String);
+    const pl = (n, s, p) => `${n} ${n > 1 ? p : s}`;
+    say(`« ${albumartist} » : réunion sous « ${album} »${year ? ` (${year})` : ' (sans année)'}.`);
+    // 1. La pochette choisie : une image de la bibliothèque, ou celle d'une fiche du serveur (téléchargée)
+    let coverFile = ''; let coverNote = ''; let coverData = null; let tmp = '';
+    const cover = plan.cover || null;
+    if (cover && cover.file) {
+      const f = path.resolve(String(cover.file));
+      const inside = (dir) => f.startsWith(path.resolve(dir) + path.sep);
+      if (!/\.(jpe?g|png|webp)$/i.test(f) || !(inside(PROFILE.musicDir || config.MUSIC_DIR || '/') || inside(EMBEDDED_ART_DIR)) || !(await fs.pathExists(f))) {
+        console.error(`Pochette refusée : ${f} (une image de la bibliothèque est attendue).`); process.exit(1);
+      }
+      coverFile = f; coverNote = f.startsWith(path.resolve(EMBEDDED_ART_DIR)) ? 'pochette intégrée à un des fichiers' : `pochette ${path.basename(f)}`;
+    } else if (cover && cover.server) {
+      try {
+        const pm = require('../src/playlistManager')._player;
+        const img = await pm.OPS[pm.target(PROFILE.id).server].art(String(cover.server), 1400);
+        if (!img || !img.data.length || !/^image\//.test(img.type)) throw new Error('pas d\'image');
+        coverData = img;
+        tmp = path.join(require('os').tmpdir(), `pochette-${process.pid}.${/png/.test(img.type) ? 'png' : 'jpg'}`);
+        await fs.writeFile(tmp, img.data); coverFile = tmp; coverNote = `pochette de la fiche ${LABEL}`;
+        say(`Pochette de la fiche ${LABEL} #${cover.server} téléchargée.`);
+      } catch (e) { console.error(`Pochette de la fiche ${LABEL} introuvable (${e.message}).`); process.exit(1); }
+    }
+    // 2. Réunion dans Beets
+    const args = [PROFILE.beetsConfig, String(keepId), ...otherIds.map(String),
+      '--album', album, '--year', String(year), '--albumartist', albumartist, ...(coverFile ? ['--cover', coverFile] : []), ...(itemIds.length ? ['--items', itemIds.join(',')] : [])];
+    let r;
+    try {
+      const { stdout } = await beetsScript('beets-merge-albums.py', args);
+      r = JSON.parse(stdout.trim().split('\n').pop() || '{}');
+    } catch (e) {
+      const out = String(e.stdout || '').trim().split('\n').pop();
+      let msg = String(e.stderr || e.message).trim().split('\n').pop();
+      try { msg = JSON.parse(out).error || msg; } catch (x) { /* pas de bilan JSON */ }
+      summary('error', 'Réunion impossible dans Beets', { report: { did: [], untouched: 'Rien n\'a été modifié.', failed: [msg], next: 'Relance l\'analyse : la bibliothèque Beets a peut-être changé depuis.' } });
+      process.exit(1);
+    } finally { if (tmp) fs.remove(tmp).catch(() => {}); }
+    say(`${pl(r.moved || 0, 'morceau a rejoint', 'morceaux ont rejoint')} l'album de destination${r.dir ? ` (${r.dir})` : ''}.`);
+    const failed = (r.failed || []).map((m) => `Non rangé : ${m}`);
+    if (r.artError) failed.push(`Pochette non posée (${r.artError}).`);
+    const renamedNote = (r.renamed || []).length ? ` Autre${r.renamed.length > 1 ? 's' : ''} pochette${r.renamed.length > 1 ? 's' : ''} du dossier renommée${r.renamed.length > 1 ? 's' : ''} (${r.renamed.join(', ')}) pour que ${LABEL} prenne la choisie (rien n'est supprimé).` : '';
+    // 3. Vérification dans les fichiers eux-mêmes
+    const beet = (...a) => execFileAsync('beet', ['-c', PROFILE.beetsConfig, ...a], { maxBuffer: 64 * 1024 * 1024 });
+    const mine = [`album_id:${keepId}`];
+    const { stdout: listed } = await beet('ls', '-f', '$path', ...mine).catch(() => ({ stdout: '' }));
+    const files = listed.split('\n').filter(Boolean);
+    let wrong = null;
+    try {
+      const { stdout } = await beet('-p', 'info', 'info', '-i', 'album', ...mine);
+      const tags = stdout.split('\n').filter((l) => /^\s*album:/.test(l)).map((l) => l.replace(/^\s*album:\s*/, '').trim());
+      if (tags.length) wrong = tags.filter((t) => t !== album).length;
+    } catch (e) { /* vérification impossible : on le dit plus bas */ }
+    if (wrong) failed.push(`${pl(wrong, 'fichier garde', 'fichiers gardent')} un autre nom d'album malgré la réécriture : vérifie qu'ils ne sont pas en lecture seule.`);
+    const leftNote = (r.left || []).map((d) => ` L'ancien dossier ${d.dir} reste${d.files.length ? ` (il contient : ${d.files.join(', ')})` : ' (vide)'} : « Dossiers sans musique » (onglet Bibliothèque) le met de côté.`).join('');
+    // 4. Le serveur : rescan, réunion des fiches Plex, pochette de la fiche gardée
+    let fiches = [];
+    try {
+      const g = ((await fs.readJson(path.join(HEALTH_DIR, 'serverdupes.json'))).groups || []).find((x) => (x.fiches || []).some((f) => titles.includes(f.album)) && norm(x.artist) === norm(plan.artist || albumartist));
+      fiches = g ? g.fiches : [];
+    } catch (e) { /* résultat d'analyse absent */ }
+    const backend = mediaServer.backend(SERVER);
+    await backend.requestScan(LIB);
+    say(`Scan de ${LABEL} demandé.`);
+    const keepTitle = String(plan.keepTitle || '');
+    const merged = wrong === 0 || wrong === null ? await waitAndMergePlex(backend, fiches, (f) => (f.title === album ? 2 : f.title === keepTitle ? 1 : 0)) : { plexStep: '', failed: [], kept: null };
+    failed.push(...merged.failed);
+    let posterStep = '';
+    if (SERVER === 'plex' && coverFile !== '' && merged.kept) {
+      try {
+        const data = coverData ? coverData.data : await fs.readFile(coverFile);
+        await axios.post(`${plexBase()}/library/metadata/${merged.kept}/posters`, data, { params: { 'X-Plex-Token': config.PLEX_TOKEN }, headers: { 'Content-Type': coverData ? coverData.type : 'image/jpeg' }, timeout: 60000, maxBodyLength: Infinity });
+        posterStep = ' Pochette envoyée à la fiche de Plex.';
+      } catch (e) { failed.push(`Plex n'a pas accepté la pochette (${e.response?.status || e.message}) : dans Plex, sur l'album, « Modifier › Affiche ».`); }
+    } else if (coverFile && SERVER !== 'plex') posterStep = ` ${LABEL} lit la pochette dans le dossier de l'album à son scan.`;
+    const checked = wrong === 0 ? ' Vérifié dans les fichiers.' : wrong === null ? ' (Vérification des fichiers impossible ici.)' : '';
+    summary(failed.length ? 'warn' : 'ok', failed.length ? 'Fait en partie' : `Album « ${album} » réuni`, { report: {
+      did: [`${pl(files.length, 'morceau', 'morceaux')} réunis dans « ${album} »${year ? ` (${year})` : ' (sans année)'}, artiste d'album « ${albumartist} »${coverNote ? `, ${coverNote}` : ''}, ${r.dir ? `dossier ${r.dir}` : 'tags réécrits'}.${checked} ${LABEL} a été rescanné.${merged.plexStep}${posterStep}${renamedNote}`],
+      untouched: `Aucun fichier de musique n'a été supprimé.${leftNote}`, failed,
+      next: `Relance l'analyse dans une minute, le temps que ${LABEL} termine son scan.` } });
   },
 
   /** Album découpé par le serveur parce que les tags des fichiers diffèrent : Beets réécrit les tags de l'album, puis scan. */

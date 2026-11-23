@@ -42,7 +42,7 @@
   /** Reprend le nom effectif sur le serveur (celui du profil de bibliothèque actif s'il en a un, sinon celui des Réglages) ; sans effet s'il n'a pas changé (sauf `force`). */
   function syncFromServer(force) {
     if (typeof fetch !== 'function') return Promise.resolve();
-    return fetch('/api/appearance', { headers: { Accept: 'application/json' } })
+    return fetch(location.pathname === '/login' ? '/api/auth/appearance' : '/api/appearance', { headers: { Accept: 'application/json' } })
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (data) {
         if (!data || data.ok !== true) return;

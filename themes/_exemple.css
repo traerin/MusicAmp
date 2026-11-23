@@ -204,3 +204,16 @@ html:root[data-ui-theme][data-theme="light"] {
  * Fichiers acceptés dans un dossier de thème : polices (.woff2, .woff, .ttf, .otf) et images (.png, .jpg, .webp, .gif,
  * .avif, .svg), 8 Mo maximum chacun. Rien d'autre n'est servi (ni HTML, ni JavaScript).
  */
+
+/* ==================================================================================================================
+ * LECTEUR (/player) : le lecteur charge aussi les thèmes. Ses couleurs, polices et arrondis suivent les
+ * variables ci-dessus ; ici, ce qui fait la signature du thème sur le lecteur (panneaux, barre de lecture, boutons).
+ * Repères : #side (colonne de gauche), #main (contenu), #queue (file d'attente), #bar (barre de lecture),
+ * .bar-track (titre en cours), #np (écran « En cours »), .btn-play / .ctl-play / .card-play (boutons ▶), #tabs (onglets
+ * du téléphone), #menu, #plpop, #confirm (menus et fenêtres), .az (barre # A … Z).
+ * ================================================================================================================== */
+/* Exemple : panneaux du lecteur avec le même contour que les cartes du site */
+/*
+html[data-ui-theme] :is(#side, #main, #queue) { border: 1px solid rgb(var(--acc-600) / 0.4); }
+html[data-ui-theme] .bar-track { background: rgb(var(--n-950)); border-radius: var(--r-lg); padding: 6px; }
+*/

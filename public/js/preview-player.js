@@ -2,7 +2,9 @@
  * Lecteur d'extraits audio global (barre fixe en bas de la page).
  *
  * API publique : window.PreviewPlayer
- *   - playTrack({ url, fallbackUrl?, title, artist, album?, cover?, duration?, query?, type?, meta? })
+ *   - playTrack({ url, fallbackUrl?, lastResortUrl?, title, artist, album?, cover?, duration?, query?, type?, meta?, inLibrary? })
+ *     fallbackUrl : HLS refusé, ou (morceau de la bibliothèque) format illisible par le navigateur ;
+ *     inLibrary : morceau déjà dans la bibliothèque, boutons de téléchargement masqués
  *   - renderTrackCoverHtml(track, coverUrl, artistName) : miniature + bouton lecture pour les vues album/artiste
  *
  * Tout élément portant l'attribut data-play-track='{...JSON...}' lance la lecture au clic
@@ -36,6 +38,7 @@
 
   /** secondes → « m:ss » */
   function formatTime(secs) {
+    if (secs === Infinity) return '–:––'; // durée inconnue (morceau converti à la volée)
     if (isNaN(secs)) return '0:00';
     const s = Math.floor(secs % 60);
     return `${Math.floor(secs / 60)}:${s < 10 ? '0' : ''}${s}`;
@@ -136,7 +139,8 @@
     playerEl.querySelector('#player-close-btn').addEventListener('click', closePlayer);
 
     playerEl.querySelector('#player-progress').addEventListener('input', (e) => {
-      if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration;
+      // Pas de saut dans un flux converti à la volée (durée inconnue du navigateur)
+      if (Number.isFinite(audio.duration) && audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration;
     });
 
     const volumeSlider = playerEl.querySelector('#player-volume');
@@ -174,18 +178,22 @@
   // ÉTAT DE LECTURE
   // ===========================================================================
 
+  /** Durée totale : celle du fichier, ou (flux converti à la volée, sans durée) celle connue du morceau, ou Infinity. */
+  const totalDuration = () => (Number.isFinite(audio.duration) ? audio.duration : (currentTrack && Number(currentTrack.duration) > 0 ? Number(currentTrack.duration) : Infinity));
+
   audio.addEventListener('timeupdate', () => {
     const progressBar = document.getElementById('player-progress');
     if (!progressBar || !audio.duration) return;
 
-    const pct = (audio.currentTime / audio.duration) * 100;
+    const total = totalDuration();
+    const pct = Number.isFinite(total) ? Math.min(100, (audio.currentTime / total) * 100) : 0;
     progressBar.value = pct || 0;
     progressBar.style.background = `linear-gradient(to right, rgb(var(--acc-600)) ${pct}%, rgb(var(--n-600)) ${pct}%)`;
 
     const timeCur = document.getElementById('player-current-time');
     const timeDur = document.getElementById('player-duration');
     if (timeCur) timeCur.textContent = formatTime(audio.currentTime);
-    if (timeDur) timeDur.textContent = formatTime(audio.duration);
+    if (timeDur) timeDur.textContent = formatTime(total);
   });
 
   audio.addEventListener('play', () => updateButtonsState(true));
@@ -200,7 +208,20 @@
   let retriedTrack = null;
   audio.addEventListener('error', () => {
     const track = currentTrack;
-    if (!track || hlsInstance || retriedTrack === track) return;
+    if (!track || hlsInstance) return;
+    // Morceau de la bibliothèque dans un format que le navigateur ne lit pas (ALAC, AIFF…) : version convertie en MP3
+    if (track.fallbackUrl && !track.usedFallback) {
+      track.usedFallback = true;
+      // Version convertie par le serveur en flux HLS (Plex) ; si elle échoue, dernier recours : lastResortUrl
+      if (isHlsUrl(track.fallbackUrl) && typeof Hls !== 'undefined' && Hls.isSupported()) {
+        playHls({ ...track, url: track.fallbackUrl, fallbackUrl: track.lastResortUrl || null });
+        return;
+      }
+      audio.src = track.fallbackUrl; // HLS lu directement par Safari / iPhone, ou version MP3
+      playAudio('version convertie');
+      return;
+    }
+    if (retriedTrack === track) return;
 
     retriedTrack = track;
     setTimeout(() => {
@@ -290,11 +311,11 @@
         hls.destroy();
         hlsInstance = null;
         if (data.fallbackUrl) {
-          console.warn('Échec HLS SoundCloud. Basculement sur la version Deezer...');
+          console.warn('Flux HLS illisible. Basculement sur la version de repli...');
           audio.src = data.fallbackUrl;
           playAudio('repli');
         } else {
-          console.warn('Extrait SoundCloud illisible et aucune version de repli disponible.');
+          console.warn('Flux HLS illisible et aucune version de repli disponible.');
         }
         return;
       }
@@ -318,7 +339,8 @@
     };
 
     // Un set (mix) ne se télécharge pas via Soulseek : on masque les boutons de qualité (le téléchargement direct est sur la carte)
-    const hideDownloads = data.isSet ? 'none' : '';
+    // Morceau déjà dans la bibliothèque (outil Playlists, historique) : rien à télécharger non plus
+    const hideDownloads = data.isSet || data.inLibrary ? 'none' : '';
     const desktopDownloads = document.getElementById('player-desktop-downloads');
     const mobileDownloads = document.querySelector('#global-preview-player .track-dl-dropdown');
     if (desktopDownloads) desktopDownloads.style.display = hideDownloads;
@@ -382,7 +404,9 @@
       playAudio('natif');
     }
 
-    document.getElementById('player-cover').src = data.cover || NOTE_ICON(44);
+    const coverImg = document.getElementById('player-cover');
+    coverImg.onerror = () => { coverImg.onerror = null; coverImg.src = NOTE_ICON(44); }; // pochette introuvable : la note
+    coverImg.src = data.cover || NOTE_ICON(44);
     document.getElementById('player-title').textContent = data.title || 'Titre inconnu';
     document.getElementById('player-artist').textContent = data.artist || 'Artiste inconnu';
   }

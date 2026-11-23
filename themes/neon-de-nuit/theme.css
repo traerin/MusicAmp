@@ -192,3 +192,37 @@ html:root[data-ui-theme][data-theme="light"] #app-header { border-bottom-width: 
 
 html[data-ui-theme] * { scrollbar-color: rgb(var(--neon-2) / 0.6) rgb(var(--n-950)); }
 html[data-ui-theme] ::selection { background: rgb(var(--neon-2)); color: rgb(255 255 255); }
+
+/* ==================================================================================================================
+ * LECTEUR (/player) : le lecteur charge ce thème comme le reste du site. Ses couleurs, polices et arrondis suivent les
+ * variables ci-dessus ; ici, ce qui fait la signature du thème sur le lecteur (panneaux, barre de lecture, boutons).
+ * Repères : #side (colonne de gauche), #main (contenu), #queue (file d'attente), #bar (barre de lecture),
+ * .bar-track (titre en cours), #np (écran « En cours »), .btn-play / .ctl-play / .card-play (boutons ▶), #tabs (onglets
+ * du téléphone), #menu, #plpop, #confirm (menus et fenêtres), .az (barre # A … Z).
+ * ================================================================================================================== */
+/* Panneaux : contour cyan lumineux, angles droits */
+html[data-ui-theme] :is(#side, #main, #queue) {
+  background-color: rgb(var(--n-900) / 0.92) !important;
+  border: 1px solid rgb(var(--neon-1) / 0.85);
+  border-radius: 0 !important;
+  box-shadow: 0 0 calc(var(--glow) * 8px) rgb(var(--neon-1) / 0.35), inset 0 0 calc(var(--glow) * 10px) rgb(var(--neon-1) / 0.10) !important;
+}
+html[data-ui-theme] #topbar.is-solid, html[data-ui-theme] .queue-head { background: rgb(var(--n-900) / 0.96) !important; }
+/* Barre de lecture : ligne magenta, titre en police pixel */
+html[data-ui-theme] #bar { background: rgb(var(--n-950)) !important; border-top: 1px solid rgb(var(--neon-2)); box-shadow: 0 0 calc(var(--glow) * 12px) rgb(var(--neon-2) / 0.5); }
+html[data-ui-theme] :is(.bar-title, .np-title, .side-logo, .greeting, h1.page, .hero-title) { font-family: var(--font-pixel) !important; }
+html[data-ui-theme] .bar-title, html[data-ui-theme] .bar-title a { color: rgb(var(--neon-1)) !important; text-shadow: 0 0 calc(var(--glow) * 8px) rgb(var(--neon-1) / 0.7); }
+html[data-ui-theme] .side-logo { color: rgb(var(--neon-2)); text-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--neon-2) / 0.8); }
+/* Boutons ▶ : tube néon */
+html[data-ui-theme] :is(.btn-play, .ctl-play, .card-play) { background: rgb(var(--n-950)) !important; color: rgb(var(--neon-2)) !important; border: 2px solid rgb(var(--neon-2)); box-shadow: 0 0 calc(var(--glow) * 12px) rgb(var(--neon-2) / 0.6), inset 0 0 calc(var(--glow) * 8px) rgb(var(--neon-2) / 0.3) !important; }
+html[data-ui-theme] .chip.is-on { background: rgb(var(--neon-1)); color: rgb(var(--n-950)); box-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--neon-1) / 0.6); }
+html[data-ui-theme] :is(.card-cover, .hero-art, .tile, .chip, .lib-filter input, .select) { border-radius: 0 !important; }
+html[data-ui-theme] .card:hover .card-cover { box-shadow: 0 0 calc(var(--glow) * 14px) rgb(var(--neon-1) / 0.55); }
+html[data-ui-theme] input[type="range"]:hover { --fill-c: rgb(var(--neon-2)); }
+html[data-ui-theme] .eq b { background: rgb(var(--neon-2)); }
+html[data-ui-theme] #np { background: rgb(var(--n-950)) !important; }
+html[data-ui-theme] .np-art img { border: 1px solid rgb(var(--neon-1)); box-shadow: 0 0 calc(var(--glow) * 24px) rgb(var(--neon-1) / 0.45); border-radius: 0; }
+html[data-ui-theme] :is(#menu, #plpop, #confirm) { background: rgb(var(--n-900)) !important; border: 1px solid rgb(var(--neon-2)); border-radius: 0 !important; box-shadow: 0 0 calc(var(--glow) * 14px) rgb(var(--neon-2) / 0.45) !important; }
+html[data-ui-theme] .az { background: rgb(var(--n-950) / 0.9); border: 1px solid rgb(var(--neon-1) / 0.6); border-radius: 0; }
+html[data-ui-theme] .az button { font-family: var(--font-pixel); color: rgb(var(--neon-1)); }
+@media (max-width: 899px) { html[data-ui-theme] #main { border: 0; box-shadow: none !important; } html[data-ui-theme] #tabs { background: rgb(var(--n-950)) !important; border-top: 1px solid rgb(var(--neon-2) / 0.7); } html[data-ui-theme] #bar { border: 1px solid rgb(var(--neon-1) / 0.8); border-radius: 0; } }

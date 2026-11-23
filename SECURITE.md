@@ -4,11 +4,13 @@ Ce que fait l'application (module `src/security.js`) :
 
 | Protection | Détail |
 |---|---|
-| Connexion | identifiant + mot de passe pour **tout** : pages, API, logs, Socket.IO. Blocage d'une IP après 10 échecs en 15 min (Socket.IO compris). |
+| Connexion | page `/login` aux couleurs de Musicamp pour **tout** : pages, API, logs, Socket.IO. Plus de fenêtre grise du navigateur, et plus d'accès « Basic » (identifiant dans l'en-tête) : les autres applications passent par les clés d'API (§8). |
+| Sessions | enregistrées sur le serveur (`data/sessions.json`, seule l'empreinte du jeton est gardée), cookie `HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS. « Se souvenir de moi » : 90 jours ; sinon session du navigateur (fermée aussi après 12 h sans activité). Liste et fermeture à distance : Réglages › Sécurité › Appareils connectés. Changer le mot de passe ferme toutes les sessions. |
+| Essais de connexion | même message que l'identifiant existe ou non ; délai qui s'allonge à chaque échec (0,5 s → 8 s) ; à partir du 3e échec, vérification anti-robot auto-hébergée (preuve de travail, sans service tiers ni traçage) ; blocage de l'adresse après 10 échecs en 15 min. |
 | Proxys fermés | `/api/cover`, `/api/proxy/*`, `/api/soundcloud/preview`, `/api/metadata` et le bot Telegram ne contactent plus que des sites musicaux connus, en HTTPS, jamais le réseau interne (adresse vérifiée aussi au moment de la connexion et à chaque redirection). Les contenus relayés sont servis « en bac à sable » (aucun script). |
 | Erreurs | jamais de détail technique (pile d'appels, chemins) dans les réponses ; le détail est dans les logs. |
 | Anti-CSRF | un autre site ne peut plus déclencher un téléchargement avec ta session. |
-| Limitation de débit | par IP, 240 requêtes/min (API), 600/min (pochettes, extraits), 60/min (Soulseek). |
+| Limitation de débit | par IP, 240 requêtes/min (API), 600/min (pochettes, extraits), 60/min (Soulseek). L'écoute (déjà connectée) n'a qu'un plafond de sécurité de 3 000 requêtes/min, pour ne jamais couper la musique. Chaque groupe est compté à part : une longue liste de pochettes ne bloque jamais le reste. |
 | En-têtes | nosniff, anti-iframe, no-referrer, HSTS (en HTTPS), politique CSP. |
 | Telegram | liste blanche d'identifiants de discussion. |
 
@@ -17,7 +19,7 @@ Ce que fait l'application (module `src/security.js`) :
 ```yaml
       - AUTH_USER=ton_identifiant
       - AUTH_PASSWORD=un_mot_de_passe_long_et_unique   # 16+ caractères
-      - AUTH_SECRET=une_longue_chaine_aleatoire        # openssl rand -hex 32 (garde les sessions après redémarrage)
+      - AUTH_SECRET=une_longue_chaine_aleatoire        # openssl rand -hex 32 (optionnel : signe les vérifications anti-robot)
       - TRUST_PROXY=1                                  # seulement derrière un reverse proxy (voir §3)
       - TELEGRAM_ALLOWED_CHAT_IDS=123456789            # ton identifiant Telegram (voir §2)
 ```
@@ -44,9 +46,13 @@ Les WebSockets passent sans réglage particulier. Pour Nginx Proxy Manager : coc
 
 Mieux encore : ne rien exposer et passer par un VPN (WireGuard, Tailscale).
 
+Le HTTPS sert aussi chez soi : le navigateur n'autorise l'installation du lecteur (`/player`) en application, ses pochettes gardées sur l'appareil et la **musique hors ligne** qu'avec une adresse en `https://` (ou sur la machine elle-même, `localhost`). Avec `http://192.168.x.x:3000`, ces fonctions restent indisponibles : la page « Sur l'appareil » du lecteur l'explique.
+
 ## 4. Politique CSP
-Elle est en mode « signalement » : le navigateur affiche d'éventuelles violations dans la console sans rien bloquer.
-Après quelques jours sans message `Content Security Policy`, ajoute `CSP_ENFORCE=true` pour la rendre bloquante.
+Elle est **bloquante** par défaut : le navigateur refuse tout script, style, image ou connexion qui ne vient pas de l'application.
+Si une page ne s'affiche plus correctement (plugin, thème installé qui charge une ressource extérieure…), repasse-la en mode
+« signalement » dans Réglages › Sécurité (ou `CSP_ENFORCE=false`) : les violations s'affichent alors dans la console du
+navigateur sans rien bloquer. Un choix enregistré dans Réglages l'emporte sur la variable.
 
 ## 5. Autres sites autorisés pour les pochettes / extraits / liens
 `PROXY_ALLOWED_HOSTS=exemple.com,autre.org` (les sous-domaines sont inclus).
@@ -65,16 +71,31 @@ supplémentaires autorisés. Onglet **Cache** : durée de conservation des poche
   « Revenir au docker-compose » (ou « Retirer ce réglage ») efface le réglage de la page et rétablit la variable d'environnement.
 - Le mot de passe saisi n'est stocké que sous forme d'empreinte (scrypt), jamais en clair. Changer ou retirer les identifiants demande
   le mot de passe actuel ; changer de mot de passe déconnecte les autres appareils.
-- Mot de passe oublié, ou page inutilisable : supprime `data/settings.json` et redémarre le conteneur, les variables du docker-compose reprennent la main.
+- Mot de passe oublié : voir « Récupérer l'accès » ci-dessous. Ne supprime pas `data/settings.json` : il contient aussi tous tes autres réglages.
+
+### Récupérer l'accès (mot de passe oublié)
+Tout se fait sur le serveur, rien n'est effacé :
+
+1. Dans le docker-compose (section `environment` de music-automation), mets un identifiant et un mot de passe provisoires, et active la récupération :
+   ```yaml
+         - AUTH_USER=ton_identifiant
+         - AUTH_PASSWORD=mot_de_passe_provisoire
+         - AUTH_RESET=true
+   ```
+2. `docker compose up -d music-automation`. Les logs indiquent « AUTH_RESET actif ». Les identifiants de la page Réglages sont alors **ignorés** (pas effacés), et toutes les sessions ouvertes sont fermées.
+3. Connecte-toi avec les identifiants provisoires, puis choisis ton nouveau mot de passe dans Réglages › Sécurité.
+4. Retire la ligne `AUTH_RESET=true` (et le mot de passe provisoire si tu ne veux plus l'utiliser), puis relance le conteneur. Le nouveau mot de passe s'applique.
 - Restent dans le docker-compose (non modifiables depuis la page) : `TRUST_PROXY`, `AUTH_SECRET`, `TELEGRAM_TOKEN`.
 - Sans connexion activée, **n'importe qui pouvant joindre le site peut modifier ces réglages** : active-la avant d'exposer le site.
 
 
 ## 8. Clés d'API (accès d'autres applications)
 
-Réglages › Sécurité › « Accès pour d'autres applications » crée des clés pour l'API `/api/ext/v1` (ex. fadarr) :
+Réglages › Sécurité › « Accès pour d'autres applications » crée des clés pour l'API `/api/ext/v1` (ex. fadarr, ou l'extension de navigateur Musicamp, projet séparé) :
 
 - une clé ne permet que de **chercher** et de **demander des téléchargements** (rangés dans le profil choisi) : pas de réglages, pas de suppression, pas d'historique ;
 - elle est envoyée dans l'en-tête `Authorization: Bearer …`, jamais dans l'adresse ; le serveur n'en garde que l'empreinte (SHA-256) et ne l'affiche qu'une fois ;
-- elle est faite pour un appel **de serveur à serveur** sur le réseau local : ne la mets jamais dans une page web ou un script public ;
+- elle est faite pour une autre application (serveur à serveur, ou l'extension de navigateur, qui la garde dans son stockage local) : ne la mets jamais dans une page web ou un script public ;
+- une clé **par application ou par navigateur** : tu peux en révoquer une seule sans toucher aux autres ;
+- le lecteur (« Trouver en ligne ») utilise les mêmes routes, mais avec ta session (`/api/player/online`) : il n'a pas besoin de clé ;
 - supprimer la clé coupe l'accès immédiatement ; la date de dernière utilisation est affichée.

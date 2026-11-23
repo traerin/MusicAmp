@@ -154,6 +154,20 @@
       </div>
     </section>
 
+    <!-- Sessions ouvertes (appareils connectés) -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-mobile-screen text-sky-400 text-sm"></i>Appareils connectés</h2>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Chaque appareil connecté a sa propre session. Tu peux en fermer une à distance, par exemple pour un téléphone perdu. Changer le mot de passe les ferme toutes.</p>
+      <div id="sessions-list" class="flex flex-col gap-2 mb-4"><p class="text-sm text-slate-500">Chargement…</p></div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" id="sessions-others" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Fermer les autres sessions</button>
+        <button type="button" id="sessions-logout" class="bg-slate-800 text-red-300 border border-slate-700/60 hover:bg-slate-700 px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95"><i class="fa-solid fa-right-from-bracket mr-1"></i>Se déconnecter</button>
+      </div>
+      <p id="sessions-msg" class="text-sm mt-3" style="display:none"></p>
+    </section>
+
     <!-- Clés d'API -->
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
@@ -204,10 +218,10 @@
   <div id="tab-cache" style="display:none" class="flex-col gap-5">
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-image text-emerald-400 text-sm"></i>Pochettes</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-image text-emerald-400 text-sm"></i>Pochettes des recherches</h2>
         <span id="cache-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Les pochettes sont gardées sur le serveur pour s'afficher plus vite. Celles qui ne servent plus sont supprimées automatiquement, et retéléchargées si on en a de nouveau besoin.</p>
+      <p class="text-sm text-slate-400 mb-4">Les pochettes des résultats de recherche (Deezer, MusicBrainz…) sont gardées sur le serveur pour s'afficher plus vite. Celles qui ne servent plus sont supprimées automatiquement, et retéléchargées si on en a de nouveau besoin. Les pochettes de ta bibliothèque (plus bas) ne sont pas concernées.</p>
 
       <div id="cache-stats" class="grid grid-cols-3 gap-3 mb-5 text-center">
         <div class="rounded-xl bg-slate-800/60 border border-slate-700/60 py-3"><div class="text-lg font-bold text-white" id="stat-covers">–</div><div class="text-[11px] text-slate-400">pochettes</div></div>
@@ -238,6 +252,22 @@
         <span id="cache-msg" class="text-sm"></span>
       </div>
       <p class="text-xs text-slate-500 mt-3">« Supprimer les pochettes périmées » applique tout de suite la règle <span class="font-semibold">enregistrée</span> (<span id="clean-rule">–</span>). « Tout supprimer » vide tout le cache, après confirmation. Enregistre d'abord si tu viens de changer la durée.</p>
+    </section>
+
+    <!-- Pochettes de la bibliothèque (lecteur, outil Playlists) : jamais nettoyées ; préchargement -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-compact-disc text-emerald-400 text-sm"></i>Pochettes de la bibliothèque</h2>
+      <p class="text-sm text-slate-400 mb-4">Les pochettes et photos d'artistes de ton serveur (Lecteur, outil Playlists) sont gardées ici après leur premier affichage, et ne sont jamais supprimées par le nettoyage ci-dessus. Elles sont renouvelées tous les 30 jours, quand on les affiche.</p>
+      <div class="grid grid-cols-2 gap-3 mb-4 text-center">
+        <div class="rounded-xl bg-slate-800/60 border border-slate-700/60 py-3"><div class="text-lg font-bold text-white" id="lib-covers">–</div><div class="text-[11px] text-slate-400">pochettes</div></div>
+        <div class="rounded-xl bg-slate-800/60 border border-slate-700/60 py-3"><div class="text-lg font-bold text-white" id="lib-size">–</div><div class="text-[11px] text-slate-400">occupés</div></div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="lib-preload" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-download text-xs"></i>Précharger toutes les pochettes</button>
+        <button type="button" id="lib-preload-stop" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Arrêter</button>
+        <span id="lib-preload-msg" class="text-sm text-slate-400"></span>
+      </div>
+      <p class="text-xs text-slate-500 mt-3">Le préchargement récupère, doucement, la petite pochette de chaque album et la photo de chaque artiste : même un premier défilement de la bibliothèque est alors rapide. Il continue si tu quittes la page. Les grandes pochettes (page d'un album, écran « En cours ») restent chargées à la demande.</p>
     </section>
   </div>
 
@@ -406,6 +436,30 @@
       </div>
     </section>
 
+    <!-- Dossier des téléchargements (là où slskd dépose les fichiers) -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5" id="dl-dir-card">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-folder-open text-sky-400 text-sm"></i>Dossier des téléchargements</h2>
+        <span id="dl-dir-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">Dossier temporaire où slskd dépose les morceaux, avant que Beets les range dans la bibliothèque. Il doit être le même pour Musicamp et pour slskd.</p>
+      <div id="dl-dir-info" class="text-sm text-slate-300 mb-3"></div>
+      <div id="dl-dir-edit">
+        <label for="s-dl-dir" class="block text-xs font-semibold text-slate-400 mb-1">Nouveau chemin (tel que le voit le conteneur)</label>
+        <input type="text" id="s-dl-dir" placeholder="/NAS/downloads" autocomplete="off" spellcheck="false" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-mono">
+        <label class="flex items-center gap-2 mt-2 cursor-pointer select-none">
+          <input type="checkbox" id="s-dl-dir-create" class="w-4 h-4 shrink-0" style="accent-color: rgb(var(--acc-600))">
+          <span class="text-sm text-slate-200">Le créer s'il n'existe pas</span>
+        </label>
+        <p class="text-xs text-slate-500 mt-2">Vérifié avant d'enregistrer : le dossier doit exister et être inscriptible, être aussi celui de slskd, et aucun téléchargement ne doit être en cours.</p>
+        <div class="flex flex-wrap gap-2 mt-3">
+          <button type="button" id="dl-dir-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">Enregistrer</button>
+          <button type="button" id="dl-dir-revert" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95" style="display:none">Revenir au docker-compose</button>
+        </div>
+      </div>
+      <p id="dl-dir-msg" class="text-sm mt-3" style="display:none"></p>
+    </section>
+
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-rotate-right text-amber-400 text-sm"></i>Relance des échecs</h2>
@@ -418,16 +472,28 @@
         <span class="text-sm text-slate-200">Relancer automatiquement les échecs</span>
       </label>
 
+      <div class="mb-3">
+        <label for="s-retry-schedule" class="block text-xs font-semibold text-slate-400 mb-1">Rythme des essais</label>
+        <select id="s-retry-schedule" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm disabled:opacity-50">
+          <option value="progressive">Progressif (recommandé)</option>
+          <option value="fixed">Délai fixe</option>
+        </select>
+        <p class="text-xs text-slate-500 mt-1">Progressif : les délais s'allongent. Aucun résultat sur Soulseek : 1 h, 3 h, 6 h, 12 h, puis une fois par jour. Des sources trouvées mais aucune n'a envoyé le fichier : 30 min, 1 h, 3 h, 6 h, puis toutes les 12 h.</p>
+      </div>
       <div class="grid gap-3 sm:grid-cols-2">
         <div>
           <label for="s-retry-interval" class="block text-xs font-semibold text-slate-400 mb-1">Délai entre deux essais (minutes)</label>
           <input type="number" id="s-retry-interval" min="5" max="43200" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
-          <p class="text-xs text-slate-500 mt-1"><span id="retry-interval-human"></span> Par défaut : 360 (6 h). Entre 5 min et 30 jours.</p>
+          <p class="text-xs text-slate-500 mt-1"><span id="retry-interval-human"></span> Seulement avec le rythme « Délai fixe ». Par défaut : 360 (6 h). Entre 5 min et 30 jours.</p>
         </div>
         <div>
           <label for="s-retry-max" class="block text-xs font-semibold text-slate-400 mb-1">Nombre d'essais au maximum</label>
           <input type="number" id="s-retry-max" min="1" max="50" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
           <p class="text-xs text-slate-500 mt-1">Par défaut : 5, premier essai compris. Ensuite, la demande reste dans la liste sans être relancée automatiquement.</p>
+          <label class="flex items-center gap-2 mt-2 cursor-pointer select-none">
+            <input type="checkbox" id="s-retry-unlimited" class="w-4 h-4 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <span class="text-sm text-slate-200">Sans limite : relancer jusqu'à ce qu'une source soit trouvée</span>
+          </label>
         </div>
       </div>
 
@@ -792,6 +858,23 @@
       <div id="uistyle-themes" class="text-xs text-slate-500 mt-4 border-t border-slate-700/40 pt-3"></div>
     </section>
 
+    <!-- Mode clair / sombre de cet appareil (js/theme-mode.js) : à la main, ou automatique selon l'heure -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-circle-half-stroke text-emerald-400 text-sm"></i>Mode clair ou sombre</h2>
+      <p class="text-sm text-slate-400 mb-4">Sur cet appareil. « Auto » est clair entre les deux heures choisies et sombre le reste du temps, selon l'heure locale ; le passage se fait en fondu de 5 secondes. Le bouton de l'en-tête repasse en choix manuel. Le lecteur suit ce réglage, sauf si son cadenas est ouvert (lecteur › ⚙).</p>
+      <div id="tm-seg" class="inline-flex p-1 gap-1 rounded-xl bg-slate-800/80 border border-slate-700/60" role="radiogroup" aria-label="Mode clair ou sombre">
+        <button type="button" role="radio" data-tm="light" class="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2"><i class="fa-solid fa-sun text-xs"></i>Clair</button>
+        <button type="button" role="radio" data-tm="dark" class="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2"><i class="fa-solid fa-moon text-xs"></i>Sombre</button>
+        <button type="button" role="radio" data-tm="auto" class="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2"><i class="fa-solid fa-clock text-xs"></i>Auto</button>
+      </div>
+      <div id="tm-auto" class="flex flex-wrap items-center gap-2 mt-3 text-sm text-slate-400" style="display:none">
+        <span>Clair de</span>
+        <input type="time" id="tm-day" aria-label="Début du mode clair" class="bg-slate-900/80 border border-slate-700/60 rounded-lg px-2 py-1.5 text-white text-sm">
+        <span>à</span>
+        <input type="time" id="tm-night" aria-label="Début du mode sombre" class="bg-slate-900/80 border border-slate-700/60 rounded-lg px-2 py-1.5 text-white text-sm">
+      </div>
+    </section>
+
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-signature text-emerald-400 text-sm"></i>Nom de l'application</h2>
@@ -858,6 +941,7 @@
         <button type="button" data-tour="home" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-play text-xs"></i>Accueil</button>
         <button type="button" data-tour="downloads" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-play text-xs"></i>Téléchargements</button>
         <button type="button" data-tour="import" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-play text-xs"></i>Import</button>
+        <button type="button" data-tour="tools" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 flex items-center gap-2"><i class="fa-solid fa-play text-xs"></i>Outils</button>
       </div>
     </section>
   </div>
@@ -1316,7 +1400,30 @@
       $('ro-token').textContent = sec.telegram.tokenDefined ? 'défini' : 'non défini (bot Telegram désactivé)';
     }
 
+    // Pochettes de la bibliothèque : nombre, taille, avancement du préchargement (relu toutes les 2 s pendant qu'il tourne)
+    let libCoverTimer = null;
+    async function loadLibraryCovers() {
+      clearTimeout(libCoverTimer);
+      let r;
+      try { const res = await fetch('/api/player/covers', { headers: { Accept: 'application/json' } }); r = await res.json(); if (!res.ok) throw new Error(r.error || `Erreur ${res.status}`); }
+      catch (err) { $('lib-preload-msg').textContent = err.message; return; }
+      $('lib-covers').textContent = r.covers.toLocaleString('fr-FR');
+      $('lib-size').textContent = formatBytes(r.bytes);
+      const p = r.preload; const what = p.phase === 'artists' ? 'artistes' : 'albums';
+      show($('lib-preload-stop'), p.running, 'inline-block');
+      $('lib-preload').disabled = p.running;
+      $('lib-preload-msg').textContent = p.running
+        ? `En cours : ${what} ${p.done.toLocaleString('fr-FR')}${p.total ? ` / ${p.total.toLocaleString('fr-FR')}` : ''}…`
+        : p.finishedAt ? `${p.error ? `Interrompu : ${p.error}. ` : ''}Dernier préchargement : ${p.fetched.toLocaleString('fr-FR')} prêtes, ${p.missing.toLocaleString('fr-FR')} sans pochette.` : '';
+      if (p.running && document.getElementById('lib-covers')) libCoverTimer = setTimeout(loadLibraryCovers, 2000);
+    }
+    async function preloadAction(body) {
+      try { await fetch('/api/player/covers/preload', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) }); } catch (e) { /* affiché au rafraîchissement */ }
+      setTimeout(loadLibraryCovers, 300);
+    }
+
     function renderCache() {
+      loadLibraryCovers();
       const cache = state.cache;
       $('s-cache-days').value = cache.coverMaxAgeDays;
       $('s-cache-hours').value = cache.cleanupIntervalHours;
@@ -1441,8 +1548,10 @@
     function renderRetryHint() {
       $('retry-interval-human').textContent = humanMinutes(Number($('s-retry-interval').value));
       const on = $('s-retry-enabled').checked;
-      $('s-retry-interval').disabled = !on;
-      $('s-retry-max').disabled = !on;
+      $('s-retry-schedule').disabled = !on;
+      $('s-retry-interval').disabled = !on || $('s-retry-schedule').value === 'progressive';
+      $('s-retry-unlimited').disabled = !on;
+      $('s-retry-max').disabled = !on || $('s-retry-unlimited').checked;
     }
 
     function renderRetry() {
@@ -1450,6 +1559,8 @@
       $('s-retry-enabled').checked = retry.enabled;
       $('s-retry-interval').value = retry.intervalMinutes;
       $('s-retry-max').value = retry.maxAttempts;
+      $('s-retry-schedule').value = retry.schedule || 'progressive';
+      $('s-retry-unlimited').checked = Boolean(retry.unlimited);
       setBadge('retry-badge', !retry.enabled ? 'Désactivée' : (retry.source === 'interface' ? 'réglée ici' : 'valeurs par défaut'), !retry.enabled ? 'warn' : (retry.source === 'interface' ? 'ok' : 'off'));
       show($('retry-revert'), retry.source === 'interface', 'inline-block');
       renderRetryHint();
@@ -1768,6 +1879,29 @@
       box.innerHTML = parts.join('');
     }
 
+    // ---------- Mode clair / sombre (cet appareil) ----------
+    function paintThemeMode() {
+      if (!window.ThemeMode || !$('tm-seg')) return;
+      const m = ThemeMode.get('site'); const cur = m.auto.on ? 'auto' : m.mode;
+      document.querySelectorAll('[data-tm]').forEach((b) => {
+        const on = b.dataset.tm === cur;
+        b.setAttribute('aria-checked', String(on));
+        b.className = `px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition ${on ? 'bg-teal-600 text-onacc' : 'text-slate-400 hover:text-white'}`;
+      });
+      show($('tm-auto'), m.auto.on, 'flex');
+      $('tm-day').value = m.auto.day; $('tm-night').value = m.auto.night;
+    }
+    $('tm-seg').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tm]'); if (!b || !window.ThemeMode) return;
+      if (b.dataset.tm === 'auto') ThemeMode.setAuto({ on: true }, 'site'); else ThemeMode.set(b.dataset.tm, 'site');
+      paintThemeMode();
+    });
+    ['tm-day', 'tm-night'].forEach((id) => $(id).addEventListener('change', (e) => { if (e.target.value) ThemeMode.setAuto({ [id === 'tm-day' ? 'day' : 'night']: e.target.value }, 'site'); }));
+    if (window.__tmPaint) window.removeEventListener('themechange', window.__tmPaint); // la vue est rejouée à chaque visite
+    window.__tmPaint = () => { if ($('tm-seg')) paintThemeMode(); };
+    window.addEventListener('themechange', window.__tmPaint);
+    paintThemeMode();
+
     $('s-uistyle').addEventListener('change', async () => {
       const select = $('s-uistyle');
       const chosen = select.value;
@@ -1849,7 +1983,77 @@
       renderAdvanced();
       renderCache();
       renderApiKeys();
+      loadSessions();
+      loadDownloadsDir();
     }
+
+    // ---------- Dossier des téléchargements ----------
+    async function loadDownloadsDir() {
+      if (!$('dl-dir-card')) return;
+      let d;
+      try { d = await api('GET', '/api/settings/downloads-dir'); } catch (e) { $('dl-dir-info').textContent = e.message; return; }
+      const esc = MusicUI.escapeHtml;
+      const same = d.slskd && d.slskd.replace(/\/+$/, '') === d.path.replace(/\/+$/, '');
+      const state = !d.status.exists ? '<span class="text-red-300">introuvable</span>' : !d.status.writable ? '<span class="text-red-300">non inscriptible</span>' : '<span class="text-emerald-300">accessible</span>';
+      $('dl-dir-info').innerHTML = `<div>Musicamp : <code class="text-white">${esc(d.path)}</code> · ${state}</div>
+        <div class="mt-1">slskd : ${d.slskd ? `<code class="text-white">${esc(d.slskd)}</code> ${same ? '<span class="text-emerald-300">· le même</span>' : '<span class="text-amber-300">· différent : les téléchargements ne seront pas trouvés</span>'}` : '<span class="text-slate-500">injoignable pour l\'instant</span>'}</div>
+        ${d.managed ? '<div class="mt-2 text-xs text-slate-500">Installation automatique (installer.sh) : ce dossier est fixé par le docker-compose. Pour le changer, modifie le volume des téléchargements dans docker-compose.yml (pour music-automation et slskd), puis relance les conteneurs.</div>' : ''}`;
+      $('dl-dir-edit').style.display = d.managed ? 'none' : '';
+      $('dl-dir-revert').style.display = d.source === 'interface' ? '' : 'none';
+      const badge = $('dl-dir-badge');
+      badge.textContent = d.source === 'interface' ? 'Réglé ici' : 'Docker-compose';
+      badge.className = `text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md ${d.source === 'interface' ? 'bg-teal-500/15 text-teal-300' : 'bg-slate-700/60 text-slate-300'}`;
+    }
+    function dlDirMsg(text, ok) { const m = $('dl-dir-msg'); m.textContent = text; m.style.display = text ? '' : 'none'; m.className = `text-sm mt-3 ${ok ? 'text-emerald-300' : 'text-red-300'}`; }
+    $('dl-dir-save')?.addEventListener('click', async () => {
+      const path = $('s-dl-dir').value.trim();
+      if (!path) { dlDirMsg('Indique un chemin.', false); return; }
+      try { await api('POST', '/api/settings/downloads-dir', { path, create: $('s-dl-dir-create').checked }); dlDirMsg('Enregistré : les prochains téléchargements utilisent ce dossier.', true); $('s-dl-dir').value = ''; } catch (e) { dlDirMsg(e.message, false); }
+      loadDownloadsDir();
+    });
+    $('dl-dir-revert')?.addEventListener('click', async () => {
+      try { await api('POST', '/api/settings/downloads-dir', { path: null }); dlDirMsg('Le dossier du docker-compose est de nouveau utilisé.', true); } catch (e) { dlDirMsg(e.message, false); }
+      loadDownloadsDir();
+    });
+
+    // ---------- Appareils connectés (sessions, voir src/sessions.js) ----------
+    let sessionRevokeArmed = null;
+    async function loadSessions() {
+      const box = $('sessions-list');
+      if (!box) return;
+      let list = [];
+      try { list = (await api('GET', '/api/auth/sessions')).sessions || []; } catch (e) { box.innerHTML = `<p class="text-sm text-slate-500">${MusicUI.escapeHtml(e.message)}</p>`; return; }
+      const esc = MusicUI.escapeHtml;
+      const when = (t) => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      if (!list.length) { box.innerHTML = '<p class="text-sm text-slate-500">Aucune session : l\'authentification est désactivée.</p>'; $('sessions-others').style.display = 'none'; $('sessions-logout').style.display = 'none'; return; }
+      box.innerHTML = list.map((x) => `
+        <div class="flex items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-900/60 px-4 py-3">
+          <div class="flex-1 min-w-0">
+            <p class="text-sm text-white font-semibold truncate">${esc(x.device)}${x.current ? ' <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300">Cet appareil</span>' : ''}</p>
+            <p class="text-xs text-slate-500 break-words">Dernière activité ${esc(when(x.lastSeenAt))} · ${esc(x.ip || 'adresse inconnue')} · ${x.remember ? `jusqu'au ${esc(when(x.expiresAt))}` : 'session du navigateur'}</p>
+          </div>
+          ${x.current ? '' : `<button type="button" data-session-revoke="${esc(x.id)}" class="${sessionRevokeArmed === x.id ? 'bg-red-600 text-white border-red-500' : 'bg-slate-800 text-red-300 border-slate-700/60 hover:bg-slate-700'} border px-3 py-2 rounded-xl text-sm font-semibold transition shrink-0">${sessionRevokeArmed === x.id ? 'Confirmer' : 'Fermer'}</button>`}
+        </div>`).join('');
+      $('sessions-others').style.display = list.length > 1 ? '' : 'none';
+    }
+    function sessionsMsg(text, ok) { const m = $('sessions-msg'); m.textContent = text; m.style.display = text ? '' : 'none'; m.className = `text-sm mt-3 ${ok ? 'text-emerald-300' : 'text-red-300'}`; }
+    document.addEventListener('click', async (event) => {
+      const b = event.target.closest('[data-session-revoke]');
+      if (!b) return;
+      const id = b.dataset.sessionRevoke;
+      if (sessionRevokeArmed !== id) { sessionRevokeArmed = id; loadSessions(); setTimeout(() => { if (sessionRevokeArmed === id) { sessionRevokeArmed = null; loadSessions(); } }, 4000); return; }
+      sessionRevokeArmed = null;
+      try { await api('POST', '/api/auth/sessions/revoke', { id }); sessionsMsg('Session fermée.', true); } catch (e) { sessionsMsg(e.message, false); }
+      loadSessions();
+    });
+    $('sessions-others').addEventListener('click', async () => {
+      try { const d = await api('POST', '/api/auth/sessions/revoke-others', {}); sessionsMsg(`${d.closed} session${d.closed > 1 ? 's' : ''} fermée${d.closed > 1 ? 's' : ''}.`, true); } catch (e) { sessionsMsg(e.message, false); }
+      loadSessions();
+    });
+    $('sessions-logout').addEventListener('click', async () => {
+      try { await api('POST', '/api/auth/logout', {}); } catch (e) { /* on part quand même */ }
+      location.replace('/login');
+    });
 
 
     // ---------- Clés d'API (autres applications) ----------
@@ -2082,10 +2286,10 @@
       return data.message;
     }
     for (const id of ['s-retry-enabled', 's-retry-interval']) $(id).addEventListener('input', renderRetryHint);
-    $('s-retry-enabled').addEventListener('change', renderRetryHint);
+    for (const id of ['s-retry-enabled', 's-retry-schedule', 's-retry-unlimited']) $(id).addEventListener('change', renderRetryHint);
     $('retry-save').addEventListener('click', () => save($('retry-save'), 'retry-msg', async () => {
       // Désactivée, les deux nombres sont grisés mais restent enregistrés (ils servent à la réactivation)
-      await postRetry({ retry: { enabled: $('s-retry-enabled').checked, intervalMinutes: $('s-retry-interval').value, maxAttempts: $('s-retry-max').value } });
+      await postRetry({ retry: { enabled: $('s-retry-enabled').checked, intervalMinutes: $('s-retry-interval').value, maxAttempts: $('s-retry-max').value, schedule: $('s-retry-schedule').value, unlimited: $('s-retry-unlimited').checked } });
       return state.retry.enabled ? 'Enregistré. Appliqué à toute la liste des échecs.' : 'Enregistré. Plus aucune relance automatique (« Relancer maintenant » reste possible).';
     }));
     $('retry-revert').addEventListener('click', () => save($('retry-revert'), 'retry-msg', async () => {
@@ -2254,6 +2458,8 @@
       clearArmed = null;
       $('cache-clear-label').textContent = 'Tout supprimer';
     }
+    $('lib-preload').addEventListener('click', () => preloadAction({}));
+    $('lib-preload-stop').addEventListener('click', () => preloadAction({ stop: true }));
     $('cache-clear').addEventListener('click', () => {
       if (!clearArmed) {
         $('cache-clear-label').textContent = 'Confirmer : tout supprimer ?';

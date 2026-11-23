@@ -187,14 +187,15 @@
   // nouvelles playlists pas encore créées sur le serveur (drafts), recherche, mini-fenêtre ouverte (pop)
   const pl = { list: null, members: {}, label: '', skipped: 0, error: '', drafts: [], q: '', res: null, searching: false, msg: '', msgLevel: 'ok', renaming: null, pop: null, popFilter: '', busy: new Map(), albumTracks: {}, open: new Set(), shown: 50,
     sub: sessionStorage.getItem('tools-pl-sub') === 'morceaux' ? 'morceaux' : 'playlists', // onglet de l'outil
-    openPl: null, items: {}, rmBusy: new Set() }; // playlist dépliée, ses titres ({ list, shown }), retraits en cours // busy : case en cours d'envoi -> état demandé
+    openPl: null, items: {}, rmBusy: new Set(),
+    sort: (() => { try { const v = localStorage.getItem('tools-pl-sort'); return ['recent', 'az', 'za'].includes(v) ? v : 'recent'; } catch (e) { return 'recent'; } })() }; // tri de la liste // playlist dépliée, ses titres ({ list, shown }), retraits en cours // busy : case en cours d'envoi -> état demandé
   const plProfile = () => (profileId ? `?profile=${encodeURIComponent(profileId)}` : '');
   const plQs = (more) => `${more}${profileId ? `&profile=${encodeURIComponent(profileId)}` : ''}`;
   async function loadPlaylists() {
     pl.loading = true;
     try {
       const r = await api(`/api/playlists${plProfile()}`);
-      pl.list = r.playlists; pl.members = r.members || {}; pl.label = r.label; pl.skipped = r.skippedSmart || 0; pl.error = '';
+      pl.list = r.playlists; pl.server = r.server; pl.members = r.members || {}; pl.label = r.label; pl.skipped = r.skippedSmart || 0; pl.error = '';
       if (pl.openPl && !pl.list.some((p) => p.id === pl.openPl)) pl.openPl = null; // supprimée
     } catch (err) { pl.error = err.message; pl.list = pl.list || []; }
     pl.loading = false;
@@ -242,15 +243,39 @@
         <input data-pl-popfilter value="${esc(pl.popFilter)}" type="text" autocomplete="off" placeholder="Filtrer les playlists" aria-label="Filtrer les playlists" class="w-full bg-slate-800 border border-slate-700/60 rounded-lg pl-3 pr-8 py-1.5 text-sm text-white">
         <button type="button" data-pl-popfilter-clear ${pl.popFilter ? '' : 'hidden'} aria-label="Vider le filtre" title="Vider" class="absolute right-3.5 top-1/2 -translate-y-[60%] w-6 h-6 rounded-md text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-xs"></i></button>
       </div>` : '';
+    // « + Nouvelle playlist » (sous le filtre) : la crée avec ce morceau ; elle arrive en tête de la liste, cochée
+    const nw = pl.popNew;
+    const create = nw ? `<form data-pl-popnew class="flex gap-2 px-2 pb-1.5">
+        <input data-pl-popnew-name value="${esc(nw.name)}" type="text" maxlength="120" autocomplete="off" placeholder="Nom de la nouvelle playlist" aria-label="Nom de la nouvelle playlist" ${nw.busy ? 'disabled' : ''} class="flex-1 min-w-0 bg-slate-800 border border-teal-500/60 rounded-lg px-3 py-1.5 text-sm text-white">
+        <button type="submit" ${nw.busy ? 'disabled' : ''} class="shrink-0 px-3 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-sm font-medium">${nw.busy ? 'Création…' : 'Créer'}</button></form>
+        ${nw.error ? `<p class="text-xs text-red-400 mb-0 px-3 pb-1.5">${esc(nw.error)}</p>` : ''}`
+      : `<button type="button" data-pl-popnew-open class="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-slate-800/60 text-left text-sm font-medium text-white">
+        <span class="w-4 h-4 shrink-0 rounded bg-teal-600 text-white flex items-center justify-center"><i class="fa-solid fa-plus text-[9px]"></i></span>Nouvelle playlist</button>`;
     return `<div class="tl-plpop bg-slate-900 border border-slate-700/60" role="dialog" aria-label="Playlists de ${esc(t.title)}">
       <div class="flex items-center justify-between px-3 pt-2 pb-1"><span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Dans les playlists…</span>
         <button type="button" data-pl-pop-close aria-label="Fermer" class="w-7 h-7 rounded-lg text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-xs"></i></button></div>
-      ${filter}<div class="tl-plpop-list">${body}</div></div>`;
+      ${filter}<div class="px-1">${create}</div><div class="tl-plpop-list">${body}</div></div>`;
   }
 
   /** Image du serveur (pochette, photo d'artiste), avec une icône si elle manque. */
   const artImg = (id, icon, cls) => `<span class="tl-plart ${cls}"><i class="fa-solid ${icon}"></i>${id ? `<img src="/api/playlists/art${plQs(`?id=${encodeURIComponent(id)}`)}" alt="" loading="lazy" decoding="async">` : ''}</span>`;
 
+  /** Écoute dans le lecteur du site (morceau entier ; version MP3 si le navigateur ne lit pas le format d'origine). */
+  function playAttr(t) {
+    const base = `/api/playlists/stream${plQs(`?id=${encodeURIComponent(t.id)}`)}`;
+    // Format que le navigateur ne lit pas : Plex convertit lui-même (flux HLS, on peut avancer dans le morceau) ;
+    // ffmpeg dans l'application seulement si Plex refuse. Jellyfin et Navidrome convertissent eux-mêmes en MP3.
+    const conv = pl.server === 'plex'
+      ? { fallbackUrl: `/api/playlists/hls${plQs(`?id=${encodeURIComponent(t.id)}`)}`, lastResortUrl: `${base}&mp3=1` }
+      : { fallbackUrl: `${base}&mp3=1` };
+    const data = { url: base, ...conv, title: t.title, artist: t.artist || t.albumArtist || '', album: t.album || '', duration: t.duration || 0, inLibrary: true,
+      cover: t.art ? `/api/playlists/art${plQs(`?id=${encodeURIComponent(t.art)}`)}` : null };
+    return `data-play-track="${esc(JSON.stringify(data))}"`;
+  }
+  /** Pochette qui lance l'écoute (▶ au survol ; sur écran tactile, petit ▶ dans le coin). Le ▶ est le premier <i> : le lecteur le change en pause. */
+  const playCover = (t, cls) => `<button type="button" class="tl-plplay ${cls}" ${playAttr(t)} aria-label="${esc(`Écouter ${t.title}`)}" title="Écouter"><i class="fa-solid fa-play"></i>${artImg(t.art, 'fa-music', 'w-full h-full')}</button>`;
+  /** Numéro de piste qui lance l'écoute (album déplié) */
+  const playNo = (t) => `<button type="button" class="tl-plplay tl-plplay-no" ${playAttr(t)} aria-label="${esc(`Écouter ${t.title}`)}" title="Écouter"><i class="fa-solid fa-play"></i><span class="tl-plno">${t.no || ''}</span></button>`;
   /** Bouton d'un morceau : toujours un + (il ouvre la liste des playlists, cochées ou non). */
   function addBtn(t, key, open) {
     return `<button type="button" data-pl-pop="${esc(key)}" aria-expanded="${open}" title="Playlists" aria-label="${esc(`Playlists de ${t.title}`)}" class="tl-pladd ${open ? 'is-open' : ''}"><i class="fa-solid fa-plus"></i></button>`;
@@ -262,7 +287,7 @@
   function trackRow(t, where, inAlbum) {
     const key = popKey(where, t.id);
     const open = pl.pop && pl.pop.key === key;
-    const lead = inAlbum ? `<span class="tl-plno">${t.no || ''}</span>` : artImg(t.art, 'fa-music', 'w-10 h-10 rounded');
+    const lead = inAlbum ? playNo(t) : playCover(t, 'w-10 h-10 rounded');
     const sub = [inAlbum ? (t.artist && t.artist !== t.albumArtist ? esc(t.artist) : '') : esc(t.artist), inText(t.id)].filter(Boolean).join(' · ');
     return `<li class="tl-plrow relative">
       ${lead}
@@ -294,7 +319,10 @@
     syncConsole();
     const box = $('tl-cards');
     box.className = 'flex flex-col gap-4 min-w-0';
-    const rows = (pl.list || []).map((p) => {
+    // Tri de la liste (onglet Playlists seulement ; la mini-fenêtre des titres garde l'ordre « dernière mise à jour »)
+    const byName = (a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base', numeric: true });
+    const sorted = [...(pl.list || [])].sort(pl.sort === 'az' ? byName : pl.sort === 'za' ? (a, b) => byName(b, a) : (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || byName(a, b));
+    const rows = sorted.map((p) => {
       if (pl.renaming === p.id) {
         return `<li class="flex items-center gap-2 rounded-xl border border-teal-500/50 bg-slate-800/60 px-3 py-2">
           <input data-pl-rename-input value="${esc(p.title)}" maxlength="150" aria-label="Nouveau nom" class="flex-1 min-w-0 bg-slate-900 border border-slate-700/60 rounded-lg px-2 py-1.5 text-sm text-white">
@@ -305,6 +333,7 @@
       return `<li class="rounded-xl border ${open ? 'border-teal-500/50' : 'border-slate-700/60'} bg-slate-900/40"><div class="flex items-center gap-1">
         <button type="button" data-pl-open="${esc(p.id)}" aria-expanded="${open}" class="flex-1 min-w-0 px-3 py-2.5 flex items-center gap-2 text-left">
           <i class="fa-solid fa-chevron-down text-slate-500 text-[10px] w-3 transition-transform ${open ? 'rotate-180' : '-rotate-90'}"></i>
+          ${artImg(p.art, 'fa-list', 'w-9 h-9 rounded-md')}
           <span class="min-w-0 truncate ${open ? 'text-white font-semibold' : 'text-slate-200'}">${esc(p.title)}</span>
           <span class="text-xs text-slate-500 shrink-0">${p.count} titre${p.count > 1 ? 's' : ''}</span></button>
         <button type="button" data-pl-rename="${esc(p.id)}" title="Renommer" aria-label="Renommer ${esc(p.title)}" class="w-9 h-9 shrink-0 rounded-lg text-slate-400 hover:text-white"><i class="fa-solid fa-pen text-xs"></i></button>
@@ -316,18 +345,23 @@
           <span class="min-w-0 truncate text-white">${esc(d)}</span><span class="text-xs text-slate-500 shrink-0">vide : ajoute-lui un titre dans l'onglet Morceaux</span></span>
         <button type="button" data-pl-draft-cancel="${di}" title="Abandonner" aria-label="Abandonner ${esc(d)}" class="w-9 h-9 shrink-0 rounded-lg text-slate-400 hover:text-white mr-1"><i class="fa-solid fa-xmark text-xs"></i></button></li>`).join('');
     const manage = `<section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-4 flex flex-col gap-3 min-w-0">
-      <h2 class="text-base font-semibold text-white mb-0">Tes playlists${pl.label ? ` <span class="text-xs font-normal text-slate-400">· ${esc(pl.label)} · les dernières modifiées en haut</span>` : ''}</h2>
-      <p class="text-sm text-slate-400 mb-0">Clique sur une playlist pour voir ses titres et en retirer.</p>
+      <h2 class="text-base font-semibold text-white mb-0">Tes playlists${pl.label ? ` <span class="text-xs font-normal text-slate-400">· ${esc(pl.label)}</span>` : ''}</h2>
+      <form data-pl-new class="flex gap-2">
+        <input name="title" maxlength="150" placeholder="Nom d'une nouvelle playlist" aria-label="Nom d'une nouvelle playlist" class="flex-1 min-w-0 bg-slate-800 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-white">
+        <button type="submit" class="bg-slate-800 border border-slate-700/60 text-slate-200 px-3 py-2 rounded-xl text-sm font-semibold shrink-0"><i class="fa-solid fa-plus text-xs"></i> Créer</button>
+      </form>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-sm text-slate-400 mb-0">Clique sur une playlist pour voir ses titres et en retirer.</p>
+        <label class="flex items-center gap-2 text-sm text-slate-400 shrink-0">Trier
+          <select data-pl-sort class="bg-slate-800 border border-slate-700/60 rounded-lg px-2 py-1.5 text-slate-200">${[['recent', 'Dernière mise à jour'], ['az', 'A → Z'], ['za', 'Z → A']].map(([v, l]) => `<option value="${v}" ${pl.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        </label>
+      </div>
       ${pl.msg ? `<p class="text-sm ${pl.msgLevel === 'error' ? 'text-red-400' : 'text-emerald-400'} mb-0" role="status">${esc(pl.msg)}</p>` : ''}
       ${pl.list === null ? '<p class="text-sm text-slate-400 mb-0">Chargement…</p>' : ''}
       ${pl.error ? `<p class="text-sm text-red-400 mb-0">${esc(pl.error)}</p>` : ''}
       ${pl.list && !pl.list.length && !pl.drafts.length && !pl.error ? '<p class="text-sm text-slate-400 mb-0">Aucune playlist pour l\'instant.</p>' : ''}
       ${rows || drafts ? `<ul class="list-none pl-0 mb-0 flex flex-col gap-1.5">${drafts}${rows}</ul>` : ''}
       ${pl.skipped ? `<p class="text-xs text-slate-500 mb-0">${pl.skipped} playlist${pl.skipped > 1 ? 's' : ''} intelligente${pl.skipped > 1 ? 's' : ''} (à règles automatiques) non affichée${pl.skipped > 1 ? 's' : ''} : elles ne se remplissent pas à la main.</p>` : ''}
-      <form data-pl-new class="flex gap-2">
-        <input name="title" maxlength="150" placeholder="Nom d'une nouvelle playlist" aria-label="Nom d'une nouvelle playlist" class="flex-1 min-w-0 bg-slate-800 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-white">
-        <button type="submit" class="bg-slate-800 border border-slate-700/60 text-slate-200 px-3 py-2 rounded-xl text-sm font-semibold shrink-0"><i class="fa-solid fa-plus text-xs"></i> Créer</button>
-      </form>
     </section>`;
     const res = pl.res;
     const head = (label, n) => `<h3 class="text-sm font-bold text-white mb-0 mt-1">${label}${n !== undefined ? ` <span class="text-xs font-normal text-slate-500">${n}</span>` : ''}</h3>`;
@@ -350,6 +384,7 @@
     </section>`;
     const typing = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-pl-search]');
     const filtering = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-pl-popfilter]');
+    const naming = pl.popNew && !pl.popNew.busy; // champ « Nouvelle playlist » ouvert : il garde le curseur
     const popScroll = box.querySelector('.tl-plpop-list') ? box.querySelector('.tl-plpop-list').scrollTop : 0;
     const TAB_ON = 'seg-on flex-1 min-w-0 px-3 py-1.5 text-sm rounded-lg transition flex items-center justify-center gap-2';
     const TAB_OFF = 'flex-1 min-w-0 px-3 py-1.5 text-sm font-medium rounded-lg transition flex items-center justify-center gap-2 text-slate-300 [@media(hover:hover)]:hover:text-white';
@@ -360,6 +395,7 @@
     watchMore();
     if (typing) { const el = box.querySelector('[data-pl-search]'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
     if (filtering) { const el = box.querySelector('[data-pl-popfilter]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+    else if (naming) { const el = box.querySelector('[data-pl-popnew-name]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
     const ri = box.querySelector('[data-pl-rename-input]');
     if (ri && document.activeElement !== ri) { ri.focus(); ri.select(); }
   }
@@ -374,7 +410,7 @@
       const busy = pl.rmBusy.has(`${p.id}|${t.entry}`);
       return `<li class="tl-plrow ${busy ? 'opacity-50' : ''}">
         <span class="tl-plno">${i + 1}</span>
-        ${artImg(t.art, 'fa-music', 'w-10 h-10 rounded')}
+        ${playCover({ ...t, id: t.key }, 'w-10 h-10 rounded')}
         <span class="flex-1 min-w-0 flex flex-col"><span class="truncate text-sm text-white">${esc(t.title)}</span>${t.artist ? `<span class="truncate text-xs text-slate-400">${esc(t.artist)}</span>` : ''}</span>
         ${t.duration ? `<span class="text-xs text-slate-500 tabular-nums shrink-0">${dur(t.duration)}</span>` : ''}
         <button type="button" data-pl-rm="${i}" ${busy ? 'disabled' : ''} title="Retirer de la playlist" aria-label="${esc(`Retirer ${t.title} de ${p.title}`)}" class="tl-plrm"><i class="fa-solid fa-minus"></i></button></li>`;
@@ -437,7 +473,7 @@
 
   function openPop(key) {
     if (pl.pop && pl.pop.key === key) { pl.pop = null; return renderPlaylists(); }
-    pl.pop = { key, id: key.split('|')[1], order: (pl.list || []).map((p) => p.id) }; pl.msg = ''; pl.popFilter = '';
+    pl.pop = { key, id: key.split('|')[1], order: (pl.list || []).map((p) => p.id) }; pl.msg = ''; pl.popFilter = ''; pl.popNew = null;
     renderPlaylists();
     showPop();
   }
@@ -506,6 +542,7 @@
       return;
     }
     if (e.target.closest('[data-pl-pop-close]')) { pl.pop = null; return renderPlaylists(); }
+    if (e.target.closest('[data-pl-popnew-open]')) { pl.popNew = { name: '', error: '', busy: false }; return renderPlaylists(); }
     if (e.target.closest('[data-pl-popfilter-clear]')) {
       pl.popFilter = ''; const el = $('tl-cards').querySelector('[data-pl-popfilter]'); if (el) { el.value = ''; el.focus(); }
       return applyPopFilter();
@@ -531,6 +568,10 @@
   // Image du serveur absente : l'icône derrière reste visible
   view.addEventListener('error', (e) => { if (e.target.matches && e.target.matches('.tl-plart img')) e.target.remove(); }, true);
   view.addEventListener('change', (e) => {
+    if (isPanel() && e.target.matches('[data-pl-sort]')) {
+      pl.sort = e.target.value; try { localStorage.setItem('tools-pl-sort', pl.sort); } catch (err) { /* stockage indisponible */ }
+      return renderPlaylists();
+    }
     if (!isPanel() || !e.target.matches('[data-pl-toggle]')) return;
     plToggle(e.target.dataset.plToggle, e.target.checked);
   });
@@ -543,7 +584,27 @@
     catch (err) { pl.msg = err.message; pl.msgLevel = 'error'; }
     loadPlaylists();
   }
+  /** « + Nouvelle playlist » de la mini-fenêtre : crée la playlist avec le morceau, en tête de liste (dernière modifiée). */
+  async function plCreateFromPop() {
+    const nw = pl.popNew; const cur = pl.pop;
+    if (!nw || !cur || nw.busy) return;
+    const title = nw.name.trim().replace(/\s+/g, ' ');
+    if (!title) return;
+    const taken = [...(pl.list || []).map((p) => p.title), ...pl.drafts].find((x) => x.toLocaleLowerCase('fr') === title.toLocaleLowerCase('fr'));
+    if (taken) { nw.error = `Une playlist « ${taken} » existe déjà.`; return renderPlaylists(); }
+    nw.busy = true; nw.error = ''; renderPlaylists();
+    try {
+      const r = await api('/api/playlists/set', { on: true, profile: profileId || undefined, tracks: [cur.id], title });
+      const pid = r.playlist.id;
+      pl.list.unshift({ id: pid, title: r.playlist.title, count: r.added, updatedAt: Date.now() });
+      pl.members[pid] = [cur.id];
+      cur.order.unshift(pid);
+      if (pl.popNew === nw) pl.popNew = null;
+    } catch (err) { nw.busy = false; nw.error = err.message; }
+    renderPlaylists();
+  }
   view.addEventListener('submit', (e) => {
+    if (e.target.closest('[data-pl-popnew]')) { e.preventDefault(); return plCreateFromPop(); }
     const f = e.target.closest('[data-pl-new]');
     if (!f) return;
     e.preventDefault();
@@ -557,6 +618,7 @@
   });
   view.addEventListener('input', (e) => {
     if (isPanel() && e.target.matches('[data-pl-popfilter]')) { pl.popFilter = e.target.value; return applyPopFilter(); }
+    if (isPanel() && e.target.matches('[data-pl-popnew-name]') && pl.popNew) { pl.popNew.name = e.target.value; pl.popNew.error = ''; return; }
     if (!isPanel() || !e.target.matches('[data-pl-search]')) return;
     pl.q = e.target.value; pl.msg = '';
     clearTimeout(plTimer); plTimer = setTimeout(plSearch, 350);
@@ -565,6 +627,7 @@
     if (!isPanel()) return;
     // Échap dans le filtre : le vide d'abord ; sinon ferme la mini-fenêtre
     if (e.key === 'Escape' && e.target.matches('[data-pl-popfilter]') && pl.popFilter) { pl.popFilter = ''; e.target.value = ''; return applyPopFilter(); }
+    if (e.key === 'Escape' && e.target.matches('[data-pl-popnew-name]')) { pl.popNew = null; return renderPlaylists(); } // abandonne la nouvelle playlist
     if (e.key === 'Escape' && pl.pop) { pl.pop = null; return renderPlaylists(); }
     if (e.target.matches('[data-pl-rename-input]')) {
       if (e.key === 'Enter') { e.preventDefault(); const ok = $('tl-cards').querySelector('[data-pl-rename-ok]'); if (ok) plRename(ok.dataset.plRenameOk); }
@@ -904,7 +967,7 @@
 
   /** Bouton d'un résultat ou bouton groupé : lance l'action de l'outil concerné (avec confirmation). */
   async function runResultAction(spec, button) {
-    if (!await confirmDialog(spec.label, spec.plan ? spec.plan.join(' ') : (spec.confirm || 'Lancer ?'), spec.label)) return;
+    if (!spec.noConfirm && !await confirmDialog(spec.label, spec.plan ? spec.plan.join(' ') : (spec.confirm || 'Lancer ?'), spec.label)) return;
     button.disabled = true;
     try {
       const { job } = await api('/api/tools/run', { tool: spec.tool, action: spec.action, fields: spec.fields || {}, profile: profileId });
@@ -1042,6 +1105,141 @@
   const isPhone = () => window.matchMedia('(max-width: 1023px)').matches;
   function openConsole(open) { $('tl-console').dataset.open = open ? 'true' : 'false'; }
 
+  // ------------------------------------------------------------------ Choisir et réunir (Albums en double du serveur)
+  /**
+   * Album dont le nom est écrit autrement d'une fiche à l'autre : l'utilisateur choisit l'album Beets de destination
+   * (dossier et références gardés), le nom, l'année, l'artiste d'album et la pochette. Renvoie le plan, ou null.
+   */
+  function pickDialog(it, serverLabel) {
+    const p = it.pick; const albums = p.beets; const orphans = p.orphans || [];
+    const score = (a) => (a.art ? 2 : 0) + (a.year ? 1 : 0);
+    const st = { dest: albums.slice().sort((a, b) => score(b) - score(a) || b.tracks - a.tracks)[0].id, touched: new Set(), name: '', nameOther: '', year: '', yearOther: '', aa: '', aaOther: '', cover: '', orphans: new Set(orphans.map((o) => o.id)) };
+    const destOf = () => albums.find((a) => a.id === st.dest);
+    const names = [...new Set([...albums.map((a) => a.album), ...p.titles, ...orphans.map((o) => o.album)].filter(Boolean))];
+    const years = [...new Set([...albums.map((a) => a.year), ...p.fiches.map((f) => f.year), ...orphans.map((o) => o.year)].filter(Boolean))].sort();
+    const aas = [...new Set([...albums.map((a) => a.albumartist), ...orphans.map((o) => o.albumartist)].filter(Boolean))];
+    const where = (a) => `l'album «\u00a0${a.album}\u00a0»`;
+    const covers = [
+      ...albums.filter((a) => a.art).map((a) => ({ key: `f:${a.art}`, file: a.art, src: `/api/tools/image?path=${encodeURIComponent(a.art)}`, label: `Pochette de ${where(a)}`, sub: a.art.split('/').pop() })),
+      ...albums.flatMap((a) => (a.images || []).map((f) => ({ key: `f:${f}`, file: f, src: `/api/tools/image?path=${encodeURIComponent(f)}`, label: `Image du dossier de ${where(a)}`, sub: f.split('/').pop() }))),
+      ...albums.filter((a) => a.embedded).map((a) => ({ key: `f:${a.embedded}`, file: a.embedded, src: `/api/tools/image?path=${encodeURIComponent(a.embedded)}`, label: `Pochette intégrée aux fichiers de ${where(a)}`, sub: a.titles[0] || '' })),
+      ...orphans.filter((o) => o.embedded).map((o) => ({ key: `f:${o.embedded}`, file: o.embedded, src: `/api/tools/image?path=${encodeURIComponent(o.embedded)}`, label: `Pochette intégrée à «\u00a0${o.title}\u00a0»`, sub: 'morceau sans album' })),
+      ...p.fiches.filter((f) => f.id).map((f) => ({ key: `s:${f.id}`, server: f.id, src: `/api/playlists/art?id=${encodeURIComponent(f.id)}&size=big${profileId ? `&profile=${encodeURIComponent(profileId)}` : ''}`, label: `Pochette de ${serverLabel} · fiche «\u00a0${f.album}\u00a0»`, sub: f.year ? String(f.year) : '' }))];
+    const broken = new Set();
+    // Valeurs proposées d'après l'album de destination (sauf ce que l'utilisateur a déjà changé)
+    const follow = () => {
+      const d = destOf();
+      if (!st.touched.has('name')) st.name = d.album;
+      if (!st.touched.has('year')) st.year = String(d.year || years[years.length - 1] || 0);
+      if (!st.touched.has('aa')) st.aa = d.albumartist || aas[0] || p.artist;
+      if (!st.touched.has('cover')) {
+        const other = albums.find((a) => a.art); const inner = covers.find((c) => /^f:/.test(c.key) && !broken.has(c.key));
+        st.cover = d.art ? `f:${d.art}` : other ? `f:${other.art}` : inner ? inner.key : (covers.find((c) => c.server && !broken.has(c.key)) || {}).key || 'none';
+      }
+    };
+    follow();
+    const val = (k) => (st[k] === '__other' ? st[`${k}Other`].trim() : st[k]);
+    const radio = (group, value, checked, body, extra = '') => `<label class="flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer transition ${checked ? 'border-teal-500 bg-teal-500/10' : 'border-slate-700/60 bg-slate-800/40'} ${extra}">
+      <input type="radio" name="pk-${group}" value="${esc(value)}" ${checked ? 'checked' : ''} class="accent-teal-500 shrink-0">${body}</label>`;
+    // Crayon : ouvre la valeur dans un champ prérempli, pour la corriger
+    const pen = (group, value) => `<button type="button" data-pk-edit="${group}" data-value="${esc(value)}" title="Corriger à la main" aria-label="Corriger à la main" class="ml-auto shrink-0 w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/60 flex items-center justify-center"><i class="fa-solid fa-pen text-xs"></i></button>`;
+    const other = (group) => (st[group] === '__other' || st[`${group}Other`]
+      ? radio(group, '__other', st[group] === '__other', `<i class="fa-solid fa-pen text-xs text-slate-400 shrink-0"></i><input type="text" data-pk-other="${group}" value="${esc(st[`${group}Other`])}" ${group === 'year' ? 'inputmode="numeric" maxlength="4" placeholder="AAAA"' : ''} class="min-w-0 flex-1 bg-slate-900 border border-slate-700/60 rounded-lg px-2 py-1 text-sm text-white">`)
+      : `<button type="button" data-pk-edit="${group}" data-value="" class="self-start text-xs text-slate-400 hover:text-white underline">Autre valeur…</button>`);
+    const thumb = (src) => (src ? `<img src="${esc(src)}" alt="" class="w-12 h-12 rounded-lg object-cover bg-slate-800 shrink-0" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'w-12 h-12 rounded-lg bg-slate-800 shrink-0'}))">` : '<span class="w-12 h-12 rounded-lg bg-slate-800 shrink-0 flex items-center justify-center text-slate-500"><i class="fa-solid fa-music"></i></span>');
+    const section = (title, help, body) => `<section class="flex flex-col gap-2"><div><h3 class="text-sm font-semibold text-white mb-0">${title}</h3>${help ? `<p class="text-xs text-slate-400 mb-0">${help}</p>` : ''}</div>${body}</section>`;
+    const sum = (box) => {
+      const d = destOf(); const total = albums.reduce((n, a) => n + a.tracks, 0) + st.orphans.size;
+      const cv = covers.find((c) => c.key === st.cover);
+      const name = val('name'); const year = Number(val('year')) || 0; const aa = val('aa');
+      const ok = Boolean(name && aa) && !(st.year === '__other' && !/^\d{4}$/.test(val('year')));
+      box.querySelector('[data-pk-sum]').textContent = ok
+        ? `Résultat : ${total} morceau${total > 1 ? 'x' : ''} dans « ${name} »${year ? ` (${year})` : ' (sans année)'}, artiste d'album ${aa}, ${cv ? `pochette : ${cv.label.charAt(0).toLowerCase()}${cv.label.slice(1)}` : 'pochette inchangée'}. Ils rejoignent l'album Beets « ${d.album} » (références gardées), dans un dossier nommé d'après le nom et l'année. Aucun fichier de musique supprimé.`
+        : 'Complète le nom, l\'année (4 chiffres) et l\'artiste d\'album.';
+      box.querySelector('[data-answer="yes"]').disabled = !ok;
+    };
+    const paint = (box) => {
+      const d = destOf();
+      box.querySelector('[data-pk-body]').innerHTML = [
+        section('Album de destination', 'Les morceaux des autres albums le rejoignent : son dossier et ses références (MusicBrainz, label…) sont gardés.',
+          albums.map((a) => radio('dest', a.id, a.id === st.dest, `${thumb(a.art ? `/api/tools/image?path=${encodeURIComponent(a.art)}` : '')}<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-white truncate">« ${esc(a.album)} »${a.year ? ` · ${a.year}` : ' · sans année'}</span>
+            <span class="block text-xs text-slate-400 truncate">${a.tracks} morceau${a.tracks > 1 ? 'x' : ''}${a.art ? ' · avec pochette' : ' · sans pochette'}${a.mb_albumid ? ' · MusicBrainz' : ''}${a.label ? ` · ${esc(a.label)}` : ''}</span>
+            <span class="block text-xs text-slate-500 truncate" title="${esc(a.dir)}">${esc(a.dir)}</span>
+            <span class="block text-xs text-slate-500 truncate">${esc(a.titles.slice(0, 4).join(' · '))}${a.titles.length > 4 ? ' …' : ''}</span></span>`)).join('')),
+        ...(orphans.length ? [section('Morceaux sans album dans Beets', 'Même artiste, nom d\'album proche, mais rattachés à aucun album Beets (album supprimé, morceau importé seul…). Cochés : ils rejoignent aussi l\'album.',
+          orphans.map((o) => `<label class="flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer transition ${st.orphans.has(o.id) ? 'border-teal-500 bg-teal-500/10' : 'border-slate-700/60 bg-slate-800/40'}"><input type="checkbox" data-pk-orphan="${o.id}" ${st.orphans.has(o.id) ? 'checked' : ''} class="accent-teal-500 shrink-0">
+            ${thumb(o.embedded ? `/api/tools/image?path=${encodeURIComponent(o.embedded)}` : '')}<span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-white truncate">${esc(o.title)}</span>
+            <span class="block text-xs text-slate-400 truncate">album « ${esc(o.album)} »${o.year ? ` · ${o.year}` : ''} · ${esc(o.albumartist || o.artist)}</span>
+            <span class="block text-xs text-slate-500 truncate" title="${esc(o.path)}">${esc(o.path)}</span></span></label>`).join(''))] : []),
+        section('Nom de l\'album', '', `${names.map((n) => radio('name', n, st.name === n, `<span class="text-sm text-white min-w-0 truncate">« ${esc(n)} »</span>${pen('name', n)}`)).join('')}${other('name')}`),
+        section('Année', '', `<div class="flex flex-wrap gap-2">${years.map((y) => radio('year', String(y), st.year === String(y), `<span class="text-sm text-white">${y}</span>${pen('year', String(y))}`)).join('')}${radio('year', '0', st.year === '0', '<span class="text-sm text-slate-300">Sans année</span>')}</div>${other('year')}`),
+        section('Artiste d\'album', '', `${aas.map((n) => radio('aa', n, st.aa === n, `<span class="text-sm text-white min-w-0 truncate">${esc(n)}</span>${pen('aa', n)}`)).join('')}${other('aa')}`),
+        section('Pochette', covers.length ? 'Copiée dans le dossier de l\'album (l\'ancienne est gardée, renommée « ancienne-pochette-… »)' + (serverLabel === 'Plex' ? ', puis envoyée à la fiche de Plex.' : '.') : 'Aucune image trouvée dans les dossiers de ces albums.',
+          `<div class="grid gap-2 sm:grid-cols-2">${covers.filter((c) => !broken.has(c.key)).map((c) => radio('cover', c.key, st.cover === c.key, `<img src="${esc(c.src)}" alt="" data-pk-img="${esc(c.key)}" class="w-16 h-16 rounded-lg object-cover bg-slate-800 shrink-0"><span class="min-w-0"><span class="block text-sm text-white">${esc(c.label)}</span><span class="block text-xs text-slate-500 truncate">${esc(c.sub)}</span></span>`)).join('')}
+          ${radio('cover', 'none', st.cover === 'none', '<span class="w-16 h-16 rounded-lg bg-slate-800 shrink-0 flex items-center justify-center text-slate-500"><i class="fa-solid fa-ban"></i></span><span class="text-sm text-slate-300">Ne pas changer la pochette</span>')}</div>`)
+      ].join('');
+      sum(box);
+      box.querySelectorAll('[data-pk-img]').forEach((img) => { img.onerror = () => { const k = img.dataset.pkImg; broken.add(k); if (st.cover === k) { st.touched.delete('cover'); follow(); } paint(box); }; });
+    };
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'fixed inset-0 z-[10030] flex items-center justify-center p-3 sm:p-4 bg-black/60'; // au-dessus de la barre du bas (mobile)
+      overlay.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="pk-title" class="w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[92vh] flex flex-col rounded-2xl border border-slate-700/60 bg-slate-900 shadow-2xl">
+        <div class="p-4 sm:p-5 border-b border-slate-700/60"><h2 id="pk-title" class="text-base font-semibold text-white mb-1">Réunir « ${esc(p.artist)} — ${esc(p.titles.join(' » et « '))} »</h2>
+          <p class="text-xs text-slate-400 mb-0">Choisis où vont les morceaux et ce que l'album gardera. Rien n'est fait avant « Réunir ».</p></div>
+        <div data-pk-body class="p-4 sm:p-5 overflow-y-auto flex flex-col gap-5"></div>
+        <div class="p-4 sm:p-5 border-t border-slate-700/60 flex flex-col gap-3">
+          <p data-pk-sum class="text-sm text-slate-300 mb-0"></p>
+          <div class="flex justify-end gap-2">
+            <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 transition active:scale-95">Annuler</button>
+            <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 text-onacc transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed">Réunir</button>
+          </div></div></div>`;
+      const box = overlay.firstElementChild;
+      const close = (v) => { document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(v); };
+      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(null); } };
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) return close(null);
+        const ed = e.target.closest('[data-pk-edit]');
+        if (ed) {
+          e.preventDefault();
+          const g = ed.dataset.pkEdit;
+          st[`${g}Other`] = ed.dataset.value || st[`${g}Other`] || ''; st[g] = '__other'; st.touched.add(g);
+          paint(box);
+          const el = box.querySelector(`[data-pk-other="${g}"]`); el.focus(); el.setSelectionRange(el.value.length, el.value.length);
+          return;
+        }
+        const a = e.target.closest('[data-answer]');
+        if (!a || a.disabled) return;
+        if (a.dataset.answer === 'no') return close(null);
+        const d = destOf(); const cv = covers.find((c) => c.key === st.cover);
+        close({ artist: p.artist, titles: p.titles, keep: d.id, keepTitle: d.album, others: albums.filter((x) => x.id !== d.id).map((x) => x.id), items: [...st.orphans],
+          album: val('name'), year: Number(val('year')) || 0, albumartist: val('aa'),
+          cover: !cv || (cv.file && cv.file === d.art) ? null : cv.file ? { file: cv.file } : { server: cv.server } });
+      });
+      overlay.addEventListener('change', (e) => {
+        const o = e.target.closest('[data-pk-orphan]');
+        if (o) { const id = Number(o.dataset.pkOrphan); if (o.checked) st.orphans.add(id); else st.orphans.delete(id); return paint(box); }
+        const r = e.target.closest('input[type="radio"]');
+        if (!r) return;
+        const g = r.name.slice(3);
+        if (g === 'dest') { st.dest = Number(r.value); follow(); } else { st[g] = r.value; st.touched.add(g); }
+        paint(box);
+        if (r.value === '__other') box.querySelector(`[data-pk-other="${g}"]`)?.focus();
+      });
+      overlay.addEventListener('input', (e) => {
+        const g = e.target.dataset.pkOther;
+        if (!g) return;
+        st[`${g}Other`] = e.target.value;
+        if (st[g] !== '__other') { st[g] = '__other'; st.touched.add(g); const pos = e.target.selectionStart; paint(box); const el = box.querySelector(`[data-pk-other="${g}"]`); el.focus(); el.setSelectionRange(pos, pos); return; }
+        sum(box);
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(overlay);
+      paint(box);
+      box.querySelector('[data-answer="no"]').focus();
+    });
+  }
+
   // ------------------------------------------------------------------ Confirmation
   function confirmDialog(title, text, okLabel) {
     return new Promise((resolve) => {
@@ -1148,6 +1346,12 @@
     if (ia) {
       const it = results.items[Number(ia.dataset.item)];
       const spec = it.actions[Number(ia.dataset.itemAction)];
+      // Albums en double du serveur, nom écrit autrement : les choix (destination, nom, année, pochette) font la confirmation
+      if (spec.pick && it.pick) {
+        const plan = await pickDialog(it, results.serverLabel || (results.title || '').replace(/^Albums en double dans /, ''));
+        if (!plan) return;
+        return runResultAction({ ...spec, fields: { plan: JSON.stringify(plan) }, noConfirm: true }, ia);
+      }
       const m = mergeOf(it);
       // Doublons de morceaux : les exemplaires gardés partent avec l'action
       if (spec.needsChoice) {

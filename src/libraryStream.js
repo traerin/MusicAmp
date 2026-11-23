@@ -1,0 +1,106 @@
+/**
+ * Écoute des morceaux de la bibliothèque dans le lecteur du site (outil Playlists, historique des téléchargements).
+ *   - proxy(req, res, url, headers) : relaie un flux du serveur multimédia (Plex, Jellyfin, Navidrome) en gardant les
+ *     sauts dans le morceau (en-tête Range) ; le jeton du serveur reste ici.
+ *   - file(req, res, path) : sert un fichier de la bibliothèque (sauts compris).
+ *   - mp3(req, res, input, headers) : convertit à la volée en MP3 320 kbps avec ffmpeg, pour les formats que le navigateur
+ *     ne lit pas (ALAC, AIFF dans Chrome…). Pas de saut possible dans ce cas.
+ */
+const fs = require('fs');
+const path = require('path');
+const axios = require('axios');
+const { spawn } = require('child_process');
+const { log } = require('./logger');
+
+const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag'];
+
+/** Type audio d'après l'extension, quand le serveur n'en donne pas de précis. */
+const AUDIO_TYPES = { flac: 'audio/flac', mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', aif: 'audio/aiff', aiff: 'audio/aiff', wma: 'audio/x-ms-wma' };
+const typeOf = (name) => AUDIO_TYPES[String(name || '').split('.').pop().toLowerCase()] || null;
+
+async function proxy(req, res, url, headers = {}, { name } = {}) {
+  const ctrl = new AbortController();
+  req.on('close', () => ctrl.abort());
+  let up;
+  try {
+    up = await axios.get(url, {
+      headers: { ...headers, ...(req.headers.range ? { Range: req.headers.range } : {}) },
+      responseType: 'stream', timeout: 20000, signal: ctrl.signal, validateStatus: (s) => s < 500, maxRedirects: 3
+    });
+  } catch (err) {
+    if (!res.headersSent) res.status(502).end();
+    return;
+  }
+  if (up.status >= 400) { up.data.destroy(); return res.status(up.status === 416 ? 416 : 404).end(); }
+  res.status(up.status);
+  for (const h of PASS_HEADERS) if (up.headers[h]) res.setHeader(h, up.headers[h]);
+  // Certains serveurs répondent « application/octet-stream » : le navigateur lit mieux avec le vrai type
+  const ct = String(up.headers['content-type'] || '');
+  if ((!ct || ct.startsWith('application/octet-stream')) && typeOf(name)) res.setHeader('Content-Type', typeOf(name));
+  if (!up.headers['accept-ranges']) res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'private, no-store');
+  up.data.on('error', () => res.destroy());
+  up.data.pipe(res);
+}
+
+function file(req, res, filePath) {
+  const type = typeOf(filePath);
+  res.sendFile(filePath, { acceptRanges: true, dotfiles: 'allow', headers: { 'Cache-Control': 'private, no-store', ...(type ? { 'Content-Type': type } : {}) } }, (err) => {
+    if (err && !res.headersSent) res.status(err.statusCode === 404 ? 404 : 500).end();
+  });
+}
+
+function mp3(req, res, input, headers = {}) {
+  const args = ['-hide_banner', '-loglevel', 'error'];
+  const hdr = Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join('');
+  if (hdr) args.push('-headers', hdr);
+  args.push('-i', input, '-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '320k', '-f', 'mp3', 'pipe:1');
+  let ff;
+  try { ff = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] }); } catch (err) { return res.status(500).end(); }
+  let errText = '';
+  ff.stderr.on('data', (d) => { errText = (errText + d).slice(-400); });
+  ff.on('error', () => { if (!res.headersSent) res.status(500).end(); });
+  ff.on('close', (code) => { if (code && code !== 255 && !res.writableEnded) log(`⚠️ Écoute : conversion en MP3 impossible (${errText.trim().split('\n').pop() || `code ${code}`})`); });
+  req.on('close', () => ff.kill('SIGKILL'));
+  res.status(200).setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Cache-Control', 'private, no-store');
+  ff.stdout.pipe(res);
+}
+
+// --- Pochette d'un fichier de la bibliothèque ----------------------------------------------
+const COVER_NAME = /^(cover|folder|front|album|albumart|artwork)\.(jpe?g|png|webp)$/i;
+const COVER_WORD = /cover|front|folder|album|artwork|pochette|art\b/i;
+const IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
+
+/** Image du dossier de l'album : cover.jpg & co, sinon une image au nom parlant, sinon la seule image du dossier. */
+async function folderCover(dir) {
+  let names;
+  try { names = (await fs.promises.readdir(dir)).filter((n) => IMAGE_EXT.test(n)); } catch (_) { return null; }
+  const pick = names.find((n) => COVER_NAME.test(n)) || names.find((n) => COVER_WORD.test(n)) || (names.length === 1 ? names[0] : null);
+  return pick ? path.join(dir, pick) : null;
+}
+
+/** Pochette intégrée au fichier audio, extraite par ffmpeg en JPEG (null si aucune). */
+function embeddedCover(input) {
+  return new Promise((resolve) => {
+    let ff;
+    try { ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', input, '-an', '-map', '0:v:0', '-frames:v', '1', '-c:v', 'mjpeg', '-f', 'image2', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { return resolve(null); }
+    const chunks = []; let size = 0;
+    const timer = setTimeout(() => ff.kill('SIGKILL'), 15000);
+    ff.stdout.on('data', (d) => { size += d.length; if (size <= 10 * 1024 * 1024) chunks.push(d); });
+    ff.on('error', () => { clearTimeout(timer); resolve(null); });
+    ff.on('close', (code) => { clearTimeout(timer); resolve(code === 0 && size ? Buffer.concat(chunks) : null); });
+  });
+}
+
+/** Envoie la pochette d'un fichier : image du dossier, sinon pochette intégrée, sinon 404. */
+async function cover(req, res, input) {
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  const img = await folderCover(path.dirname(input));
+  if (img) return res.sendFile(img);
+  const buf = await embeddedCover(input);
+  if (buf) return res.type('image/jpeg').send(buf);
+  return res.status(404).end();
+}
+
+module.exports = { proxy, file, mp3, cover, typeOf };

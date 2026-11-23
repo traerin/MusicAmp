@@ -194,3 +194,30 @@ html[data-ui-theme] #app-header {
   box-shadow: 0 0 calc(var(--glow) * 14px) rgb(var(--edge-c) / 0.45);
 }
 html[data-ui-theme] ::selection { background: rgb(var(--edge-c)); color: rgb(255 255 255); }
+
+/* ==================================================================================================================
+ * LECTEUR (/player) : le lecteur charge ce thème comme le reste du site. Ses couleurs, polices et arrondis suivent les
+ * variables ci-dessus ; ici, ce qui fait la signature du thème sur le lecteur (panneaux, barre de lecture, boutons).
+ * Repères : #side (colonne de gauche), #main (contenu), #queue (file d'attente), #bar (barre de lecture),
+ * .bar-track (titre en cours), #np (écran « En cours »), .btn-play / .ctl-play / .card-play (boutons ▶), #tabs (onglets
+ * du téléphone), #menu, #plpop, #confirm (menus et fenêtres), .az (barre # A … Z).
+ * ================================================================================================================== */
+/* Panneaux : contour en dégradé cyan, violet et rose, halo discret */
+html[data-ui-theme] :is(#side, #main, #queue) {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(rgb(var(--panel) / 0.94), rgb(var(--panel) / 0.94)) padding-box,
+    linear-gradient(120deg, rgb(var(--edge-a)), rgb(var(--edge-b)) 55%, rgb(var(--edge-c))) border-box !important;
+  box-shadow: calc(var(--glow) * -6px) 0 calc(var(--glow) * 18px) calc(var(--glow) * -6px) rgb(var(--edge-a) / 0.45),
+              calc(var(--glow) * 6px) 0 calc(var(--glow) * 18px) calc(var(--glow) * -6px) rgb(var(--edge-c) / 0.45) !important;
+}
+html[data-ui-theme] #topbar.is-solid, html[data-ui-theme] .queue-head { background: rgb(var(--panel) / 0.96) !important; }
+html[data-ui-theme] #bar { border-top: 1px solid transparent; border-image: linear-gradient(90deg, rgb(var(--edge-a)), rgb(var(--edge-b)), rgb(var(--edge-c))) 1; }
+/* Boutons ▶ : dégradé néon allumé */
+html[data-ui-theme] :is(.btn-play, .card-play) { background: linear-gradient(135deg, rgb(var(--edge-a)), rgb(var(--edge-c))) !important; color: #fff !important; box-shadow: 0 0 calc(var(--glow) * 16px) rgb(var(--edge-c) / 0.55) !important; }
+html[data-ui-theme] .ctl-play { box-shadow: 0 0 calc(var(--glow) * 12px) rgb(var(--edge-a) / 0.55); }
+html[data-ui-theme] :is(.hero-title, .greeting, h1.page) { text-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--edge-a) / 0.6); }
+html[data-ui-theme] .eq b { background: linear-gradient(0deg, rgb(var(--edge-a)), rgb(var(--edge-c))); }
+html[data-ui-theme] .np-art img { box-shadow: 0 0 calc(var(--glow) * 40px) rgb(var(--edge-b) / 0.45), 0 20px 60px rgb(0 0 0 / .5); }
+html[data-ui-theme] input[type="range"]:hover { --fill-c: rgb(var(--edge-c)); }
+@media (max-width: 899px) { html[data-ui-theme] #main { border: 0; background: transparent !important; box-shadow: none !important; } }

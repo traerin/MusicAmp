@@ -11,74 +11,13 @@
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <meta name="theme-color" content="#161719">
 
-  <!-- Thème clair / sombre : posé AVANT l'affichage pour éviter un flash. Choix mémorisé (bouton de l'en-tête), sinon clair. -->
-  <script>
-    (function () {
-      var theme = null;
-      try { theme = localStorage.getItem('theme'); } catch (e) { /* stockage indisponible */ }
-      if (theme !== 'light' && theme !== 'dark') theme = 'light'; // par défaut : clair (quel que soit le réglage de l'appareil)
-      document.documentElement.setAttribute('data-theme', theme);
-    })();
-    /* Style de l'interface (Réglages > Apparence : Apple, Classique…) : posé AVANT l'affichage, comme le thème.
-       Le choix est enregistré sur le serveur (style du profil actif, le même sur tous les appareils) et gardé en cache ici ;
-       js/accent.js le resynchronise (au chargement et quand on change de profil). */
-    (function () {
-      var STYLES = ['apple', 'classic'], DEFAULT = 'apple';
-      var root = document.documentElement;
-      var valid = function (s) { return STYLES.indexOf(s) >= 0 ? s : DEFAULT; };
-      var apply = function (s) { s = valid(s); root.setAttribute('data-style', s); return s; };
-      var stored = function () { try { return localStorage.getItem('uiStyle'); } catch (e) { return null; } };
-      var store = function (s) { try { localStorage.setItem('uiStyle', valid(s)); } catch (e) { /* stockage indisponible */ } };
+  <!-- Thème clair / sombre : posé AVANT l'affichage pour éviter un flash. Choix mémorisé (bouton de l'en-tête, Réglages),
+       ou automatique selon l'heure ; sinon clair (fichier partagé avec le lecteur /player) -->
+  <script src="/js/auth-redirect.js"></script>
+  <script src="/js/theme-mode.js"></script>
 
-      /* Thème installé (dossier themes/ de l'application, voir src/themes.js) : { slug, href } ou null.
-         Son CSS est chargé APRÈS celui de l'application (lien #ui-theme) et son nom posé sur <html data-ui-theme>. */
-      var validTheme = function (t) {
-        return t && /^[a-z0-9][a-z0-9-]{0,47}$/.test(t.slug) && typeof t.href === 'string'
-          && t.href.indexOf('/themes/' + t.slug + '/theme.css') === 0 && !/["<>\s]/.test(t.href) ? { slug: t.slug, href: t.href } : null;
-      };
-      var storedTheme = function () { try { return validTheme(JSON.parse(localStorage.getItem('uiTheme') || 'null')); } catch (e) { return null; } };
-      var storeTheme = function (t) { try { t = validTheme(t); if (t) localStorage.setItem('uiTheme', JSON.stringify(t)); else localStorage.removeItem('uiTheme'); } catch (e) { /* stockage indisponible */ } };
-      var applyTheme = function (t) {
-        t = validTheme(t);
-        var link = document.getElementById('ui-theme');
-        if (!t) { if (link) link.remove(); root.removeAttribute('data-ui-theme'); return null; }
-        root.setAttribute('data-ui-theme', t.slug);
-        if (!link) { link = document.createElement('link'); link.id = 'ui-theme'; link.rel = 'stylesheet'; document.head.appendChild(link); }
-        if (link.getAttribute('href') !== t.href) {
-          // Une fois chargé : les éléments qui dépendent des tailles (curseur des onglets…) se replacent
-          link.onload = function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* sans importance */ } };
-          link.setAttribute('href', t.href);
-        }
-        return t;
-      };
-      var currentTheme = function () {
-        var link = document.getElementById('ui-theme');
-        return link ? validTheme({ slug: root.getAttribute('data-ui-theme'), href: link.getAttribute('href') }) : null;
-      };
-      /** Style de départ + thème installé éventuel : appliqués et gardés en cache. */
-      var setLook = function (style, theme) { store(style); apply(style); storeTheme(theme); applyTheme(theme); };
-      var sameTheme = function (a, b) { return (a ? a.href : '') === (b ? b.href : ''); };
-
-      window.UiStyle = { STYLES: STYLES, DEFAULT: DEFAULT, apply: apply, store: store, stored: stored,
-        current: function () { return root.getAttribute('data-style') || DEFAULT; },
-        storedTheme: storedTheme, applyTheme: applyTheme, currentTheme: currentTheme, setLook: setLook,
-        /** Réponse du serveur (/api/appearance) : appliquée seulement si elle diffère de ce qui est affiché. */
-        sync: function (style, theme) {
-          theme = validTheme(theme);
-          if (style && (style !== stored() || !sameTheme(theme, storedTheme()) || !sameTheme(theme, currentTheme()))) setLook(style, theme);
-        },
-        /* Lien du thème en cache, écrit pendant la lecture de la page (juste après css/apple.css, voir plus bas) :
-           le navigateur attend ce CSS avant d'afficher, donc pas de flash */
-        writeCachedLink: function () {
-          var t = storedTheme();
-          if (!t || document.getElementById('ui-theme')) return;
-          root.setAttribute('data-ui-theme', t.slug);
-          document.write('<link rel="stylesheet" id="ui-theme" href="' + t.href + '">');
-        } };
-      apply(stored());
-    })();
-  </script>
-
+  <!-- Style de l'interface (Apple, Classique) et thème installé : posés AVANT l'affichage (fichier partagé avec le lecteur /player) -->
+  <script src="/js/ui-style.js"></script>
   <!-- Couleur d'accentuation (Réglages > Apparence) : appliquée AVANT l'affichage, comme le thème -->
   <script src="/js/accent.js"></script>
   <!-- Onglets qui glissent (Réglages, Import, Téléchargements / Échecs) -->
@@ -181,6 +120,11 @@
       
       <!-- Ordinateur : chaque rubrique ouvre au survol un menu de ses parties (.nav-dd, voir css/style.css) ; un clic sur la rubrique mène à sa page -->
       <nav class="nav-desktop flex items-center gap-2 sm:gap-4" style="flex-shrink:0">
+        <!-- Lecteur maison (/player) : une page à part (application installable), pas une vue du routeur -->
+        <a href="/player" aria-label="Lecteur" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+          <i class="fa-solid fa-headphones text-sm sm:text-xs text-emerald-400"></i>
+          <span class="hidden sm:inline">Lecteur</span>
+        </a>
 <div class="nav-dd">
         <a href="/download" data-link aria-label="Téléchargements" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
           <i class="fa-solid fa-download text-sm sm:text-xs text-emerald-400"></i>
@@ -247,6 +191,7 @@
   </header>
   <div id="mnav-backdrop"></div>
   <div id="mnav-menu" role="menu" aria-label="Menu principal">
+    <a href="/player" role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-headphones"></i>Lecteur</a>
     <a href="/download" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-download"></i>Téléchargements</a>
     <a href="/import" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-file-import"></i>Import</a>
     <a href="/outils" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-screwdriver-wrench"></i>Outils</a>

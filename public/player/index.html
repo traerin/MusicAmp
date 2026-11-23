@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Lecteur · Music App</title>
+  <!-- Application installable (écran d'accueil du téléphone, ordinateur) : voir manifest.webmanifest et sw.js -->
+  <link rel="manifest" href="/player/manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="theme-color" content="#161719">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Lecteur">
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+  <link rel="apple-touch-icon" href="/player/icons/apple-touch-icon.png">
+  <!-- Thème clair / sombre : le même choix que le reste du site, sauf cadenas ouvert (posé avant l'affichage, sans flash) -->
+  <script src="/js/theme-mode.js"></script>
+  <!-- Style (Apple, Classique) et thème installé : ceux de Réglages › Apparence, comme le reste du site -->
+  <script src="/js/ui-style.js"></script>
+  <script src="/js/accent.js"></script>
+  <link rel="stylesheet" href="/css/fonts.css">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
+  <link rel="stylesheet" href="/css/apple.css">
+  <link rel="stylesheet" href="/player/player.css?v=41">
+  <!-- Thème installé (dossier themes/) : en dernier, il peut retoucher le lecteur (sa partie « Lecteur ») -->
+  <script>window.UiStyle && UiStyle.writeCachedLink();</script>
+</head>
+<body>
+  <div id="app">
+    <!-- Ordinateur : colonne de gauche (navigation et playlists) -->
+    <aside id="side">
+      <div class="side-logo"><i class="fa-solid fa-headphones"></i><span>Lecteur</span>
+        <a class="side-exit" href="/" aria-label="Retour au site" title="Retour au site"><i class="fa-solid fa-arrow-right-from-bracket"></i></a></div>
+      <nav class="side-nav">
+        <a href="/player" data-go data-nav="home"><i class="fa-solid fa-house"></i><span>Accueil</span></a>
+        <a href="/player/recherche" data-go data-nav="search"><i class="fa-solid fa-magnifying-glass"></i><span>Rechercher</span></a>
+        <a href="/player/bibliotheque" data-go data-nav="library"><i class="fa-solid fa-layer-group"></i><span>Bibliothèque</span></a>
+        <a href="/player/hors-ligne" data-go data-nav="offline"><i class="fa-solid fa-circle-down"></i><span>Sur l'appareil</span></a>
+      </nav>
+      <!-- Un clic sur « Playlists » réduit ou rouvre la liste (choix gardé) -->
+      <div class="side-head">
+        <button type="button" class="side-title" id="side-pl-toggle" aria-expanded="true" aria-controls="side-playlists"><span>Playlists</span><i class="fa-solid fa-chevron-down"></i></button>
+        <button type="button" class="side-add" data-new-playlist aria-label="Nouvelle playlist" title="Nouvelle playlist"><i class="fa-solid fa-plus"></i></button>
+      </div>
+      <div id="side-playlists" class="side-playlists"></div>
+    </aside>
+
+    <!-- Contenu de la page (Accueil, Rechercher, Bibliothèque, album, artiste, playlist) -->
+    <main id="main">
+      <header id="topbar">
+        <button type="button" class="round" id="nav-back" aria-label="Page précédente" title="Page précédente"><i class="fa-solid fa-chevron-left"></i></button>
+        <div id="topbar-title"></div>
+        <span class="offline-pill" aria-live="polite"><i class="fa-solid fa-plane"></i> Hors connexion</span>
+        <a class="round exit-btn" href="/" aria-label="Retour au site" title="Retour au site"><i class="fa-solid fa-arrow-right-from-bracket"></i></a>
+        <button type="button" class="round" id="theme-btn" aria-label="Changer de thème" title="Changer de thème"><i class="fa-solid fa-circle-half-stroke"></i></button>
+        <button type="button" class="round" id="settings-btn" aria-label="Réglages du lecteur" title="Réglages du lecteur"><i class="fa-solid fa-gear"></i></button>
+      </header>
+      <div id="view"></div>
+    </main>
+
+    <!-- File d'attente (ordinateur : à droite ; téléphone : plein écran) -->
+    <aside id="queue" hidden aria-label="File d'attente">
+      <div class="queue-head">
+        <h2>File d'attente</h2>
+        <button type="button" class="round" id="queue-close" aria-label="Fermer la file d'attente"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="queue-body"></div>
+    </aside>
+  </div>
+
+  <!-- Barre de lecture (ordinateur : en bas ; téléphone : mini-lecteur au-dessus des onglets) -->
+  <footer id="bar" class="is-empty">
+    <div class="bar-track">
+      <button type="button" class="bar-cover" id="bar-open" aria-label="Ouvrir le lecteur"><img id="bar-art" alt=""></button>
+      <div class="bar-text">
+        <div class="bar-title" id="bar-title">Rien en cours</div>
+        <div class="bar-artist" id="bar-artist"></div>
+      </div>
+      <button type="button" class="ctl like" data-act="like" aria-label="Ajouter aux titres aimés" aria-pressed="false" title="Ajouter aux titres aimés" hidden><i class="fa-regular fa-heart"></i></button>
+    </div>
+    <div class="bar-center">
+      <div class="bar-controls">
+        <button type="button" class="ctl" data-act="shuffle" aria-label="Lecture aléatoire" title="Lecture aléatoire"><i class="fa-solid fa-shuffle"></i></button>
+        <button type="button" class="ctl" data-act="prev" aria-label="Précédent" title="Précédent"><i class="fa-solid fa-backward-step"></i></button>
+        <button type="button" class="ctl ctl-play" data-act="play" aria-label="Lecture" title="Lecture"><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="ctl" data-act="next" aria-label="Suivant" title="Suivant"><i class="fa-solid fa-forward-step"></i></button>
+        <button type="button" class="ctl" data-act="repeat" aria-label="Répéter" title="Répéter"><i class="fa-solid fa-repeat"></i></button>
+      </div>
+      <div class="bar-seek">
+        <span class="time" data-time="cur">0:00</span>
+        <input type="range" class="seek" min="0" max="1000" value="0" step="1" aria-label="Position dans le morceau">
+        <span class="time" data-time="dur">0:00</span>
+      </div>
+    </div>
+    <div class="bar-right">
+      <button type="button" class="ctl" data-act="queue" aria-label="File d'attente" title="File d'attente"><i class="fa-solid fa-list-ul"></i></button>
+      <button type="button" class="ctl" data-act="mute" aria-label="Couper le son" title="Couper le son"><i class="fa-solid fa-volume-high"></i></button>
+      <input type="range" id="volume" min="0" max="100" value="100" aria-label="Volume">
+    </div>
+    <div class="bar-line"><div class="bar-line-fill"></div></div>
+  </footer>
+
+  <!-- Téléphone : onglets du bas -->
+  <nav id="tabs">
+    <a href="/player" data-go data-nav="home"><i class="fa-solid fa-house"></i><span>Accueil</span></a>
+    <a href="/player/recherche" data-go data-nav="search"><i class="fa-solid fa-magnifying-glass"></i><span>Rechercher</span></a>
+    <a href="/player/bibliotheque" data-go data-nav="library"><i class="fa-solid fa-layer-group"></i><span>Bibliothèque</span></a>
+  </nav>
+
+  <!-- Écran « En cours » : grande pochette, commandes -->
+  <section id="np" hidden aria-label="En cours de lecture">
+    <div class="np-bg"><img id="np-bg" alt=""></div>
+    <div class="np-inner">
+      <div class="np-head">
+        <button type="button" class="round" id="np-close" aria-label="Réduire le lecteur"><i class="fa-solid fa-chevron-down"></i></button>
+        <div class="np-from"><span>Lecture en cours</span><a id="np-source" data-go href="/player"></a></div>
+        <button type="button" class="round" data-act="queue" aria-label="File d'attente"><i class="fa-solid fa-list-ul"></i></button>
+      </div>
+      <div class="np-art"><img id="np-art" alt=""></div>
+      <div class="np-info">
+        <button type="button" class="ctl like np-like" data-act="like" aria-label="Ajouter aux titres aimés" aria-pressed="false" title="Ajouter aux titres aimés" hidden><i class="fa-regular fa-heart"></i></button>
+        <a class="np-title" id="np-title" data-go href="/player"></a>
+        <div class="np-artist" id="np-artist"></div>
+        <div class="np-quality" id="np-quality" hidden></div>
+      </div>
+      <div class="np-seek">
+        <input type="range" class="seek" min="0" max="1000" value="0" step="1" aria-label="Position dans le morceau">
+        <div class="np-times"><span class="time" data-time="cur">0:00</span><span class="time" data-time="dur">0:00</span></div>
+      </div>
+      <div class="np-controls">
+        <button type="button" class="ctl" data-act="shuffle" aria-label="Lecture aléatoire"><i class="fa-solid fa-shuffle"></i></button>
+        <button type="button" class="ctl ctl-big" data-act="prev" aria-label="Précédent"><i class="fa-solid fa-backward-step"></i></button>
+        <button type="button" class="ctl ctl-play ctl-huge" data-act="play" aria-label="Lecture"><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="ctl ctl-big" data-act="next" aria-label="Suivant"><i class="fa-solid fa-forward-step"></i></button>
+        <button type="button" class="ctl" data-act="repeat" aria-label="Répéter"><i class="fa-solid fa-repeat"></i></button>
+      </div>
+    </div>
+  </section>
+
+  <div id="menu" hidden role="menu"></div>
+  <!-- Mini-fenêtre « Ajouter à une playlist » (une case par playlist) et confirmation -->
+  <div id="sheet-bg" hidden></div>
+  <div id="plpop" hidden role="dialog" aria-modal="true" aria-labelledby="plpop-title"></div>
+  <div id="confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="confirm-text"></div>
+  <div id="settings" hidden role="dialog" aria-modal="true" aria-label="Réglages du lecteur"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/js/hls.min.js"></script>
+  <script src="/player/player.js?v=41"></script>
+</body>
+</html>

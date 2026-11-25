@@ -604,15 +604,17 @@ function getLook() {
 }
 /** Préférences du lecteur partagées entre appareils (mode gaucher, lecture automatique). Le volume, la file en cours et la
  *  musique hors ligne restent propres à chaque appareil. */
-const PLAYER_PREFS_DEFAULT = Object.freeze({ lefty: false, autoplay: true });
+const PLAYER_PREFS_DEFAULT = Object.freeze({ lefty: false, autoplay: true, showMissing: true }); // showMissing : albums et morceaux qu'on n'a pas, grisés
 function parsePlayerPrefs(value) {
   if (!value || typeof value !== 'object') throw new SettingsError('Préférences du lecteur invalides.');
   const cur = getPlayerPrefs();
-  return { lefty: typeof value.lefty === 'boolean' ? value.lefty : cur.lefty, autoplay: typeof value.autoplay === 'boolean' ? value.autoplay : cur.autoplay };
+  const pick = (k) => (typeof value[k] === 'boolean' ? value[k] : cur[k]);
+  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing') };
 }
 function getPlayerPrefs() {
   const p = data.playerPrefs && typeof data.playerPrefs === 'object' ? data.playerPrefs : {};
-  return { lefty: typeof p.lefty === 'boolean' ? p.lefty : PLAYER_PREFS_DEFAULT.lefty, autoplay: typeof p.autoplay === 'boolean' ? p.autoplay : PLAYER_PREFS_DEFAULT.autoplay };
+  const pick = (k) => (typeof p[k] === 'boolean' ? p[k] : PLAYER_PREFS_DEFAULT[k]);
+  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing') };
 }
 
 function parseLook(value) {

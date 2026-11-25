@@ -50,16 +50,23 @@
       player: { style: get('player-look-id') || null, mode: manual('player'), auto: auto('player') }
     };
   }
+  function send(keepalive) {
+    pushTimer = null;
+    if (typeof fetch !== 'function') { pending = false; return; }
+    fetch('/api/settings/look', { method: 'POST', keepalive: Boolean(keepalive), headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ look: snapshot() }) })
+      .catch(function () { /* hors ligne : gardé sur l'appareil, renvoyé au prochain changement */ })
+      .then(function () { pending = false; });
+  }
   function push() {
     clearTimeout(pushTimer);
     pending = true;
-    pushTimer = setTimeout(function () {
-      if (typeof fetch !== 'function') { pending = false; return; }
-      fetch('/api/settings/look', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ look: snapshot() }) })
-        .catch(function () { /* hors ligne : gardé sur l'appareil, renvoyé au prochain changement */ })
-        .then(function () { pending = false; });
-    }, 600);
+    pushTimer = setTimeout(send, 600);
   }
+  // Page quittée juste après un changement (ex. site → lecteur) : envoyé tout de suite, sinon l'autre page lirait l'ancien
+  window.addEventListener('pagehide', function () { if (pushTimer) { clearTimeout(pushTimer); send(true); } });
+
+  /** Le choix (Clair / Sombre / Auto) a changé : boutons et réglages se remettent à jour, même si l'affichage reste le même. */
+  function modeChanged() { try { window.dispatchEvent(new CustomEvent('thememodechange')); } catch (e) { /* vieux navigateur */ } }
 
   var fadeTimer = null;
   /** Pose le mode de la page ; `fade` : en fondu (passage automatique). Renvoie true s'il a changé. */
@@ -85,7 +92,17 @@
     set: function (mode, scope) {
       put(key('theme', scope), mode === 'dark' ? 'dark' : 'light');
       var a = auto(scope); if (a.on) { a.on = false; put(key('theme-auto', scope), JSON.stringify(a)); }
-      apply(false); push();
+      apply(false); push(); modeChanged();
+    },
+    /** Choix actuel : 'light' | 'dark' | 'auto'. */
+    choice: function (scope) { return auto(scope).on ? 'auto' : manual(scope); },
+    /** Bouton de l'en-tête (site et lecteur) : Clair → Sombre → Auto → Clair. Même réglage que Réglages › Apparence. */
+    cycle: function (scope) {
+      var c = this.choice(scope);
+      if (c === 'light') this.set('dark', scope);
+      else if (c === 'dark') this.setAuto({ on: true }, scope);
+      else this.set('light', scope);
+      return this.choice(scope);
     },
     /** Automatique selon l'heure : { on, day, night } (les champs absents gardent leur valeur). */
     setAuto: function (patch, scope) {
@@ -93,7 +110,7 @@
       var next = { on: patch.on != null ? Boolean(patch.on) : a.on, day: hhmm(patch.day) || a.day, night: hhmm(patch.night) || a.night };
       if (a.on && !next.on) put(key('theme', scope), shown); // en coupant l'automatique, on garde le mode affiché
       put(key('theme-auto', scope), JSON.stringify(next));
-      apply(true); push();
+      apply(true); push(); modeChanged();
     },
     /** Cadenas du lecteur : ouvert, le lecteur part des réglages du site puis a les siens ; fermé, il reprend ceux du site. */
     setLock: function (open) {
@@ -103,7 +120,7 @@
       } else {
         put('player-theme-lock', null); put('player-theme', null); put('player-theme-auto', null); put('player-look-id', null);
       }
-      apply(false); push();
+      apply(false); push(); modeChanged();
     },
     /** Thème choisi pour le lecteur (cadenas ouvert) : son identifiant, enregistré avec le reste. */
     setPlayerStyleId: function (id) { put('player-look-id', id || null); push(); },
@@ -129,7 +146,7 @@
         put('player-theme-lock', null); put('player-theme', null); put('player-theme-auto', null); put('player-look-id', null);
         if (window.UiStyle && UiStyle.setLock) UiStyle.setLock(false);
       }
-      apply(false);
+      apply(false); modeChanged();
     },
     apply: apply
   };
@@ -138,5 +155,5 @@
   setInterval(function () { apply(true); }, 30000);
   // Retour sur la page, ou réglage changé dans un autre onglet : sans fondu
   document.addEventListener('visibilitychange', function () { if (!document.hidden) apply(false); });
-  window.addEventListener('storage', function (e) { if (!e.key || /theme/.test(e.key)) apply(false); });
+  window.addEventListener('storage', function (e) { if (!e.key || /theme/.test(e.key)) { apply(false); modeChanged(); } });
 })();

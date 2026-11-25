@@ -1,81 +1,118 @@
-Audit 2.0 : lecture, téléchargements, connexion, lecteur et documentation
+Audit 2.0 : lecteur, téléchargements, connexion, sécurité et documentation
 
-Lecteur : lecture
+Lecteur : lecture et file d'attente
 - Écoute sans limite ordinaire (requêtes déjà connectées), plafond de
   sécurité de 3000/min ; 429 en dernier recours : attente du Retry-After
   puis reprise du même titre ; messages persistants (limite, session
   expirée, réseau)
-- Service worker : n'intercepte que les morceaux gardés sur l'appareil
-- Hors ligne : téléchargements espacés de 2 s, Retry-After respecté
 - Aléatoire désactivé : joués, en cours, puis tous les non-joués dans
   l'ordre d'origine ; ordre d'origine gardé dans l'état sauvegardé
+- Correctif : aléatoire actif, clic sur le 1er titre d'une liste → titre
+  au hasard (le titre cliqué part maintenant en premier)
 - Lecture automatique en fin de file (/api/player/autoplay : similaires
   du serveur, même artiste, hasard), préparée au début du dernier titre
 - File d'attente : plus de source dans « À suivre » ; « Lecture
-  automatique » dans l'en-tête dès que la suite en vient, repère sinon
+  automatique » dans l'en-tête dès que la suite en vient
+- Téléphone : file d'attente dans le lecteur réduit et en bas du lecteur
+  agrandi
+- /api/player/track-info : qualité du fichier, artiste cliquable, état
+  « aimé » ; cœur (/api/player/like : favoris Jellyfin, étoiles
+  Navidrome, playlist « Titres aimés » pour Plex)
+- Service worker : n'intercepte que les morceaux gardés sur l'appareil ;
+  hors ligne : téléchargements espacés de 2 s, Retry-After respecté
 - Animation du lecteur plein écran : 240/180 ms
 
-Lecteur : bibliothèque et recherche
+Lecteur : bibliothèque, recherche et albums manquants
 - Trouver en ligne (/api/player/online, routes de l'API externe avec la
-  session) : filtre Tous / Albums / Titres, trois qualités par ligne,
-  albums, lien vers la recherche du site ; sur ordinateur, à droite sous
-  les titres (deux colonnes pleine hauteur, défilement séparé), en bas
-  sur téléphone
-- Page artiste : discographie du catalogue (Deezer) fondue dans la
-  grille, sorties manquantes grisées et téléchargeables
-- /api/player/track-info : qualité du fichier, artiste cliquable, état
-  « aimé » ; cœur (/api/player/like : favoris Jellyfin, étoiles Navidrome,
-  playlist « Titres aimés » pour Plex), sans point « activé »
-- Images des playlists du serveur (accueil, bibliothèque, page playlist,
-  outil Playlists du site)
+  session) : filtre Tous / Albums / Titres, trois qualités par ligne ;
+  sur ordinateur à droite sous les titres, en bas sur téléphone
+- Page artiste : discographie du catalogue (Deezer), albums possédés
+  d'abord puis sorties manquantes grisées et téléchargeables ; albums de
+  l'artiste cherchés dans toute la bibliothèque (fiches en double) ;
+  Plex : albums de /children + /library/sections/<id>/all?type=9&artist.id
+- Album du catalogue (/player/catalogue/<id>) : ouvert depuis un album
+  grisé, trois qualités par morceau, album entier ou titre par titre,
+  suivi de la demande sur chaque ligne (reprise après rechargement),
+  bascule sur la vraie page dès que l'album est dans la bibliothèque
+- Comparaison d'albums tolérante (Match.album / Match.artist : ponctuation,
+  sous-titre, édition, volumes, fautes de frappe)
+- Morceaux manquants d'un album : tags de l'album imposés (albumSlot
+  transmis par l'Import par lot) pour qu'ils rejoignent l'album
+- « Téléchargé · arrive… » effacé après 30 min (boutons de retour)
+- Réglage partagé « Afficher ce qui manque » (showMissing)
+- Album incomplet : icône « i » ronde (source de la liste), centrée
+- Supprimer un titre ou un album (menus « … », POST /api/player/delete,
+  via libraryTrash.deleteLibraryFiles ; chemins du serveur retrouvés dans
+  le dossier du profil ; tout ou rien ; corbeille Plex vidée après le
+  scan ; retrait de la file, de l'appareil et des pages)
 - Bibliothèque choisie par appareil (pastilles de l'accueil, ⚙) : profil
   transmis à toutes les requêtes ; chaque titre de la file garde le sien
 - Sans réseau : recherche et Bibliothèque › Titres sur les morceaux de
-  l'appareil (Offline.tracksOnDevice) ; filtre « Disponibles hors ligne »
-  dans Bibliothèque › Titres
-- Pochettes : taille « card » 320 px pour les cartes, 8 en parallèle,
-  demandées plus tôt ; déjà reçues (player-art-seen) affichées sans file ;
-  fondu à l'arrivée ; préchargement card + small
-- Réglages du lecteur instantanés : /api/settings/appearance, compte des
-  pochettes tenu à jour (playlistManager.artStats)
-- Préférences partagées entre appareils (/api/settings/player-prefs :
-  gaucher, lecture automatique)
+  l'appareil ; filtre « Disponibles hors ligne » dans Bibliothèque › Titres
+
+Lecteur : playlists
+- Colonne de gauche : vignette de chaque playlist, cœur pour « Titres
+  aimés » (couleurs des boutons ▶ ; ajouté aux règles ▶ des thèmes)
+- Tri des playlists (modifiées récemment / A → Z), « Titres aimés »
+  toujours en tête
+- Date de modification faite dans Musicamp (data/playlist-touched.json),
+  prioritaire sur la date du serveur pour « modifiées récemment »
+- Images des playlists du serveur (accueil, bibliothèque, page playlist,
+  outil Playlists du site)
+
+Lecteur : interface
+- Téléphone : boutons du haut déplacés en bas (onglet Réglages, retour en
+  bas à gauche, fermeture de la file et des réglages en bas au centre)
+- Bouton du thème (site et lecteur) : Clair → Sombre → Auto, synchronisé
+  avec les réglages dans les deux sens (ThemeMode.choice/cycle, événement
+  thememodechange) ; icône Auto palette + horloge ; envoi au serveur
+  forcé en quittant la page
+- « … » des cartes en bas à droite (en bas à gauche en mode gaucher) ;
+  menu « … » refermé par un nouveau clic sur son bouton
+- Pochettes : taille « card » 320 px, 8 en parallèle, déjà reçues
+  affichées sans attente, fondu à l'arrivée, préchargement card + small
+- Réglages du lecteur instantanés ; préférences partagées entre appareils
+  (/api/settings/player-prefs : gaucher, lecture automatique, ce qui
+  manque)
 - Icône « Retour au site », masquée dans l'application installée ; titre
-  de l'onglet au nom de l'application ; cache lecteur-v41
+  de l'onglet au nom de l'application ; cache lecteur-v64
 
 Téléchargements
 - Repli de qualité limité à l'essai qu'il lance ; l'entrée garde sa
   qualité demandée ; lastQuality affichée
-- Relances : rythme progressif (aucun résultat / sources muettes) ou délai
-  fixe ; option « Sans limite »
-- États détaillés : Demande envoyée / Connexion à la source / Démarrage du
-  transfert, avec l'heure d'abandon de la source
-- Arrêt d'une demande pendant sa recherche (activity.cancel, arrêt
-  coopératif, /api/activity/cancel) : rien dans « Échecs »
+- Relances : rythme progressif ou délai fixe ; option « Sans limite »,
+  qui l'emporte sur les limites individuelles ; relances automatiques
+  étalées (12 par heure, récentes d'abord)
+- États détaillés : Demande envoyée / Connexion à la source / Démarrage
+  du transfert, avec l'heure d'abandon de la source
+- Arrêt d'une demande pendant sa recherche (/api/activity/cancel, arrêt
+  coopératif) : rien dans « Échecs »
 - Dossier des téléchargements modifiable dans Réglages
   (/api/settings/downloads-dir : existant, inscriptible, identique à
-  slskd, aucun téléchargement en cours ; lecture seule en installation
-  automatique)
+  slskd, aucun téléchargement en cours)
 - Outil « Fichiers restés dans les téléchargements » (lecture seule)
 
 Connexion et sécurité
-- Page /login au thème du site (/api/auth/appearance public) ; pages sans
-  session redirigées, 401 sans WWW-Authenticate ; retour sécurisé
-- Sessions enregistrées (src/sessions.js, data/sessions.json, empreinte du
-  jeton seulement) : 90 jours ou session du navigateur, SameSite=Lax ;
-  Réglages › Sécurité › Appareils connectés (liste, fermeture à distance)
+- Page /login au thème du site ; pages sans session redirigées, 401 sans
+  WWW-Authenticate ; retour sécurisé
+- Sessions enregistrées (src/sessions.js, data/sessions.json, empreinte
+  du jeton seulement) : 90 jours ou session du navigateur ; Réglages ›
+  Sécurité › Appareils connectés (liste, fermeture à distance)
 - Essais : message unique, délai croissant, preuve de travail
-  auto-hébergée dès le 3e échec, blocage inchangé
+  auto-hébergée dès le 3e échec
 - Accès Basic retiré (clés d'API inchangées) ; AUTH_RESET : récupération
   locale sans effacer settings.json
-- Site, lecteur et version légère : 401 → page de connexion
 - CSP bloquante par défaut (CSP_ENFORCE=false pour revenir au signalement)
-- uuid : overrides ^11.1.1 dans package.json (npm audit : 0 faille)
+- uuid : overrides ^11.1.1 (npm audit : 0 faille)
 - API externe : type et kind (albums), query et sourceUrl (extension de
   navigateur, projet séparé)
 
 Tutoriel et documentation
-- Tutoriel : étapes Outils et Lecteur sur l'accueil, tour de la page Outils
-- README, SECURITE.md, LISEZMOI.txt, INSTALLATION.txt, docs/INSTALLATION.md,
-  docs/ETATS.md, docker-compose.example.yml, CHANGELOG (Version 2.0 — à
-  venir) mis à jour
+- Tutoriel : étapes Outils et Lecteur, tour de la page Outils, bouton du
+  thème à trois états
+- README, SECURITE.md, LISEZMOI.txt, INSTALLATION.txt,
+  docs/INSTALLATION.md, docs/ETATS.md, docker-compose.example.yml,
+  CHANGELOG (Version 2.0 — à venir) mis à jour
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nd1sXYeKw24sLe5pN2gCrK

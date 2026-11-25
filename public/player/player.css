@@ -61,7 +61,13 @@ img { display: block; }
 .side-playlists a { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 6px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-playlists a:hover { color: var(--text); background: var(--hover); }
 .side-playlists a.is-active { color: var(--acc-text); }
-.side-playlists a span { overflow: hidden; text-overflow: ellipsis; }
+.side-playlists a > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+/* Vignette de playlist (colonne de gauche) */
+.side-playlists a { padding-top: 5px; padding-bottom: 5px; }
+.side-thumb { width: 36px; height: 36px; border-radius: 5px; overflow: hidden; flex-shrink: 0; background: var(--raise); display: grid; place-items: center; }
+.side-thumb img, .side-thumb .ph { width: 100%; height: 100%; object-fit: cover; font-size: 14px; }
+.side-thumb.is-liked { background: var(--acc); color: var(--text); font-size: 16px; } /* comme les boutons ▶ (fond d accent, icône couleur du texte) ; les thèmes qui retouchent les ▶ le retouchent aussi */
+.side-playlists a.is-active .side-thumb { box-shadow: 0 0 0 2px var(--acc-text); }
 
 /* Barre du haut du contenu */
 #topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 12px 20px; transition: background .2s; }
@@ -775,3 +781,62 @@ html.is-app .side-exit, html.is-app #topbar .exit-btn { display: none !important
 .off-only i { color: var(--acc); font-size: 13px; }
 .off-note { font-size: 13px; margin: 0 0 12px; }
 .off-note i { margin-right: 4px; }
+
+/* Liste des morceaux d'un album : d'où elle vient (icône ronde, message au clic) */
+.src-info { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; margin-left: 6px; vertical-align: middle; padding: 0; }
+.src-info:hover { color: var(--text); border-color: var(--muted); }
+.src-info i, .album-dl-text .src-info i { margin: 0; line-height: 1; color: inherit; } /* sans la marge des icônes du bandeau : centré */
+
+/* File d'attente facile d'accès sur téléphone : lecteur réduit (à côté de lecture / suivant), lecteur agrandi (en bas) */
+.bar-queue { display: none; }
+.np-bottom { display: none; }
+@media (max-width: 899px) {
+  .bar-controls .bar-queue { display: inline-flex; }
+  .np-head [data-act="queue"] { visibility: hidden; }
+  .np-bottom { display: flex; justify-content: center; padding: 14px 0 calc(6px + env(safe-area-inset-bottom)); }
+  .np-queue-btn { display: inline-flex; align-items: center; gap: 9px; padding: 11px 20px; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .np-queue-btn:active { transform: scale(.97); }
+}
+
+/* Page album du catalogue (pas dans la bibliothèque) */
+.hero.is-catalog .hero-art { filter: grayscale(.35); }
+.card[data-catalog] { cursor: pointer; }
+.card[data-catalog]:hover .card-cover { opacity: .65; }
+.album-dl [data-whole] { margin-right: 6px; }
+.album-req { font-size: 13px; color: var(--muted); }
+
+/* Téléphone : plus de boutons en haut de l'écran (hors de portée du pouce).
+   - Thème clair / sombre : dans ⚙ (Apparence) ; ⚙ : onglet « Réglages » en bas à droite.
+   - Page précédente : bouton rond en bas à gauche, au-dessus du mini-lecteur (seulement sur les pages qui en ont un).
+   - File d'attente : bouton de fermeture en bas, au centre. */
+#tabs #tab-settings { display: none; }
+@media (max-width: 899px) {
+  #topbar #theme-btn, #topbar #settings-btn { display: none; }
+  #tabs #tab-settings { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: var(--muted); background: none; border: 0; padding: 0; font-family: inherit; cursor: pointer; }
+  #tabs #tab-settings i { font-size: 20px; }
+  #topbar #nav-back { position: fixed; left: 12px; z-index: 20; width: 44px; height: 44px;
+    bottom: calc(var(--tabs-h) + var(--safe-b) - var(--ios-gap) + var(--bar-h) + 14px);
+    background: rgb(var(--n-800) / .82); border: 1px solid rgb(var(--n-600) / .45); box-shadow: 0 6px 18px rgb(0 0 0 / .3);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  html:has(#bar.is-empty) #topbar #nav-back { bottom: calc(var(--tabs-h) + var(--safe-b) - var(--ios-gap) + 12px); }
+  #queue-close { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 18px); z-index: 46; width: 56px; height: 56px; font-size: 20px;
+    background: rgb(var(--n-800) / .9); border: 1px solid rgb(var(--n-600) / .45); box-shadow: 0 8px 24px rgb(0 0 0 / .3);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  #queue-body { padding-bottom: calc(var(--safe-b) + 96px); }
+  #main { padding-bottom: calc(var(--bar-h) + var(--tabs-h) + var(--safe-b) + 70px); } /* la fin de la page passe au-dessus du bouton retour */
+}
+
+/* Réglages en feuille (téléphone) : la croix en bas, au centre, toujours visible pendant le défilement */
+.set-foot { display: none; }
+#settings.is-sheet .set-head [data-set-close] { display: none; }
+#settings.is-sheet .set-foot { display: flex; justify-content: center; position: sticky; bottom: 0; padding: 10px 0 calc(14px + var(--safe-b)); pointer-events: none; }
+#settings.is-sheet .set-foot .round { pointer-events: auto; width: 56px; height: 56px; font-size: 20px; background: rgb(var(--n-800) / .9); border: 1px solid rgb(var(--n-600) / .45); box-shadow: 0 8px 24px rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+#settings.is-sheet { padding-bottom: 0; }
+
+/* « … » des pochettes (cartes) : en bas à droite, ou en bas à gauche en mode gaucher (à portée du pouce) */
+.card-more { top: auto; bottom: 8px; right: 8px; left: auto; }
+@media (hover: none) { .card-more { top: auto; bottom: 6px; right: 6px; } }
+.card.is-round .card-more { top: auto; bottom: 4%; right: 4%; }
+html.lefty .card-more { right: auto; left: 8px; }
+@media (hover: none) { html.lefty .card-more { right: auto; left: 6px; } }
+html.lefty .card.is-round .card-more { right: auto; left: 4%; }

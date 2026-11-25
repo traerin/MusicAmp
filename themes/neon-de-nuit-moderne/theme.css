@@ -214,7 +214,7 @@ html[data-ui-theme] :is(#side, #main, #queue) {
 html[data-ui-theme] #topbar.is-solid, html[data-ui-theme] .queue-head { background: rgb(var(--panel) / 0.96) !important; }
 html[data-ui-theme] #bar { border-top: 1px solid transparent; border-image: linear-gradient(90deg, rgb(var(--edge-a)), rgb(var(--edge-b)), rgb(var(--edge-c))) 1; }
 /* Boutons ▶ : dégradé néon allumé */
-html[data-ui-theme] :is(.btn-play, .card-play) { background: linear-gradient(135deg, rgb(var(--edge-a)), rgb(var(--edge-c))) !important; color: #fff !important; box-shadow: 0 0 calc(var(--glow) * 16px) rgb(var(--edge-c) / 0.55) !important; }
+html[data-ui-theme] :is(.btn-play, .side-thumb.is-liked, .card-play) { background: linear-gradient(135deg, rgb(var(--edge-a)), rgb(var(--edge-c))) !important; color: #fff !important; box-shadow: 0 0 calc(var(--glow) * 16px) rgb(var(--edge-c) / 0.55) !important; }
 html[data-ui-theme] .ctl-play { box-shadow: 0 0 calc(var(--glow) * 12px) rgb(var(--edge-a) / 0.55); }
 html[data-ui-theme] :is(.hero-title, .greeting, h1.page) { text-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--edge-a) / 0.6); }
 html[data-ui-theme] .eq b { background: linear-gradient(0deg, rgb(var(--edge-a)), rgb(var(--edge-c))); }

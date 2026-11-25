@@ -273,7 +273,22 @@ const OPS = { plex, jellyfin: jelly, navidrome: navi };
 let chain = Promise.resolve();
 const serialized = (fn) => { const run = chain.then(fn, fn); chain = run.catch(() => {}); return run; };
 
-const byRecent = (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
+/**
+ * Date de dernière modification FAITE DANS MUSICAMP (lecteur, site) : ajout, retrait, cœur, renommage, création.
+ * La date du serveur (updatedAt) bouge aussi pour ses tâches à lui (mosaïque de pochettes refaite, scan…) : le tri
+ * « modifiées récemment » met d'abord celles modifiées ici (touchedAt), puis les autres selon la date du serveur.
+ * Une modification faite directement dans l'application Plex/Jellyfin/Navidrome n'est pas connue ici.
+ */
+const TOUCH_FILE = process.env.PLAYLIST_TOUCH_FILE || path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'playlist-touched.json');
+let touchedMap = null;
+const touchedAll = () => { if (!touchedMap) { try { touchedMap = fs.readJsonSync(TOUCH_FILE); } catch (e) { touchedMap = {}; } } return touchedMap; };
+function touch(server, id, gone = false) {
+  const m = touchedAll(); const k = `${server}|${id}`;
+  if (gone) delete m[k]; else m[k] = Date.now();
+  try { fs.outputJsonSync(TOUCH_FILE, m); } catch (e) { log(`⚠️ Date de modification des playlists non enregistrée : ${e.message}`); }
+}
+const withTouched = (server, list) => { const m = touchedAll(); for (const p of list) { const v = m[`${server}|${p.id}`]; if (v) p.touchedAt = v; } return list; };
+const byRecent = (a, b) => (b.touchedAt || 0) - (a.touchedAt || 0) || (b.updatedAt || 0) - (a.updatedAt || 0) || a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
 async function findPlaylist(ops, id) {
   const pl = (await ops.playlists()).playlists.find((p) => p.id === id);
   if (!pl) throw new HttpError(404, 'Playlist introuvable (supprimée sur le serveur ?)');
@@ -287,7 +302,7 @@ async function findPlaylist(ops, id) {
 async function list(profileId) {
   const t = target(profileId); const ops = OPS[t.server];
   const { playlists, skippedSmart } = await ops.playlists();
-  playlists.sort(byRecent);
+  withTouched(t.server, playlists).sort(byRecent);
   const members = {};
   for (let i = 0; i < playlists.length; i += 4) {
     await Promise.all(playlists.slice(i, i + 4).map(async (p) => { members[p.id] = (await ops.entries(p.id).catch(() => [])).map((e) => e.key); }));
@@ -299,7 +314,7 @@ async function list(profileId) {
 async function titles(profileId) {
   const t = target(profileId);
   const { playlists } = await OPS[t.server].playlists();
-  return playlists.sort(byRecent);
+  return withTouched(t.server, playlists).sort(byRecent);
 }
 
 async function search(query, profileId) {
@@ -339,6 +354,7 @@ function set({ playlistId, title, tracks, albums, on = true, profile }) {
       const same = (await ops.playlists()).playlists.find((p) => p.title.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'));
       if (same) throw new HttpError(409, `Une playlist « ${same.title} » existe déjà`);
       const id = await ops.create(name, wanted);
+      touch(t.server, id);
       return { playlist: { id, title: name, created: true }, added: wanted.length, removed: 0, already: 0 };
     }
     const id = ids([playlistId])[0];
@@ -347,12 +363,12 @@ function set({ playlistId, title, tracks, albums, on = true, profile }) {
     if (on) {
       const present = new Set(entries.map((e) => e.key));
       const toAdd = wanted.filter((k) => !present.has(k));
-      if (toAdd.length) await ops.append(id, toAdd);
+      if (toAdd.length) { await ops.append(id, toAdd); touch(t.server, id); }
       return { playlist: { id, title: pl.title, created: false }, added: toAdd.length, removed: 0, already: wanted.length - toAdd.length };
     }
     const drop = new Set(wanted);
     const gone = entries.filter((e) => drop.has(e.key));
-    if (gone.length) await ops.removeEntries(id, gone);
+    if (gone.length) { await ops.removeEntries(id, gone); touch(t.server, id); }
     return { playlist: { id, title: pl.title, created: false }, added: 0, removed: gone.length, already: 0 };
   });
 }
@@ -365,6 +381,7 @@ function rename(id, title, profileId) {
     if (!all.some((p) => p.id === pid)) throw new HttpError(404, 'Playlist introuvable (supprimée sur le serveur ?)');
     if (all.some((p) => p.id !== pid && p.title.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) throw new HttpError(409, `Une playlist « ${name} » existe déjà`);
     await ops.rename(pid, name);
+    touch(t.server, pid);
     return { id: pid, title: name };
   });
 }
@@ -375,6 +392,7 @@ function remove(id, profileId) {
     if (!pid) throw new HttpError(400, 'Playlist inconnue');
     if (!(await ops.playlists()).playlists.some((p) => p.id === pid)) throw new HttpError(404, 'Playlist introuvable (déjà supprimée ?)');
     await ops.remove(pid);
+    touch(t.server, pid, true);
     return { id: pid };
   });
 }
@@ -524,6 +542,7 @@ function removeEntry({ id, entry, key, profile }) {
     const e = list.find((x) => x.entry === String(entry) && x.key === String(key));
     if (!e) throw new HttpError(409, 'La playlist a changé entre-temps : recharge-la');
     await ops.removeEntries(pid, [e]);
+    touch(t.server, pid);
     return { playlist: { id: pid, title: pl.title }, removed: 1, stillIn: list.filter((x) => x.key === e.key).length > 1 };
   });
 }

@@ -17,6 +17,8 @@ const plexPlaylists = require('./plexPlaylists');
 const jellyfin = require('./jellyfin');
 const navidrome = require('./navidrome');
 const playlistManager = require('./playlistManager');
+const libraryTrash = require('./libraryTrash');
+const libraryProfiles = require('./libraryProfiles');
 const fs = require('fs-extra');
 const path = require('path');
 const { log } = require('./logger');
@@ -63,7 +65,15 @@ const plex = {
     const [a, ch] = await Promise.all([P.plex('get', `/library/metadata/${id}`), P.plex('get', `/library/metadata/${id}/children`)]);
     const m = (a.Metadata || [])[0];
     if (!m) throw new HttpError(404, 'Artiste introuvable');
-    return { artist: { id: String(m.ratingKey), name: m.title || '', art: m.thumb ? String(m.ratingKey) : '' }, albums: (ch.Metadata || []).map((x) => ({ ...plexAlbum(x), artist: x.parentTitle || m.title || '', artistId: String(m.ratingKey) })) };
+    let list = (ch.Metadata || []).filter((x) => !x.type || x.type === 'album');
+    // Les « enfants » d'un artiste peuvent manquer des albums (vus par Plex comme compilation, bande originale…) :
+    // on demande aussi à la bibliothèque les albums de cet artiste, et on réunit les deux listes
+    if (m.librarySectionID) {
+      const more = await P.plex('get', `/library/sections/${m.librarySectionID}/all`, { type: 9, 'artist.id': id }).then((c) => c.Metadata || []).catch(() => []);
+      const seen = new Set(list.map((x) => String(x.ratingKey)));
+      list = [...list, ...more.filter((x) => !seen.has(String(x.ratingKey)))];
+    }
+    return { artist: { id: String(m.ratingKey), name: m.title || '', art: m.thumb ? String(m.ratingKey) : '' }, albums: list.map((x) => ({ ...plexAlbum(x), artist: x.parentTitle || m.title || '', artistId: String(m.ratingKey) })) };
   },
   async album(id) {
     const [a, ch] = await Promise.all([P.plex('get', `/library/metadata/${id}`), P.plex('get', `/library/metadata/${id}/children`)]);
@@ -283,7 +293,7 @@ async function home(profileId) {
   // Playlists : la liste seule (pas leur contenu, long à lire quand il y en a beaucoup)
   const [recent, played, random, lists] = await Promise.all([shelf('recent'), shelf('played'), shelf('random'),
     playlistManager.titles(profileId).catch(() => [])]);
-  return { server: t.server, label: t.label, recent, played, random, playlists: lists.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)) };
+  return { server: t.server, label: t.label, recent, played, random, playlists: lists }; // déjà triées : modifiées dans Musicamp d'abord (playlistManager.titles)
 }
 
 const withMore = (r, p, server) => ({ ...r, server, sorted: r.sorted !== false, more: r.total != null ? p.start + r.items.length < r.total : r.items.length >= p.size });
@@ -562,4 +572,65 @@ async function autoplay(q) {
   return { server: t.server, tracks: out };
 }
 
-module.exports = { trackInfo, like, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+// --- Supprimer des fichiers (un titre ou un album entier) depuis le lecteur -------------------------------------------
+// Le serveur donne le chemin de chaque fichier tel qu'IL le voit (ex. /data/music/Artiste/Album/01.flac) ; Musicamp le voit
+// ailleurs (ex. /NAS/Musique/…). On retrouve le fichier par la fin de son chemin dans le dossier du profil, puis la
+// suppression passe par la poubelle de la page Téléchargements (libraryTrash) : seulement des fichiers audio de la
+// bibliothèque, entrée Beets retirée, dossier vidé supprimé, rescan du serveur.
+const FILES = {
+  async plex(kind, id) {
+    const r = await P.plex('get', kind === 'album' ? `/library/metadata/${id}/children` : `/library/metadata/${id}`);
+    return (r.Metadata || []).filter((m) => kind === 'album' || m.type === 'track' || m.Media)
+      .map((m) => ({ id: String(m.ratingKey), title: m.title || '', files: (m.Media || []).flatMap((x) => (x.Part || []).map((pt) => pt.file)).filter(Boolean) }));
+  },
+  async jellyfin(kind, id) {
+    const userId = await J.playlistUserId();
+    const params = kind === 'album' ? { userId, ParentId: id, IncludeItemTypes: 'Audio', Recursive: true, Fields: 'Path,MediaSources' } : { userId, Ids: id, Fields: 'Path,MediaSources' };
+    const r = await J.jf('get', '/Items', { params });
+    return (r.Items || []).map((m) => ({ id: nid(m.Id), title: m.Name || '', files: [m.Path || ((m.MediaSources || [])[0] || {}).Path].filter(Boolean) }));
+  },
+  async navidrome(kind, id) {
+    if (kind === 'album') return (((await N.sub('getAlbum', { id })).album || {}).song || []).map((x) => ({ id: String(x.id), title: x.title || '', files: [x.path].filter(Boolean) }));
+    const x = (await N.sub('getSong', { id })).song;
+    return x ? [{ id: String(x.id), title: x.title || '', files: [x.path].filter(Boolean) }] : [];
+  }
+};
+/** Fichier du serveur → fichier vu par Musicamp, dans le dossier de musique du profil (ou null). */
+function localFile(serverPath, musicDir) {
+  const raw = String(serverPath || '');
+  const inside = (f) => { const rel = path.relative(path.resolve(musicDir), path.resolve(f)); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+  if (path.isAbsolute(raw) && inside(raw) && fs.existsSync(raw)) return path.resolve(raw); // même chemin des deux côtés
+  const segs = raw.replace(/\\/g, '/').split('/').filter(Boolean);
+  const min = segs.length === 2 ? 2 : 3; // au moins Artiste/Album/fichier : jamais un fichier pris au hasard
+  for (let k = Math.min(segs.length, 8); k >= min; k--) {
+    const c = path.join(musicDir, ...segs.slice(-k));
+    if (inside(c) && fs.existsSync(c)) return c;
+  }
+  return null;
+}
+async function deleteFiles({ kind, ids: list, profile }) {
+  const what = kind === 'album' ? 'album' : 'track';
+  const t = target(profile);
+  const prof = (profile && libraryProfiles.byId(String(profile))) || libraryProfiles.current();
+  const wanted = ids(Array.isArray(list) ? list : [list]).slice(0, 50);
+  if (!wanted.length) throw new HttpError(400, what === 'album' ? 'Album inconnu' : 'Titre inconnu');
+  const items = (await Promise.all(wanted.map((id) => FILES[t.server](what, id)))).flat();
+  if (!items.length) throw new HttpError(404, 'Rien à supprimer : introuvable sur le serveur.');
+  const files = []; const lost = [];
+  for (const it of items) {
+    const found = it.files.map((f) => localFile(f, prof.musicDir)).filter(Boolean);
+    if (found.length) files.push(...found); else lost.push(it.title);
+  }
+  // Tout ou rien : on ne supprime pas la moitié d'un album parce qu'un chemin n'a pas été reconnu
+  if (lost.length) throw new HttpError(409, `Fichier introuvable dans le dossier de musique de Musicamp (${prof.musicDir}) pour : ${lost.slice(0, 5).join(', ')}${lost.length > 5 ? '…' : ''}. Rien n'a été supprimé.`);
+  const r = await libraryTrash.deleteLibraryFiles([...new Set(files)]);
+  filterCache.clear(); indexCache.clear();
+  // Plex garde un temps les titres supprimés « indisponibles » (albums, playlists, titres aimés) : on vide sa corbeille
+  // après le scan déclenché par la suppression
+  if (t.server === 'plex' && r.deleted) {
+    for (const wait of [60000, 180000]) setTimeout(() => P.plex('put', `/library/sections/${sectionOf(t)}/emptyTrash`).catch(() => {}), wait).unref();
+  }
+  return { ids: items.map((x) => x.id), deleted: r.deleted, missing: r.missing, refused: r.refused, folders: r.foldersRemoved.length };
+}
+
+module.exports = { deleteFiles, trackInfo, like, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

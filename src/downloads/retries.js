@@ -355,12 +355,36 @@ function lostDownloadWatch() {
   };
 }
 
+/**
+ * Étalement des relances AUTOMATIQUES : au plus AUTO_PER_HOUR lancées par heure glissante. Sans ça, activer « Sans limite »
+ * (ou monter le nombre d'essais) rendrait d'un coup tous les anciens échecs dus, et Soulseek serait occupé des heures.
+ * Les échecs récents passent d'abord (ils gardent leur rythme normal), l'arriéré prend la place restante.
+ * Les relances demandées à la main (« Tout relancer », cases cochées) ne sont pas comptées ni limitées.
+ */
+const AUTO_PER_HOUR = 12;
+const autoStarts = []; // heures de lancement des relances automatiques (dernière heure)
+let lastBacklogLog = 0;
+function pickDue(dueEntries, now = Date.now()) {
+  while (autoStarts.length && now - autoStarts[0] > 3600 * 1000) autoStarts.shift();
+  const room = AUTO_PER_HOUR - autoStarts.length;
+  if (room <= 0) return [];
+  // le moins en retard d'abord : un échec récent passe avant un ancien échec qui reprend
+  const sorted = dueEntries.slice().sort((a, b) => (failures.nextAttemptAt(b) || 0) - (failures.nextAttemptAt(a) || 0));
+  const picked = sorted.slice(0, room);
+  if (sorted.length > picked.length && now - lastBacklogLog > 3600 * 1000) {
+    lastBacklogLog = now;
+    log(`🕒 ${sorted.length} échecs à relancer : reprise étalée, ${AUTO_PER_HOUR} par heure au plus (les plus récents d'abord).`);
+  }
+  for (let i = 0; i < picked.length; i++) autoStarts.push(now);
+  return picked.map((e) => e.id);
+}
+
 function startFailureRetries() {
   if (retryTimer) return;
   retryTimer = setInterval(async () => {
     try { releaseStuckFailures(); } catch (err) { log(`⚠️ Vérification des échecs « en cours » : ${err.message}`); }
     if (retryRunning || retriesPaused()) return;
-    const due = failures.due().map((e) => e.id);
+    const due = pickDue(failures.due());
     if (!due.length) return;
     retryRunning = true;
     try {
@@ -611,7 +635,7 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
 
 // =============================================================================
 
-module.exports = {
+module.exports = { _pickDue: pickDue,
   lostDownloadWatch,
   retriesPaused,
   setRetriesPaused,

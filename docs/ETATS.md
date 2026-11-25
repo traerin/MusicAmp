@@ -39,6 +39,8 @@ Une recherche qui n'a rien donné, dans la liste « Échecs » (réessayée auto
 - **Relances** (Réglages › Téléchargements › Relance des échecs) : rythme « progressif » par défaut, selon la raison de
   l'échec (aucun résultat : 1 h, 3 h, 6 h, 12 h, puis 24 h ; sources muettes : 30 min, 1 h, 3 h, 6 h, puis 12 h), ou
   « délai fixe » ; nombre d'essais limité ou « sans limite » (`src/failedStore.js`, `retryDelayMinutes`)
+  ; « sans limite » l'emporte aussi sur une limite individuelle (« Relancer pour X essais ») ; relances automatiques
+  étalées : 12 par heure au plus, les plus récentes d'abord (`src/downloads/retries.js`, `pickDue`)
 - **Qualité** : l'entrée garde toujours la qualité demandée. Un repli automatique (ex. Lossless → 320) ne vaut que pour
   l'essai qu'il lance ; la relance suivante repart de la qualité demandée (`lastQuality` note la qualité du dernier repli)
 

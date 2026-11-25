@@ -204,7 +204,7 @@ html[data-ui-theme] .bar-title, html[data-ui-theme] .bar-title a { color: rgb(va
 html[data-ui-theme] .bar-artist { color: rgb(var(--lcd-dim)) !important; font-size: 15px; }
 html[data-ui-theme] :is(.side-logo, .greeting, h1.page, .hero-title, .np-title) { font-family: var(--font-pixel) !important; letter-spacing: 0.02em; }
 /* Boutons : touches en relief */
-html[data-ui-theme] :is(.btn-play, .ctl-play, .card-play, .chip) { border-radius: 2px !important; box-shadow: inset 2px 2px 0 rgb(var(--bevel-hi)), inset -2px -2px 0 rgb(0 0 0 / 0.45) !important; }
+html[data-ui-theme] :is(.btn-play, .side-thumb.is-liked, .ctl-play, .card-play, .chip) { border-radius: 2px !important; box-shadow: inset 2px 2px 0 rgb(var(--bevel-hi)), inset -2px -2px 0 rgb(0 0 0 / 0.45) !important; }
 html[data-ui-theme] :is(.card-cover, .hero-art, .tile, .np-art img) { border-radius: 2px !important; }
 html[data-ui-theme] .eq b { background: rgb(var(--lcd-fg)); }
 /* Écran « En cours » : le titre sur l'écran LCD */

@@ -140,3 +140,12 @@ html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *
   transition: background-color 5s ease, color 5s ease, border-color 5s ease, fill 5s ease, stroke 5s ease,
     outline-color 5s ease, text-decoration-color 5s ease, box-shadow 5s ease !important;
 }
+
+/* Icône « Auto » du thème (bouton de l'en-tête, réglages) : la palette, avec une petite horloge en bas à droite.
+   La palette est évidée autour de l'horloge (masque) : lisible sur n'importe quel fond. */
+.ico-auto { position: relative; display: inline-block; width: 1.25em; height: 1em; line-height: 1; vertical-align: -0.125em; }
+.ico-auto > i { position: absolute; line-height: 1; }
+.ico-auto .fa-palette { left: 0; top: 0; font-size: 1em;
+  -webkit-mask: radial-gradient(circle at calc(100% - .02em) calc(100% + .02em), transparent .43em, #000 .45em);
+  mask: radial-gradient(circle at calc(100% - .02em) calc(100% + .02em), transparent .43em, #000 .45em); }
+.ico-auto .fa-clock { right: -0.02em; bottom: -0.2em; font-size: .64em; }

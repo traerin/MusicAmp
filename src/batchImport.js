@@ -170,7 +170,18 @@ function normalizeItem(raw, defaults) {
   } else {
     return null;
   }
-  return { id: crypto.randomBytes(6).toString('hex'), ...item, mode, qualityMode, status: 'pending', message: '', createdAt: Date.now() };
+  // Morceau manquant d'un album (lecteur) : il prend les tags de cet album, quel que soit le fichier trouvé (voir trackTags)
+  const slot = mode === 'track' && item.kind === 'text' ? normalizeSlot(raw.albumSlot) : null;
+  return { id: crypto.randomBytes(6).toString('hex'), ...item, ...(slot ? { albumSlot: slot } : {}), mode, qualityMode, status: 'pending', message: '', createdAt: Date.now() };
+}
+
+/** Place du morceau dans son album : { album, albumArtist, year, track, trackCount } ou null. */
+function normalizeSlot(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const album = clean(raw.album, MAX_TEXT);
+  if (!album) return null;
+  const n = (v, max) => (Number.isInteger(Number(v)) && Number(v) > 0 && Number(v) <= max ? Number(v) : null);
+  return { album, albumArtist: clean(raw.albumArtist, MAX_TEXT), year: n(raw.year, 9999), track: n(raw.track, 999), trackCount: n(raw.trackCount, 999), albumDir: '' };
 }
 
 // -----------------------------------------------------------------------------
@@ -239,7 +250,7 @@ async function buildRequest(item) {
   return {
     query,
     mode: 'track',
-    meta: { id: fromUrl ? id : null, title, artist, album, year, cover: cover || '/assets/placeholder.svg', fallbackQueries: [] }
+    meta: { id: fromUrl ? id : null, title, artist, album, year, cover: cover || '/assets/placeholder.svg', fallbackQueries: [], ...(item.albumSlot ? { albumSlot: item.albumSlot } : {}) }
   };
 }
 

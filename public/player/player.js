@@ -41,10 +41,11 @@
         if (!r.ok) return;
         const { prefs } = await r.json();
         if (!prefs) return;
-        store.set('lefty', prefs.lefty === true); store.set('autoplay', prefs.autoplay !== false);
+        store.set('lefty', prefs.lefty === true); store.set('autoplay', prefs.autoplay !== false); store.set('show-missing', prefs.showMissing !== false);
         document.documentElement.classList.toggle('lefty', prefs.lefty === true);
         const l = document.getElementById('set-lefty'); if (l) l.checked = prefs.lefty === true;
         const a = document.getElementById('set-autoplay'); if (a) a.checked = prefs.autoplay !== false;
+        const sm = document.getElementById('set-missing'); if (sm) sm.checked = prefs.showMissing !== false;
       } catch (e) { /* hors ligne : on garde la copie locale */ }
     },
     set(k, v) {
@@ -261,7 +262,74 @@
   function shuffled(list) { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
   /** Lance une liste de morceaux à partir de `start` (en aléatoire si demandé). */
+  /**
+   * Même album ? Le catalogue (Deezer) et les tags écrivent souvent un titre autrement :
+   * « Into The Wild (Music For The Motion Picture) » / « Into the Wild: Music for the Motion Picture »,
+   * « Janis Joplin's Greatest Hits » / « Janis Joplin’s Greatest Hits », « Pearl » / « Pearl (Legacy Edition) ».
+   * Règles générales (pas de cas par cas), de la plus sûre à la plus souple :
+   *  1. mêmes lettres et chiffres (ponctuation, accents, casse, « & » = « and » ignorés) ;
+   *  2. même titre principal (avant « ( », « [ », « : », « - ») : le reste est un sous-titre ou une édition, sauf s'il
+   *     désigne un autre volume (Vol. 2, Part II, Disc 3…) ;
+   *  3. mêmes mots une fois retirés ceux d'édition (deluxe, remastered, édition, bonus, anniversaire…) et les années ;
+   *  4. presque les mêmes lettres (fautes de frappe : 92 % de ressemblance, titres d'au moins 8 lettres).
+   */
+  const Match = (() => {
+    const clean = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘`´]/g, "'").replace(/&/g, ' and ').replace(/'/g, '');
+    const words = (x) => clean(x).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const compact = (x) => words(x).join('');
+    const SEP = /\s*(?:[([:]|\s[-–—]\s)/;
+    const core = (x) => compact(String(x || '').split(SEP)[0]);
+    const rest = (x) => { const m = SEP.exec(String(x || '')); return m ? clean(String(x).slice(m.index)) : ''; };
+    const OTHER_PART = /\b(vol|volume|part|pt|chapter|chapitre|book|disc|disque|cd|episode|act)\b|\b(ii|iii|iv|vi|vii|viii|ix)\b|\b\d{1,2}\b/;
+    const EDITION = new Set(['deluxe', 'edition', 'version', 'remaster', 'remastered', 'remasterise', 'expanded', 'anniversary', 'anniversaire', 'bonus', 'track', 'tracks', 'special', 'collectors', 'collector', 'extended', 'complete', 'legacy', 'super', 'reissue', 'explicit', 'clean', 'mono', 'stereo', 'hd', 'hi', 'res', 'the']);
+    const meaningful = (x) => words(x).filter((w) => !EDITION.has(w) && !/^(19|20)\d\d$/.test(w) && !/^\d+(th|e|eme)$/.test(w));
+    function lev(a, b) {
+      if (Math.abs(a.length - b.length) > 3) return 99;
+      let prev = Array.from({ length: b.length + 1 }, (v, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        const cur = [i];
+        for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = cur;
+      }
+      return prev[b.length];
+    }
+    function album(a, b) {
+      const ca = compact(a); const cb = compact(b);
+      if (!ca || !cb) return false;
+      if (ca === cb) return true;
+      const ka = core(a); const kb = core(b);
+      if (ka && ka === kb && ka.length >= 3 && !OTHER_PART.test(rest(a)) && !OTHER_PART.test(rest(b))) return true;
+      const ma = meaningful(a); const mb = meaningful(b);
+      if (ma.length && ma.join(' ') === mb.join(' ')) return true;
+      const long = Math.max(ca.length, cb.length);
+      return Math.min(ca.length, cb.length) >= 8 && 1 - lev(ca, cb) / long >= 0.92;
+    }
+    /** Même artiste : mêmes lettres, ou l'un contient l'autre en entier (« Janis Joplin » / « Janis Joplin & Big Brother… »). */
+    function artist(a, b) {
+      const ca = compact(a); const cb = compact(b);
+      if (!ca || !cb) return false;
+      if (ca === cb) return true;
+      const wa = ` ${words(a).join(' ')} `; const wb = ` ${words(b).join(' ')} `;
+      return Math.min(ca.length, cb.length) >= 4 && (wa.includes(wb) || wb.includes(wa));
+    }
+    /** Le titre principal, sans ponctuation : à chercher dans la bibliothèque (sa recherche compare le texte tel quel). */
+    const query = (x) => words(String(x || '').split(SEP)[0]).join(' ');
+    return { album, artist, query };
+  })();
+
+  /**
+   * Titres et albums supprimés depuis le lecteur : cachés partout (listes, cartes, lecture) le temps que le serveur
+   * rescanne et les oublie (15 min, gardé au rechargement).
+   */
+  const Gone = (() => {
+    const load = () => { const v = store.get('gone', {}); const now = Date.now(); for (const k of Object.keys(v)) if (now - v[k] > 15 * 60 * 1000) delete v[k]; return v; };
+    return { has: (id) => Boolean(id) && Object.prototype.hasOwnProperty.call(load(), String(id)), add: (list) => { const v = load(); list.forEach((id) => { v[String(id)] = Date.now(); }); store.set('gone', v); } };
+  })();
   function playList(tracks, start = 0, { source = null, shuffle = null } = {}) {
+    if (tracks[start] && Gone.has(tracks[start].id)) start = 0;
+    const startTrack = tracks[start];
+    tracks = tracks.filter((t) => t && !Gone.has(t.id));
+    start = Math.max(0, tracks.indexOf(startTrack));
     const list = tracks.filter((t) => t && t.id).map(withUid);
     if (!list.length) return;
     if (shuffle !== null) { P.shuffle = shuffle; store.set('shuffle', P.shuffle); }
@@ -465,7 +533,17 @@
       }
       return out;
     }
-    return { all, enable, disable, refresh, saved, tracksOnDevice, sync, size, sizes, clear, progress, supported, has };
+    /** Titres supprimés de la bibliothèque : retirés de l'appareil et des playlists gardées hors ligne. */
+    async function forget(ids) {
+      if (!supported()) return;
+      const v = all(); let changed = false;
+      for (const pid of Object.keys(v)) { const keep = v[pid].ids.filter((x) => !ids.includes(String(x))); if (keep.length !== v[pid].ids.length) { v[pid] = { ...v[pid], ids: keep }; changed = true; } }
+      if (changed) save(v);
+      const c = await open();
+      for (const id of ids) await c.delete(trackKey(id));
+      notifySW();
+    }
+    return { all, enable, disable, refresh, saved, tracksOnDevice, sync, size, sizes, clear, progress, supported, has, forget };
   })();
 
   const streamUrl = (t) => withProfile(`/api/playlists/stream?id=${enc(t.id)}`, t.profile || Lib.effective());
@@ -805,6 +883,16 @@
     return { show, toggleLike };
   })();
 
+  // Album grisé (pas dans la bibliothèque) : ouvre sa page du catalogue, sauf clic sur un bouton de qualité
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest('.card[data-catalog]');
+    if (c && !e.target.closest('button, a, [data-on-act] span')) go(c.dataset.catalog);
+  });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-src-info]');
+    if (b) toast(`La liste des morceaux de cet album a été récupérée sur ${b.dataset.srcInfo}.`);
+  });
+
   function renderTrack() {
     const t = current();
     $('#bar').classList.toggle('is-empty', !t);
@@ -1034,8 +1122,11 @@
   // MENU « … » D'UN TITRE OU D'UN ALBUM
   // ===========================================================================
   let menuItems = null;
+  let menuAnchor = null; // bouton qui a ouvert le menu : un nouveau clic dessus le referme
   function openMenu(anchor, items) {
     const m = $('#menu');
+    if (!m.hidden && menuAnchor === anchor) { closeMenu(); return; }
+    menuAnchor = anchor;
     menuItems = items;
     m.innerHTML = items.map((it, i) => (it.href ? `<a data-go href="${esc(it.href)}" data-mi="${i}"><i class="fa-solid ${it.icon}"></i>${esc(it.label)}</a>` : `<button type="button" data-mi="${i}"${it.danger ? ' class="is-danger"' : ''}><i class="fa-solid ${it.icon}"></i>${esc(it.label)}</button>`)).join('');
     m.hidden = false;
@@ -1043,7 +1134,7 @@
     m.style.left = `${Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw))}px`;
     m.style.top = `${r.bottom + mh + 8 > window.innerHeight ? Math.max(8, r.top - mh - 4) : r.bottom + 4}px`;
   }
-  function closeMenu() { $('#menu').hidden = true; menuItems = null; $$('[data-card-more][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); }
+  function closeMenu() { $('#menu').hidden = true; menuItems = null; menuAnchor = null; $$('[data-card-more][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); }
   $('#menu').addEventListener('click', (e) => {
     const el = e.target.closest('[data-mi]');
     if (!el || !menuItems) return;
@@ -1051,7 +1142,8 @@
     if (it.run) it.run();
     closeMenu();
   });
-  document.addEventListener('pointerdown', (e) => { if (!$('#menu').hidden && !e.target.closest('#menu, [data-more], [data-card-more]')) closeMenu(); });
+  // Clic ailleurs : le menu se ferme. Sur son propre bouton, c'est le clic qui le referme (openMenu) ; sur un autre « … », il s'ouvre là.
+  document.addEventListener('pointerdown', (e) => { if (!$('#menu').hidden && !e.target.closest('#menu') && !(menuAnchor && menuAnchor.contains(e.target))) closeMenu(); });
   document.addEventListener('scroll', closeMenu, true);
 
   function trackMenu(anchor, t) {
@@ -1061,8 +1153,35 @@
       { icon: 'fa-list-ul', label: 'Ajouter à la fin de la file d\'attente', run: () => addToQueue([t]) },
       { icon: 'fa-plus', label: 'Ajouter à une playlist', run: () => openPlaylistPop(anchor, [t], t.title) },
       ...(inPlaylist ? [{ icon: 'fa-minus', label: 'Retirer de cette playlist', run: () => removeFromPlaylist(t) }] : []),
-      ...(t.albumId && location.pathname !== `/player/album/${enc(t.albumId)}` ? [{ icon: 'fa-compact-disc', label: 'Voir l\'album', href: `/player/album/${enc(t.albumId)}` }] : [])
+      ...(t.albumId && location.pathname !== `/player/album/${enc(t.albumId)}` ? [{ icon: 'fa-compact-disc', label: 'Voir l\'album', href: `/player/album/${enc(t.albumId)}` }] : []),
+      { icon: 'fa-trash-can', label: 'Supprimer le fichier…', danger: true, run: () => deleteFromLibrary('track', t.id, t.title, t.profile) }
     ]);
+  }
+
+  /**
+   * Supprimer un titre ou un album : ses fichiers sont effacés du disque (pas de corbeille), son entrée Beets retirée et
+   * le serveur rescanné ; il disparaît aussi des playlists et des titres aimés. Dans le lecteur, il est retiré tout de suite
+   * de la file d'attente, de l'appareil (hors ligne) et des pages.
+   */
+  async function deleteFromLibrary(kind, id, name, profile) {
+    const album = kind === 'album';
+    const ok = await askConfirm(`Supprimer définitivement ${album ? 'l\'album' : 'le titre'} <b>${esc(name || '')}</b> ?<br><span class="muted">${album ? 'Tous ses fichiers seront effacés' : 'Son fichier sera effacé'} du disque, sans corbeille. ${album ? 'Ses titres disparaîtront' : 'Il disparaîtra'} aussi des playlists et des titres aimés.</span>`, 'Supprimer');
+    if (!ok) return;
+    let r;
+    try { r = await post('/api/player/delete', { kind, ids: [id], profile: profile || Lib.effective() || undefined }); } catch (err) { toast(err.message); return; }
+    const ids = [...new Set([String(id), ...(r.ids || []).map(String)])];
+    Gone.add(ids);
+    // File d'attente : retirés (le titre en cours finit ou passe au suivant s'il ne se lit plus)
+    const cur = current();
+    for (let i = P.queue.length - 1; i >= 0; i--) {
+      if (ids.includes(String(P.queue[i].id)) && P.queue[i] !== cur) { P.queue.splice(i, 1); if (i < P.index) P.index--; }
+    }
+    if (P.original) P.original = P.original.filter((t) => !ids.includes(String(t.id)) || t === cur);
+    saveState(); renderQueue(); renderControls();
+    Offline.forget(ids).catch(() => {});
+    toast(album ? `Album supprimé (${plural(r.deleted, 'fichier', 'fichiers')})` : 'Titre supprimé');
+    if (album && location.pathname === `/player/album/${enc(id)}`) { if (history.length > 1) history.back(); else go('/player/bibliotheque', { replace: true }); return; }
+    $$('.trow[data-id], .card[data-play-album]').forEach((el) => { if (Gone.has(el.dataset.id || el.dataset.playAlbum)) el.hidden = true; });
   }
 
   // ===========================================================================
@@ -1071,7 +1190,7 @@
   // ===========================================================================
   const PL = { list: null, members: {}, loading: null };
   const fold = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-  const byRecent = (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0);
+  const byRecent = (a, b) => (b.touchedAt || 0) - (a.touchedAt || 0) || (b.updatedAt || 0) - (a.updatedAt || 0);
 
   function loadPlaylists(force) {
     if (PL.list && !force) return Promise.resolve(PL);
@@ -1183,7 +1302,7 @@
       const m = new Set(PL.members[pid] || []);
       cur.ids.forEach((id) => (on ? m.add(id) : m.delete(id)));
       PL.members[pid] = [...m];
-      if (p) { p.count = Math.max(0, p.count + r.added - r.removed); p.updatedAt = Date.now(); }
+      if (p) { p.count = Math.max(0, p.count + r.added - r.removed); p.updatedAt = Date.now(); p.touchedAt = Date.now(); }
       playlistsChanged();
       if (location.pathname === `/player/playlist/${enc(pid)}`) render(false);
     } catch (err) { cur.error = err.message; }
@@ -1200,7 +1319,7 @@
     const btn = $('.plpop-create', popEl()); if (btn) { btn.disabled = true; btn.textContent = 'Création…'; }
     try {
       const r = await post('/api/playlists/set', { title: name, tracks: cur.ids, on: true });
-      const p = { id: r.playlist.id, title: r.playlist.title, count: r.added, updatedAt: Date.now() };
+      const p = { id: r.playlist.id, title: r.playlist.title, count: r.added, updatedAt: Date.now(), touchedAt: Date.now() };
       PL.list.unshift(p); PL.members[p.id] = cur.ids.slice();
       cur.order.unshift(p.id); cur.creating = false; cur.filter = '';
       if (draftKey) { const k = DRAFTS.indexOf(name); if (k >= 0) DRAFTS.splice(k, 1); saveDrafts(); }
@@ -1263,7 +1382,7 @@
     try {
       await post('/api/playlists/remove-entry', { id: pid, entry: t.entry, key: t.id });
       PL.list = null; // listes et contenus relus à la prochaine ouverture de la mini-fenêtre
-      if (homeData) { const h = homeData.playlists.find((x) => x.id === pid); if (h) { h.count = Math.max(0, h.count - 1); h.updatedAt = Date.now(); homeData.playlists.sort(byRecent); renderSidePlaylists(homeData.playlists); } }
+      if (homeData) { const h = homeData.playlists.find((x) => x.id === pid); if (h) { h.count = Math.max(0, h.count - 1); h.updatedAt = Date.now(); h.touchedAt = Date.now(); homeData.playlists.sort(byRecent); renderSidePlaylists(homeData.playlists); } }
       toast('Retiré de la playlist');
       render(false);
     } catch (err) { toast(err.message); }
@@ -1279,7 +1398,7 @@
   let homeData = null;
 
   const cardHtml = {
-    album: (a) => `<div class="card" data-href="/player/album/${enc(a.id)}" data-play-href="/player/album/${enc(a.id)}" data-play-album="${esc(a.id)}">
+    album: (a) => `<div class="card"${Gone.has(a.id) ? ' hidden' : ''} data-href="/player/album/${enc(a.id)}" data-play-href="/player/album/${enc(a.id)}" data-play-album="${esc(a.id)}">
       <div class="card-cover">${imgHtml(a.art, a.title, 'fa-compact-disc')}<button type="button" class="card-play" aria-label="Lire ${esc(a.title)}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="Plus d'options pour ${esc(a.title)}" aria-haspopup="menu" title="Plus d'options"><i class="fa-solid fa-ellipsis"></i></button></div>
       <div class="card-title" title="${esc(a.title)}">${esc(a.title)}</div><div class="card-sub">${esc([a.year, a.artist].filter(Boolean).join(' · '))}</div></div>`,
     artist: (a) => `<div class="card is-round" data-href="/player/artiste/${enc(a.id)}" data-play-href="/player/artiste/${enc(a.id)}" data-play-artist="${esc(a.id)}">
@@ -1293,7 +1412,7 @@
 
   /** Une ligne de titre ; `i` : sa place dans les titres de la page (pageTracks). */
   function trackRowHtml(t, i, { numbered = false, showArt = true, showAlbum = true, pos = null } = {}) {
-    return `<div class="trow${numbered ? ' numbered' : ''}" data-i="${i}" data-id="${esc(t.id)}">
+    return `<div class="trow${numbered ? ' numbered' : ''}" data-i="${i}" data-id="${esc(t.id)}"${Gone.has(t.id) ? ' hidden' : ''}>
         <div class="trow-no"><span class="n">${numbered ? (t.no || i + 1) : (pos || i + 1)}</span><span class="p"><i class="fa-solid fa-play"></i></span><span class="eq"><b></b><b></b><b></b></span></div>
         <div class="trow-main">${showArt ? imgHtml(t.art, t.album || t.title, 'fa-music', false) : ''}<div class="trow-text"><div class="trow-title">${esc(t.title)}</div><div class="trow-artist">${esc(t.artist)}</div></div></div>
         ${showAlbum ? `<div class="trow-album">${t.albumId ? `<a data-go href="/player/album/${enc(t.albumId)}">${esc(t.album)}</a>` : esc(t.album)}</div>` : ''}
@@ -1320,6 +1439,8 @@
   /** Filtre « Disponibles hors ligne » de Bibliothèque › Titres (propre à l'appareil). Sans réseau, la recherche et Titres
    *  cherchent de toute façon sur l'appareil. */
   const deviceOnly = () => store.get('offline-only', false) === true;
+  /** Réglage partagé « Afficher ce qui manque » (albums grisés d'un artiste, morceaux manquants d'un album). */
+  const showMissing = () => store.get('show-missing', true) !== false;
   const offlineToggleHtml = () => `<label class="off-only"><input type="checkbox" id="off-only"${deviceOnly() ? ' checked' : ''}> <i class="fa-solid fa-circle-down"></i> Disponibles hors ligne</label>`;
   function bindOfflineToggle(onChange) {
     const cb = $('#off-only'); if (!cb) return;
@@ -1503,7 +1624,7 @@
     const RELEASE = { album: 'Album', ep: 'EP', single: 'Single', compile: 'Compilation' };
     function missingCardHtml(x) {
       const rid = reqs[x.key];
-      return `<div class="card is-missing" data-on="${esc(x.key)}" data-type="album">
+      return `<div class="card is-missing" data-on="${esc(x.key)}" data-type="album" data-catalog="/player/catalogue/${enc(x.id)}?type=${enc(x.release || 'Album')}" role="link" tabindex="0" title="Voir l'album et ses morceaux">
         <div class="card-cover">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : phHtml(x.title, 'fa-compact-disc')}</div>
         <div class="card-title" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub">${esc([x.release, x.year].filter(Boolean).join(' · '))}</div>
         <div class="card-dl" data-on-act>${rid ? '<span class="on-status"><i class="fa-solid fa-spinner fa-spin"></i></span>' : buttonsHtml()}</div></div>`;
@@ -1513,20 +1634,28 @@
       let prof;
       try { prof = await api(`/api/artist/search?q=${enc(artist.name)}`); } catch (e) { return; } // introuvable ou hors ligne : la grille reste telle quelle
       if (seq !== renderSeq || !grid.isConnected) return;
-      const have = new Set(libAlbums.map((a) => norm(a.title)));
+      const shown = libAlbums.length;
+      // Ses albums peuvent être rangés sous une autre fiche artiste du serveur (même nom en double, artiste crédité
+      // autrement…) : on cherche aussi par son nom dans toute la bibliothèque, pour ne pas griser un album qu'on a
+      try {
+        const r = await api(`/api/player/albums?sort=name&start=0&size=200&q=${enc(artist.name)}`);
+        const ids = new Set(libAlbums.map((x) => String(x.id)));
+        libAlbums = [...libAlbums, ...(r.items || []).filter((x) => !ids.has(String(x.id)) && Match.artist(x.artist, artist.name))];
+      } catch (e) { /* seulement la fiche de l'artiste */ }
+      if (seq !== renderSeq || !grid.isConnected) return;
       const name = prof.artist && prof.artist.name ? prof.artist.name : artist.name;
-      const missing = (prof.albums || []).filter((a) => a.title && !have.has(norm(a.title))).map((a) => ({
+      const missing = (prof.albums || []).filter((a) => a.title && !libAlbums.some((own) => Match.album(own.title, a.title))).map((a) => ({
         key: `album:deezer:${a.id}`, id: String(a.id), type: 'album', release: RELEASE[a.type] || 'Album', source: 'deezer', artist: name, title: a.title,
         year: a.release_date ? Number(String(a.release_date).slice(0, 4)) || null : null, coverLocal: a.cover || '' }));
-      if (!missing.length) return;
-      // Tout, du plus récent au plus ancien (sans année : à la fin), ce qu'on a et ce qui manque mêlés
-      const all = [...libAlbums.map((a) => ({ own: a, year: a.year || 0, title: a.title })), ...missing.map((m) => ({ miss: m, year: m.year || 0, title: m.title }))]
-        .sort((x, y) => (y.year || -1) - (x.year || -1) || x.title.localeCompare(y.title, 'fr', { sensitivity: 'base' }));
+      if (!missing.length && libAlbums.length === shown) return; // rien de plus que la fiche de l'artiste
+      // D'abord ce qu'on a (en entier ou en partie), puis ce qui manque, grisé ; chaque groupe du plus récent au plus ancien
+      const byYear = (x, y) => (y.year || -1) - (x.year || -1) || x.title.localeCompare(y.title, 'fr', { sensitivity: 'base' });
+      const all = [...libAlbums.map((a) => ({ own: a, year: a.year || 0, title: a.title })).sort(byYear), ...missing.map((m) => ({ miss: m, year: m.year || 0, title: m.title })).sort(byYear)];
       grid.innerHTML = all.map((x) => (x.own ? cardHtml.album(x.own) : missingCardHtml(x.miss))).join('');
       grid.setAttribute('data-on-list', '');
       attach(grid, missing);
       const meta = $('#artist-disco-meta');
-      if (meta) meta.innerHTML = `${libAlbums.length} dans ta bibliothèque · ${missing.length} à télécharger<a href="/artist?q=${enc(artist.name)}" class="on-more" title="Ouvrir la page de l'artiste dans Musicamp (titres populaires, extraits, toutes les sources)"> · Page de l'artiste <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`;
+      if (meta) meta.textContent = `${libAlbums.length} dans ta bibliothèque · ${missing.length} à télécharger`;
       refresh(); if (!poll) poll = setInterval(refresh, 4000);
     }
     return { sectionHtml, bind, artistDiscography };
@@ -1934,7 +2063,7 @@
       <div id="album-tracks">${tracks.length ? trackRowsHtml(tracks, { numbered: true, showArt: false, showAlbum: false, discs: true }) : '<p class="empty">Aucun titre dans cet album.</p>'}</div>
       <div id="more-albums"></div>`;
     markCurrent(); renderPlayState();
-    albumMissing(seq, a); // morceaux manquants (liste officielle), en arrière-plan
+    if (showMissing()) albumMissing(seq, a); // morceaux manquants (liste officielle), en arrière-plan
     // « Plus de <artiste> » : ses autres albums
     if (a.artistId) {
       api(`/api/player/artist?id=${enc(a.artistId)}`).then((r) => {
@@ -1966,14 +2095,15 @@
     }
     return `<div class="trow is-missing${state ? ` is-${state}` : ''}" data-miss="${k}">
       <div class="trow-no"><span class="n">${t.pos}</span></div>
-      <div class="trow-main"><div class="trow-text"><div class="trow-title">${esc(t.title)}</div><div class="trow-artist">Pas dans ta bibliothèque</div></div></div>
+      <div class="trow-main"><div class="trow-text"><div class="trow-title">${esc(t.title)}</div><div class="trow-artist">${t.featuring ? `${/^feat/i.test(t.featuring) ? '' : 'feat. '}${esc(t.featuring)} · ` : ''}Pas dans ta bibliothèque</div></div></div>
       <div class="trow-dur">${t.duration ? fmt(t.duration) : ''}</div>
       <div class="dl-cell">${right}</div></div>`;
   }
 
-  async function albumMissing(seq, a) {
-    let m;
-    try { m = await api(`/api/player/album/missing?id=${enc(a.id)}`); } catch (e) { return; }
+  async function albumMissing(seq, a, given) {
+    let m = given; // page du catalogue : la liste est fournie, rien n'est dans la bibliothèque
+    if (!m) { try { m = await api(`/api/player/album/missing?id=${enc(a.id)}`); } catch (e) { return; } }
+    const catalog = Boolean(given);
     if (seq !== renderSeq || !m.missing) return;
     const box = $('#album-tracks'); if (!box) return;
     const missing = m.tracks.filter((t) => t.missing);
@@ -1981,16 +2111,24 @@
     pageTracks = owned; // lecture : seulement les morceaux qu'on a
     let statuses = {};
     const keyOf = (t) => `${a.artist} – ${t.title}`;
+    // Page du catalogue : demande « Télécharger l'album » (l'album entier, une seule recherche). Son état s'affiche sur
+    // chaque ligne : la recherche porte sur l'album, pas morceau par morceau.
+    let albumReq = null;
+    const ALBUM_ROW = { queued: 'pending', waiting: 'pending', searching: 'working', downloading: 'started', done: 'done', failed: 'failed', cancelled: 'cancelled' };
+    const albumActive = () => Boolean(albumReq && ['queued', 'searching', 'downloading', 'waiting'].includes(albumReq.status));
+    const rowState = (t) => statuses[keyOf(t)] || (albumReq && ALBUM_ROW[albumReq.status] ? { status: ALBUM_ROW[albumReq.status], message: albumReq.message || '' } : undefined);
     const paint = () => {
       let i = 0;
-      const rows = m.tracks.map((t) => (t.missing ? missingRowHtml(t, missing.indexOf(t), statuses[keyOf(t)]) : trackRowHtml({ ...owned[i], no: owned[i].pos || owned[i].no }, i++, { numbered: true, showArt: false, showAlbum: false }) /* numéro de la liste officielle */)).join('');
+      const rows = m.tracks.map((t) => (t.missing ? missingRowHtml(t, missing.indexOf(t), rowState(t)) : trackRowHtml({ ...owned[i], no: owned[i].pos || owned[i].no }, i++, { numbered: true, showArt: false, showAlbum: false }) /* numéro de la liste officielle */)).join('');
       box.innerHTML = `<div class="tracks no-album numbered has-missing">${rows}</div>`;
-      const active = missing.filter((t) => statuses[keyOf(t)] && ACTIVE.includes(statuses[keyOf(t)].status)).length;
-      const left = missing.filter((t) => !statuses[keyOf(t)] || ['failed', 'error', 'cancelled'].includes(statuses[keyOf(t)].status)).length;
+      const active = albumActive() ? 0 : missing.filter((t) => statuses[keyOf(t)] && ACTIVE.includes(statuses[keyOf(t)].status)).length;
+      const left = missing.filter((t) => !rowState(t) || ['failed', 'error', 'cancelled'].includes(rowState(t).status)).length;
       $('#album-dl').innerHTML = `<div class="album-dl">
-          <div class="album-dl-text"><i class="fa-solid fa-circle-half-stroke"></i> <b>${plural(m.missing, 'titre manque', 'titres manquent')}</b> à cet album${active ? ` · ${plural(active, 'en cours', 'en cours')}` : ''}
-            <a href="${esc(m.source.url)}" target="_blank" rel="noopener" class="muted">liste Deezer</a></div>
-          ${left ? '<button type="button" class="btn-accent" data-complete><i class="fa-solid fa-download"></i> Compléter l\'album</button>' : ''}
+          <div class="album-dl-text"><i class="fa-solid fa-circle-half-stroke"></i> ${catalog ? `<b>Pas dans ta bibliothèque</b> · ${plural(m.missing, 'titre', 'titres')} à télécharger` : `<b>${plural(m.missing, 'titre manque', 'titres manquent')}</b> à cet album`}${active ? ` · ${plural(active, 'en cours', 'en cours')}` : ''}
+            <button type="button" class="src-info" data-src-info="${esc(m.source.name || 'Deezer')}" aria-label="D'où vient la liste des morceaux ?" title="D'où vient la liste des morceaux ?"><i class="fa-solid fa-info"></i></button></div>
+          ${albumReq && albumReq.status !== 'cancelled' && albumReq.status !== 'failed' ? `<span class="album-req">Album entier : ${esc({ queued: 'en file d\'attente', waiting: 'pas de source pour l\'instant, nouvel essai plus tard', searching: 'recherche…', downloading: 'téléchargement…', done: 'téléchargé, arrive dans la bibliothèque…' }[albumReq.status] || albumReq.status)}</span>`
+    : catalog ? '<button type="button" class="btn-accent" data-whole><i class="fa-solid fa-compact-disc"></i> Télécharger l\'album</button>' : ''}
+          ${left ? `<button type="button" class="${catalog ? 'chip' : 'btn-accent'}" data-complete><i class="fa-solid fa-download"></i> ${catalog ? 'Titre par titre' : 'Compléter l\'album'}</button>` : ''}
           <div id="album-dl-note"></div></div>`;
       markCurrent(); renderPlayState();
     };
@@ -2011,9 +2149,18 @@
           $('#album-dl-note').innerHTML = '<span class="paused"><i class="fa-solid fa-pause"></i> La file de l\'Import par lot est en pause : rien ne part tant qu\'elle n\'est pas reprise. <button type="button" class="chip" data-batch-resume>Reprendre la file</button></span>';
         }
       } catch (e) { /* on réessaie au prochain tour */ }
-      const busy = Object.values(statuses).some((x) => ACTIVE.includes(x.status));
-      const arrived = Object.values(statuses).some((x) => x.status === 'done');
-      if (arrived && Date.now() - lastAlbumCheck > 15000) {
+      if (albumReq && catalog) {
+        try { const r = await api(`/api/player/online/requests?ids=${enc(albumReq.id)}`); if (r.requests && r.requests[0]) albumReq = r.requests[0]; } catch (e) { /* plus tard */ }
+        if (seq !== renderSeq) return;
+        paint();
+      }
+      const busy = Object.values(statuses).some((x) => ACTIVE.includes(x.status)) || albumActive();
+      const arrived = Object.values(statuses).some((x) => x.status === 'done') || Boolean(albumReq && albumReq.status === 'done');
+      if (arrived && catalog && Date.now() - lastAlbumCheck > 15000) {
+        lastAlbumCheck = Date.now();
+        if (await inLibrary()) return;
+      }
+      if (arrived && !catalog && Date.now() - lastAlbumCheck > 15000) {
         lastAlbumCheck = Date.now();
         try {
           const again = await api(`/api/player/album/missing?id=${enc(a.id)}`);
@@ -2026,10 +2173,41 @@
       if (seq === renderSeq && (busy || arrived || failWait)) timer = setTimeout(poll, busy ? 3000 : arrived ? 15000 : failWait);
     };
     const start = () => { clearTimeout(timer); poll(); };
+    /** Album du catalogue déjà dans la bibliothèque (téléchargé entre-temps) : on passe sur sa vraie page. */
+    async function inLibrary() {
+      // La recherche de la bibliothèque compare le texte tel quel : « ' » droit (catalogue) ≠ « ’ » courbe (tags), « - » ≠ « – »…
+      // On cherche donc avec un morceau du titre principal sans ponctuation (le plus long), puis avec son mot le plus long ;
+      // le bon album est ensuite choisi par Match (règles générales, voir plus haut).
+      const base = a.title.split(/\s*(?:[([:]|\s[-–—]\s)/)[0] || a.title;
+      const longest = (list) => list.map((x) => x.trim()).sort((x, y) => y.length - x.length)[0] || base;
+      const tries = [...new Set([longest(base.split(/[^\p{L}\p{N} ]+/u)), longest(base.split(/[^\p{L}\p{N}]+/u))])].filter((q) => q.length >= 2);
+      for (const q of tries) {
+        try {
+          const r = await api(`/api/player/albums?sort=name&start=0&size=50&q=${enc(q)}`);
+          const hit = (r.items || []).find((x) => Match.album(x.title, a.title) && Match.artist(x.artist, a.artist));
+          if (hit && seq === renderSeq) { go(`/player/album/${enc(hit.id)}`, { replace: true }); return true; }
+        } catch (e) { /* plus tard */ }
+      }
+      return false;
+    }
+    if (catalog) {
+      if (await inLibrary()) return; // rechargement de la page après le téléchargement
+      // Demande d'album entier déjà faite (avant un rechargement) : on la reprend pour afficher son état
+      try {
+        const r = await api('/api/player/online/requests');
+        const k = (x) => String(x || '').toLowerCase();
+        albumReq = (r.requests || []).find((x) => x.kind === 'album' && k(x.title) === k(a.title) && k(x.artist) === k(a.artist) && x.status !== 'cancelled'
+          && !(x.status === 'done' && Date.now() - (x.updatedAt || 0) > 30 * 60 * 1000)) || null; // téléchargé il y a longtemps (puis supprimé ?) : boutons
+      } catch (e) { /* sans suivi */ }
+      if (seq !== renderSeq) return;
+      paint();
+    }
 
     async function enqueue(list, quality) {
       try {
-        const r = await post('/api/batch/import', { mode: 'track', qualityMode: quality, items: list.map((t) => ({ artist: a.artist, title: t.title, album: a.title, mode: 'track', qualityMode: quality })) });
+        const r = await post('/api/batch/import', { mode: 'track', qualityMode: quality, items: list.map((t) => ({ artist: a.artist, title: t.title, album: a.title, mode: 'track', qualityMode: quality,
+          // Tags de CET album imposés au fichier trouvé (sinon il garde ceux de sa compilation et se range ailleurs)
+          albumSlot: { album: a.title, albumArtist: a.artist, year: Number(a.year) || null, track: Number(t.pos) || null, trackCount: (m.tracks || []).length || null } })) });
         toast(r.added > 1 ? `${r.added} titres envoyés au téléchargement` : r.added ? 'Titre envoyé au téléchargement' : 'Déjà en file d\'attente');
         list.forEach((t) => { statuses[keyOf(t)] = { status: 'pending', message: '' }; });
         paint(); start();
@@ -2043,12 +2221,50 @@
     });
     $('#album-dl').addEventListener('click', async (e) => {
       if (e.target.closest('[data-batch-resume]')) { try { await post('/api/batch/resume', {}); toast('File reprise'); } catch (err) { toast(err.message); } start(); return; }
+      const w = e.target.closest('[data-whole]');
+      if (w) { // l'album entier, comme sur la page Album du site (un dossier Soulseek complet)
+        openMenu(w, QUALITIES.map(([q, , icon, title]) => ({ icon, label: `L'album en ${title}`, run: async () => {
+          try {
+            const qual = { greater: 'flac', exact: '320', lower: 'mp3' }[q];
+            const r = await api('/api/player/online/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'album', id: m.source.id, artist: a.artist, title: a.title, year: Number(a.year) || undefined, quality: qual }) });
+            albumReq = r.request || null;
+            toast('Album envoyé au téléchargement');
+            paint(); start();
+          } catch (err) { toast(err.message); }
+        } })));
+        return;
+      }
       const c = e.target.closest('[data-complete]');
       if (!c) return;
       const todo = missing.filter((t) => !statuses[keyOf(t)] || ['failed', 'error', 'cancelled'].includes(statuses[keyOf(t)].status));
       openMenu(c, QUALITIES.map(([q, , icon, title]) => ({ icon, label: `${plural(todo.length, 'titre', 'titres')} en ${title}`, run: () => enqueue(todo, q) })));
     });
     start();
+  }
+
+  /**
+   * Album du catalogue (Deezer) qu'on n'a pas : ouvert depuis la discographie grisée d'un artiste. Même présentation qu'une
+   * page album, tous les morceaux « manquants » : trois qualités par morceau, « Télécharger l'album »
+   * (l'album entier, comme sur le site) ou « Titre par titre ». Quand il arrive dans la bibliothèque, il a sa vraie page.
+   */
+  async function viewCatalogAlbum(seq, id) {
+    view.classList.remove('no-hero'); view.innerHTML = loading();
+    const d = await api(`/api/album/${enc(id)}`);
+    if (seq !== renderSeq) return;
+    const kind = new URLSearchParams(location.search).get('type') || 'Album';
+    const a = { id: `catalogue-${d.id}`, title: d.title, artist: d.artist, year: d.year && d.year !== 'N/A' ? d.year : '' };
+    pageTracks = []; pageSource = null;
+    setTitle(d.title);
+    const total = (d.tracks || []).reduce((n, t) => n + (t.duration || 0), 0);
+    view.innerHTML = `<div class="hero is-catalog" style="--hero:hsl(${hue(d.title)} 25% 35%)">
+        <div class="hero-art">${d.cover ? `<img src="${esc(d.cover)}" alt="">` : phHtml(d.title, 'fa-compact-disc')}</div>
+        <div class="hero-text"><div class="hero-kind">${esc(kind)} · pas dans ta bibliothèque</div><h1 class="hero-title">${esc(d.title)}</h1>
+          <div class="hero-meta"><b>${esc(d.artist)}</b>${a.year ? ` · ${a.year}` : ''} · ${plural((d.tracks || []).length, 'titre', 'titres')}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
+      <div id="album-dl"></div>
+      <div id="album-tracks"></div>`;
+    const tracks = (d.tracks || []).map((t, i) => ({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, pos: t.index || i + 1, missing: true }));
+    if (!tracks.length) { $('#album-tracks').innerHTML = '<p class="empty">Le catalogue ne donne pas la liste des morceaux de cet album.</p>'; return; }
+    albumMissing(seq, a, { missing: tracks.length, tracks, source: { id: d.id, name: 'Deezer' } });
   }
 
   // --- Artiste ---
@@ -2070,7 +2286,7 @@
       <section class="section"><div class="section-head"><h2>Discographie</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
         <div class="grid" id="artist-disco">${d.albums.map(cardHtml.album).join('')}</div></section>`;
     renderPlayState();
-    Online.artistDiscography(seq, a, d.albums);
+    if (showMissing()) Online.artistDiscography(seq, a, d.albums);
   }
 
   // --- Playlist ---
@@ -2244,11 +2460,33 @@
   setSideOpen(store.get('side-playlists', true));
 
   let lastSideLists = [];
+  // Tri de la liste de gauche (gardé sur cet appareil) : modifiées récemment d'abord, ou de A à Z
+  const sideSort = () => (store.get('side-sort', 'recent') === 'name' ? 'name' : 'recent');
+  function paintSideSort() {
+    const b = $('#side-pl-sort'); if (!b) return;
+    const name = sideSort() === 'name';
+    const label = name ? 'Tri : de A à Z (cliquer pour : modifiées récemment)' : 'Tri : modifiées récemment (cliquer pour : de A à Z)';
+    b.innerHTML = `<i class="fa-solid ${name ? 'fa-arrow-down-a-z' : 'fa-clock-rotate-left'}"></i>`;
+    b.title = label; b.setAttribute('aria-label', label);
+  }
+  $('#side-pl-sort').addEventListener('click', () => {
+    store.set('side-sort', sideSort() === 'name' ? 'recent' : 'name');
+    renderSidePlaylists();
+    toast(sideSort() === 'name' ? 'Playlists triées de A à Z' : 'Playlists triées par modification récente');
+  });
+  /** Vignette d'une playlist dans la colonne de gauche : sa pochette (mosaïque du serveur), un cœur pour les titres aimés. */
+  const isLikedList = (p) => fold(p.title) === 'titres aimes';
+  const sideThumb = (p) => (isLikedList(p) ? '<span class="side-thumb is-liked"><i class="fa-solid fa-heart"></i></span>'
+    : `<span class="side-thumb">${p.art ? imgHtml(p.art, p.title, 'fa-list', false) : phHtml(p.title, 'fa-list')}</span>`);
   function renderSidePlaylists(lists) {
     if (lists) lastSideLists = lists;
     const drafts = DRAFTS.map((d) => `<div class="side-draft" title="Vide : ajoute-lui un titre avec « … » › Ajouter à une playlist"><i class="fa-solid fa-list"></i><span>${esc(d)}</span><em>vide</em>
       <button type="button" data-draft-rm="${esc(d)}" aria-label="Abandonner ${esc(d)}" title="Abandonner"><i class="fa-solid fa-xmark"></i></button></div>`).join('');
-    $('#side-playlists').innerHTML = drafts + lastSideLists.map((p) => `<a data-go href="/player/playlist/${enc(p.id)}" title="${esc(p.title)}"><i class="fa-solid fa-list"></i><span>${esc(p.title)}</span></a>`).join('')
+    paintSideSort();
+    const byName = (a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'fr', { sensitivity: 'base', numeric: true });
+    const order = sideSort() === 'name' ? byName : (a, b) => (b.touchedAt || 0) - (a.touchedAt || 0) || (b.updatedAt || 0) - (a.updatedAt || 0) || byName(a, b);
+    const sorted = lastSideLists.slice().sort((a, b) => (isLikedList(b) - isLikedList(a)) || order(a, b)); // « Titres aimés » toujours en tête
+    $('#side-playlists').innerHTML = drafts + sorted.map((p) => `<a data-go href="/player/playlist/${enc(p.id)}" title="${esc(p.title)}">${sideThumb(p)}<span>${esc(p.title)}</span></a>`).join('')
       || '<p class="muted" style="padding:0 12px;font-size:13px">Aucune playlist.</p>';
     markCurrent();
   }
@@ -2327,7 +2565,8 @@
       { icon: 'fa-list-ul', label: 'Ajouter à la fin de la file d\'attente', run: add(addToQueue) },
       { icon: 'fa-shuffle', label: 'Lecture aléatoire', run: () => playCollection(kind, id, true) },
       { icon: 'fa-plus', label: 'Ajouter à une playlist', run: add((tracks) => openPlaylistPop(btn, tracks, name)) },
-      ...(kind === 'playlist' ? [{ icon: 'fa-trash-can', label: 'Supprimer la playlist', danger: true, run: () => deletePlaylist(id, name) }] : [])
+      ...(kind === 'playlist' ? [{ icon: 'fa-trash-can', label: 'Supprimer la playlist', danger: true, run: () => deletePlaylist(id, name) }] : []),
+      ...(kind === 'album' ? [{ icon: 'fa-trash-can', label: 'Supprimer l\'album…', danger: true, run: () => deleteFromLibrary('album', id, name) }] : [])
     ]);
   }
 
@@ -2355,7 +2594,9 @@
       const list = pageTracksFor(row); const i = Number(row.dataset.i);
       const t = list[i];
       if (current() && t && current().id === t.id && P.source && pageSource && P.source.href === pageSource.href) { toggle(); return; }
-      playList(list, i, { source: pageSource, shuffle: P.shuffle ? true : null });
+      // Le titre cliqué d'abord (l'aléatoire, s'il est actif, mélange seulement la suite) : ne pas passer shuffle: true,
+      // qui tire le premier titre au hasard quand on clique sur le n° 1 (réservé au bouton « Lecture aléatoire »)
+      playList(list, i, { source: pageSource });
       return;
     }
     const pageBtn = e.target.closest('[data-play-page]');
@@ -2379,7 +2620,8 @@
         ...(pageTracks.length ? [{ icon: 'fa-forward', label: 'Lire après le titre en cours', run: () => playNext(pageTracks) },
           { icon: 'fa-list-ul', label: 'Ajouter à la fin de la file d\'attente', run: () => addToQueue(pageTracks) },
           { icon: 'fa-plus', label: 'Ajouter à une playlist', run: () => openPlaylistPop(pm, pageTracks, pageSource ? pageSource.label : '') }] : []),
-        ...(pid ? [{ icon: 'fa-trash-can', label: 'Supprimer la playlist', danger: true, run: () => deletePlaylist(pid, pageSource ? pageSource.label : '') }] : [])
+        ...(pid ? [{ icon: 'fa-trash-can', label: 'Supprimer la playlist', danger: true, run: () => deletePlaylist(pid, pageSource ? pageSource.label : '') }] : []),
+        ...(/^\/player\/album\/[^/]+$/.test(location.pathname) ? [{ icon: 'fa-trash-can', label: 'Supprimer l\'album…', danger: true, run: () => deleteFromLibrary('album', decodeURIComponent(location.pathname.split('/').pop()), pageSource ? pageSource.label : '') }] : [])
       ]);
       return;
     }
@@ -2423,7 +2665,7 @@
     if (cleanup) { cleanup(); cleanup = null; }
     const seq = ++renderSeq;
     const path = location.pathname.replace(/\/+$/, '') || '/player';
-    const m = path.match(/^\/player(?:\/(recherche|bibliotheque|hors-ligne|album|artiste|playlist)(?:\/([^/]+))?)?$/);
+    const m = path.match(/^\/player(?:\/(recherche|bibliotheque|hors-ligne|album|artiste|playlist|catalogue)(?:\/([^/]+))?)?$/);
     const page = m ? (m[1] || 'home') : 'home';
     const nav = { home: 'home', recherche: 'search', bibliotheque: 'library', 'hors-ligne': 'offline' }[page] || null;
     $$('[data-nav]').forEach((a) => a.classList.toggle('is-active', a.dataset.nav === nav));
@@ -2438,6 +2680,7 @@
       else if (page === 'hors-ligne') await viewOffline(seq);
       else if (page === 'album') await viewAlbum(seq, id);
       else if (page === 'artiste') await viewArtist(seq, id);
+      else if (page === 'catalogue') await viewCatalogAlbum(seq, id);
       else if (page === 'playlist') await viewPlaylist(seq, id);
     } catch (err) {
       if (seq === renderSeq) { view.classList.add('no-hero'); view.innerHTML = errorHtml(err); }
@@ -2452,12 +2695,18 @@
   $('#main').addEventListener('scroll', onScroll, { passive: true });
 
   // Thème clair / sombre : le même choix que le reste du site
-  $('#theme-btn').addEventListener('click', () => {
-    const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-    ThemeMode.set(next); // coupe le passage automatique selon l'heure
-    updateThemeColor();
-    if (!$('#settings').hidden) paintLook();
-  });
+  // Bouton du thème : Clair → Sombre → Auto → Clair ; le même réglage que ⚙ › Apparence (et que le site, cadenas fermé)
+  const THEME_LABEL = { light: ['fa-sun', 'Clair'], dark: ['fa-moon', 'Sombre'], auto: ['fa-clock', 'Auto (selon l\'heure)'] };
+  const THEME_NEXT = { light: 'dark', dark: 'auto', auto: 'light' };
+  const AUTO_ICON = '<span class="ico-auto" aria-hidden="true"><i class="fa-solid fa-palette"></i><i class="fa-solid fa-clock"></i></span>'; // palette + horloge (css/theme.css)
+  function paintThemeBtn() {
+    const c = ThemeMode.choice(); const b = $('#theme-btn');
+    const label = `Thème : ${THEME_LABEL[c][1]} — cliquer pour : ${THEME_LABEL[THEME_NEXT[c]][1]}`;
+    b.innerHTML = c === 'auto' ? AUTO_ICON : `<i class="fa-solid ${THEME_LABEL[c][0]}"></i>`; b.title = label; b.setAttribute('aria-label', label);
+  }
+  $('#theme-btn').addEventListener('click', () => { ThemeMode.cycle(); updateThemeColor(); });
+  window.addEventListener('thememodechange', () => { paintThemeBtn(); if (!$('#settings').hidden) paintLook(); });
+  paintThemeBtn();
   // Passage automatique selon l'heure (en fondu) : couleur de la barre du navigateur après le fondu
   window.addEventListener('themechange', (e) => setTimeout(updateThemeColor, e.detail && e.detail.fade ? ThemeMode.FADE_MS : 0));
   function updateThemeColor() {
@@ -2478,7 +2727,7 @@
   async function openSettings() {
     closeMenu();
     const el = $('#settings');
-    el.innerHTML = `<div class="set-head"><h2>Réglages du lecteur</h2><button type="button" class="round" data-set-close aria-label="Fermer"><i class="fa-solid fa-xmark"></i></button></div><div class="set-body">${loading()}</div>`;
+    el.innerHTML = `<div class="set-head"><h2>Réglages du lecteur</h2><button type="button" class="round" data-set-close aria-label="Fermer"><i class="fa-solid fa-xmark"></i></button></div><div class="set-body">${loading()}</div><div class="set-foot"><button type="button" class="round" data-set-close aria-label="Fermer les réglages"><i class="fa-solid fa-xmark"></i></button></div>`;
     el.hidden = false; $('#sheet-bg').hidden = false;
     el.classList.toggle('is-sheet', isPhone());
     let st;
@@ -2499,6 +2748,8 @@
           <label class="switch"><input type="checkbox" role="switch" id="set-lefty" ${store.get('lefty', false) ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
         <div class="set-row"><div><b>Lecture automatique</b><div class="set-note">À la fin de la file, la musique continue : titres proches de ce que tu écoutais (selon ton serveur), du même artiste, puis au hasard dans ta bibliothèque.</div></div>
           <label class="switch"><input type="checkbox" role="switch" id="set-autoplay" ${store.get('autoplay', true) ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
+        <div class="set-row"><div><b>Afficher ce qui manque</b><div class="set-note">Sur la page d'un artiste, ses albums que tu n'as pas (grisés, à télécharger) ; sur la page d'un album, ses morceaux manquants.</div></div>
+          <label class="switch"><input type="checkbox" role="switch" id="set-missing" ${showMissing() ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
         <p class="set-note">Ces réglages sont les mêmes sur tous tes appareils.</p>
       </section>
       <section class="set-sec"><h3><i class="fa-solid fa-image"></i>Cache des pochettes</h3>
@@ -2546,7 +2797,7 @@
     const mode = (scope) => {
       const m = ThemeMode.get(locked ? 'site' : scope); const cur = m.auto.on ? 'auto' : m.mode;
       return `<div class="set-seg set-seg-3" role="radiogroup" aria-label="Mode ${scope === 'site' ? 'du site' : 'du lecteur'}">
-        ${[['light', 'fa-sun', 'Clair'], ['dark', 'fa-moon', 'Sombre'], ['auto', 'fa-clock', 'Auto']].map(([v, i, l]) => `<button type="button" role="radio" data-mode="${v}" data-scope="${scope}" aria-checked="${cur === v}"><i class="fa-solid ${i}"></i>${l}</button>`).join('')}
+        ${[['light', 'fa-sun', 'Clair'], ['dark', 'fa-moon', 'Sombre'], ['auto', 'fa-clock', 'Auto']].map(([v, i, l]) => `<button type="button" role="radio" data-mode="${v}" data-scope="${scope}" aria-checked="${cur === v}">${v === 'auto' ? AUTO_ICON : `<i class="fa-solid ${i}"></i>`}${l}</button>`).join('')}
       </div>${m.auto.on ? `<div class="set-auto"><span>Clair de</span><input type="time" data-auto="day" data-scope="${scope}" value="${m.auto.day}" aria-label="Début du mode clair"><span>à</span><input type="time" data-auto="night" data-scope="${scope}" value="${m.auto.night}" aria-label="Début du mode sombre"></div>` : ''}`;
     };
     box.innerHTML = `<div class="set-look ${locked ? 'is-locked' : ''}">
@@ -2597,6 +2848,7 @@
   $('#settings').addEventListener('change', (e) => {
     if (e.target.id === 'set-lefty') { Prefs.set('lefty', e.target.checked); document.documentElement.classList.toggle('lefty', e.target.checked); return; }
     if (e.target.id === 'set-library') { switchLibrary(e.target.value); return; }
+    if (e.target.id === 'set-missing') { Prefs.set('showMissing', e.target.checked); store.set('show-missing', e.target.checked); render(false); return; }
     if (e.target.id === 'set-autoplay') { Prefs.set('autoplay', e.target.checked); if (e.target.checked) Autoplay.prepare(); return; }
     const sel = e.target.closest('[data-look]');
     if (sel) { if (sel.dataset.look === 'player' && UiStyle.isFree()) setPlayerLook(sel.value); else setSiteLook(sel.value); return; }
@@ -2650,6 +2902,7 @@
     }
   });
   $('#settings-btn').addEventListener('click', openSettings);
+  $('#tab-settings').addEventListener('click', openSettings); // téléphone : onglet du bas
   // Thème changé dans les Réglages du site (autre onglet, autre appareil) : repris en revenant sur le lecteur
   document.addEventListener('visibilitychange', () => { if (!document.hidden && window.Accent) Accent.syncFromServer(); });
 

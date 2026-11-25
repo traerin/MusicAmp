@@ -97,6 +97,7 @@ const labelOf = (artist, title) => `${String(artist || '').trim()} – ${String(
 /** Un échec (ou une annulation) n'est plus montré sur la page de l'album 5 minutes après : les boutons reviennent. */
 const FAIL_SHOWN_MS = 5 * 60 * 1000;
 const FAILED = new Set(['failed', 'error', 'cancelled']);
+const DONE_SHOWN_MS = 30 * 60 * 1000;
 
 /** État, dans l'Import par lot, des morceaux demandés (la ligne la plus récente pour chacun). */
 function statuses(list) {
@@ -107,6 +108,8 @@ function statuses(list) {
     const k = String(i.label || '').toLowerCase();
     if (!want.has(k)) continue;
     if (FAILED.has(i.status) && (!i.endedAt || Date.now() - i.endedAt > FAIL_SHOWN_MS)) { delete out[want.get(k)]; continue; }
+    // « Téléchargé » 30 min après : le morceau aurait dû arriver (s'il manque encore, il a été supprimé ou rangé ailleurs) → boutons
+    if (i.status === 'done' && i.endedAt && Date.now() - i.endedAt > DONE_SHOWN_MS) { delete out[want.get(k)]; continue; }
     out[want.get(k)] = { status: i.status, message: i.message || '', endedAt: i.endedAt || null };
   }
   return { paused: st.paused, statuses: out };

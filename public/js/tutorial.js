@@ -107,8 +107,8 @@
     {
       only: 'desktop',
       target: q('#theme-toggle'),
-      title: () => 'Clair ou sombre',
-      text: () => 'Change de thème ici. La plume, juste à côté, ouvre la version légère du site, pour les connexions lentes.'
+      title: () => 'Clair, sombre ou auto',
+      text: () => 'Chaque clic passe de clair à sombre, puis à auto (selon l\'heure), comme dans Réglages › Apparence. La plume, juste à côté, ouvre la version légère du site, pour les connexions lentes.'
     },
     {
       only: 'mobile',

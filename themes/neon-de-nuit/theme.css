@@ -214,7 +214,7 @@ html[data-ui-theme] :is(.bar-title, .np-title, .side-logo, .greeting, h1.page, .
 html[data-ui-theme] .bar-title, html[data-ui-theme] .bar-title a { color: rgb(var(--neon-1)) !important; text-shadow: 0 0 calc(var(--glow) * 8px) rgb(var(--neon-1) / 0.7); }
 html[data-ui-theme] .side-logo { color: rgb(var(--neon-2)); text-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--neon-2) / 0.8); }
 /* Boutons ▶ : tube néon */
-html[data-ui-theme] :is(.btn-play, .ctl-play, .card-play) { background: rgb(var(--n-950)) !important; color: rgb(var(--neon-2)) !important; border: 2px solid rgb(var(--neon-2)); box-shadow: 0 0 calc(var(--glow) * 12px) rgb(var(--neon-2) / 0.6), inset 0 0 calc(var(--glow) * 8px) rgb(var(--neon-2) / 0.3) !important; }
+html[data-ui-theme] :is(.btn-play, .side-thumb.is-liked, .ctl-play, .card-play) { background: rgb(var(--n-950)) !important; color: rgb(var(--neon-2)) !important; border: 2px solid rgb(var(--neon-2)); box-shadow: 0 0 calc(var(--glow) * 12px) rgb(var(--neon-2) / 0.6), inset 0 0 calc(var(--glow) * 8px) rgb(var(--neon-2) / 0.3) !important; }
 html[data-ui-theme] .chip.is-on { background: rgb(var(--neon-1)); color: rgb(var(--n-950)); box-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--neon-1) / 0.6); }
 html[data-ui-theme] :is(.card-cover, .hero-art, .tile, .chip, .lib-filter input, .select) { border-radius: 0 !important; }
 html[data-ui-theme] .card:hover .card-cover { box-shadow: 0 0 calc(var(--glow) * 14px) rgb(var(--neon-1) / 0.55); }

@@ -865,7 +865,7 @@
       <div id="tm-seg" class="inline-flex p-1 gap-1 rounded-xl bg-slate-800/80 border border-slate-700/60" role="radiogroup" aria-label="Mode clair ou sombre">
         <button type="button" role="radio" data-tm="light" class="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2"><i class="fa-solid fa-sun text-xs"></i>Clair</button>
         <button type="button" role="radio" data-tm="dark" class="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2"><i class="fa-solid fa-moon text-xs"></i>Sombre</button>
-        <button type="button" role="radio" data-tm="auto" class="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2"><i class="fa-solid fa-clock text-xs"></i>Auto</button>
+        <button type="button" role="radio" data-tm="auto" class="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2"><span class="ico-auto text-xs" aria-hidden="true"><i class="fa-solid fa-palette"></i><i class="fa-solid fa-clock"></i></span>Auto</button>
       </div>
       <div id="tm-auto" class="flex flex-wrap items-center gap-2 mt-3 text-sm text-slate-400" style="display:none">
         <span>Clair de</span>
@@ -1900,6 +1900,7 @@
     if (window.__tmPaint) window.removeEventListener('themechange', window.__tmPaint); // la vue est rejouée à chaque visite
     window.__tmPaint = () => { if ($('tm-seg')) paintThemeMode(); };
     window.addEventListener('themechange', window.__tmPaint);
+    window.addEventListener('thememodechange', window.__tmPaint); // bouton de l'en-tête (Clair → Sombre → Auto)
     paintThemeMode();
 
     $('s-uistyle').addEventListener('change', async () => {

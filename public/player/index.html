@@ -22,7 +22,7 @@
   <link rel="stylesheet" href="/css/theme.css">
   <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/css/apple.css">
-  <link rel="stylesheet" href="/player/player.css?v=41">
+  <link rel="stylesheet" href="/player/player.css?v=64">
   <!-- Thème installé (dossier themes/) : en dernier, il peut retoucher le lecteur (sa partie « Lecteur ») -->
   <script>window.UiStyle && UiStyle.writeCachedLink();</script>
 </head>
@@ -41,6 +41,7 @@
       <!-- Un clic sur « Playlists » réduit ou rouvre la liste (choix gardé) -->
       <div class="side-head">
         <button type="button" class="side-title" id="side-pl-toggle" aria-expanded="true" aria-controls="side-playlists"><span>Playlists</span><i class="fa-solid fa-chevron-down"></i></button>
+        <button type="button" class="side-add" id="side-pl-sort" aria-label="Trier les playlists" title="Trier les playlists"><i class="fa-solid fa-clock-rotate-left"></i></button>
         <button type="button" class="side-add" data-new-playlist aria-label="Nouvelle playlist" title="Nouvelle playlist"><i class="fa-solid fa-plus"></i></button>
       </div>
       <div id="side-playlists" class="side-playlists"></div>
@@ -86,6 +87,7 @@
         <button type="button" class="ctl ctl-play" data-act="play" aria-label="Lecture" title="Lecture"><i class="fa-solid fa-play"></i></button>
         <button type="button" class="ctl" data-act="next" aria-label="Suivant" title="Suivant"><i class="fa-solid fa-forward-step"></i></button>
         <button type="button" class="ctl" data-act="repeat" aria-label="Répéter" title="Répéter"><i class="fa-solid fa-repeat"></i></button>
+        <button type="button" class="ctl bar-queue" data-act="queue" aria-label="File d'attente" title="File d'attente"><i class="fa-solid fa-list-ul"></i></button>
       </div>
       <div class="bar-seek">
         <span class="time" data-time="cur">0:00</span>
@@ -106,6 +108,7 @@
     <a href="/player" data-go data-nav="home"><i class="fa-solid fa-house"></i><span>Accueil</span></a>
     <a href="/player/recherche" data-go data-nav="search"><i class="fa-solid fa-magnifying-glass"></i><span>Rechercher</span></a>
     <a href="/player/bibliotheque" data-go data-nav="library"><i class="fa-solid fa-layer-group"></i><span>Bibliothèque</span></a>
+    <button type="button" id="tab-settings" aria-label="Réglages du lecteur"><i class="fa-solid fa-gear"></i><span>Réglages</span></button>
   </nav>
 
   <!-- Écran « En cours » : grande pochette, commandes -->
@@ -135,6 +138,9 @@
         <button type="button" class="ctl ctl-big" data-act="next" aria-label="Suivant"><i class="fa-solid fa-forward-step"></i></button>
         <button type="button" class="ctl" data-act="repeat" aria-label="Répéter"><i class="fa-solid fa-repeat"></i></button>
       </div>
+      <div class="np-bottom">
+        <button type="button" class="np-queue-btn" data-act="queue" aria-label="File d'attente"><i class="fa-solid fa-list-ul"></i><span>File d'attente</span></button>
+      </div>
     </div>
   </section>
 
@@ -147,6 +153,6 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="/js/hls.min.js"></script>
-  <script src="/player/player.js?v=41"></script>
+  <script src="/player/player.js?v=64"></script>
 </body>
 </html>

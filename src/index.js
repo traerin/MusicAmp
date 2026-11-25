@@ -121,7 +121,7 @@ app.use('/lite/assets', express.static(path.join(config.PUBLIC_DIR, 'lite', 'ass
 app.use('/vendor', staticGzip(path.join(config.PUBLIC_DIR, 'vendor'), { maxAge: '30d', immutable: true }));
 app.use('/vendor', express.static(path.join(config.PUBLIC_DIR, 'vendor'), { maxAge: '30d', immutable: true }));
 // Lecteur maison (/player) : une page à part (application installable), qui gère elle-même ses vues
-const PLAYER_PAGE = /^\/player(?:\/(?:recherche|bibliotheque|hors-ligne|album|artiste|playlist)(?:\/[^/]+)?)?\/?$/;
+const PLAYER_PAGE = /^\/player(?:\/(?:recherche|bibliotheque|hors-ligne|album|artiste|playlist|catalogue)(?:\/[^/]+)?)?\/?$/;
 // Son service worker couvre aussi l'adresse « /player » sans barre finale (en-tête Service-Worker-Allowed)
 app.get('/player/sw.js', (req, res) => {
   res.set({ 'Service-Worker-Allowed': '/player', 'Cache-Control': 'no-cache' });

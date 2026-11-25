@@ -332,7 +332,9 @@ function setStatus(id, status) {
 }
 
 /** Nombre d'essais permis pour cette entrée : celui choisi à la main (« Relancer pour X essais »), sinon le réglage général. */
-const limitOf = (entry, retry = settings.getRetrySettings()) => (Number.isInteger(entry.attemptLimit) && entry.attemptLimit > 0 ? entry.attemptLimit : (retry.unlimited ? Infinity : retry.maxAttempts));
+// « Sans limite » l'emporte sur tout, y compris sur une limite individuelle (« Relancer pour X essais ») ; sinon la limite
+// individuelle passe avant le réglage général
+const limitOf = (entry, retry = settings.getRetrySettings()) => (retry.unlimited ? Infinity : Number.isInteger(entry.attemptLimit) && entry.attemptLimit > 0 ? entry.attemptLimit : retry.maxAttempts);
 
 /**
  * Délai avant le prochain essai (minutes). Rythme « progressif » : les délais s'allongent, et dépendent de la raison de l'échec.
@@ -440,7 +442,7 @@ function list() {
       lastAttemptAt: e.lastAttemptAt,
       attempts: e.attempts,
       maxAttempts: Number.isFinite(limitOf(e, retry)) ? limitOf(e, retry) : null, // null : sans limite
-      customLimit: Number.isInteger(e.attemptLimit) && e.attemptLimit > 0,
+      customLimit: !retry.unlimited && Number.isInteger(e.attemptLimit) && e.attemptLimit > 0, // sans limite : la limite individuelle ne compte plus
       lastMessage: e.lastMessage,
       code: e.code || '',
       lastQuality: e.lastQuality || null,

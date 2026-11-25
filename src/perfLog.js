@@ -2,7 +2,7 @@
  * Mesures de lenteur (diagnostic) : recherches de la page d'accueil, pochettes, et temps mesurés par le navigateur.
  *
  * Tout est écrit dans les logs, en lignes courtes commençant par ⏱️ (recherches, affichage) ou 🖼️ (pochettes) :
- *   docker logs music-automation 2>&1 | grep -E "⏱️|🖼️"
+ *   docker logs musicamp 2>&1 | grep -E "⏱️|🖼️"
  *
  *   - Recherche (serveur) : durée de chaque source (et délai dépassé / erreur), tour de recherche supplémentaire éventuel
  *     (relance sur une version nettoyée du texte), temps de regroupement des résultats, total côté serveur.

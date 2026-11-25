@@ -382,7 +382,7 @@ const CHECKS = {
    */
   async incomplete() {
     const axios = require('axios');
-    const MB_HEADERS = config.MUSICBRAINZ_HEADERS || { 'User-Agent': 'MusicApp/1.0' };
+    const MB_HEADERS = config.MUSICBRAINZ_HEADERS || { 'User-Agent': 'MusicAmp/2.0' };
     const CACHE = path.join(OUT_DIR, 'incomplete-cache.json');
     const cache = await fs.readJson(CACHE).catch(() => ({}));
     const DAY = 864e5;

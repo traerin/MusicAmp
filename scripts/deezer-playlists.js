@@ -3,8 +3,8 @@
 /**
  * Playlists Deezer -> playlists Plex : ce qui manque, à télécharger, puis à ajouter aux playlists (usage ponctuel).
  *
- *   docker exec music-automation node scripts/deezer-playlists.js <id_deezer> [options]        (toutes tes playlists)
- *   docker exec music-automation node scripts/deezer-playlists.js <lien_playlist> [<lien> …] [options]
+ *   docker exec musicamp node scripts/deezer-playlists.js <id_deezer> [options]        (toutes tes playlists)
+ *   docker exec musicamp node scripts/deezer-playlists.js <lien_playlist> [<lien> …] [options]
  *
  * <id_deezer> : le nombre de l'adresse de ton profil (https://www.deezer.com/fr/profile/123456789 -> 123456789).
  * Seules les playlists PUBLIQUES sont lisibles (Deezer : playlist > … > Rendre publique), sauf avec --token.

@@ -6,7 +6,7 @@
  *   - la bibliothèque est chargée À LA DEMANDE : si elle n'est pas installée, la source est simplement vide (un message dans les logs) ;
  *   - elle peut cesser de fonctionner si YouTube change son fonctionnement (mettre à jour : npm install youtubei.js@latest) ;
  *   - une erreur ou une lenteur de cette source ne bloque jamais les autres (délai maximum + liste vide).
- * Installation : docker exec music-automation npm install youtubei.js   (puis docker restart music-automation)
+ * Installation : docker exec musicamp npm install youtubei.js   (puis docker restart musicamp)
  */
 const { log } = require('./logger');
 const { getCachedCoverUrl } = require('./helpers');
@@ -31,7 +31,7 @@ function getClient() {
     } catch (err) {
       if (!warnedMissing) {
         warnedMissing = true;
-        log('ℹ️ YouTube Music ignoré : la bibliothèque « youtubei.js » n\'est pas installée (docker exec music-automation npm install youtubei.js).');
+        log('ℹ️ YouTube Music ignoré : la bibliothèque « youtubei.js » n\'est pas installée (docker exec musicamp npm install youtubei.js).');
       }
       failedAt = Date.now();
       clientPromise = null;

@@ -112,7 +112,7 @@
   const fmtLong = (s) => { const m = Math.round((Number(s) || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   /** Nom de l'application (Réglages › Apparence), gardé par js/accent.js ; titre de l'onglet quand rien ne joue. */
-  const appName = () => { try { return localStorage.getItem('appName') || 'Music App'; } catch (e) { return 'Music App'; } };
+  const appName = () => { try { return localStorage.getItem('appName') || 'MusicAmp'; } catch (e) { return 'MusicAmp'; } };
   window.addEventListener('appname', () => { if (!P.queue[P.index]) document.title = `Lecteur · ${appName()}`; });
 
   /** Couleur stable tirée d'un texte : fond des pochettes absentes et des en-têtes. */
@@ -1524,7 +1524,7 @@
     const reqs = store.get('online-requests', {}); // résultat → id de la demande (suivi après rechargement)
     let poll = null; let filter = 'all';
     const sectionHtml = (q) => `<section class="section online" id="online"><div class="section-head"><h2>Trouver en ligne</h2>
-        <a href="/?q=${enc(q)}" class="muted on-more" title="Ouvrir la recherche complète de Musicamp (sources, recherche avancée, liens)">Recherche avancée <i class="fa-solid fa-arrow-up-right-from-square"></i></a></div>
+        <a href="/?q=${enc(q)}" class="muted on-more" title="Ouvrir la recherche complète de MusicAmp (sources, recherche avancée, liens)">Recherche avancée <i class="fa-solid fa-arrow-up-right-from-square"></i></a></div>
       <p class="muted online-hint">Pas dans ta bibliothèque ? Cherche « ${esc(q)} » dans les catalogues et ajoute-le : il sera téléchargé puis rangé.</p>
       <button type="button" class="chip" id="online-go"><i class="fa-solid fa-globe"></i> Chercher en ligne</button><div id="online-results" data-on-list></div></section>`;
     function statusHtml(r) {

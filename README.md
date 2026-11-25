@@ -1,12 +1,12 @@
 <div align="center">
 
-# 🎵 Music App
+# 🎵 MusicAmp
 
 **Trouve un morceau ou un album, choisis la qualité, et il arrive tout seul — tagué, rangé — dans ta bibliothèque Plex, Jellyfin ou Navidrome.**
 
 Application web auto-hébergée (Docker) qui pilote [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) et ton serveur multimédia : [Plex](https://www.plex.tv), [Jellyfin](https://jellyfin.org) ou [Navidrome](https://www.navidrome.org).
 
-![Version](https://img.shields.io/badge/version-1.9.6-orange)
+![Version](https://img.shields.io/badge/version-2.0-orange)
 ![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
 ![Node.js](https://img.shields.io/badge/node.js-server-339933?logo=nodedotjs&logoColor=white)
 ![Langue](https://img.shields.io/badge/interface-fran%C3%A7ais-blue)
@@ -39,7 +39,7 @@ Application web auto-hébergée (Docker) qui pilote [slskd](https://github.com/s
  Toi (site web, mobile ou Telegram)
         │  « Daft Punk – One More Time », FLAC
         ▼
- Music App ──► cherche le morceau (Deezer, MusicBrainz, SoundCloud,
+ MusicAmp ──► cherche le morceau (Deezer, MusicBrainz, SoundCloud,
         │      YouTube Music, Beatport, Bandcamp)
         │
         ├──► slskd (Soulseek) : trouve les fichiers, choisit la meilleure
@@ -78,7 +78,7 @@ Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et rées
 - **Profils de bibliothèque** : plusieurs dossiers / bibliothèques du serveur (ex. « Musique » et « Électro »), chacun avec son nommage Beets, sa couleur et son nom d'application ; changement rapide depuis l'accueil.
 - **Plex, Jellyfin ou Navidrome** (au choix pour chaque bibliothèque) : rescan automatique après chaque import, playlists. Tout fonctionne de la même façon avec les trois.
 - **Lecteur** (`/player`, rubrique « Lecteur » de l'en-tête) : écouter sa bibliothèque Plex, Jellyfin ou Navidrome comme dans Deezer ou Spotify (accueil, recherche, bibliothèque, albums, artistes, playlists, file d'attente, aléatoire, répétition, écran « En cours »). S'installe comme une application sur le téléphone ou l'ordinateur ; commandes sur l'écran verrouillé ; les écoutes sont comptées par le serveur ; playlists gardées sur l'appareil pour une écoute hors ligne ; thème propre ou synchronisé avec le site, mode clair / sombre automatique selon l'heure. « Trouver en ligne » pour ajouter un titre absent de la bibliothèque, lecture automatique en fin de file, qualité du fichier affichée, cœur « titres aimés », bibliothèque choisie par appareil quand il y a plusieurs profils.
-- **Extension de navigateur** (projet séparé « musicamp-extension », Chrome, Edge, Firefox) : envoie le morceau de la page (YouTube, SoundCloud, Bandcamp…) à Musicamp en un clic, par l'API externe (`/api/ext/v1`) et une clé d'API.
+- **Extension de navigateur** (projet séparé « musicamp-extension », Chrome, Edge, Firefox) : envoie le morceau de la page (YouTube, SoundCloud, Bandcamp…) à MusicAmp en un clic, par l'API externe (`/api/ext/v1`) et une clé d'API.
 - **Outil Playlists** (page Outils) : créer, renommer, supprimer et consulter les playlists du serveur, et les remplir en cherchant dans la bibliothèque (une case par playlist pour chaque titre).
 - **Page Outils** (gestion de la bibliothèque et logs) : albums éclatés, fichiers hors Beets, doublons de qualité, tags incomplets, pochettes manquantes, dossiers sans musique ; actions Beets (statistiques, recherche, mise à jour, rangement, modification…) ; outils du serveur (comparaison Beets / serveur, doublons, scans, entretien, playlists) ; diagnostics (dont « Fichiers restés dans les téléchargements », en lecture seule). Tout se lance depuis la page, avec la sortie en direct, en deux temps (analyse puis application) pour ce qui modifie. « Doublons de morceaux » repère le même morceau rangé dans plusieurs albums, singles ou compilations (fichiers hors Beets compris) et te laisse choisir les exemplaires à garder. Un plugin peut ajouter ses propres outils à cette page, ou changer ceux de l'application (voir `docs/PLUGINS.md`, « Page Outils »). Les outils sont rangés par but (Playlists, Doublons, Nettoyage, Infos, Synchro, Beets, Diagnostic) ; chaque carte dit où elle agit (fichiers, Beets, serveur, Deezer). Pour les albums éclatés, on peut choisir au crayon le dossier gardé et corriger l'album, l'artiste et l'année avant de réunir.
 
@@ -101,14 +101,17 @@ Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et rées
 Prérequis : un serveur Linux avec **Docker** et **Docker Compose**. Le serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram et le reste sont facultatifs.
 
 ```bash
-git clone https://github.com/TON_PSEUDO/music-automation.git
-cd music-automation
+git clone https://github.com/TON_PSEUDO/MusicAmp.git
+cd MusicAmp
 ./installer.sh
 ```
 
-Le script pose **deux questions** (port du site, dossier de ta bibliothèque musicale), lance Music App et slskd, puis affiche l'adresse du site et un **code d'installation**. Ouvre l'adresse : un assistant te demande le code, puis ton compte, ton compte Soulseek, ton serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram… et teste chaque réglage. Aucun fichier à modifier.
+Le script pose **deux questions** (port du site, dossier de ta bibliothèque musicale), lance MusicAmp et slskd, puis affiche l'adresse du site et un **code d'installation**. Ouvre l'adresse : un assistant te demande le code, puis ton compte, ton compte Soulseek, ton serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram… et teste chaque réglage. Aucun fichier à modifier.
 
 Le script n'écrit que dans ce dossier et refuse de remplacer quoi que ce soit d'existant (docker-compose, conteneur du même nom, port déjà pris).
+
+
+> **Installé avant la 2.0 ?** Le conteneur s'appelle `music-automation` (installation manuelle) ou `music-app` (installer.sh). Rien à changer : tout fonctionne avec ces noms. Dans les commandes de la documentation, remplace simplement `musicamp` par le nom de ton conteneur.
 
 👉 Détails, installation manuelle et **toutes les variables** : **[docs/INSTALLATION.md](docs/INSTALLATION.md)**
 

@@ -2,7 +2,7 @@
 'use strict';
 /**
  * Diagnostic de l'API Beatport v4 (jetons automatiques).
- *   docker exec -e BEATPORT_USERNAME=... -e BEATPORT_PASSWORD=... music-automation node scripts/diag-beatport-api.js "daft punk"
+ *   docker exec -e BEATPORT_USERNAME=... -e BEATPORT_PASSWORD=... musicamp node scripts/diag-beatport-api.js "daft punk"
  * (ou variables déjà définies dans le conteneur). N'affiche JAMAIS de jeton. Réponses brutes: /tmp/diag-bp-*.json
  */
 const fs = require('fs');

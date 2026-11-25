@@ -32,7 +32,7 @@
  *        Remet les anciennes valeurs (album, artiste d'album, année, identifiant MusicBrainz) ; Beets range les fichiers
  *        d'après ces valeurs.
  *
- * Dans le conteneur : docker exec -it music-automation node scripts/split-albums.js scan
+ * Dans le conteneur : docker exec -it musicamp node scripts/split-albums.js scan
  * Sécurité : rien n'est jamais écrasé ni supprimé (seuls des dossiers sans musique sont retirés, leurs pochettes et
  * fichiers annexes rejoignant le dossier principal) ; tout reste dans le dossier de la bibliothèque. À lancer quand
  * aucun téléchargement n'est en cours.

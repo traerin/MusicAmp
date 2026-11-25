@@ -466,14 +466,14 @@ async function stream(req, res) {
 // Le navigateur ne parle qu'à l'application : les listes HLS de Plex sont réécrites pour que chaque
 // segment passe par /api/playlists/hls (le jeton Plex reste côté serveur). HLS permet d'avancer dans le morceau.
 const HLS_PREFIX = '/music/:/transcode/universal/';
-const PLEX_CLIENT = 'music-app-lecteur';
+const PLEX_CLIENT = 'music-app-lecteur'; // identifiant technique gardé tel quel (Plex le connaît déjà) : ne pas renommer
 
 function hlsParams(id) {
   const session = crypto.randomUUID();
   return {
     path: `/library/metadata/${id}`, mediaIndex: 0, partIndex: 0, protocol: 'hls', fastSeek: 1,
     directPlay: 0, directStream: 0, directStreamAudio: 0, hasMDE: 1, musicBitrate: 320, session,
-    'X-Plex-Session-Identifier': session, 'X-Plex-Product': 'Music App', 'X-Plex-Platform': 'Chrome', 'X-Plex-Client-Identifier': PLEX_CLIENT,
+    'X-Plex-Session-Identifier': session, 'X-Plex-Product': 'MusicAmp', 'X-Plex-Platform': 'Chrome', 'X-Plex-Client-Identifier': PLEX_CLIENT,
     'X-Plex-Client-Profile-Extra': 'add-transcode-target(type=musicProfile&context=streaming&protocol=hls&container=mpegts&audioCodec=aac,mp3)'
   };
 }

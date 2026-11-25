@@ -71,7 +71,7 @@ const MACHINES = {
       waiting: { label: 'Nouvel essai prévu', meaning: 'rien trouvé pour l\'instant : la demande est dans « Échecs » et sera réessayée' },
       done: { label: 'Terminée', meaning: 'téléchargée et rangée dans la bibliothèque' },
       failed: { label: 'Abandonnée', meaning: 'erreur, abandon après tous les essais, ou retirée des « Échecs » à la main' },
-      cancelled: { label: 'Annulée', meaning: 'téléchargement annulé dans Music App' }
+      cancelled: { label: 'Annulée', meaning: 'téléchargement annulé dans MusicAmp' }
     },
     final: ['done', 'failed', 'cancelled'],
     transitions: {

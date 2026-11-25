@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * Teste la reconnaissance à l'écoute d'un set SoundCloud (bêta) depuis le serveur, sans passer par la page.
- *   docker exec music-automation node scripts/test-set-recognition.js <lien du set SoundCloud>          (set entier)
- *   docker exec music-automation node scripts/test-set-recognition.js <lien du set SoundCloud> 5        (5 premiers extraits : test rapide)
+ *   docker exec musicamp node scripts/test-set-recognition.js <lien du set SoundCloud>          (set entier)
+ *   docker exec musicamp node scripts/test-set-recognition.js <lien du set SoundCloud> 5        (5 premiers extraits : test rapide)
  *   … ajouter « rapide » à la fin : sans l'écoute approfondie (pas de nouvel essai en compensant la vitesse du DJ), pour comparer
  *   … ajouter « mesures » à la fin : sans sauts (chaque extrait est écouté), et à la fin, pour chaque extrait reconnu, sa position
  *     dans le morceau et la durée du morceau (Deezer, via le code ISRC) sont enregistrées dans data/set-mesures.json : de quoi
  *     simuler d'autres règles de sauts sur un vrai set. Fichier sans données personnelles (titres et horaires seulement).
  * Affiche l'avancement puis les morceaux reconnus. Rien n'est enregistré ni téléchargé. Ctrl+C pour arrêter.
- * Demande la bibliothèque shazamio-core : docker exec music-automation npm install shazamio-core
+ * Demande la bibliothèque shazamio-core : docker exec musicamp npm install shazamio-core
  */
 const sources = require('../src/importSources');
 const recognition = require('../src/setRecognition');

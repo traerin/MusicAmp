@@ -15,7 +15,7 @@
  *
  * Aucune donnée n'est enregistrée : tout est relu à chaque demande. Les pages publiques peuvent changer de forme : chaque lecteur
  * essaie plusieurs façons de lire, et renvoie un message clair s'il n'y arrive pas. Pour tester un lien depuis le serveur :
- *   docker exec music-automation node scripts/test-import-sources.js <lien>
+ *   docker exec musicamp node scripts/test-import-sources.js <lien>
  *
  * Format renvoyé :
  *   { kind: 'profile', service, title, cover, lists: [{ ref, title, count, cover, group: 'loved'|'own'|'followed'|'likes', owner }] }
@@ -434,7 +434,7 @@ async function youtubePlaylist(listId) {
   const tracks = videos.map((v) => ytVideoTrack(textOf(v.title), textOf(v.shortBylineText), Number(v.lengthSeconds) || null));
   if (!tracks.length) throw new HttpError(502, 'Aucune vidéo lisible dans cette playlist YouTube (privée ?).');
   const result = { kind: 'collection', service: 'youtube', title, subtitle: '', cover: null, tracks: capped(tracks) };
-  if (tracks.length >= 100) result.warning = 'Seules les 100 premières vidéos sont lues sans la bibliothèque youtubei.js (docker exec music-automation npm install youtubei.js).';
+  if (tracks.length >= 100) result.warning = 'Seules les 100 premières vidéos sont lues sans la bibliothèque youtubei.js (docker exec musicamp npm install youtubei.js).';
   return result;
 }
 

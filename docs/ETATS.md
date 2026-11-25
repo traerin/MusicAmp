@@ -80,7 +80,7 @@ Un titre demandé par l'API externe (/api/ext).
 | `waiting` | Nouvel essai prévu | rien trouvé pour l'instant : la demande est dans « Échecs » et sera réessayée |
 | `done` (final) | Terminée | téléchargée et rangée dans la bibliothèque |
 | `failed` (final) | Abandonnée | erreur, abandon après tous les essais, ou retirée des « Échecs » à la main |
-| `cancelled` (final) | Annulée | téléchargement annulé dans Music App |
+| `cancelled` (final) | Annulée | téléchargement annulé dans MusicAmp |
 
 ```mermaid
 stateDiagram-v2

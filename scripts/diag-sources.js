@@ -5,10 +5,10 @@
  *
  * Usage (depuis le dossier du projet, ou dans le conteneur) :
  *   node scripts/diag-sources.js "daft punk"
- *   docker exec music-automation node scripts/diag-sources.js "daft punk"
+ *   docker exec musicamp node scripts/diag-sources.js "daft punk"
  *
  * Les pages reçues sont enregistrées dans /tmp (diag-bandcamp.html, diag-beatport.html) pour pouvoir les examiner :
- *   docker cp music-automation:/tmp/diag-bandcamp.html .
+ *   docker cp musicamp:/tmp/diag-bandcamp.html .
  * Option --file <page.html> bandcamp|beatport : analyse une page déjà enregistrée au lieu de la télécharger.
  */
 const fs = require('fs');

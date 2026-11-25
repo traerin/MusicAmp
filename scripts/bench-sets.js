@@ -9,7 +9,7 @@
  *   node scripts/bench-sets.js snapshot avant   enregistre cet état sous le nom « avant » (data/set-bench/avant.json)
  *   node scripts/bench-sets.js compare avant    compare l'état actuel à « avant » (après une amélioration et une nouvelle analyse)
  *
- * Dans le conteneur : docker exec music-automation node scripts/bench-sets.js
+ * Dans le conteneur : docker exec musicamp node scripts/bench-sets.js
  *
  * Ce que veulent dire les colonnes :
  *   trouvés    morceaux reconnus (hors « ID »)          sûrs     entendus sur au moins 2 extraits

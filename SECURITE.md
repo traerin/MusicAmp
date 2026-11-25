@@ -4,7 +4,7 @@ Ce que fait l'application (module `src/security.js`) :
 
 | Protection | Détail |
 |---|---|
-| Connexion | page `/login` aux couleurs de Musicamp pour **tout** : pages, API, logs, Socket.IO. Plus de fenêtre grise du navigateur, et plus d'accès « Basic » (identifiant dans l'en-tête) : les autres applications passent par les clés d'API (§8). |
+| Connexion | page `/login` aux couleurs de MusicAmp pour **tout** : pages, API, logs, Socket.IO. Plus de fenêtre grise du navigateur, et plus d'accès « Basic » (identifiant dans l'en-tête) : les autres applications passent par les clés d'API (§8). |
 | Sessions | enregistrées sur le serveur (`data/sessions.json`, seule l'empreinte du jeton est gardée), cookie `HttpOnly`, `SameSite=Lax`, `Secure` en HTTPS. « Se souvenir de moi » : 90 jours ; sinon session du navigateur (fermée aussi après 12 h sans activité). Liste et fermeture à distance : Réglages › Sécurité › Appareils connectés. Changer le mot de passe ferme toutes les sessions. |
 | Essais de connexion | même message que l'identifiant existe ou non ; délai qui s'allonge à chaque échec (0,5 s → 8 s) ; à partir du 3e échec, vérification anti-robot auto-hébergée (preuve de travail, sans service tiers ni traçage) ; blocage de l'adresse après 10 échecs en 15 min. |
 | Proxys fermés | `/api/cover`, `/api/proxy/*`, `/api/soundcloud/preview`, `/api/metadata` et le bot Telegram ne contactent plus que des sites musicaux connus, en HTTPS, jamais le réseau interne (adresse vérifiée aussi au moment de la connexion et à chaque redirection). Les contenus relayés sont servis « en bac à sable » (aucun script). |
@@ -14,7 +14,7 @@ Ce que fait l'application (module `src/security.js`) :
 | En-têtes | nosniff, anti-iframe, no-referrer, HSTS (en HTTPS), politique CSP. |
 | Telegram | liste blanche d'identifiants de discussion. |
 
-## 1. Variables à ajouter (docker-compose, section `environment` du service music-automation)
+## 1. Variables à ajouter (docker-compose, section `environment` du service musicamp)
 
 ```yaml
       - AUTH_USER=ton_identifiant
@@ -39,7 +39,7 @@ les ports 80/443 vers lui, jamais le 3000. Exemple Caddy :
 
 ```
 musique.ton-domaine.fr {
-    reverse_proxy music-automation:3000
+    reverse_proxy musicamp:3000
 }
 ```
 Les WebSockets passent sans réglage particulier. Pour Nginx Proxy Manager : cocher « Websockets Support » et « Force SSL ».
@@ -76,13 +76,13 @@ supplémentaires autorisés. Onglet **Cache** : durée de conservation des poche
 ### Récupérer l'accès (mot de passe oublié)
 Tout se fait sur le serveur, rien n'est effacé :
 
-1. Dans le docker-compose (section `environment` de music-automation), mets un identifiant et un mot de passe provisoires, et active la récupération :
+1. Dans le docker-compose (section `environment` de musicamp), mets un identifiant et un mot de passe provisoires, et active la récupération :
    ```yaml
          - AUTH_USER=ton_identifiant
          - AUTH_PASSWORD=mot_de_passe_provisoire
          - AUTH_RESET=true
    ```
-2. `docker compose up -d music-automation`. Les logs indiquent « AUTH_RESET actif ». Les identifiants de la page Réglages sont alors **ignorés** (pas effacés), et toutes les sessions ouvertes sont fermées.
+2. `docker compose up -d musicamp`. Les logs indiquent « AUTH_RESET actif ». Les identifiants de la page Réglages sont alors **ignorés** (pas effacés), et toutes les sessions ouvertes sont fermées.
 3. Connecte-toi avec les identifiants provisoires, puis choisis ton nouveau mot de passe dans Réglages › Sécurité.
 4. Retire la ligne `AUTH_RESET=true` (et le mot de passe provisoire si tu ne veux plus l'utiliser), puis relance le conteneur. Le nouveau mot de passe s'applique.
 - Restent dans le docker-compose (non modifiables depuis la page) : `TRUST_PROXY`, `AUTH_SECRET`, `TELEGRAM_TOKEN`.
@@ -91,7 +91,7 @@ Tout se fait sur le serveur, rien n'est effacé :
 
 ## 8. Clés d'API (accès d'autres applications)
 
-Réglages › Sécurité › « Accès pour d'autres applications » crée des clés pour l'API `/api/ext/v1` (ex. fadarr, ou l'extension de navigateur Musicamp, projet séparé) :
+Réglages › Sécurité › « Accès pour d'autres applications » crée des clés pour l'API `/api/ext/v1` (ex. fadarr, ou l'extension de navigateur MusicAmp, projet séparé) :
 
 - une clé ne permet que de **chercher** et de **demander des téléchargements** (rangés dans le profil choisi) : pas de réglages, pas de suppression, pas d'historique ;
 - elle est envoyée dans l'en-tête `Authorization: Bearer …`, jamais dans l'adresse ; le serveur n'en garde que l'empreinte (SHA-256) et ne l'affiche qu'une fois ;

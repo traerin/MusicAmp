@@ -1,11 +1,11 @@
 /**
  * Ménage des recherches dans slskd.
  *
- * slskd garde chaque recherche avec toutes ses réponses dans sa base (search.db). Music App en lance beaucoup (morceaux,
+ * slskd garde chaque recherche avec toutes ses réponses dans sa base (search.db). MusicAmp en lance beaucoup (morceaux,
  * recherches de repli, relances des échecs, import par lot) : sans ménage, la base grossit sans fin (plusieurs Go) et la
  * page Recherche de slskd devient très lente.
  *
- * Chaque recherche CRÉÉE PAR MUSIC APP est notée (identifiant + heure) dans data/slskd-searches.json, puis supprimée de
+ * Chaque recherche CRÉÉE PAR MUSICAMP est notée (identifiant + heure) dans data/slskd-searches.json, puis supprimée de
  * slskd 6 heures plus tard. Le délai est large exprès : une page de résultats peut rester ouverte longtemps avant qu'on
  * clique sur « Télécharger », et le téléchargement relit alors les réponses de la recherche.
  * Les recherches faites à la main dans slskd ne sont jamais touchées. Les téléchargements ne dépendent pas des recherches.
@@ -55,7 +55,7 @@ function saveSoon() {
   if (saveTimer.unref) saveTimer.unref();
 }
 
-/** Note une recherche créée par Music App (supprimée de slskd 6 h plus tard). */
+/** Note une recherche créée par MusicAmp (supprimée de slskd 6 h plus tard). */
 function track(id) {
   if (!id || typeof id !== 'string') return;
   const list = load();

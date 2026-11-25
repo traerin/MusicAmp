@@ -32,7 +32,8 @@ function isConfigured() {
 }
 
 const baseOf = (url) => String(url || '').replace(/\/+$/, '');
-const authHeader = (key) => `MediaBrowser Client="Music App", Device="Music App", DeviceId="music-app-server", Version="${CLIENT_VERSION}", Token="${encodeURIComponent(String(key || ''))}"`;
+// DeviceId : identifiant technique gardé tel quel (Jellyfin le connaît déjà) ; seul le nom affiché devient MusicAmp
+const authHeader = (key) => `MediaBrowser Client="MusicAmp", Device="MusicAmp", DeviceId="music-app-server", Version="${CLIENT_VERSION}", Token="${encodeURIComponent(String(key || ''))}"`;
 
 /**
  * Appel à l'API Jellyfin. `conn` ({ url, apiKey }) sert aux tests de connexion (assistant, Réglages) ; sinon la configuration.

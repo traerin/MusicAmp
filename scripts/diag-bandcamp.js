@@ -2,7 +2,7 @@
 'use strict';
 /**
  * Diagnostic de la recherche Bandcamp : teste, depuis le conteneur, la page de résultats ET l'API JSON de Bandcamp.
- *   docker exec music-automation node scripts/diag-bandcamp.js "daft punk"
+ *   docker exec musicamp node scripts/diag-bandcamp.js "daft punk"
  * Écrit les réponses brutes dans /tmp/diag-bc-page.html et /tmp/diag-bc-api.json (à envoyer si ça ne marche toujours pas).
  */
 const fs = require('fs');
@@ -53,7 +53,7 @@ async function uaTest() {
   console.log('\n== 4. Même page de résultats avec trois identifications différentes (pour savoir ce qui déclenche la vérification)');
   const variants = [
     ['identification par défaut d\'axios', undefined],
-    ['identification honnête de l\'appli', 'music-automation/1.0 (+usage personnel)'],
+    ['identification honnête de l\'appli', 'musicamp/1.0 (+usage personnel)'],
     ['identification « navigateur » actuelle de l\'appli', UA]
   ];
   for (const [label, ua] of variants) {

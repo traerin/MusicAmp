@@ -100,7 +100,7 @@ function refresh(r) {
   const entry = (r.failureId && failures.get(r.failureId)) || (r.key && failures.findByKey(r.key)) || null;
   if (!entry) {
     // Plus dans « Échecs » sans événement « terminé » : retirée à la main (sinon l'événement l'aurait passée en « done »)
-    setState(r, 'failed', 'Retirée de la liste des échecs dans Music App.');
+    setState(r, 'failed', 'Retirée de la liste des échecs dans MusicAmp.');
     return r;
   }
   if (entry.status === 'downloading' && r.status !== 'downloading') setState(r, 'downloading', 'Source trouvée lors d\'une relance : téléchargement en cours.');
@@ -202,7 +202,7 @@ function listen() {
   events.on('finished', ({ key, quality, imported }) => each(key, (r) => {
     transition('externalRequest', r, 'done');
     Object.assign(r, { obtainedQuality: quality || '', updatedAt: Date.now(),
-      message: imported ? `Ajouté à la bibliothèque${quality ? ` (${quality})` : ''}.` : 'Téléchargé, mais pas rangé par Beets : voir les logs de Music App.' });
+      message: imported ? `Ajouté à la bibliothèque${quality ? ` (${quality})` : ''}.` : 'Téléchargé, mais pas rangé par Beets : voir les logs de MusicAmp.' });
   }));
   events.on('failed', ({ key, reason }) => each(key, (r) => {
     transition('externalRequest', r, 'waiting');
@@ -210,7 +210,7 @@ function listen() {
   }));
   events.on('cancelled', ({ key }) => each(key, (r) => {
     transition('externalRequest', r, 'cancelled');
-    Object.assign(r, { updatedAt: Date.now(), message: 'Téléchargement annulé dans Music App.' });
+    Object.assign(r, { updatedAt: Date.now(), message: 'Téléchargement annulé dans MusicAmp.' });
   }));
 
   // Filet de sécurité : demande « downloading » dont le téléchargement a disparu sans signaler sa fin (serveur redémarré
@@ -248,7 +248,7 @@ function authenticate(req, res, next) {
     return res.status(401).json({ error: 'Clé d\'API absente ou invalide.' });
   }
   if (key.profileId && !libraryProfiles().byId(key.profileId)) {
-    return res.status(409).json({ error: `Le profil de bibliothèque de la clé « ${key.name} » n'existe plus : choisis-en un autre dans Music App (Réglages › Sécurité).` });
+    return res.status(409).json({ error: `Le profil de bibliothèque de la clé « ${key.name} » n'existe plus : choisis-en un autre dans MusicAmp (Réglages › Sécurité).` });
   }
   req.apiKey = key;
   return next();
@@ -257,7 +257,7 @@ function authenticate(req, res, next) {
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((err) => {
   if (err instanceof ApiError) return res.status(err.status).json({ error: err.message });
   log(`❌ API externe ${req.method} ${req.path} : ${err.message}`);
-  return res.status(500).json({ error: 'Erreur interne de Music App.' });
+  return res.status(500).json({ error: 'Erreur interne de MusicAmp.' });
 });
 
 function profileOf(key) {
@@ -279,7 +279,7 @@ function createRouter({ session = false } = {}) {
   router.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   router.use(security.rateLimit({ windowMs: 60 * 1000, max: 120 }));
   router.use((req, res, next) => {
-    if (!settings.isSetupDone()) return res.status(503).json({ error: 'Music App n\'est pas encore installé.' });
+    if (!settings.isSetupDone()) return res.status(503).json({ error: 'MusicAmp n\'est pas encore installé.' });
     return next();
   });
   if (session) {
@@ -297,7 +297,7 @@ function createRouter({ session = false } = {}) {
     let online = false;
     try { online = downloader.isSoulseekOnline(await downloader.getSoulseekState()); } catch (e) { /* slskd injoignable */ }
     res.json({
-      app: settings.getAppName ? settings.getAppName() : 'Music App',
+      app: settings.getAppName ? settings.getAppName() : 'MusicAmp',
       apiVersion: API_VERSION,
       key: { name: req.apiKey.name },
       profile: profileOf(req.apiKey),
@@ -313,7 +313,7 @@ function createRouter({ session = false } = {}) {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const type = ['track', 'album', 'all'].includes(req.query.type) ? req.query.type : 'track';
     const { results } = await require('./catalog').smartSearch(q, { type });
-    // Pochettes : adresse publique d'origine (celle de notre proxy /api/cover exige d'être connecté à Music App)
+    // Pochettes : adresse publique d'origine (celle de notre proxy /api/cover exige d'être connecté à MusicAmp)
     const httpUrl = (u) => {
       let url = String(u || '');
       if (url.startsWith('/api/cover?')) url = new URLSearchParams(url.split('?')[1]).get('url') || '';

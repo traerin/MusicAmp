@@ -293,7 +293,7 @@ async function home(profileId) {
   // Playlists : la liste seule (pas leur contenu, long à lire quand il y en a beaucoup)
   const [recent, played, random, lists] = await Promise.all([shelf('recent'), shelf('played'), shelf('random'),
     playlistManager.titles(profileId).catch(() => [])]);
-  return { server: t.server, label: t.label, recent, played, random, playlists: lists }; // déjà triées : modifiées dans Musicamp d'abord (playlistManager.titles)
+  return { server: t.server, label: t.label, recent, played, random, playlists: lists }; // déjà triées : modifiées dans MusicAmp d'abord (playlistManager.titles)
 }
 
 const withMore = (r, p, server) => ({ ...r, server, sorted: r.sorted !== false, more: r.total != null ? p.start + r.items.length < r.total : r.items.length >= p.size });
@@ -573,7 +573,7 @@ async function autoplay(q) {
 }
 
 // --- Supprimer des fichiers (un titre ou un album entier) depuis le lecteur -------------------------------------------
-// Le serveur donne le chemin de chaque fichier tel qu'IL le voit (ex. /data/music/Artiste/Album/01.flac) ; Musicamp le voit
+// Le serveur donne le chemin de chaque fichier tel qu'IL le voit (ex. /data/music/Artiste/Album/01.flac) ; MusicAmp le voit
 // ailleurs (ex. /NAS/Musique/…). On retrouve le fichier par la fin de son chemin dans le dossier du profil, puis la
 // suppression passe par la poubelle de la page Téléchargements (libraryTrash) : seulement des fichiers audio de la
 // bibliothèque, entrée Beets retirée, dossier vidé supprimé, rescan du serveur.
@@ -595,7 +595,7 @@ const FILES = {
     return x ? [{ id: String(x.id), title: x.title || '', files: [x.path].filter(Boolean) }] : [];
   }
 };
-/** Fichier du serveur → fichier vu par Musicamp, dans le dossier de musique du profil (ou null). */
+/** Fichier du serveur → fichier vu par MusicAmp, dans le dossier de musique du profil (ou null). */
 function localFile(serverPath, musicDir) {
   const raw = String(serverPath || '');
   const inside = (f) => { const rel = path.relative(path.resolve(musicDir), path.resolve(f)); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
@@ -622,7 +622,7 @@ async function deleteFiles({ kind, ids: list, profile }) {
     if (found.length) files.push(...found); else lost.push(it.title);
   }
   // Tout ou rien : on ne supprime pas la moitié d'un album parce qu'un chemin n'a pas été reconnu
-  if (lost.length) throw new HttpError(409, `Fichier introuvable dans le dossier de musique de Musicamp (${prof.musicDir}) pour : ${lost.slice(0, 5).join(', ')}${lost.length > 5 ? '…' : ''}. Rien n'a été supprimé.`);
+  if (lost.length) throw new HttpError(409, `Fichier introuvable dans le dossier de musique de MusicAmp (${prof.musicDir}) pour : ${lost.slice(0, 5).join(', ')}${lost.length > 5 ? '…' : ''}. Rien n'a été supprimé.`);
   const r = await libraryTrash.deleteLibraryFiles([...new Set(files)]);
   filterCache.clear(); indexCache.clear();
   // Plex garde un temps les titres supprimés « indisponibles » (albums, playlists, titres aimés) : on vide sa corbeille

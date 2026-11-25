@@ -1,6 +1,6 @@
 # Plugins
 
-Un plugin ajoute des fonctions à Music App ou change son apparence **sans toucher au code de l'application**.
+Un plugin ajoute des fonctions à MusicAmp ou change son apparence **sans toucher au code de l'application**.
 Il vit dans son propre dossier, `plugins/`, que Git et les mises à jour ne touchent pas : on met l'application à jour,
 les plugins restent installés et continuent de marcher.
 
@@ -15,7 +15,7 @@ L'exemple `exemples-plugins/bonjour` utilise presque tout ce qui est décrit ici
    Exemple : `plugins/bonjour/plugin.json`.
 2. Ouvre **Réglages › Plugins** et active-le. S'il a des options, elles sont juste en dessous (« Options du plugin »).
 3. Recharge la page. Si le plugin a une partie **Serveur**, redémarre aussi l'application :
-   `docker restart music-automation`.
+   `docker restart musicamp`.
 
 **Sécurité.** La partie serveur d'un plugin peut tout faire dans le conteneur : lire les réglages, les mots de passe,
 la bibliothèque. N'installe que des plugins dont tu connais l'auteur. Rien ne s'installe depuis le site : il faut
@@ -98,6 +98,9 @@ existent, et la liste change d'une version à l'autre. Pour suivre la couleur d'
 `rgb(var(--acc-500))` (ou `rgb(var(--acc-500) / .2)` pour une version transparente).
 
 Le JavaScript s'enregistre auprès de `MusicApp` ; la fonction peut être `async` :
+
+
+> `window.MusicApp` est aussi disponible sous le nom `window.MusicAmp` depuis la 2.0 : les deux désignent la même interface.
 
 ```js
 MusicApp.register('mon-plugin', async (app) => {

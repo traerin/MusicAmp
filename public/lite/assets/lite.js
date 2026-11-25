@@ -167,7 +167,7 @@
   function appName(target) {
     let known = '';
     try { known = localStorage.getItem('lite-appname') || ''; } catch (e) { /* stockage indisponible */ }
-    target.textContent = known || 'Music App';
+    target.textContent = known || 'MusicAmp';
     fetch('/api/appearance').then((r) => (r.ok ? r.json() : null)).then((data) => {
       if (!data || !data.appName) return;
       target.textContent = data.appName;

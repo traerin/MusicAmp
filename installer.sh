@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Music App — installation automatique (nouvelle installation)
+# MusicAmp — installation automatique (nouvelle installation)
 #
 #   ./installer.sh            pose 2 questions (port du site, dossier de la bibliothèque), crée le docker-compose.yml
-#                             de ce dossier, lance Music App + slskd, puis affiche l'adresse et le code d'installation.
+#                             de ce dossier, lance MusicAmp + slskd, puis affiche l'adresse et le code d'installation.
 #   ./installer.sh --force    remplace un docker-compose.yml / slskd.yml existant (l'ancien est gardé en copie datée)
 #
 # Le reste (compte du site, compte Soulseek, serveur multimédia Plex / Jellyfin / Navidrome, Telegram…) se règle ensuite dans le navigateur.
@@ -23,8 +23,8 @@ for arg in "$@"; do
   esac
 done
 
-APP_CONTAINER="music-app"
-SLSKD_CONTAINER="music-app-slskd"
+APP_CONTAINER="musicamp"
+SLSKD_CONTAINER="musicamp-slskd"
 
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '  ✓ %s\n' "$*"; }
@@ -43,7 +43,7 @@ port_busy() {
 }
 
 say ""
-say "🎵  Music App — installation"
+say "🎵  MusicAmp — installation"
 say "    Dossier : $PROJECT_DIR"
 say ""
 
@@ -51,7 +51,7 @@ say ""
 command -v docker >/dev/null 2>&1 || die "Docker n'est pas installé (https://docs.docker.com/engine/install/)."
 docker compose version >/dev/null 2>&1 || die "« docker compose » est introuvable : il faut Docker Compose v2 (plugin « docker compose »)."
 docker info >/dev/null 2>&1 || die "Impossible de parler à Docker : lance ce script avec sudo, ou ajoute ton utilisateur au groupe « docker »."
-[ -f Dockerfile ] && [ -f package.json ] || die "Lance ce script depuis le dossier du projet Music App (Dockerfile et package.json introuvables ici)."
+[ -f Dockerfile ] && [ -f package.json ] || die "Lance ce script depuis le dossier du projet MusicAmp (Dockerfile et package.json introuvables ici)."
 ok "Docker et Docker Compose disponibles"
 
 # --- 2. Ne rien écraser -----------------------------------------------------------
@@ -62,6 +62,14 @@ for c in "$APP_CONTAINER" "$SLSKD_CONTAINER"; do
    S'il s'agit d'une ancienne installation de ce script : docker rm -f $c   puis relance ./installer.sh --force"
   fi
 done
+# Installation faite avant la 2.0 (conteneurs « music-app ») : ne pas en créer une deuxième à côté (même port, deux slskd)
+for c in music-app music-app-slskd; do
+  if printf '%s\n' "$EXISTING" | grep -qx "$c"; then
+    die "Une installation d'avant la 2.0 existe déjà sur ce serveur (conteneur « $c ») : rien n'a été modifié.
+   Pour la mettre à jour, inutile de relancer ce script : dans son dossier, docker compose up -d --build
+   (elle garde ses noms « music-app », tout fonctionne pareil)."
+  fi
+done
 STAMP="$(date +%Y%m%d-%H%M%S)"
 for f in docker-compose.yml slskd/slskd.yml; do
   if [ -e "$f" ]; then
@@ -69,7 +77,7 @@ for f in docker-compose.yml slskd/slskd.yml; do
       cp -p "$f" "$f.bak-$STAMP"; ok "$f existant gardé en copie : $f.bak-$STAMP"
     else
       die "$f existe déjà dans ce dossier : rien n'a été modifié.
-   Si Music App est déjà installé ici, il suffit de faire : docker compose up -d
+   Si MusicAmp est déjà installé ici, il suffit de faire : docker compose up -d
    Pour repartir de zéro en gardant une copie de l'ancien fichier : ./installer.sh --force"
     fi
   fi
@@ -115,13 +123,13 @@ API_KEY="$(random_hex 32)"
 WEB_PASS="$(random_hex 12)"
 
 cat > slskd/slskd.yml <<EOF
-# Généré par installer.sh. Le compte Soulseek est ajouté par l'assistant d'installation de Music App.
+# Généré par installer.sh. Le compte Soulseek est ajouté par l'assistant d'installation de MusicAmp.
 web:
   authentication:
     username: slskd
     password: "$WEB_PASS"
     api_keys:
-      music_app:
+      musicamp:
         key: "$API_KEY"
 directories:
   downloads: "/downloads"
@@ -134,12 +142,12 @@ mkdir -p themes # thèmes de l'interface (le modèle _exemple.css y est déjà s
 # Thème par défaut de l'application (Nuit violette, couleur #E6B6FF) : fourni dans themes/nuit-violette
 [ -f themes/nuit-violette/theme.css ] || say "  ⚠️  Thème par défaut absent (themes/nuit-violette/theme.css) : l'interface utilisera le style Apple. Copie le dossier themes/ du projet pour l'avoir."
 cat > docker-compose.yml <<EOF
-# Généré par installer.sh le $(date '+%d/%m/%Y à %H:%M'). Projet Docker séparé (« music-app ») : n'interfère avec aucun autre compose.
+# Généré par installer.sh le $(date '+%d/%m/%Y à %H:%M'). Projet Docker séparé (« musicamp ») : n'interfère avec aucun autre compose.
 # Pour changer le port ou le dossier de la bibliothèque : modifie les lignes marquées ◀, puis « docker compose up -d ».
-name: music-app
+name: musicamp
 
 services:
-  music-app:
+  musicamp:
     build: .
     container_name: $APP_CONTAINER
     restart: unless-stopped
@@ -148,7 +156,7 @@ services:
     environment:
       - PORT=3000
       - TZ=$TZ_VALUE
-      - MUSIC_APP_MANAGED=1
+      - MUSICAMP_MANAGED=1
       - MUSIC_HOST_PATH=$MUSIC             # ◀ (affichage) dossier de la bibliothèque sur le serveur
       - SLSKD_URL=http://slskd:5030
       - SLSKD_API_KEY=$API_KEY
@@ -198,7 +206,7 @@ done
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say ""
 say "============================================================"
-say "✅ Music App est lancé."
+say "✅ MusicAmp est lancé."
 say ""
 say "   Ouvre :  http://${IP:-IP-DU-SERVEUR}:$PORT"
 if [ -n "$CODE" ]; then

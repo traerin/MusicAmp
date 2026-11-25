@@ -1131,3 +1131,12 @@ src/downloads/albumJobs.js, src/downloads/monitor.js, src/downloads/state.js, sr
 package.json (scripts check:states et docs:states).
 Redémarrage nécessaire (docker restart music-automation), quand rien ne tourne.
 Vérification : docker exec music-automation npm run check:states   (doit afficher ✓)
+
+=== 2.0 (25 novembre 2026) : sortie de la version 2.0 ===
+Version affichée : v2.0 (en-tête du site), package.json 2.0.0, badge du README, CHANGELOG « Version 2.0 — 25 novembre 2026 ».
+La reconnaissance des morceaux des sets continue dans une version suivante.
+Mise à jour depuis la 1.9.9 : voir « Mise à jour vers la 2.0 » dans CHANGELOG.md (npm install, redémarrage quand rien ne tourne, Ctrl+F5).
+Nouveau nom : MusicAmp. Nouvelles installations : conteneur / projet Docker « musicamp » (et « musicamp-slskd »), MUSICAMP_MANAGED,
+variable MUSICAMP_PORT dans l'exemple docker-compose. Installations existantes (« music-automation », « music-app ») : inchangées,
+toujours reconnues (MUSIC_APP_MANAGED accepté). Identifiants techniques gardés : music-app-lecteur (Plex), music-app-server (Jellyfin),
+format d'export music-app-import.

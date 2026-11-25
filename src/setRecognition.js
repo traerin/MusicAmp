@@ -22,8 +22,8 @@
  *   - Shazam ne connaît pas les morceaux non sortis, ni toujours les edits / remixes de DJ ;
  *   - API Shazam non officielle : elle peut changer ou limiter le nombre de demandes. Une seule analyse à la fois.
  *
- * Installation (une fois) : docker exec music-automation npm install shazamio-core   (puis redémarrer le conteneur)
- * Test depuis le serveur   : docker exec music-automation node scripts/test-set-recognition.js <lien du set SoundCloud>
+ * Installation (une fois) : docker exec musicamp npm install shazamio-core   (puis redémarrer le conteneur)
+ * Test depuis le serveur   : docker exec musicamp node scripts/test-set-recognition.js <lien du set SoundCloud>
  */
 const axios = require('axios');
 const { spawn } = require('child_process');
@@ -126,7 +126,7 @@ function loadCore() {
     core = require('shazamio-core');
   } catch (e) {
     if (e.code === 'MODULE_NOT_FOUND' && /shazamio-core/.test(e.message) && !/node_modules[\\/]shazamio-core[\\/]/.test(e.message)) {
-      throw new HttpError(501, 'La reconnaissance audio demande la bibliothèque shazamio-core, introuvable dans le conteneur. Ajoute-la au package.json (« shazamio-core »: « ^1.3.1 ») et reconstruis l\'image, ou : docker exec music-automation npm install shazamio-core, puis redémarre le conteneur.');
+      throw new HttpError(501, 'La reconnaissance audio demande la bibliothèque shazamio-core, introuvable dans le conteneur. Ajoute-la au package.json (« shazamio-core »: « ^1.3.1 ») et reconstruis l\'image, ou : docker exec musicamp npm install shazamio-core, puis redémarre le conteneur.');
     }
     // Installée mais impossible à charger (fichier .wasm manquant, Node trop ancien…) : on donne la vraie raison
     log(`⚠️ shazamio-core installé mais impossible à charger : ${e.message}`);

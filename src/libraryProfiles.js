@@ -287,7 +287,7 @@ function writeBeetsConfig(profile) {
   // n'est pas du YAML valide sans guillemets, et Beets refuserait alors de lire la configuration.
   out = setPaths(out, { ...basePaths(true), ...(profile.paths || {}) });
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(beetsConfigPath(profile.id), `# Généré par Music App pour le profil « ${profile.name.replace(/[\r\n]/g, ' ')} » : ne pas modifier à la main (régénéré si le profil change).\n${out}`);
+  fs.writeFileSync(beetsConfigPath(profile.id), `# Généré par MusicAmp pour le profil « ${profile.name.replace(/[\r\n]/g, ' ')} » : ne pas modifier à la main (régénéré si le profil change).\n${out}`);
 }
 
 /**
@@ -337,7 +337,7 @@ function clean(input, existingId) {
 }
 
 const DEFAULT_ACCENT = '#e6b6ff';   // comme Réglages > Apparence (settingsStore.js)
-const DEFAULT_APP_NAME = 'Music App';
+const DEFAULT_APP_NAME = 'MusicAmp';
 
 /** Couleur d'accentuation (« #rrggbb ») : null si ce n'est pas une couleur. */
 function cleanAccent(value) {
@@ -403,7 +403,7 @@ function update(id, input) {
 
 /**
  * Couleur, nom et style de l'interface du PROFIL ACTIF (Réglages > Apparence quand un profil autre que « Par défaut » est actif).
- * `null` = rétablit l'orange d'origine / « Music App » / le style par défaut pour ce profil ; `undefined` = inchangé.
+ * `null` = rétablit l'orange d'origine / « MusicAmp » / le style par défaut pour ce profil ; `undefined` = inchangé.
  */
 function setLook(id, patch) {
   const idx = store.items.findIndex((p) => p.id === id);

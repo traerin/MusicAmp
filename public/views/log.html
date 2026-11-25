@@ -184,7 +184,7 @@
         if (!text) { flash(e.currentTarget, 'Rien à exporter'); return; }
         const d = new Date();
         const two = (n) => String(n).padStart(2, '0');
-        const name = `music-app-logs_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}h${two(d.getMinutes())}.log`;
+        const name = `musicamp-logs_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}h${two(d.getMinutes())}.log`;
         const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }));
         const a = document.createElement('a');
         a.href = url;

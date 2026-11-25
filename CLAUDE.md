@@ -1,4 +1,4 @@
-# Music App — repères pour travailler sur le code
+# MusicAmp — repères pour travailler sur le code
 
 Ce fichier est lu automatiquement par Claude Code (et utile à toute personne ou tout agent qui reprend le code).
 
@@ -14,7 +14,7 @@ Ce fichier est lu automatiquement par Claude Code (et utile à toute personne ou
 - Site en une page dans `public/` : `public/js/router.js` affiche les vues de `public/views/*.html`.
   Version légère sans bibliothèque dans `public/lite/`.
 - Données dans `data/` (jamais dans Git, jamais dans les livraisons).
-- Docker : le dossier du projet est monté dans le conteneur `music-automation` (`/app`).
+- Docker : le dossier du projet est monté dans le conteneur `musicamp` (`/app`).
 
 ## États (`status`) : passer par `transition()`
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Artiste · Music App light</title>
+<title>Artiste · MusicAmp light</title>
 <script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="stylesheet" href="/lite/assets/lite.css?v=9">
 <script src="/js/auth-redirect.js"></script>
@@ -34,7 +34,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const albums = data.albums || artist.albums || [];
     const tracks = data.topTracks || data.tracks || [];
     if (!id && data.artist?.id) history.replaceState(null, '', `?id=${encodeURIComponent(data.artist.id)}`);
-    document.title = `${name} · Music App light`;
+    document.title = `${name} · MusicAmp light`;
     $('picture').innerHTML = coverImg(picture, 120);
     $('name').textContent = name;
     $('count').textContent = `${albums.length} album${albums.length > 1 ? 's' : ''}`;

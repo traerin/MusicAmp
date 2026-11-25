@@ -231,7 +231,7 @@ function registerSettingsRoutes(app) {
   }));
 
   // Dossier des téléchargements (là où slskd dépose les fichiers, avant le rangement par Beets). Modifiable seulement s'il
-  // reste le même que celui de slskd (sinon Musicamp ne trouverait plus les fichiers), s'il existe et est inscriptible,
+  // reste le même que celui de slskd (sinon MusicAmp ne trouverait plus les fichiers), s'il existe et est inscriptible,
   // et sans téléchargement en cours. Installation automatique (installer.sh) : fixé par le docker-compose, lecture seule.
   const downloadsDirView = async () => {
     const setup = require('./setupWizard');
@@ -253,7 +253,7 @@ function registerSettingsRoutes(app) {
     if ((req.body || {}).create) { try { require('fs').mkdirSync(target, { recursive: true }); } catch (e) { /* signalé ci-dessous */ } }
     const st = setup.dirStatus(target);
     if (!st.exists) return res.status(400).json({ error: `Le dossier ${target} n'existe pas (coche « Le créer » ou vérifie le chemin).` });
-    if (!st.writable) return res.status(400).json({ error: `Musicamp ne peut pas écrire dans ${target} (droits du dossier).` });
+    if (!st.writable) return res.status(400).json({ error: `MusicAmp ne peut pas écrire dans ${target} (droits du dossier).` });
     let slskd = null;
     try { slskd = (await setup.testSlskd({ url: config.SLSKD_URL, apiKey: config.SLSKD_API_KEY })).downloads || null; } catch (e) {
       return res.status(503).json({ error: 'slskd ne répond pas : impossible de vérifier que c\'est aussi son dossier. Réessaie quand il est joignable.' });

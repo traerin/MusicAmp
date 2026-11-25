@@ -30,7 +30,7 @@ const artistArg = process.argv.indexOf('--artist');
 const ONLY_ARTIST = artistArg > -1 ? process.argv[artistArg + 1] : null;
 
 if (!PLEX_URL || !PLEX_TOKEN) {
-  console.error('PLEX_URL et PLEX_TOKEN doivent être définis (lance le script dans le conteneur music-automation).');
+  console.error('PLEX_URL et PLEX_TOKEN doivent être définis (lance le script dans le conteneur musicamp).');
   process.exit(1);
 }
 

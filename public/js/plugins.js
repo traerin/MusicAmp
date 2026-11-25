@@ -286,6 +286,7 @@
     /** Résolue quand les scripts des plugins sont chargés (ou en échec) : le routeur l'attend avant d'afficher une page. */
     ready
   });
+  window.MusicAmp = window.MusicApp; // même interface sous le nouveau nom (2.0) ; « MusicApp » reste valable pour les plugins existants
 
   // Chargement des fichiers des plugins activés (la liste vient du serveur : Réglages > Plugins)
   fetch('/api/plugins/browser', { credentials: 'same-origin' })

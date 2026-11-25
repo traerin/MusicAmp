@@ -86,7 +86,8 @@ function batchConcurrencyRoute(req, res) {
 /** GET /api/batch/export : lignes pas encore lancées (à enregistrer en .json et recharger plus tard dans la page). */
 const batchExportRoute = (req, res) => {
   const list = batchImport.exportUnlaunched();
-  res.json({ format: 'music-app-import', version: 1, exportedAt: new Date().toISOString(), count: list.length, items: list });
+  res.json({ format: 'music-app-import', // nom du format gardé : les fichiers déjà exportés restent reconnus
+    version: 1, exportedAt: new Date().toISOString(), count: list.length, items: list });
 };
 const batchPauseRoute = (req, res) => res.json({ success: true, paused: batchImport.setPaused(true) });
 const batchResumeRoute = (req, res) => res.json({ success: true, paused: batchImport.setPaused(false) });

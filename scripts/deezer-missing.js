@@ -3,7 +3,7 @@
 /**
  * Titres « likés » sur Deezer qui ne sont PAS dans la bibliothèque -> fichier JSON pour la page « Import par lot ».
  *
- *   docker exec music-automation node scripts/deezer-missing.js <id_deezer> [options]
+ *   docker exec musicamp node scripts/deezer-missing.js <id_deezer> [options]
  *
  * <id_deezer> : le nombre de l'adresse de ton profil Deezer (https://www.deezer.com/fr/profile/123456789 -> 123456789).
  * Les favoris doivent être visibles par l'API publique (profil public), sinon : --token <access_token Deezer>.

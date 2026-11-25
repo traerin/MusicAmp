@@ -12,8 +12,8 @@
 const OFFLINE_CACHE = 'lecteur-hors-ligne';
 const ART_CACHE = 'lecteur-pochettes';
 const ART_MAX = 4000;
-const CACHE = 'lecteur-v64';
-const SHELL = ['/player', '/player/player.css?v=64', '/player/player.js?v=64', '/css/theme.css', '/css/fonts.css', '/css/apple.css', '/js/accent.js', '/js/ui-style.js', '/js/theme-mode.js',
+const CACHE = 'lecteur-v65';
+const SHELL = ['/player', '/player/player.css?v=65', '/player/player.js?v=65', '/css/theme.css', '/css/fonts.css', '/css/apple.css', '/js/accent.js', '/js/ui-style.js', '/js/theme-mode.js',
   '/vendor/fontawesome/css/all.min.css', '/js/hls.min.js', '/player/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

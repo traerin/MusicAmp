@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Diagnostic réseau des recherches, depuis le conteneur (ne modifie rien) :
- *   docker exec music-automation node scripts/diag-reseau.js
+ *   docker exec musicamp node scripts/diag-reseau.js
  *
  * Pour chaque site interrogé par les recherches et les pochettes, 3 essais :
  *   - DNS (résolveur du conteneur, donc celui du serveur : AdGuard Home, Unbound…), puis le même nom via un DNS public
@@ -49,7 +49,7 @@ function timedGet(host, path) {
     const t0 = process.hrtime.bigint();
     const at = () => Number(process.hrtime.bigint() - t0) / 1e6;
     const out = { dns: null, connect: null, tls: null, firstByte: null, total: null, status: null, err: null };
-    const req = https.get({ host, path, agent: false, timeout: 15000, headers: { 'User-Agent': 'MusicApp-diagnostic' } }, (res) => {
+    const req = https.get({ host, path, agent: false, timeout: 15000, headers: { 'User-Agent': 'MusicAmp-diagnostic' } }, (res) => {
       out.firstByte = at(); out.status = res.statusCode;
       res.resume();
       res.on('end', () => { out.total = at(); resolve(out); });

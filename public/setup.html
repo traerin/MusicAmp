@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Installation · Music App</title>
+  <title>Installation · MusicAmp</title>
   <link rel="icon" href="/api/icons/e6b6ff/favicon-32.png">
   <link rel="stylesheet" href="/css/fonts.css">
   <!-- Assistant d'installation : page autonome (le reste du site n'est pas encore utilisable). Serveur : src/setupWizard.js -->
@@ -89,16 +89,16 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><img src="/api/icons/e6b6ff/logo.svg" onerror="this.onerror=null;this.src='/assets/logo.svg'" alt=""><div><b>Music App</b><br><span>Installation</span></div></div>
+  <div class="brand"><img src="/api/icons/e6b6ff/logo.svg" onerror="this.onerror=null;this.src='/assets/logo.svg'" alt=""><div><b>MusicAmp</b><br><span>Installation</span></div></div>
   <ol class="steps" id="steps" aria-hidden="true"></ol>
 
   <!-- 0. CODE -->
   <section class="card" data-step="code">
     <h1>Bienvenue 👋</h1>
-    <p class="lead">Quelques étapes pour relier Music App à slskd, à tes dossiers de musique et, si tu veux, à Plex, Jellyfin ou Navidrome et à Telegram.</p>
+    <p class="lead">Quelques étapes pour relier MusicAmp à slskd, à tes dossiers de musique et, si tu veux, à Plex, Jellyfin ou Navidrome et à Telegram.</p>
     <label for="f-code">Code d'installation</label>
     <input type="text" id="f-code" class="code-input" maxlength="9" autocomplete="off" placeholder="XXXX-XXXX">
-    <p class="hint">Il est écrit dans les logs du conteneur. Sur le serveur : <code>docker logs music-automation</code> (ligne « 🔑 Code d'installation »). Un nouveau code est créé à chaque redémarrage.</p>
+    <p class="hint">Il est écrit dans les logs du conteneur. Sur le serveur : <code>docker logs musicamp</code> (ligne « 🔑 Code d'installation »). Un nouveau code est créé à chaque redémarrage.</p>
     <div class="msg" id="m-code"></div>
     <div class="nav"><span></span><button class="btn primary" id="b-code">Commencer</button></div>
   </section>
@@ -122,7 +122,7 @@
   <!-- 2. SLSKD -->
   <section class="card" data-step="slskd" hidden>
     <h1>slskd (Soulseek)</h1>
-    <p class="lead">Music App pilote slskd par son API : il lui faut son adresse et une clé d'API.</p>
+    <p class="lead">MusicAmp pilote slskd par son API : il lui faut son adresse et une clé d'API.</p>
     <div id="managed-slskd" hidden>
       <p class="lead" style="margin-top:-8px">slskd est déjà installé et relié. Il ne lui manque que ton compte Soulseek.</p>
       <label for="f-slsk-user">Pseudo Soulseek</label>
@@ -135,7 +135,7 @@
     <div id="manual-slskd">
     <label for="f-slskd-url">Adresse de slskd</label>
     <input type="url" id="f-slskd-url" placeholder="http://192.168.1.10:5030">
-    <p class="hint">Vue depuis le conteneur Music App. slskd tourne en <code>network_mode: host</code> : mets l'IP du serveur (pas « localhost »), port 5030 par défaut.</p>
+    <p class="hint">Vue depuis le conteneur MusicAmp. slskd tourne en <code>network_mode: host</code> : mets l'IP du serveur (pas « localhost »), port 5030 par défaut.</p>
     <label for="f-slskd-key">Clé d'API</label>
     <div class="row"><input type="text" id="f-slskd-key" autocomplete="off" spellcheck="false" maxlength="255"><button class="btn" id="b-genkey" type="button">Générer</button></div>
     <p class="hint">La même clé doit être déclarée dans le <code>slskd.yml</code> de slskd :</p>
@@ -190,7 +190,7 @@
       <input type="url" id="f-jf-url" placeholder="http://192.168.1.10:8096">
       <label for="f-jf-key">Clé d'API Jellyfin</label>
       <input type="password" id="f-jf-key" autocomplete="new-password">
-      <p class="hint">Dans Jellyfin : Tableau de bord › Clés API › « + », puis donne-lui un nom (par exemple « Music App »).</p>
+      <p class="hint">Dans Jellyfin : Tableau de bord › Clés API › « + », puis donne-lui un nom (par exemple « MusicAmp »).</p>
       <div class="row" style="margin-top:10px"><button class="btn" id="b-test-jf" type="button">Se connecter</button></div>
       <div id="jf-section-box" hidden>
         <label for="f-jf-section">Bibliothèque musicale</label>
@@ -198,7 +198,7 @@
         <div id="jf-user-box" hidden>
           <label for="f-jf-user">Utilisateur des playlists</label>
           <select id="f-jf-user"></select>
-          <p class="hint">Les playlists Jellyfin appartiennent à un utilisateur : celles créées par Music App seront les siennes.</p>
+          <p class="hint">Les playlists Jellyfin appartiennent à un utilisateur : celles créées par MusicAmp seront les siennes.</p>
         </div>
       </div>
     </div>
@@ -209,7 +209,7 @@
       <input type="text" id="f-nd-user" autocomplete="off" autocapitalize="none" spellcheck="false">
       <label for="f-nd-pass">Mot de passe Navidrome</label>
       <input type="password" id="f-nd-pass" autocomplete="new-password">
-      <p class="hint">Les playlists créées par Music App appartiendront à ce compte. Un compte administrateur permet aussi de préremplir les dossiers des bibliothèques.</p>
+      <p class="hint">Les playlists créées par MusicAmp appartiendront à ce compte. Un compte administrateur permet aussi de préremplir les dossiers des bibliothèques.</p>
       <div class="row" style="margin-top:10px"><button class="btn" id="b-test-nd" type="button">Se connecter</button></div>
       <div id="nd-section-box" hidden>
         <label for="f-nd-section">Bibliothèque musicale</label>

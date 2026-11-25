@@ -3,13 +3,13 @@
  *
  * Tant que l'installation n'est pas terminée (settingsStore.isSetupDone) :
  *   - toute page renvoie vers /setup, et l'API (hors /api/setup/…) répond 503 ;
- *   - un CODE D'INSTALLATION à usage unique est écrit dans les logs du conteneur (docker logs music-automation) :
+ *   - un CODE D'INSTALLATION à usage unique est écrit dans les logs du conteneur (docker logs musicamp) :
  *     seul quelqu'un qui a accès au serveur peut donc configurer le site (le site n'a pas encore de mot de passe) ;
  *   - le code échange contre un jeton de session d'installation (2 h), exigé par toutes les autres routes /api/setup/….
  * Une fois terminé, /setup renvoie vers l'accueil et les routes de l'assistant ne répondent plus (sauf /api/setup/status).
  *
  * Les installations existantes configurées par le docker-compose (SLSKD_API_KEY défini) ne voient jamais l'assistant.
- * Installation « gérée » (installer.sh, MUSIC_APP_MANAGED=1) : slskd et les dossiers sont déjà reliés par le docker-compose
+ * Installation « gérée » (installer.sh, MUSICAMP_MANAGED=1 ; MUSIC_APP_MANAGED=1 avant la 2.0) : slskd et les dossiers sont déjà reliés par le docker-compose
  * généré ; l'assistant demande seulement le compte Soulseek, qu'il écrit dans slskd.yml (rechargé à chaud par slskd).
  */
 const fs = require('fs');
@@ -27,7 +27,7 @@ const LOCK_MS = 15 * 60 * 1000;
 
 // Installation « gérée » (installer.sh) : slskd tourne à côté, sa configuration (slskd.yml) est accessible et sa clé d'API
 // est déjà fournie ; les dossiers sont fixés par le docker-compose généré. L'assistant demande alors seulement le compte Soulseek.
-const MANAGED = process.env.MUSIC_APP_MANAGED === '1';
+const MANAGED = process.env.MUSICAMP_MANAGED === '1' || process.env.MUSIC_APP_MANAGED === '1'; // ancien nom : installations d'avant la 2.0
 const SLSKD_CONFIG_FILE = process.env.SLSKD_CONFIG_FILE || '';
 const pending = { soulseekUser: '' };
 
@@ -49,7 +49,7 @@ function logCode() {
   if (!setupCode) setupCode = newCode();
   const line = '='.repeat(62);
   log(line);
-  log('🛠️  INSTALLATION : ouvre le site dans ton navigateur pour configurer Music App.');
+  log('🛠️  INSTALLATION : ouvre le site dans ton navigateur pour configurer MusicAmp.');
   log(`🔑 Code d'installation : ${setupCode}`);
   log('   (à saisir dans la page d\'installation ; un nouveau code est créé à chaque redémarrage)');
   log(line);
@@ -138,7 +138,7 @@ function dirStatus(dir) {
   try {
     out.exists = fs.statSync(dir).isDirectory();
     if (out.exists) {
-      const probe = path.join(dir, `.music-app-test-${process.pid}`);
+      const probe = path.join(dir, `.musicamp-test-${process.pid}`);
       fs.writeFileSync(probe, 'ok');
       fs.unlinkSync(probe);
       out.writable = true;
@@ -229,13 +229,13 @@ const slskdHttp = () => axios.create({ baseURL: config.SLSKD_URL, headers: { 'X-
 function slskdYaml({ username, password }) {
   const web = crypto.randomBytes(18).toString('base64url'); // interface web de slskd (non publiée) : mot de passe aléatoire
   const port = Number(process.env.SLSKD_LISTEN_PORT) || 50300;
-  return `# Généré par Music App (assistant d'installation). Une copie de l'ancien fichier est gardée en slskd.yml.bak.
+  return `# Généré par MusicAmp (assistant d'installation). Une copie de l'ancien fichier est gardée en slskd.yml.bak.
 web:
   authentication:
     username: slskd
     password: ${yq(web)}
     api_keys:
-      music_app:
+      musicamp:
         key: ${yq(config.SLSKD_API_KEY)}
 directories:
   downloads: ${yq(config.DOWNLOADS_DIR)}
@@ -273,7 +273,7 @@ async function connectSoulseek({ username, password }) {
   if (!user) throw new SetupError('Pseudo Soulseek manquant.');
   if (!pass || pass.length > 100 || /[\r\n\0]/.test(pass)) throw new SetupError('Mot de passe Soulseek manquant ou invalide.');
   try { await slskdHttp().get('/api/v0/options'); } catch (err) {
-    throw new SetupError(`slskd ne répond pas (${netError(err)}). Vérifie qu'il tourne : docker ps (conteneur music-app-slskd).`);
+    throw new SetupError(`slskd ne répond pas (${netError(err)}). Vérifie qu'il tourne : docker ps (conteneur musicamp-slskd).`);
   }
   try { if (fs.existsSync(SLSKD_CONFIG_FILE)) fs.copyFileSync(SLSKD_CONFIG_FILE, `${SLSKD_CONFIG_FILE}.bak`); } catch (e) { /* copie facultative */ }
   fs.writeFileSync(SLSKD_CONFIG_FILE, slskdYaml({ username: user, password: pass }));
@@ -522,7 +522,7 @@ function registerSetupRoutes(app) {
       const count = (f && f.until > Date.now() ? 0 : (f?.count || 0)) + 1;
       codeFailures.set(ip, { count, until: count >= MAX_CODE_FAILURES ? Date.now() + LOCK_MS : 0 });
       log(`🚫 Assistant d'installation : code incorrect depuis ${ip}.`);
-      return res.status(403).json({ error: 'Code incorrect. Il est dans les logs du conteneur : docker logs music-automation' });
+      return res.status(403).json({ error: 'Code incorrect. Il est dans les logs du conteneur : docker logs musicamp' });
     }
     codeFailures.delete(ip);
     const token = crypto.randomBytes(24).toString('hex');

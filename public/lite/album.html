@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Album · Music App light</title>
+<title>Album · MusicAmp light</title>
 <script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="stylesheet" href="/lite/assets/lite.css?v=9">
 <script src="/js/auth-redirect.js"></script>
@@ -34,7 +34,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const cover = album.cover && !album.cover.startsWith('/api/') ? `/api/cover?url=${encodeURIComponent(album.cover)}` : (album.cover || '');
     const tracks = album.tracks || [];
     const meta = { id: album.id || null, title: album.title || '', artist: artistName, album: album.title || '', cover, year: album.year || null };
-    document.title = `${album.title} · Music App light`;
+    document.title = `${album.title} · MusicAmp light`;
     $('cover').innerHTML = coverImg(cover, 120);
     $('title').textContent = album.title;
     $('artist').innerHTML = artistName === 'Artiste inconnu' ? esc(artistName)

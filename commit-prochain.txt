@@ -1,4 +1,25 @@
-Audit 2.0 : lecteur, téléchargements, connexion, sécurité et documentation
+Version 2.0
+
+Passage en 2.0 : v2.0 dans l'en-tête, package.json 2.0.0, badge du README,
+CHANGELOG « Version 2.0 — 25 novembre 2026 » (la reconnaissance des sets
+continue dans une version suivante), entrée dans LISEZMOI.txt.
+
+Nouveau nom : MusicAmp
+- Nom affiché par défaut « MusicAmp » (au lieu de « Music App ») ; un nom
+  choisi dans Réglages › Apparence est gardé
+- Nouvelles installations : conteneurs et projet Docker « musicamp » /
+  « musicamp-slskd » (installer.sh, docker-compose.example.yml, variable
+  MUSICAMP_PORT), MUSICAMP_MANAGED (MUSIC_APP_MANAGED toujours reconnu)
+- installer.sh s'arrête si une installation d'avant la 2.0 (« music-app »)
+  existe déjà, au lieu d'en créer une deuxième
+- Commandes de la documentation et des messages d'aide : « musicamp », avec
+  une note pour les installations existantes (music-automation, music-app)
+- Plugins : window.MusicAmp, alias de window.MusicApp
+- Identifiants techniques gardés : music-app-lecteur (Plex), music-app-server
+  (Jellyfin), « MusicApp » (player Navidrome), format music-app-import
+- Adresse du dépôt dans le README : TON_PSEUDO/MusicAmp
+
+Dernières modifications avant la sortie :
 
 Lecteur : lecture et file d'attente
 - Écoute sans limite ordinaire (requêtes déjà connectées), plafond de
@@ -113,6 +134,3 @@ Tutoriel et documentation
 - README, SECURITE.md, LISEZMOI.txt, INSTALLATION.txt,
   docs/INSTALLATION.md, docs/ETATS.md, docker-compose.example.yml,
   CHANGELOG (Version 2.0 — à venir) mis à jour
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01Nd1sXYeKw24sLe5pN2gCrK

@@ -18,7 +18,7 @@
   const MOBILE = window.matchMedia('(max-width: 639px)');
   const PAD = 8; // marge autour de la zone mise en lumière (px)
 
-  const appName = () => ((document.getElementById('app-name') || {}).textContent || 'Music App').trim() || 'Music App';
+  const appName = () => ((document.getElementById('app-name') || {}).textContent || 'MusicAmp').trim() || 'MusicAmp';
   let serverName = 'ton serveur multimédia';
 
   const visible = (el) => {

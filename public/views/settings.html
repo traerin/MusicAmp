@@ -442,7 +442,7 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-folder-open text-sky-400 text-sm"></i>Dossier des téléchargements</h2>
         <span id="dl-dir-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">Dossier temporaire où slskd dépose les morceaux, avant que Beets les range dans la bibliothèque. Il doit être le même pour Musicamp et pour slskd.</p>
+      <p class="text-sm text-slate-400 mb-4">Dossier temporaire où slskd dépose les morceaux, avant que Beets les range dans la bibliothèque. Il doit être le même pour MusicAmp et pour slskd.</p>
       <div id="dl-dir-info" class="text-sm text-slate-300 mb-3"></div>
       <div id="dl-dir-edit">
         <label for="s-dl-dir" class="block text-xs font-semibold text-slate-400 mb-1">Nouveau chemin (tel que le voit le conteneur)</label>
@@ -553,7 +553,7 @@
             </div>
             <div class="sm:col-span-2">
               <label for="s-smtp-from" class="block text-xs font-semibold text-slate-400 mb-1">Adresse d'expédition</label>
-              <input type="text" id="s-smtp-from" autocomplete="off" placeholder="Music App &lt;toi@gmail.com&gt; (par défaut : l'identifiant)" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+              <input type="text" id="s-smtp-from" autocomplete="off" placeholder="MusicAmp &lt;toi@gmail.com&gt; (par défaut : l'identifiant)" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
             </div>
           </div>
           <p class="text-xs text-slate-500 mt-3">Un champ vide reprend la variable <code>SMTP_*</code> du docker-compose, si elle existe. Utilise de préférence un mot de passe d'application.</p>
@@ -885,8 +885,8 @@
 
       <div class="max-w-sm">
         <label for="s-appname" class="block text-xs font-semibold text-slate-400 mb-1">Nom</label>
-        <input type="text" id="s-appname" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Music App" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
-        <p class="text-xs text-slate-500 mt-1">De 1 à 24 caractères. Par défaut : Music App.</p>
+        <input type="text" id="s-appname" maxlength="24" autocomplete="off" spellcheck="false" placeholder="MusicAmp" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+        <p class="text-xs text-slate-500 mt-1">De 1 à 24 caractères. Par défaut : MusicAmp.</p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2 mt-4">
@@ -955,7 +955,7 @@
       </div>
       <p class="text-sm text-slate-400 mb-3">Ils ajoutent des fonctions ou changent l'apparence sans toucher au code de l'application : ils restent installés quand tu la mets à jour. Pour en installer un, copie son dossier dans <code class="text-slate-300">plugins/</code> (à côté de <code class="text-slate-300">src/</code>), puis active-le ici.</p>
       <p class="text-xs rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 px-3 py-2 mb-4"><i class="fa-solid fa-triangle-exclamation mr-1.5"></i>Un plugin avec une partie « serveur » peut tout faire sur ton serveur (fichiers, réglages, mots de passe). N'installe que ceux dont tu connais l'auteur.</p>
-      <p id="plugins-restart" class="hidden text-xs rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-300 px-3 py-2 mb-4"><i class="fa-solid fa-power-off mr-1.5"></i>Redémarre l'application (<code>docker restart music-automation</code>) pour appliquer les changements des parties serveur.</p>
+      <p id="plugins-restart" class="hidden text-xs rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-300 px-3 py-2 mb-4"><i class="fa-solid fa-power-off mr-1.5"></i>Redémarre l'application (<code>docker restart musicamp</code>) pour appliquer les changements des parties serveur.</p>
       <div id="plugins-list" class="flex flex-col gap-3"><p class="text-sm text-slate-400">Chargement…</p></div>
       <p id="plugins-message" class="text-sm text-slate-400 mt-3"></p>
     </section>
@@ -1996,9 +1996,9 @@
       const esc = MusicUI.escapeHtml;
       const same = d.slskd && d.slskd.replace(/\/+$/, '') === d.path.replace(/\/+$/, '');
       const state = !d.status.exists ? '<span class="text-red-300">introuvable</span>' : !d.status.writable ? '<span class="text-red-300">non inscriptible</span>' : '<span class="text-emerald-300">accessible</span>';
-      $('dl-dir-info').innerHTML = `<div>Musicamp : <code class="text-white">${esc(d.path)}</code> · ${state}</div>
+      $('dl-dir-info').innerHTML = `<div>MusicAmp : <code class="text-white">${esc(d.path)}</code> · ${state}</div>
         <div class="mt-1">slskd : ${d.slskd ? `<code class="text-white">${esc(d.slskd)}</code> ${same ? '<span class="text-emerald-300">· le même</span>' : '<span class="text-amber-300">· différent : les téléchargements ne seront pas trouvés</span>'}` : '<span class="text-slate-500">injoignable pour l\'instant</span>'}</div>
-        ${d.managed ? '<div class="mt-2 text-xs text-slate-500">Installation automatique (installer.sh) : ce dossier est fixé par le docker-compose. Pour le changer, modifie le volume des téléchargements dans docker-compose.yml (pour music-automation et slskd), puis relance les conteneurs.</div>' : ''}`;
+        ${d.managed ? '<div class="mt-2 text-xs text-slate-500">Installation automatique (installer.sh) : ce dossier est fixé par le docker-compose. Pour le changer, modifie le volume des téléchargements dans docker-compose.yml (pour musicamp et slskd), puis relance les conteneurs.</div>' : ''}`;
       $('dl-dir-edit').style.display = d.managed ? 'none' : '';
       $('dl-dir-revert').style.display = d.source === 'interface' ? '' : 'none';
       const badge = $('dl-dir-badge');
@@ -2611,7 +2611,7 @@
     }
 
     /**
-     * Navidrome : vérification des chemins réels (réglage « Report Real Path », activé tout seul pour Music App si possible).
+     * Navidrome : vérification des chemins réels (réglage « Report Real Path », activé tout seul pour MusicAmp si possible).
      * Avertissement sous la liste des profils s'il manque, et état dans le formulaire d'un profil Navidrome.
      */
     function realPathHtml(rp) {
@@ -2767,7 +2767,7 @@
       $('lib-connect-token-label').textContent = { jellyfin: 'Clé d\'API', navidrome: 'Mot de passe' }[libServer] || 'Token Plex';
       $('lib-connect-hint').textContent = {
         jellyfin: 'Dans Jellyfin : Tableau de bord › Clés API › « + ». La clé est enregistrée sur le serveur et n\'est plus jamais affichée.',
-        navidrome: 'Un compte Navidrome : les playlists créées par Music App seront les siennes (un compte administrateur permet aussi de préremplir les dossiers). Le mot de passe est enregistré sur le serveur et n\'est plus jamais affiché. À la connexion, Music App active pour elle seule le réglage « Report Real Path » de Navidrome et le vérifie.',
+        navidrome: 'Un compte Navidrome : les playlists créées par MusicAmp seront les siennes (un compte administrateur permet aussi de préremplir les dossiers). Le mot de passe est enregistré sur le serveur et n\'est plus jamais affiché. À la connexion, MusicAmp active pour elle seule le réglage « Report Real Path » de Navidrome et le vérifie.',
       }[libServer] || 'Voir « Finding an authentication token / X-Plex-Token » sur le site d\'aide de Plex. Le token est enregistré sur le serveur et n\'est plus jamais affiché.';
       renderRealPath();
     }
@@ -2822,7 +2822,7 @@
         const what = libServer === 'jellyfin' ? 'l\'identifiant de la bibliothèque' : 'le numéro de la bibliothèque';
         if (info.configured === false) {
           $('lib-section-hint').textContent = `${label} n'est pas encore connecté : connecte-le ci-dessus pour choisir dans la liste, ou saisis ${what}.`;
-          showConnect(true, `${label} n'est pas encore connecté à Music App. Saisis son adresse et ${{ jellyfin: 'une clé d\'API', navidrome: 'ton compte' }[libServer] || 'ton token'} :`);
+          showConnect(true, `${label} n'est pas encore connecté à MusicAmp. Saisis son adresse et ${{ jellyfin: 'une clé d\'API', navidrome: 'ton compte' }[libServer] || 'ton token'} :`);
         } else {
           $('lib-section-hint').textContent = `Liste ${label} indisponible${info.error ? ' (' + info.error + ')' : ''} : saisis ${what} (ou réessaie avec « Actualiser », ou vérifie la connexion).`;
         }

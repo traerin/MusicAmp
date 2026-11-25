@@ -1,5 +1,5 @@
 /**
- * Nom de l'application affiché dans l'en-tête (« Music App » par défaut) et dans l'onglet du navigateur :
+ * Nom de l'application affiché dans l'en-tête (« MusicAmp » par défaut) et dans l'onglet du navigateur :
  * réglable dans Réglages > Apparence.
  *
  * Le nom est enregistré sur le serveur (data/settings.json, donc le même sur tous les appareils) et gardé en cache dans
@@ -7,7 +7,7 @@
  * de index.html. Le nom est inséré comme TEXTE (textContent) : il n'est jamais interprété comme du HTML.
  */
 (function () {
-  var DEFAULT = 'Music App';
+  var DEFAULT = 'MusicAmp';
   var MAX = 24;
 
   /** Caractères de contrôle retirés, espaces réduits, longueur limitée ; null si vide. */

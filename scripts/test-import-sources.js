@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Teste la lecture d'un lien de l'onglet « Playlists et sets » (bêta) depuis le serveur, sans passer par la page.
- *   docker exec music-automation node scripts/test-import-sources.js <lien ou identifiant de profil Deezer>
- *   docker exec music-automation node scripts/test-import-sources.js deezer:playlist:123456     (une liste d'un profil)
+ *   docker exec musicamp node scripts/test-import-sources.js <lien ou identifiant de profil Deezer>
+ *   docker exec musicamp node scripts/test-import-sources.js deezer:playlist:123456     (une liste d'un profil)
  * Affiche ce qui a été trouvé (type, titre, nombre de morceaux, 10 premiers) ou l'erreur. Ne modifie rien.
  */
 const sources = require('../src/importSources');

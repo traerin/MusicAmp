@@ -84,7 +84,7 @@ const ORIGINAL = Object.fromEntries(Object.entries(CORE_FIELDS).map(([field, [na
   [field, where === 'config' ? String(config[name] ?? '') : String(process.env[name] || (name === 'TELEGRAM_TOKEN' ? process.env.TELEGRAM_BOT_TOKEN || '' : ''))]));
 // Installation déjà en service avant l'assistant : clé slskd dans le docker-compose, ou un historique de téléchargements existe
 // (sauf installation « gérée » par installer.sh : la clé slskd y est fournie dès le départ, l'assistant reste nécessaire)
-const MANAGED_INSTALL = process.env.MUSIC_APP_MANAGED === '1';
+const MANAGED_INSTALL = process.env.MUSICAMP_MANAGED === '1' || process.env.MUSIC_APP_MANAGED === '1'; // ancien nom : installations d'avant la 2.0
 const LEGACY_INSTALL = !MANAGED_INSTALL && (Boolean(String(process.env.SLSKD_API_KEY || '').trim())
   || fs.existsSync(process.env.DOWNLOAD_HISTORY_FILE || path.join(path.dirname(SETTINGS_FILE), 'download-history.json')));
 
@@ -581,7 +581,7 @@ function checkUiStyle(value) {
 }
 
 /** Nom affiché dans l'en-tête et l'onglet du navigateur (Réglages > Apparence). */
-const DEFAULT_APP_NAME = 'Music App';
+const DEFAULT_APP_NAME = 'MusicAmp';
 const APP_NAME_MAX = 24;
 /**
  * Apparence de l'interface, la même sur tous les appareils (enregistrée ici, recopiée sur chaque appareil à l'ouverture) :
@@ -741,7 +741,7 @@ function parseSmtp(value) {
   if (host && !/^[\w.-]+$/.test(host)) throw new SettingsError('Serveur SMTP : nom de domaine ou adresse IP uniquement (ex. smtp.gmail.com).');
   const portText = String(value.port ?? '').trim();
   const from = cleanSettingText(value.from, 'Adresse d\'expédition', 200);
-  if (from && !/^([^<>\r\n]*<)?[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+>?$/.test(from)) throw new SettingsError('Adresse d\'expédition invalide (ex. moi@gmail.com ou Music App <moi@gmail.com>).');
+  if (from && !/^([^<>\r\n]*<)?[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+>?$/.test(from)) throw new SettingsError('Adresse d\'expédition invalide (ex. moi@gmail.com ou MusicAmp <moi@gmail.com>).');
   let pass = getSmtpStored().pass;
   if (value.clearPass === true) pass = '';
   else if (String(value.pass ?? '') !== '') pass = cleanSettingText(value.pass, 'Mot de passe', 500);

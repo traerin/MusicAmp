@@ -1,13 +1,13 @@
-# Music App + slskd. Copie ce fichier en docker-compose.yml (à côté du .env).
+# MusicAmp + slskd. Copie ce fichier en docker-compose.yml (à côté du .env).
 # Les variables viennent du .env. Celles laissées vides peuvent être réglées dans l'assistant d'installation (première ouverture du site).
 services:
-  music-automation:
-    build: ${DOCKER_CONFIG_PATH}/music-automation
-    container_name: music-automation
+  musicamp:
+    build: ${DOCKER_CONFIG_PATH}/musicamp
+    container_name: musicamp
     ports:
-      - "${MUSIC_AUTOMATION_PORT}:${MUSIC_AUTOMATION_PORT}"
+      - "${MUSICAMP_PORT}:${MUSICAMP_PORT}"
     environment:
-      - PORT=${MUSIC_AUTOMATION_PORT}
+      - PORT=${MUSICAMP_PORT}
       - SLSKD_URL=${SLSKD_URL:-}
       - SLSKD_API_KEY=${SLSKD_API_KEY:-}
       - DOWNLOADS_DIR=${DOWNLOADS_DIR:-/NAS/downloads}
@@ -45,7 +45,7 @@ services:
       - TZ=${TZ:-Europe/Paris}
     volumes:
       - ${NAS_PATH}:/NAS
-      - ${DOCKER_CONFIG_PATH}/music-automation:/app
+      - ${DOCKER_CONFIG_PATH}/musicamp:/app
     restart: unless-stopped
 
   slskd:

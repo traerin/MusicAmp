@@ -1,18 +1,21 @@
 # Installation
 
+
+> **Installé avant la 2.0 ?** Le conteneur s'appelle `music-automation` (installation manuelle) ou `music-app` (installer.sh). Rien à changer : tout fonctionne avec ces noms. Dans les commandes de la documentation, remplace simplement `musicamp` par le nom de ton conteneur.
+
 ## Installation automatique (recommandée)
 
 Sur un serveur Linux avec Docker et Docker Compose :
 
 ```bash
-git clone https://github.com/TON_PSEUDO/music-automation.git
-cd music-automation
+git clone https://github.com/TON_PSEUDO/MusicAmp.git
+cd MusicAmp
 ./installer.sh
 ```
 
-1. Le script vérifie Docker, puis s'assure de ne **rien écraser** : il s'arrête si un `docker-compose.yml` ou un `slskd/slskd.yml` existe déjà dans ce dossier, si un conteneur `music-app` ou `music-app-slskd` existe, ou si le port choisi est occupé. Il n'écrit que dans le dossier du projet ; un compose « principal » ailleurs (ex. `/opt/docker`) n'est jamais touché.
+1. Le script vérifie Docker, puis s'assure de ne **rien écraser** : il s'arrête si un `docker-compose.yml` ou un `slskd/slskd.yml` existe déjà dans ce dossier, si un conteneur `musicamp` ou `musicamp-slskd` existe, ou si le port choisi est occupé. Il n'écrit que dans le dossier du projet ; un compose « principal » ailleurs (ex. `/opt/docker`) n'est jamais touché.
 2. Il pose deux questions : **port du site** (3000 par défaut) et **dossier de la bibliothèque musicale** sur le serveur (ex. `/NAS/Musique`, créé s'il n'existe pas et que tu le demandes).
-3. Il crée `docker-compose.yml` (projet Docker séparé nommé `music-app`), `slskd/slskd.yml` (clé d'API générée), les dossiers `data/` et `downloads/`, construit et lance Music App + slskd, puis affiche l'adresse et le **code d'installation**.
+3. Il crée `docker-compose.yml` (projet Docker séparé nommé `musicamp`), `slskd/slskd.yml` (clé d'API générée), les dossiers `data/` et `downloads/`, construit et lance MusicAmp + slskd, puis affiche l'adresse et le **code d'installation**.
 4. Ouvre l'adresse : l'**assistant** demande le code, le compte administrateur, ton **compte Soulseek** (écrit directement dans la configuration de slskd, qui se connecte aussitôt), vérifie les dossiers, puis ton serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram, Beatport, Brave Search en facultatif.
 
 Ensuite :
@@ -21,7 +24,7 @@ Ensuite :
 |---|---|
 | Arrêter / relancer | `docker compose stop` / `docker compose up -d` |
 | Mettre à jour | `git pull && docker compose up -d --build` |
-| Voir les logs | `docker logs music-app` |
+| Voir les logs | `docker logs musicamp` |
 | Changer le port ou la bibliothèque | modifier les lignes marquées ◀ dans `docker-compose.yml`, puis `docker compose up -d` |
 | Repartir de zéro | `docker compose down`, puis `./installer.sh --force` (les anciens fichiers sont gardés en copie datée) |
 
@@ -31,7 +34,7 @@ Pour de meilleurs résultats sur Soulseek, ouvre sur ta box le port affiché à 
 
 ## Installation manuelle (avancée)
 
-À utiliser si tu veux intégrer Music App à un docker-compose existant. La suite de ce document décrit cette méthode.
+À utiliser si tu veux intégrer MusicAmp à un docker-compose existant. La suite de ce document décrit cette méthode.
 
 ## Sommaire
 
@@ -71,7 +74,7 @@ Exemple (adapte les chemins) :
 /opt/docker/                       ← DOCKER_CONFIG_PATH
 ├── docker-compose.yml
 ├── .env
-├── music-automation/              ← ce dépôt (monté en /app dans le conteneur)
+├── musicamp/              ← ce dépôt (monté en /app dans le conteneur)
 │   ├── beets-config.yaml
 │   └── data/                      ← créé automatiquement : réglages, historique… (ne jamais publier)
 └── slskd/                         ← configuration de slskd (slskd.yml)
@@ -81,7 +84,7 @@ Exemple (adapte les chemins) :
 └── Musique/                       ← MUSIC_DIR     = /NAS/Musique (bibliothèque Plex, Jellyfin ou Navidrome)
 ```
 
-Les deux conteneurs voient le stockage au **même chemin** (`/NAS`) : c'est indispensable pour que Music App retrouve les fichiers que slskd a téléchargés.
+Les deux conteneurs voient le stockage au **même chemin** (`/NAS`) : c'est indispensable pour que MusicAmp retrouve les fichiers que slskd a téléchargés.
 
 ---
 
@@ -89,8 +92,8 @@ Les deux conteneurs voient le stockage au **même chemin** (`/NAS`) : c'est indi
 
 ```bash
 cd /opt/docker
-git clone https://github.com/TON_PSEUDO/music-automation.git
-cd music-automation
+git clone https://github.com/TON_PSEUDO/MusicAmp.git
+cd MusicAmp
 cp .env.example ../.env
 cp docker-compose.example.yml ../docker-compose.yml
 cp beets-config.example.yaml beets-config.yaml
@@ -100,7 +103,7 @@ cp beets-config.example.yaml beets-config.yaml
 
 ## 4. Configurer slskd (Soulseek)
 
-slskd est le client Soulseek. Music App le pilote par son API.
+slskd est le client Soulseek. MusicAmp le pilote par son API.
 
 1. Crée le dossier `/opt/docker/slskd/` et un fichier `slskd.yml` minimal :
 
@@ -118,7 +121,7 @@ slskd est le client Soulseek. Music App le pilote par son API.
 
 2. L'identifiant et le mot de passe (`SLSKD_USER` / `SLSKD_PASS` du `.env`) servent à la fois pour l'interface web de slskd et pour ton compte Soulseek.
 
-3. slskd tourne en `network_mode: host` : Music App le joint par l'**IP du serveur** (ex. `http://192.168.1.10:5030`), ou `http://172.17.0.1:5030` (passerelle Docker par défaut).
+3. slskd tourne en `network_mode: host` : MusicAmp le joint par l'**IP du serveur** (ex. `http://192.168.1.10:5030`), ou `http://172.17.0.1:5030` (passerelle Docker par défaut).
 
 > Partage : Soulseek fonctionne sur l'échange. Pense à partager un dossier dans slskd (`shares`) ; certains utilisateurs refusent les comptes qui ne partagent rien.
 
@@ -131,7 +134,7 @@ Le `.env` se trouve **à côté** du `docker-compose.yml`. Ouvre-le et remplis a
 ```dotenv
 DOCKER_CONFIG_PATH=/opt/docker
 NAS_PATH=/mnt/nas
-MUSIC_AUTOMATION_PORT=3000
+MUSICAMP_PORT=3000
 
 SLSKD_URL=http://192.168.1.10:5030
 SLSKD_API_KEY=la_meme_cle_que_dans_slskd.yml
@@ -152,7 +155,7 @@ Avec l'assistant d'installation (étape 8), seuls les chemins, le port et le com
 
 Le fichier `docker-compose.example.yml` du dépôt est prêt à l'emploi : il transmet toutes les variables du `.env` au conteneur (une variable vide = fonction désactivée). Points importants :
 
-- `music-automation` est **construit** à partir de ce dépôt (`build:`) et le dépôt est monté en `/app` : une mise à jour des fichiers + `docker restart music-automation` suffit.
+- `musicamp` est **construit** à partir de ce dépôt (`build:`) et le dépôt est monté en `/app` : une mise à jour des fichiers + `docker restart musicamp` suffit.
 - Le stockage est monté en `/NAS` dans les **deux** conteneurs.
 - `TZ` règle le fuseau horaire (heures des logs, du résumé par mail).
 
@@ -206,13 +209,13 @@ paths:
 ```bash
 cd /opt/docker
 docker compose up -d --build
-docker logs music-automation
+docker logs musicamp
 ```
 
 Dans les logs, repère :
 
 ```
-🛠️  INSTALLATION : ouvre le site dans ton navigateur pour configurer Music App.
+🛠️  INSTALLATION : ouvre le site dans ton navigateur pour configurer MusicAmp.
 🔑 Code d'installation : ABCD-EFGH
 ```
 
@@ -251,9 +254,9 @@ Légende : 🟢 obligatoire · ⚪ facultatif · 🔧 avancé (rarement utile).
 
 | Variable | | Exemple | Rôle |
 |---|---|---|---|
-| `DOCKER_CONFIG_PATH` | 🟢 | `/opt/docker` | Dossier qui contient `music-automation/` (ce dépôt) et `slskd/` |
+| `DOCKER_CONFIG_PATH` | 🟢 | `/opt/docker` | Dossier qui contient `musicamp/` (ce dépôt) et `slskd/` |
 | `NAS_PATH` | 🟢 | `/mnt/nas` | Stockage de la machine hôte, monté en `/NAS` |
-| `MUSIC_AUTOMATION_PORT` | 🟢 | `3000` | Port du site |
+| `MUSICAMP_PORT` | 🟢 | `3000` | Port du site |
 | `SLSKD_USER` | 🟢 | `mon_pseudo` | Identifiant de l'interface slskd **et** du compte Soulseek |
 | `SLSKD_PASS` | 🟢 | — | Mot de passe correspondant |
 
@@ -261,7 +264,7 @@ Légende : 🟢 obligatoire · ⚪ facultatif · 🔧 avancé (rarement utile).
 
 | Variable | | Défaut | Rôle |
 |---|---|---|---|
-| `PORT` | ⚪ | `3000` | Port d'écoute (le compose le règle sur `MUSIC_AUTOMATION_PORT`) |
+| `PORT` | ⚪ | `3000` | Port d'écoute (le compose le règle sur `MUSICAMP_PORT`) |
 | `SLSKD_URL` | 🟢 | `http://172.17.0.1:5030` | Adresse de slskd vue depuis le conteneur |
 | `SLSKD_API_KEY` | 🟢 | — | Clé d'API déclarée dans `slskd.yml` |
 | `DOWNLOADS_DIR` | 🟢 | `/NAS/downloads` | Dossier où slskd dépose les fichiers (chemin du conteneur) ; aussi modifiable dans Réglages › Téléchargements (doit rester celui de slskd) |
@@ -301,7 +304,7 @@ Chaque profil de bibliothèque utilise Plex, Jellyfin ou Navidrome (Réglages �
 | `NAVIDROME_LIBRARY_ID` | ⚪ | — | Numéro de la bibliothèque (1 s'il n'y en a qu'une) |
 | `NAVIDROME_RESCAN_DELAYS` | 🔧 | `5000,10000,15000` | Comme `PLEX_RESCAN_DELAYS`, pour Navidrome |
 
-Music App active toute seule le réglage « Report Real Path » de Navidrome pour elle-même (vrais chemins des fichiers, nécessaires pour retrouver les morceaux) et le vérifie. Si un avertissement s'affiche dans Réglages › Bibliothèque : dans Navidrome, icône du profil › Players › « MusicApp » › active « Report Real Path », puis « Vérifier de nouveau ».
+MusicAmp active toute seule le réglage « Report Real Path » de Navidrome pour elle-même (vrais chemins des fichiers, nécessaires pour retrouver les morceaux) et le vérifie. Si un avertissement s'affiche dans Réglages › Bibliothèque : dans Navidrome, icône du profil › Players › « MusicApp » › active « Report Real Path », puis « Vérifier de nouveau ».
 
 ### Telegram
 
@@ -340,7 +343,7 @@ Music App active toute seule le réglage « Report Real Path » de Navidrome pou
 | `SMTP_PORT` | ⚪ | `587` | `587` (STARTTLS) ou `465` (TLS direct) |
 | `SMTP_SECURE` | ⚪ | auto | `true` pour TLS direct (automatique avec le port 465) |
 | `SMTP_USER` / `SMTP_PASS` | ⚪ | — | Identifiants (Gmail : « mot de passe d'application ») |
-| `SMTP_FROM` | ⚪ | `SMTP_USER` | Expéditeur, ex. `Music App <moi@gmail.com>` |
+| `SMTP_FROM` | ⚪ | `SMTP_USER` | Expéditeur, ex. `MusicAmp <moi@gmail.com>` |
 | `SMTP_TLS_REJECT_UNAUTHORIZED` | 🔧 | `true` | `false` pour accepter un certificat auto-signé (déconseillé) |
 
 ### Divers
@@ -356,9 +359,9 @@ Music App active toute seule le réglage « Report Real Path » de Navidrome pou
 ## 11. Mettre à jour
 
 ```bash
-cd /opt/docker/music-automation
+cd /opt/docker/musicamp
 git pull
-docker restart music-automation          # suffit si seuls des fichiers .js / .html ont changé
+docker restart musicamp          # suffit si seuls des fichiers .js / .html ont changé
 # docker compose up -d --build           # si le Dockerfile ou les dépendances ont changé
 ```
 
@@ -371,11 +374,11 @@ Puis **Ctrl + F5** dans le navigateur. Le dossier `data/` (réglages, historique
 | Symptôme | Piste |
 |---|---|
 | Pastille « Slskd hors ligne » | `SLSKD_URL` doit être l'IP du serveur (pas `localhost`) ; `SLSKD_API_KEY` identique à `slskd.yml` ; slskd redémarré après modification |
-| Téléchargé mais pas dans la bibliothèque | `docker logs music-automation` ; vérifier `MUSIC_DIR` = `directory` de Beets, et les droits d'écriture sur le NAS |
+| Téléchargé mais pas dans la bibliothèque | `docker logs musicamp` ; vérifier `MUSIC_DIR` = `directory` de Beets, et les droits d'écriture sur le NAS |
 | Rien n'apparaît dans Plex, Jellyfin ou Navidrome | La connexion au serveur (Réglages › Bibliothèque, ou `PLEX_*`, `JELLYFIN_*`, `NAVIDROME_*`) ; le dossier de la bibliothèque du serveur doit être `MUSIC_DIR` |
 | Playlists Navidrome incomplètes | Réglages › Bibliothèque : avertissement « Chemins réels désactivés » ? Voir la section Navidrome ci-dessus |
 | Rien n'apparaît dans Jellyfin | Réglages › Bibliothèque › « Connexion » (adresse, clé d'API) ; le dossier de la bibliothèque Jellyfin doit être celui du profil ; logs `[Jellyfin]` |
 | Le bot Telegram ne répond pas | `TELEGRAM_TOKEN` ; ton identifiant dans la liste autorisée (Réglages › Sécurité › Telegram) |
-| Pas de résultats Beatport | `docker exec music-automation node scripts/diag-beatport-api.js "daft punk"` |
-| Pas de résultats Bandcamp | `docker exec music-automation node scripts/diag-bandcamp.js "daft punk"` (une clé Brave Search est nécessaire) |
-| Mot de passe du site oublié | Supprimer `data/settings.json` puis `docker restart music-automation` (tous les réglages de l'interface sont alors perdus) |
+| Pas de résultats Beatport | `docker exec musicamp node scripts/diag-beatport-api.js "daft punk"` |
+| Pas de résultats Bandcamp | `docker exec musicamp node scripts/diag-bandcamp.js "daft punk"` (une clé Brave Search est nécessaire) |
+| Mot de passe du site oublié | Supprimer `data/settings.json` puis `docker restart musicamp` (tous les réglages de l'interface sont alors perdus) |

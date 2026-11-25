@@ -9,7 +9,7 @@
  *
  * CHEMINS RÉELS. Pour retrouver un fichier, on compare la fin de son chemin (comme pour Plex et Jellyfin). Or, par défaut,
  * Navidrome ne donne pas le vrai chemin des fichiers mais un chemin reconstruit d'après les tags (Artiste/Album/01 - Titre.flac).
- * Le réglage « Report Real Path » existe pour chaque application connectée (« player ») : Music App l'active pour elle seule,
+ * Le réglage « Report Real Path » existe pour chaque application connectée (« player ») : MusicAmp l'active pour elle seule,
  * par l'API de l'interface web de Navidrome (/auth/login puis /api/player), puis vérifie qu'un morceau lu a bien un vrai chemin
  * (chemin absolu). Cette API n'est pas documentée officiellement : si l'activation échoue, la marche à suivre s'affiche dans
  * les Réglages. La vérification est refaite au démarrage puis toutes les 6 heures. Sans vrais chemins, les morceaux sont
@@ -23,7 +23,7 @@ const { log } = require('./logger');
 const { HttpError, stripAccents } = require('./helpers');
 const { segments, commonTail, titleGuess, searchVariants, AUDIO_EXT, MAX_FILES } = require('./plexPlaylists')._internals;
 
-const CLIENT = 'MusicApp'; // nom de l'application auprès de Navidrome (« player » dans Navidrome)
+const CLIENT = 'MusicApp'; // identifiant technique gardé (le réglage « Report Real Path » de Navidrome y est attaché) : ne pas renommer. Nom de l'application auprès de Navidrome (« player » dans Navidrome)
 const API_VERSION = '1.16.1';
 const TIMEOUT = 15000;
 
@@ -150,7 +150,7 @@ const EVERY_MS = 6 * 60 * 60 * 1000;
 let realPathState = { state: 'unknown', message: 'Pas encore vérifié.', checkedAt: null, autoEnabled: false };
 
 /**
- * Active « Report Real Path » pour le player de Music App (et seulement lui), puis vérifie sur quelques morceaux.
+ * Active « Report Real Path » pour le player de MusicAmp (et seulement lui), puis vérifie sur quelques morceaux.
  * @returns {Promise<{ state: 'ok'|'off'|'unknown'|'error', message, checkedAt, autoEnabled }>}
  *   ok : vrais chemins reçus ; off : chemins reconstruits (réglage à activer à la main) ; unknown : bibliothèque vide.
  */
@@ -159,7 +159,7 @@ async function checkRealPath(conn = currentConn(), { libraryId } = {}) {
   const out = { state: 'unknown', message: '', checkedAt: new Date().toISOString(), autoEnabled: false };
   try {
     await sub('ping', {}, conn); // crée le player « MusicApp » s'il n'existe pas encore
-    // 1. Activation automatique pour le player de Music App
+    // 1. Activation automatique pour le player de MusicAmp
     let autoError = '';
     try {
       const token = await nativeLogin(conn);
@@ -182,7 +182,7 @@ async function checkRealPath(conn = currentConn(), { libraryId } = {}) {
       out.message = 'Bibliothèque encore vide : la vérification sera refaite quand des morceaux y seront.';
     } else if (songs.every((s) => isRealPath(s.path))) {
       out.state = 'ok';
-      out.message = out.autoEnabled ? 'Chemins réels activés pour Music App (réglage « Report Real Path »).' : 'Chemins réels reçus : les morceaux sont retrouvés par leur fichier.';
+      out.message = out.autoEnabled ? 'Chemins réels activés pour MusicAmp (réglage « Report Real Path »).' : 'Chemins réels reçus : les morceaux sont retrouvés par leur fichier.';
     } else {
       out.state = 'off';
       out.message = `Navidrome donne des chemins reconstruits d'après les tags${autoError ? ` (activation automatique impossible : ${autoError})` : ''}. Dans Navidrome : icône du profil › Players › « MusicApp » › active « Report Real Path ». Sans ce réglage, les morceaux des playlists sont retrouvés par leurs tags, ce qui est moins sûr.`;

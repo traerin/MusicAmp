@@ -15,12 +15,13 @@ A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slsk
 
 </div>
 
-<!-- Screenshots: put your images in docs/images/ and uncomment these lines
 <p align="center">
-  <img src="docs/images/home.png" width="48%" alt="Home page">
-  <img src="docs/images/player.png" width="48%" alt="Player">
+  <img src="docs/screenshots/search.png" alt="Search: pick a track or album and a quality" width="100%">
 </p>
--->
+
+<p align="center">
+  <img src="docs/screenshots/player.png" alt="The built-in player" width="100%">
+</p>
 
 ## Contents
 

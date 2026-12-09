@@ -113,7 +113,7 @@ Send a link or "artist title" to the bot, pick the result and the quality, and t
 
 Full details in [CHANGELOG.md](CHANGELOG.md).
 
-**Works without a media server.** The installer now asks whether you have one. If you don't, downloads, tagging, filing, the player's offline mode and podcasts all work; pages that need Plex, Jellyfin or Navidrome explain why instead of failing. Plug a server in later from the settings, no reinstall needed.
+**Works without a media server.** The setup wizard now asks whether you have one. If you don't, downloads, tagging, filing, the player's offline mode and podcasts all work; pages that need Plex, Jellyfin or Navidrome explain why instead of failing. Plug a server in later from the settings, no reinstall needed.
 
 **Podcasts.** Subscribe by searching a show or a host's name (Apple Podcasts directory and gpodder.net), by pasting an RSS feed, an Apple Podcasts link or the show's web page, or by importing an OPML file. Browse 19 categories with the most popular shows in each. Episodes resume where you stopped, with −15 s / +30 s and speed controls. Download episodes for offline listening; played episodes are cleaned up after 7 days. All episodes are kept, and long feeds (thousands of entries) load as you scroll.
 
@@ -146,12 +146,12 @@ Full details in [CHANGELOG.md](CHANGELOG.md).
 You need a Linux server with **Docker** and **Docker Compose**. A media server (Plex, Jellyfin or Navidrome) and Telegram are optional.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/MusicAmp.git
+git clone https://github.com/traerin/MusicAmp.git
 cd MusicAmp
 ./installer.sh
 ```
 
-The script asks for the web port and your music folder, starts MusicAmp and slskd, then prints the site address and a **installation code**. Open the address: a wizard asks for the code, then your account, your Soulseek account, your media server if you have one, Telegram… and tests each setting. There are no files to edit.
+The script asks for the web port and your music folder, starts MusicAmp and slskd, then prints the site address and an **installation code**. Open the address: a wizard asks for the code, then your account, your Soulseek account, your media server if you have one, Telegram… and tests each setting. There are no files to edit.
 
 The script only writes inside this folder and refuses to overwrite anything that already exists (docker-compose file, container with the same name, port in use).
 

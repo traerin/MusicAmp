@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="public/player/icons/icon-512.png" alt="MusicAmp" width="120">
+
 # MusicAmp
 
 **Search for a track or an album, pick a quality, and it shows up in your Plex, Jellyfin or Navidrome library, tagged and filed.**

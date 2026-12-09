@@ -6,7 +6,7 @@
 
 A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) and your media server. It also comes with its own music player, podcasts included.
 
-![Version](https://img.shields.io/badge/version-2.0-orange)
+![Version](https://img.shields.io/badge/version-2.1-orange)
 ![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
 ![Node.js](https://img.shields.io/badge/node.js-server-339933?logo=nodedotjs&logoColor=white)
 ![Languages](https://img.shields.io/badge/interface-English%20%7C%20Fran%C3%A7ais-blue)

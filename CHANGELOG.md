@@ -3,7 +3,7 @@
 Notes for each release. Up to 2.0 the changelog was kept in French; those entries are summarised below, and the full
 French text is still available in the Git history.
 
-## 2.1 (unreleased)
+## 2.1 — 9 December 2026
 
 ### Works without a media server
 

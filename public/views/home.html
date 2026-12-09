@@ -5,17 +5,17 @@
       <div class="flex items-center gap-3">
         <div id="status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass">
           <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-          <span>Connexion Slskd...</span>
+          <span>{{home.connecting_to_slskd}}</span>
         </div>
         <!-- Veille de Slskd : le bouton déconnecte slskd du réseau Soulseek (plus d'upload) ou le reconnecte -->
         <button type="button" id="slskd-sleep-btn" style="display:none" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition active:scale-95 disabled:opacity-60 disabled:cursor-wait"></button>
         <span id="slskd-sleep-msg" class="text-xs text-red-400"></span>
       </div>
       <!-- Changement rapide de profil de bibliothèque (visible seulement s'il y a plusieurs profils) : à droite de la ligne d'état sur PC, centré sous les pastilles sur mobile -->
-      <label id="profile-switch" style="display:none" class="relative items-center gap-2 pl-3 pr-8 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition cursor-pointer max-w-full" title="Profil de bibliothèque actif">
+      <label id="profile-switch" style="display:none" class="relative items-center gap-2 pl-3 pr-8 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition cursor-pointer max-w-full" title="{{home.active_library_profile}}">
         <i class="fa-solid fa-folder-tree text-[11px] text-teal-400"></i>
-        <span class="hidden sm:inline text-slate-400 font-medium">Profil</span>
-        <select id="profile-select" aria-label="Profil de bibliothèque actif" class="bg-transparent text-xs font-semibold text-inherit focus:outline-none cursor-pointer min-w-0 max-w-[11rem] sm:max-w-[16rem] truncate" style="appearance:none;-webkit-appearance:none;"></select>
+        <span class="hidden sm:inline text-slate-400 font-medium">{{common.profile}}</span>
+        <select id="profile-select" aria-label="{{home.active_library_profile}}" class="bg-transparent text-xs font-semibold text-inherit focus:outline-none cursor-pointer min-w-0 max-w-[11rem] sm:max-w-[16rem] truncate" style="appearance:none;-webkit-appearance:none;"></select>
         <i class="fa-solid fa-chevron-down text-[9px] text-slate-400 absolute right-3 pointer-events-none"></i>
       </label>
     </header>
@@ -31,12 +31,12 @@
           type="text" 
           id="search-input" 
           enterkeyhint="search"
-          aria-label="Rechercher, ou coller un lien"
-          placeholder="Artiste, titre, album… ou colle un lien (Spotify, Deezer, YouTube…)" 
+          aria-label="{{home.search_or_paste_a_link}}"
+          placeholder="{{home.artist_title_album_or_paste_a_2}}" 
           class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl pl-11 pr-10 py-3.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
           autocomplete="off"
         >
-        <span id="clearSearchBtn" class="clear-icon" role="button" aria-label="Vider la recherche"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>
+        <span id="clearSearchBtn" class="clear-icon" role="button" aria-label="{{common.clear_the_search}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></span>
       </div>
       <!-- Lien non pris en charge, ou adresse incomplète : explication ici -->
       <p id="url-hint" class="hidden -mt-2 text-xs text-amber-400 px-1" role="status" aria-live="polite"></p>
@@ -44,120 +44,120 @@
       <!-- RECHERCHE AVANCÉE (mode texte uniquement) : champs séparés, tri et filtre strict -->
       <div id="advanced-container" class="flex flex-col gap-3">
         <div id="advanced-panel" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-900/50 border border-slate-700/60">
-          <p class="sm:col-span-2 text-[11px] text-slate-500">Recherche par champs sur <span class="text-slate-300 font-semibold">MusicBrainz</span> (Deezer et SoundCloud ne sont pas interrogés). Remplis ce que tu connais.</p>
-          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Artiste
-            <input type="text" id="sf-artist" placeholder="Ex : Daft Punk" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          <p class="sm:col-span-2 text-[11px] text-slate-500">{{home.field_search_on}} <span class="text-slate-300 font-semibold">{{common.musicbrainz}}</span> {{home.deezer_and_soundcloud_are_not_queried}}</p>
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{common.artist}}
+            <input type="text" id="sf-artist" placeholder="{{home.e_g_daft_punk}}" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
           </label>
-          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Titre du morceau
-            <input type="text" id="sf-track" placeholder="Ex : One More Time" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{home.track_title}}
+            <input type="text" id="sf-track" placeholder="{{home.e_g_one_more_time}}" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
           </label>
-          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Album
-            <input type="text" id="sf-album" placeholder="Ex : Discovery" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{common.album}}
+            <input type="text" id="sf-album" placeholder="{{home.e_g_discovery}}" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
           </label>
-          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Label <span class="font-normal text-slate-500">(albums uniquement)</span>
-            <input type="text" id="sf-label" placeholder="Ex : Virgin" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{home.label}} <span class="font-normal text-slate-500">{{home.albums_only}}</span>
+            <input type="text" id="sf-label" placeholder="{{home.e_g_virgin}}" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
           </label>
-          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Années
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{home.years}}
             <div class="flex items-center gap-2">
-              <input type="number" id="sf-year-from" placeholder="De" min="1000" max="2999" inputmode="numeric" aria-label="Année de début" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <input type="number" id="sf-year-from" placeholder="{{common.from}}" min="1000" max="2999" inputmode="numeric" aria-label="{{home.start_year}}" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
               <span class="text-slate-500">–</span>
-              <input type="number" id="sf-year-to" placeholder="À" min="1000" max="2999" inputmode="numeric" aria-label="Année de fin" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <input type="number" id="sf-year-to" placeholder="À" min="1000" max="2999" inputmode="numeric" aria-label="{{home.end_year}}" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
             </div>
           </div>
-          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Type d'album
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{home.album_type}}
             <select id="sf-kind" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
-              <option value="">Tous</option>
-              <option value="album">Album</option>
-              <option value="ep">EP</option>
-              <option value="single">Single</option>
-              <option value="compilation">Compilation</option>
+              <option value="">{{common.all}}</option>
+              <option value="album">{{common.album}}</option>
+              <option value="ep">{{common.ep}}</option>
+              <option value="single">{{common.single}}</option>
+              <option value="compilation">{{common.compilation}}</option>
             </select>
           </label>
-          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Live
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{home.live}}
             <select id="sf-live" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
-              <option value="">Indifférent</option>
-              <option value="only">Uniquement des enregistrements live</option>
-              <option value="exclude">Sans les live</option>
+              <option value="">{{home.any}}</option>
+              <option value="only">{{home.live_recordings_only}}</option>
+              <option value="exclude">{{home.no_live_versions}}</option>
             </select>
           </label>
           <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400 relative" data-combo>
-            <span>Pays de sortie</span>
+            <span>{{home.release_country}}</span>
             <select id="sf-country" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
-              <option value="">Tous les pays</option>
+              <option value="">{{home.all_countries}}</option>
             </select>
           </div>
           <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400 relative" data-combo>
-            <span>Genre</span>
+            <span>{{home.genre}}</span>
             <select id="sf-tag" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
-              <option value="">Tous les genres</option>
+              <option value="">{{home.all_genres}}</option>
             </select>
           </div>
-          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Trier par
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{common.sort_by}}
             <select id="sf-sort" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
-              <option value="relevance">Pertinence</option>
-              <option value="year-desc">Année (récent d'abord)</option>
-              <option value="year-asc">Année (ancien d'abord)</option>
-              <option value="title">Titre (A → Z)</option>
-              <option value="artist">Artiste (A → Z)</option>
+              <option value="relevance">{{home.relevance}}</option>
+              <option value="year-desc">{{home.year_newest_first}}</option>
+              <option value="year-asc">{{home.year_oldest_first}}</option>
+              <option value="title">{{common.title_a_z}}</option>
+              <option value="artist">{{common.artist_a_z}}</option>
             </select>
           </label>
           <label class="sm:col-span-2 flex items-start gap-2.5 text-xs text-slate-400 cursor-pointer">
             <input type="checkbox" id="sf-official" class="mt-0.5 w-4 h-4 accent-teal-600">
-            <span><span class="font-semibold text-slate-300">Éditions officielles uniquement</span> (écarte les bootlegs et promos)</span>
+            <span><span class="font-semibold text-slate-300">{{home.official_releases_only}}</span> {{home.excludes_bootlegs_and_promos}}</span>
           </label>
-          <p class="sm:col-span-2 text-[11px] text-slate-500 -mt-1">Le tri s'applique aux résultats chargés. « Titre du morceau » ne cherche que des morceaux ; « Label » que des albums.</p>
+          <p class="sm:col-span-2 text-[11px] text-slate-500 -mt-1">{{home.sorting_applies_to_the_loaded_results}}</p>
         </div>
         <!-- MODE ÉLECTRO : label, BPM, genre, tonalité (Deezer + Beatport + MusicBrainz fusionnés) -->
         <div id="electro-panel" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-900/50 border border-slate-700/60">
-          <p class="sm:col-span-2 text-[11px] text-slate-500">Recherche pour la musique électronique : <span class="text-slate-300 font-semibold">Deezer</span>, <span class="text-slate-300 font-semibold">Beatport</span> et <span class="text-slate-300 font-semibold">MusicBrainz</span> sont interrogés ensemble, et chaque morceau est complété avec ce que les sources savent (BPM, tonalité, label, genres). Remplis ce que tu connais.</p>
-          <label class="sm:col-span-2 flex flex-col gap-1.5 text-xs font-semibold text-slate-400"><span>Artiste ou titre <span class="font-normal text-slate-500">(facultatif)</span></span>
-            <input type="text" id="el-q" placeholder="Ex : DJ Masda" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+          <p class="sm:col-span-2 text-[11px] text-slate-500">{{home.search_for_electronic_music}} <span class="text-slate-300 font-semibold">{{common.deezer}}</span>, <span class="text-slate-300 font-semibold">{{common.beatport}}</span> et <span class="text-slate-300 font-semibold">{{common.musicbrainz}}</span> {{home.are_queried_together_and_each_track}}</p>
+          <label class="sm:col-span-2 flex flex-col gap-1.5 text-xs font-semibold text-slate-400"><span>{{home.artist_or_title}} <span class="font-normal text-slate-500">{{common.optional}}</span></span>
+            <input type="text" id="el-q" placeholder="{{home.e_g_dj_masda}}" autocomplete="off" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
           </label>
           <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">
-            <span>Label <span class="font-normal text-slate-500">· Entrée pour en ajouter plusieurs (OU)</span></span>
+            <span>{{home.label}} <span class="font-normal text-slate-500">· {{home.enter_to_add_several_or}}</span></span>
             <div id="el-label"></div>
           </div>
           <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">
-            <span>Genre / style <span id="el-genre-source" class="font-normal text-slate-500">· plusieurs possibles (OU)</span></span>
+            <span>{{home.genre_style}} <span id="el-genre-source" class="font-normal text-slate-500">· {{common.several_possible_or}}</span></span>
             <div id="el-genre"></div>
           </div>
-          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">BPM
+          <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{common.bpm}}
             <div class="flex items-center gap-2">
-              <input type="number" id="el-bpm-min" placeholder="De" min="40" max="250" inputmode="numeric" aria-label="BPM minimum" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <input type="number" id="el-bpm-min" placeholder="{{common.from}}" min="40" max="250" inputmode="numeric" aria-label="{{common.minimum_bpm}}" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
               <span class="text-slate-500">–</span>
-              <input type="number" id="el-bpm-max" placeholder="À" min="40" max="250" inputmode="numeric" aria-label="BPM maximum" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
+              <input type="number" id="el-bpm-max" placeholder="À" min="40" max="250" inputmode="numeric" aria-label="{{common.maximum_bpm}}" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
             </div>
           </div>
           <div class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">
-            <span>Tonalité <span class="font-normal text-slate-500">· plusieurs possibles (OU)</span></span>
+            <span>{{home.key_2}} <span class="font-normal text-slate-500">· {{common.several_possible_or}}</span></span>
             <div id="el-key"></div>
           </div>
           <label class="sm:col-span-2 flex items-start gap-2.5 text-xs text-slate-400 cursor-pointer">
             <input type="checkbox" id="el-key-compat" class="mt-0.5 w-4 h-4 accent-teal-600">
-            <span><span class="font-semibold text-slate-300">Inclure les tonalités compatibles</span> (mixage harmonique : même numéro, A↔B, ±1)</span>
+            <span><span class="font-semibold text-slate-300">{{home.include_compatible_keys}}</span> {{home.harmonic_mixing_same_number_a_b}}</span>
           </label>
           <label class="sm:col-span-2 flex items-start gap-2.5 text-xs text-slate-400 cursor-pointer">
             <input type="checkbox" id="el-strict" class="mt-0.5 w-4 h-4 accent-teal-600" checked>
-            <span><span class="font-semibold text-slate-300">Masquer les morceaux dont l'info est inconnue</span> (si tu filtres sur le BPM, un morceau sans BPM connu est écarté)</span>
+            <span><span class="font-semibold text-slate-300">{{home.hide_tracks_whose_info_is_unknown}}</span> {{home.if_you_filter_on_bpm_a}}</span>
           </label>
-          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">Trier par
+          <label class="flex flex-col gap-1.5 text-xs font-semibold text-slate-400">{{common.sort_by}}
             <select id="el-sort" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm font-normal">
-              <option value="relevance">Pertinence</option>
-              <option value="bpm-asc">BPM (lent d'abord)</option>
-              <option value="bpm-desc">BPM (rapide d'abord)</option>
-              <option value="key">Tonalité (roue Camelot)</option>
-              <option value="year-desc">Année (récent d'abord)</option>
-              <option value="title">Titre (A → Z)</option>
+              <option value="relevance">{{home.relevance}}</option>
+              <option value="bpm-asc">{{common.bpm_slowest_first}}</option>
+              <option value="bpm-desc">{{common.bpm_fastest_first}}</option>
+              <option value="key">{{home.key_camelot_wheel}}</option>
+              <option value="year-desc">{{home.year_newest_first}}</option>
+              <option value="title">{{common.title_a_z}}</option>
             </select>
           </label>
-          <p class="sm:col-span-2 text-[11px] text-slate-500 -mt-1">Le BPM et la tonalité viennent surtout de Beatport (Deezer donne le BPM de certains morceaux). Si Beatport ne répond pas, ces infos manquent pour beaucoup de morceaux.</p>
+          <p class="sm:col-span-2 text-[11px] text-slate-500 -mt-1">{{home.bpm_and_key_mostly_come_from}}</p>
         </div>
         <div class="flex flex-wrap gap-x-5 gap-y-2">
           <button type="button" id="sf-toggle" class="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white transition">
-            <i class="fa-solid fa-sliders"></i><span id="sf-toggle-label">Recherche avancée</span>
+            <i class="fa-solid fa-sliders"></i><span id="sf-toggle-label">{{common.advanced_search}}</span>
           </button>
           <button type="button" id="el-toggle" class="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white transition">
-            <i class="fa-solid fa-wave-square"></i><span id="el-toggle-label">Mode électro</span>
+            <i class="fa-solid fa-wave-square"></i><span id="el-toggle-label">{{home.electronic_mode}}</span>
           </button>
         </div>
       </div>
@@ -166,38 +166,38 @@
       <div class="flex flex-col gap-3 mt-2">
         <!-- Plateformes : grille sur 2 colonnes sur mobile (les boutons ne tiennent pas sur une ligne), une rangée sur PC. Chaque bouton active / désactive la source. -->
         <div id="sources-row" class="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
-          <span class="hidden sm:inline text-xs font-semibold text-slate-400 mr-2">Sources :</span>
-          <button type="button" id="source-all" class="source-btn"><i class="fa-solid fa-layer-group"></i><span class="sm:hidden">Toutes les plateformes</span><span class="hidden sm:inline">Toutes</span></button>
+          <span class="hidden sm:inline text-xs font-semibold text-slate-400 mr-2">{{home.sources}}</span>
+          <button type="button" id="source-all" class="source-btn"><i class="fa-solid fa-layer-group"></i><span class="sm:hidden">{{home.all_platforms}}</span><span class="hidden sm:inline">{{common.all_2}}</span></button>
           <span class="hidden sm:block w-px h-5 bg-slate-700/60 mx-1" aria-hidden="true"></span>
-          <button type="button" data-source="deezer" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>Deezer</span></button>
-          <button type="button" data-source="soundcloud" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>SoundCloud</span></button>
-          <button type="button" data-source="musicbrainz" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>MusicBrainz</span></button>
-          <button type="button" data-source="youtubemusic" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>YouTube Music</span></button>
-          <button type="button" data-source="bandcamp" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>Bandcamp</span></button>
-          <button type="button" data-source="beatport" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>Beatport</span></button>
+          <button type="button" data-source="deezer" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>{{common.deezer}}</span></button>
+          <button type="button" data-source="soundcloud" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>{{common.soundcloud}}</span></button>
+          <button type="button" data-source="musicbrainz" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>{{common.musicbrainz}}</span></button>
+          <button type="button" data-source="youtubemusic" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>{{common.youtube_music}}</span></button>
+          <button type="button" data-source="bandcamp" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>{{common.bandcamp}}</span></button>
+          <button type="button" data-source="beatport" class="source-btn"><i class="fa-solid fa-check hidden sm:inline"></i><span>{{common.beatport}}</span></button>
         </div>
 
         <!-- Type de résultat (gauche) et mode d'affichage (droite) : une seule ligne, même sur mobile -->
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div class="flex items-center gap-1 sm:gap-2">
-            <span class="hidden sm:inline text-xs font-semibold text-slate-400 mr-2">Filtrer :</span>
+            <span class="hidden sm:inline text-xs font-semibold text-slate-400 mr-2">{{home.filter}}</span>
             <button type="button" data-type="all" class="filter-btn bg-teal-600 text-onacc px-2 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition hover:bg-teal-500 active:scale-95">
-              Tous
+              {{common.all}}
             </button>
             <button type="button" data-type="album" class="filter-btn bg-slate-800 text-slate-400 border border-slate-700/60 px-2 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition hover:bg-slate-700 hover:text-white active:scale-95">
-              Albums
+              {{common.albums}}
             </button>
             <button type="button" data-type="track" class="filter-btn bg-slate-800 text-slate-400 border border-slate-700/60 px-2 sm:px-4 py-1.5 rounded-xl text-xs font-semibold transition hover:bg-slate-700 hover:text-white active:scale-95">
-              Titres
+              {{common.tracks_2}}
             </button>
           </div>
 
-          <div class="view-seg flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 flex-shrink-0" role="tablist" aria-label="Affichage des résultats">
-            <button type="button" id="btn-view-grid" role="tab" aria-selected="true" title="Affichage en Grille" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-onacc transition">
-              <i class="fa-solid fa-border-all sm:mr-1"></i><span class="hidden sm:inline"> Grille</span>
+          <div class="view-seg flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 flex-shrink-0" role="tablist" aria-label="{{home.results_display}}">
+            <button type="button" id="btn-view-grid" role="tab" aria-selected="true" title="{{home.grid_view}}" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-onacc transition">
+              <i class="fa-solid fa-border-all sm:mr-1"></i><span class="hidden sm:inline"> {{home.grid}}</span>
             </button>
-            <button type="button" id="btn-view-list" role="tab" aria-selected="false" title="Affichage en Liste" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">
-              <i class="fa-solid fa-list sm:mr-1"></i><span class="hidden sm:inline"> Liste</span>
+            <button type="button" id="btn-view-list" role="tab" aria-selected="false" title="{{home.list_view}}" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">
+              <i class="fa-solid fa-list sm:mr-1"></i><span class="hidden sm:inline"> {{common.list}}</span>
             </button>
           </div>
         </div>
@@ -207,7 +207,7 @@
     <!-- Zone d'état & chargement -->
     <div id="loader" class="hidden flex flex-col items-center justify-center my-16 gap-3 w-full text-center">
       <i class="fa-solid fa-circle-notch fa-spin text-4xl text-teal-400"></i>
-      <p id="loader-text" class="text-slate-400 text-sm">Agrégation des métadonnées en cours...</p>
+      <p id="loader-text" class="text-slate-400 text-sm">{{home.aggregating_metadata}}</p>
     </div>
 
     <!-- Emplacement pour les plugins (vide sinon) -->
@@ -220,7 +220,7 @@
     <div id="search-notice" class="hidden mb-3 rounded-xl border border-slate-700/60 bg-slate-900/60 px-4 py-3 text-sm text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
       <i class="fa-solid fa-wand-magic-sparkles text-teal-400"></i>
       <span id="search-notice-text" class="min-w-0 flex-1 basis-[12rem]"></span>
-      <button type="button" id="search-notice-edit" class="text-teal-400 hover:text-teal-300 font-semibold text-xs whitespace-nowrap">Modifier la recherche</button>
+      <button type="button" id="search-notice-edit" class="text-teal-400 hover:text-teal-300 font-semibold text-xs whitespace-nowrap">{{home.edit_the_search}}</button>
     </div>
 
     <!-- Bandeau du mode électro : ce qui a été masqué faute d'info, et les sources qui n'ont pas répondu (rempli par search()) -->
@@ -232,14 +232,14 @@
     <main id="results-container" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
       <div class="col-span-full text-center py-12 text-slate-500 glass rounded-2xl">
         <i class="fa-solid fa-compact-disc text-5xl mb-3 text-slate-600"></i>
-        <p>Commence à taper ou colle une URL pour chercher de la musique.</p>
+        <p>{{home.start_typing_or_paste_a_url}}</p>
       </div>
     </main>
     
     <!-- Sentinelle : quand elle devient visible, on charge la page de résultats suivante -->
     <div id="scroll-sentinel" class="w-full h-20 my-8 flex items-center justify-center">
       <div id="loading-spinner" class="hidden text-slate-400 flex items-center gap-2">
-        <i class="fa-solid fa-spinner animate-spin"></i> Chargement des résultats suivants...
+        <i class="fa-solid fa-spinner animate-spin"></i> {{home.loading_more_results}}
       </div>
     </div> 
     
@@ -287,17 +287,17 @@
     const ALL_OFF = ALL_BASE + 'bg-slate-800 text-slate-300 border-slate-600 [@media(hover:hover)]:hover:bg-slate-700 [@media(hover:hover)]:hover:text-white';
 
     const SESSION_KEYS = ['lastQuery', 'lastFilter', 'lastSearchState', 'lastSearchResults', 'lastAdvanced', 'lastElectro', 'lastLink'];
-    const UNKNOWN_ARTIST = 'Artiste inconnu';
+    const UNKNOWN_ARTIST = I18N.t('common.unknown_artist');
 
     const searchInput = $('search-input');
 
     // Texte d'aide du champ : la version la plus complète qui tient en entier (sur mobile, « …ou colle un lien » restait coupé)
     const SEARCH_PLACEHOLDERS = [
-      'Artiste, titre, album… ou colle un lien (Spotify, Deezer, YouTube…)',
-      'Artiste, titre, album… ou colle un lien',
-      'Artiste, titre… ou colle un lien',
-      'Artiste, titre ou un lien',
-      'Titre, artiste ou lien'
+      I18N.t('home.artist_title_album_or_paste_a_2'),
+      I18N.t('home.artist_title_album_or_paste_a'),
+      I18N.t('home.artist_title_or_paste_a_link'),
+      I18N.t('home.artist_title_or_a_link'),
+      I18N.t('home.title_artist_or_link')
     ];
     function fitSearchPlaceholder() {
       const style = getComputedStyle(searchInput);
@@ -330,17 +330,17 @@
     const elStrict = $('el-strict');
     const elSort = $('el-sort');
     // Label, genre et tonalité : plusieurs valeurs possibles (briques), réunies par « OU »
-    const CAMELOT_LABELS = ['La♭ min', 'Mi♭ min', 'Si♭ min', 'Fa min', 'Do min', 'Sol min', 'Ré min', 'La min', 'Mi min', 'Si min', 'Fa♯ min', 'Do♯ min'];
-    const CAMELOT_MAJOR_LABELS = ['Si maj', 'Fa♯ maj', 'Ré♭ maj', 'La♭ maj', 'Mi♭ maj', 'Si♭ maj', 'Fa maj', 'Do maj', 'Sol maj', 'Ré maj', 'La maj', 'Mi maj'];
+    const CAMELOT_LABELS = [I18N.t('home.a_minor_2'), I18N.t('home.e_minor_2'), I18N.t('home.b_minor_2'), I18N.t('home.f_minor'), I18N.t('home.c_minor'), I18N.t('home.g_minor'), I18N.t('home.d_minor'), I18N.t('home.a_minor'), I18N.t('home.e_minor'), I18N.t('home.b_minor'), I18N.t('home.f_minor_2'), I18N.t('home.c_minor_2')];
+    const CAMELOT_MAJOR_LABELS = [I18N.t('home.b_major'), I18N.t('home.f_major_2'), I18N.t('home.d_major_2'), I18N.t('home.a_major_2'), I18N.t('home.e_major_2'), I18N.t('home.b_major_2'), I18N.t('home.f_major'), I18N.t('home.c_major'), I18N.t('home.g_major'), I18N.t('home.d_major'), I18N.t('home.a_major'), I18N.t('home.e_major')];
     const KEY_OPTIONS = [];
     for (let n = 1; n <= 12; n++) {
       KEY_OPTIONS.push({ value: `${n}A`, text: `${n}A · ${CAMELOT_LABELS[n - 1]}` }, { value: `${n}B`, text: `${n}B · ${CAMELOT_MAJOR_LABELS[n - 1]}` });
     }
-    const DEFAULT_GENRES = ['techno', 'house', 'deep house', 'tech house', 'progressive house', 'minimal', 'trance', 'drum and bass', 'dubstep', 'breaks', 'electro', 'ambient', 'acid', 'hard techno', 'melodic house', 'afro house', 'disco'];
+    const DEFAULT_GENRES = ['techno', 'house', 'deep house', 'tech house', 'progressive house', 'minimal', 'trance', I18N.t('home.drum_and_bass'), 'dubstep', 'breaks', 'electro', 'ambient', 'acid', 'hard techno', 'melodic house', 'afro house', 'disco'];
     const elChips = {
-      label: makeChips($('el-label'), { label: 'Label', free: true, placeholder: 'Ex : Techno' }),
-      genre: makeChips($('el-genre'), { label: 'Genre', allowCustom: true, placeholder: 'Ex : techno, deep house…', options: DEFAULT_GENRES.map((g) => ({ value: g, text: g })) }),
-      key: makeChips($('el-key'), { label: 'Tonalité', placeholder: 'Toutes', options: KEY_OPTIONS })
+      label: makeChips($('el-label'), { label: I18N.t('home.label'), free: true, placeholder: I18N.t('home.e_g_techno') }),
+      genre: makeChips($('el-genre'), { label: I18N.t('home.genre'), allowCustom: true, placeholder: I18N.t('home.e_g_techno_deep_house'), options: DEFAULT_GENRES.map((g) => ({ value: g, text: g })) }),
+      key: makeChips($('el-key'), { label: I18N.t('home.key_2'), placeholder: I18N.t('common.all_2'), options: KEY_OPTIONS })
     };
 
     /** Lecture d'une préférence (le stockage local peut être indisponible). */
@@ -486,7 +486,7 @@
       resultsContainer.innerHTML = `
         <div class="col-span-full text-center py-12 text-slate-500 glass rounded-2xl">
           <i class="fa-solid fa-compact-disc text-5xl mb-3 text-slate-600"></i>
-          <p>Tape un artiste, un titre ou un album, ou colle un lien, pour chercher de la musique.</p>
+          <p>${I18N.t('home.type_an_artist_a_title_or')}</p>
         </div>`;
     }
 
@@ -528,7 +528,7 @@
       panel.dataset.comboPanel = '';
       panel.className = 'hidden absolute left-0 right-0 top-full mt-1 z-50 rounded-xl bg-slate-900 border border-slate-700/60 shadow-2xl p-2';
       panel.innerHTML = `
-        <input type="text" autocomplete="off" placeholder="Rechercher..." aria-label="Rechercher dans la liste"
+        <input type="text" autocomplete="off" placeholder="${I18N.ta('home.search')}" aria-label="${I18N.ta('common.search_the_list')}"
                class="w-full bg-slate-900/80 border border-slate-700/60 rounded-lg px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm font-normal mb-2">
         <ul role="listbox" class="max-h-60 overflow-y-auto text-sm font-normal"></ul>`;
       const search = panel.querySelector('input');
@@ -537,8 +537,8 @@
       // Croix à droite du champ : remet « Tous… » (visible seulement quand un choix est fait)
       const clear = document.createElement('button');
       clear.type = 'button';
-      clear.setAttribute('aria-label', 'Réinitialiser ce filtre');
-      clear.title = 'Réinitialiser';
+      clear.setAttribute('aria-label', I18N.t('common.reset_this_filter'));
+      clear.title = I18N.t('common.reset');
       clear.style.display = 'none'; // affichée par refresh() quand un choix est fait
       clear.className = 'flex-shrink-0 w-11 self-stretch items-center justify-center rounded-xl border border-slate-700/60 bg-slate-900/80 text-slate-400 [@media(hover:hover)]:hover:text-white [@media(hover:hover)]:hover:bg-slate-700/60 transition active:scale-95';
       clear.innerHTML = '<i class="fa-solid fa-xmark text-sm"></i>';
@@ -572,8 +572,8 @@
           item.className = 'px-3 py-2 rounded-lg cursor-pointer truncate ' + (option.value === select.value ? 'text-teal-300 font-semibold ' : 'text-slate-200 ');
           list.appendChild(item);
         });
-        if (shown.length === 0) list.innerHTML = '<li class="px-3 py-2 text-slate-500">Aucun résultat</li>';
-        else if (matches.length > shown.length) list.insertAdjacentHTML('beforeend', `<li class="px-3 py-2 text-[11px] text-slate-500">${matches.length - shown.length} autres : affine ta recherche</li>`);
+        if (shown.length === 0) list.innerHTML = `<li class="px-3 py-2 text-slate-500">${I18N.t('common.no_results')}</li>`;
+        else if (matches.length > shown.length) list.insertAdjacentHTML('beforeend', `<li class="px-3 py-2 text-[11px] text-slate-500">${I18N.t('common.x_more_refine_your_search', matches.length - shown.length)}</li>`);
         highlight();
       }
 
@@ -699,7 +699,7 @@
           text.textContent = v.text;
           const remove = document.createElement('button');
           remove.type = 'button';
-          remove.setAttribute('aria-label', `Retirer ${v.text}`);
+          remove.setAttribute('aria-label', `${I18N.t('common.remove_x', v.text)}`);
           remove.className = 'flex-shrink-0 w-5 h-5 inline-flex items-center justify-center rounded-md text-teal-300 [@media(hover:hover)]:hover:bg-teal-500/30 [@media(hover:hover)]:hover:text-white transition';
           remove.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
           remove.addEventListener('click', (e) => { e.stopPropagation(); removeValue(v.value); input.focus(); });
@@ -731,7 +731,7 @@
         const wanted = normalize(typed);
         const matches = options.filter((o) => !wanted || normalize(o.text).includes(wanted));
         shown = matches.slice(0, MAX_SHOWN).map((o) => ({ kind: 'option', value: o.value, text: o.text }));
-        if (allowCustom && wanted && !options.some((o) => normalize(o.text) === wanted)) shown.push({ kind: 'custom', value: typed, text: `Ajouter « ${typed} »` });
+        if (allowCustom && wanted && !options.some((o) => normalize(o.text) === wanted)) shown.push({ kind: 'custom', value: typed, text: `${I18N.t('home.add_x', typed)}` });
         active = shown.length ? Math.min(Math.max(active, 0), shown.length - 1) : -1;
         if (wanted && shown.length) active = 0;
 
@@ -749,8 +749,8 @@
           li.appendChild(span);
           panel.appendChild(li);
         });
-        if (!shown.length) panel.innerHTML = '<li class="px-3 py-2 text-slate-500">Aucun résultat</li>';
-        else if (matches.length > MAX_SHOWN) panel.insertAdjacentHTML('beforeend', `<li class="px-3 py-2 text-[11px] text-slate-500">${matches.length - MAX_SHOWN} autres : affine ta recherche</li>`);
+        if (!shown.length) panel.innerHTML = `<li class="px-3 py-2 text-slate-500">${I18N.t('common.no_results')}</li>`;
+        else if (matches.length > MAX_SHOWN) panel.insertAdjacentHTML('beforeend', `<li class="px-3 py-2 text-[11px] text-slate-500">${I18N.t('common.x_more_refine_your_search', matches.length - MAX_SHOWN)}</li>`);
         highlight();
       }
       function highlight() {
@@ -854,7 +854,7 @@
       'HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY ' +
       'MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW ' +
       'SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW').split(' ');
-    const SPECIAL_COUNTRIES = { XW: '[Monde entier]', XE: '[Europe]', XC: 'Tchécoslovaquie', XG: 'Allemagne de l\'Est', XU: 'URSS', YU: 'Yougoslavie', CS: 'Serbie-et-Monténégro', AN: 'Antilles néerlandaises' };
+    const SPECIAL_COUNTRIES = { XW: I18N.t('home.worldwide'), XE: I18N.t('home.europe'), XC: I18N.t('home.czechoslovakia'), XG: I18N.t('home.east_germany'), XU: I18N.t('home.ussr'), YU: I18N.t('home.yugoslavia'), CS: I18N.t('home.serbia_and_montenegro'), AN: I18N.t('home.netherlands_antilles') };
 
     function populateCountries() {
       let names = null;
@@ -890,7 +890,7 @@
         if (!Array.isArray(genres) || genres.length === 0) return;
         elChips.genre.setOptions(genres.map((name) => ({ value: name, text: name })));
         const hint = $('el-genre-source');
-        if (hint) hint.textContent = source === 'beatport' ? '· genres Beatport, plusieurs possibles (OU)' : '· plusieurs possibles (OU)';
+        if (hint) hint.textContent = source === 'beatport' ? `· ${I18N.t('home.beatport_genres_several_possible_or')}` : `· ${I18N.t('common.several_possible_or')}`;
       } catch (e) { /* liste indisponible : la courte liste par défaut reste proposée */ }
     }
 
@@ -907,9 +907,9 @@
       $('sources-row').style.display = specialSearch() ? 'none' : '';
       $('text-input-container').classList.toggle('hidden', specialSearch());
       if (specialSearch()) setUrlHint('');
-      $('sf-toggle-label').textContent = on ? 'Recherche simple' : 'Recherche avancée';
+      $('sf-toggle-label').textContent = on ? I18N.t('home.simple_search') : I18N.t('common.advanced_search');
       $('sf-toggle').setAttribute('aria-expanded', on);
-      $('el-toggle-label').textContent = electroOn ? 'Recherche simple' : 'Mode électro';
+      $('el-toggle-label').textContent = electroOn ? I18N.t('home.simple_search') : I18N.t('home.electronic_mode');
       $('el-toggle').setAttribute('aria-expanded', electroOn);
       $('sf-toggle').classList.toggle('hidden', electroOn); // en mode électro, un seul bouton pour revenir à la recherche simple
       $('el-toggle').classList.toggle('hidden', on);
@@ -928,8 +928,8 @@
 
     /** Résumé lisible des champs électro : sert de « requête ». */
     function electroSummary(f) {
-      const bpm = f.bpmMin || f.bpmMax ? `${f.bpmMin || '…'}–${f.bpmMax || '…'} BPM` : '';
-      return [f.q, f.label.length && `label ${f.label.join(' / ')}`, f.genre.join(' / '), bpm, f.key.length && `clé ${f.key.join(' / ')}`].filter(Boolean).join(' · ');
+      const bpm = f.bpmMin || f.bpmMax ? `${I18N.t('common.x_x_bpm', f.bpmMin || '…', f.bpmMax || '…')}` : '';
+      return [f.q, f.label.length && `label ${f.label.join(' / ')}`, f.genre.join(' / '), bpm, f.key.length && `${I18N.t('home.x_key', f.key.join(' / '))}`].filter(Boolean).join(' · ');
     }
 
     function runElectroSearch() {
@@ -1071,10 +1071,10 @@
 
       return `
         <div class="relative w-full h-full group">
-          <img src="${escapeHtml(m.cover)}" ${COVER_FALLBACK_ATTR} alt="Pochette"
+          <img src="${escapeHtml(m.cover)}" ${COVER_FALLBACK_ATTR} alt="${I18N.ta('common.cover')}"
                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
           ${!m.isAlbum && m.preview ? `
-            <button type="button" title="Écouter un extrait" data-play-track="${escapeHtml(JSON.stringify(playData))}"
+            <button type="button" title="${I18N.ta('common.play_a_preview')}" data-play-track="${escapeHtml(JSON.stringify(playData))}"
                     class="btn-play-preview absolute inset-0 bg-transparent hover:bg-black/40 transition-colors duration-200 flex items-center justify-center text-snow z-10">
               <!-- Flèche toujours visible sur une pastille sombre translucide (utile sur mobile) ; pastille verte au survol -->
               <div class="${bubbleSize} rounded-full bg-black/45 text-snow/90 group-hover:bg-teal-600 group-hover:text-onacc hover:scale-110 flex items-center justify-center pl-0.5 transition-all duration-200">
@@ -1091,19 +1091,19 @@
 
     // Artiste SoundCloud non identifié (on n'a que le nom du compte qui a posté) : pas de lien, il ne mènerait nulle part
     const artistLinkHtml = (m) => m.item?.artistIsAccount
-      ? `<span class="font-semibold text-slate-300" title="Artiste non identifié (le nom du compte ou de la chaîne est ignoré)">${escapeHtml(m.artist)}</span>`
+      ? `<span class="font-semibold text-slate-300" title="${I18N.ta('home.artist_not_identified_the_account_or')}" translate="no">${escapeHtml(m.artist)}</span>`
       : m.artist !== UNKNOWN_ARTIST
-      ? `<a href="${m.artistLink}" data-link class="font-semibold text-teal-400 hover:underline hover:text-teal-300 transition">${escapeHtml(m.artist)}</a>`
+      ? `<a href="${m.artistLink}" data-link class="font-semibold text-teal-400 hover:underline hover:text-teal-300 transition" translate="no">${escapeHtml(m.artist)}</a>`
       : m.artist;
 
-    const typeLabel = (m) => (m.isAlbum ? 'Album' : 'Titre');
+    const typeLabel = (m) => (m.isAlbum ? I18N.t('common.album') : I18N.t('common.track_kind'));
 
     /**
      * Album d'un morceau, cliquable vers sa page. Avec un identifiant (Deezer, MusicBrainz) : page directe ; sinon
      * (YouTube Music, Bandcamp, Beatport) la page album le retrouve d'après l'artiste et le titre. Les noms de remplacement
      * (« Single / Inconnu », « SoundCloud Single », « Vidéo YouTube ») ne sont pas des albums : rien n'est affiché.
      */
-    const NOT_AN_ALBUM = new Set(['single / inconnu', 'soundcloud single', 'vidéo youtube', 'album inconnu']);
+    const NOT_AN_ALBUM = new Set([I18N.t('home.single_unknown'), 'soundcloud single', I18N.t('home.youtube_video'), 'album inconnu']);
     function trackAlbum(m) {
       const name = typeof m.item.album === 'string' ? m.item.album.trim() : '';
       if (m.isAlbum || !name || NOT_AN_ALBUM.has(name.toLowerCase())) return null;
@@ -1115,7 +1115,7 @@
       // Sans identifiant : à compléter après l'affichage (resolveAlbumLinks), sauf si on sait déjà qu'il est introuvable
       return { name, url, find: !id && !albumIdMemo.has(albumMemoKey(artist, name)) ? { artist, name } : null };
     }
-    const trackAlbumLinkHtml = (a, cls) => `<a href="${a.url}" data-link${a.find ? ` data-album-find data-artist="${escapeHtml(a.find.artist)}" data-album="${escapeHtml(a.find.name)}"` : ''} class="${cls} hover:underline hover:text-teal-300 transition" title="Voir l'album « ${escapeHtml(a.name)} »">${escapeHtml(a.name)}</a>`;
+    const trackAlbumLinkHtml = (a, cls) => `<a href="${a.url}" data-link${a.find ? ` data-album-find data-artist="${escapeHtml(a.find.artist)}" data-album="${escapeHtml(a.find.name)}"` : ''} class="${cls} hover:underline hover:text-teal-300 transition" translate="no" title="${I18N.ta('home.view_the_album_x', escapeHtml(a.name))}" translate="no">${escapeHtml(a.name)}</a>`;
 
     /**
      * Liens d'album sans identifiant (morceau YouTube Music, Bandcamp, Beatport…) : leurs identifiants sont demandés en une
@@ -1150,16 +1150,16 @@
     function electroChipsHtml(item) {
       const chip = (text, title) => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700/60 text-[10px] font-semibold whitespace-nowrap" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`;
       const chips = [];
-      if (item.bpm) chips.push(chip(`${item.bpm} BPM`, 'Tempo'));
-      if (item.key) chips.push(chip(item.key, `Tonalité : ${item.keyName || item.key}`));
-      if (item.genres && item.genres.length) chips.push(chip(item.genres[0], `Genre : ${item.genres.join(', ')}`));
-      if (item.label) chips.push(chip(item.label, `Label : ${item.label}`));
+      if (item.bpm) chips.push(chip(`${I18N.t('common.x_bpm', item.bpm)}`, I18N.t('home.tempo')));
+      if (item.key) chips.push(chip(item.key, `${I18N.t('home.key_x', item.keyName || item.key)}`));
+      if (item.genres && item.genres.length) chips.push(chip(item.genres[0], `${I18N.t('home.genre_x', item.genres.join(', '))}`));
+      if (item.label) chips.push(chip(item.label, `${I18N.t('home.label_x', item.label)}`));
       return chips.length ? `<div class="flex flex-wrap gap-1">${chips.join('')}</div>` : '';
     }
 
     /** Carte du mode « grille ». */
     function gridCardHtml(m) {
-      const title = escapeHtml(m.title || 'Sans titre');
+      const title = escapeHtml(m.title || I18N.t('common.untitled'));
       const { item } = m;
 
       return `
@@ -1172,12 +1172,12 @@
               </span>
             </div>
 
-            <h3 class="font-normal text-sm text-white truncate" title="${escapeHtml(m.title)}">
+            <h3 class="font-normal text-sm text-white truncate" translate="no" title="${escapeHtml(m.title)}">
               ${m.albumUrl ? `<a href="${m.albumUrl}" data-link class="hover:text-teal-400 transition">${title}</a>` : title}
             </h3>
 
             <p class="text-slate-400 text-sm truncate mb-1">${artistLinkHtml(m)}</p>
-            ${item.featuring ? `<p class="text-slate-500 text-[11px] truncate mb-1" title="${escapeHtml(item.featuring)}">${escapeHtml(item.featuring)}</p>` : ''}
+            ${item.featuring ? `<p class="text-slate-500 text-[11px] truncate mb-1" title="${escapeHtml(item.featuring)}" translate="no">${escapeHtml(item.featuring)}</p>` : ''}
 
             ${trackAlbum(m) ? `<p class="text-slate-500 text-[11px] truncate mb-1"><i class="fa-solid fa-compact-disc mr-1"></i>${trackAlbumLinkHtml(trackAlbum(m), 'text-slate-400')}</p>` : ''}
             ${item.year ? `<p class="text-slate-500 text-[11px] mb-3"><i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(item.year)}</p>` : ''}
@@ -1192,7 +1192,7 @@
 
     /** Ligne du mode « liste ». */
     function listRowHtml(m) {
-      const title = escapeHtml(m.title || 'Sans titre');
+      const title = escapeHtml(m.title || I18N.t('common.untitled'));
       const { item } = m;
       const badgeClasses = m.isAlbum
         ? 'bg-teal-600/15 text-teal-400 border border-teal-600/40'
@@ -1207,14 +1207,14 @@
               <div class="flex items-center gap-2">
                 <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${badgeClasses}">${typeLabel(m)}</span>
                 ${m.albumUrl
-                  ? `<a href="${m.albumUrl}" data-link class="font-normal text-sm text-white truncate hover:text-teal-400 transition" title="${escapeHtml(m.title)}">${title}</a>`
-                  : `<h3 class="font-normal text-sm text-white truncate" title="${escapeHtml(m.title)}">${title}</h3>`}
-                ${item.featuring ? `<span class="text-slate-500 text-[11px] truncate flex-shrink-0 max-w-[40%]" title="${escapeHtml(item.featuring)}">${escapeHtml(item.featuring)}</span>` : ''}
+                  ? `<a href="${m.albumUrl}" data-link class="font-normal text-sm text-white truncate hover:text-teal-400 transition" translate="no" title="${escapeHtml(m.title)}">${title}</a>`
+                  : `<h3 class="font-normal text-sm text-white truncate" translate="no" title="${escapeHtml(m.title)}">${title}</h3>`}
+                ${item.featuring ? `<span class="text-slate-500 text-[11px] truncate flex-shrink-0 max-w-[40%]" title="${escapeHtml(item.featuring)}" translate="no">${escapeHtml(item.featuring)}</span>` : ''}
               </div>
               <p class="text-slate-400 text-sm truncate">
                 ${artistLinkHtml(m)}
                 ${trackAlbum(m) ? `<span class="text-slate-600">&bull;</span> ${trackAlbumLinkHtml(trackAlbum(m), 'text-slate-400 text-xs')}` : ''}
-                ${item.year ? `<span class="text-slate-600">&bull;</span> <span class="text-slate-400 text-xs">${escapeHtml(item.year)}</span>` : ''}
+                ${item.year ? `<span class="text-slate-600">&bull;</span> <span class="text-slate-400 text-xs" translate="no">${escapeHtml(item.year)}</span>` : ''}
               </p>
               ${electroChipsHtml(item) ? `<div class="mt-1">${electroChipsHtml(item)}</div>` : ''}
             </div>
@@ -1245,12 +1245,12 @@
     /** Sélecteur « Titre / Album » de la carte. */
     function rawModeSelectorHtml() {
       const btn = (mode, label) => `<button type="button" class="raw-mode-btn ${(rawSearchMode === mode ? FILTER_ON : FILTER_OFF).replace("filter-btn ", "")}" data-mode="${mode}" aria-pressed="${rawSearchMode === mode}">${label}</button>`;
-      return `<div class="flex items-center gap-1.5" role="group" aria-label="Type de recherche Soulseek">${btn('track', 'Titre')}${btn('album', 'Album')}</div>`;
+      return `<div class="flex items-center gap-1.5" role="group" aria-label="${I18N.ta('home.soulseek_search_type')}">${btn('track', I18N.t('common.track_kind'))}${btn('album', I18N.t('common.album'))}</div>`;
     }
 
     const rawSearchHint = () => (rawSearchMode === 'album'
-      ? 'Cherche un dossier d\'album dont le nom contient ces mots. Non vérifié : il peut être incomplet.'
-      : 'Recherche directe sur Soulseek, sans passer par le catalogue.');
+      ? I18N.t('home.looks_for_an_album_folder_whose')
+      : I18N.t('home.direct_search_on_soulseek_without_going'));
 
     /** Remplace la carte Soulseek déjà affichée (changement de Titre / Album). */
     function refreshRawCard() {
@@ -1275,9 +1275,9 @@
             <div>
               <div class="relative w-full aspect-square mb-3 shadow-md">
                 ${tile('w-full h-full', 'text-5xl sm:text-6xl')}
-                <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-600 text-onacc pointer-events-none">Soulseek</span>
+                <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-600 text-onacc pointer-events-none">${I18N.t('common.soulseek')}</span>
               </div>
-              <h3 class="font-normal text-sm text-white break-words" title="${q}">Chercher « ${q} »</h3>
+              <h3 class="font-normal text-sm text-white break-words" title="${q}">${I18N.t('home.search_x', q)}</h3>
               <p class="text-slate-500 text-[11px] mb-2">${rawSearchHint()}</p>
               ${rawModeSelectorHtml()}
             </div>
@@ -1293,8 +1293,8 @@
             <div class="flex-shrink-0 w-12 h-12">${tile('w-full h-full', 'text-xl')}</div>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
-                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-teal-600/15 text-teal-400 border border-teal-600/40">Soulseek</span>
-                <h3 class="font-normal text-sm text-white truncate" title="${q}">Chercher « ${q} »</h3>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-teal-600/15 text-teal-400 border border-teal-600/40">${I18N.t('common.soulseek')}</span>
+                <h3 class="font-normal text-sm text-white truncate" title="${q}">${I18N.t('home.search_x', q)}</h3>
               </div>
               <p class="text-slate-500 text-xs truncate" title="${escapeHtml(rawSearchHint())}">${rawSearchHint()}</p>
             </div>
@@ -1310,12 +1310,12 @@
       const rawCard = rawSearchVisible() ? rawSearchCardHtml(isGrid) : '';
 
       if (items.length === 0) {
-        if (rawCard) { renderNoResults('Aucun résultat trouvé'); return; }
+        if (rawCard) { renderNoResults(I18N.t('home.no_results_found')); return; }
         resultsContainer.className = EMPTY_CLASS;
         resultsContainer.innerHTML = `
           <div class="glass rounded-2xl p-8 max-w-md mx-auto text-slate-400">
             <i class="fa-solid fa-magnifying-glass text-3xl mb-3 text-slate-500"></i>
-            <p class="font-medium text-white">Aucun résultat trouvé</p>
+            <p class="font-medium text-white">${I18N.t('home.no_results_found')}</p>
           </div>`;
         return;
       }
@@ -1330,13 +1330,13 @@
       const box = $('electro-notice');
       if (!box) return;
       const lines = [];
-      const names = { bpm: 'BPM', key: 'tonalité', genre: 'genre', label: 'label' };
+      const names = { bpm: I18N.t('common.bpm'), key: I18N.t('home.key'), genre: I18N.t('home.genre_lower'), label: I18N.t('home.label_lower') };
       const hidden = info?.hidden || {};
-      const unknown = Object.entries(hidden).filter(([, v]) => v.unknown > 0).map(([k, v]) => `${v.unknown} sans ${names[k]} connu`);
-      if (unknown.length) lines.push(`Masqués faute d'information : ${unknown.join(', ')}. Désactive « Masquer les morceaux dont l'info est inconnue » pour les voir.`);
-      const sourceNames = { deezer: 'Deezer', beatport: 'Beatport', musicbrainz: 'MusicBrainz' };
+      const unknown = Object.entries(hidden).filter(([, v]) => v.unknown > 0).map(([k, v]) => I18N.t('home.x_without_known_y', v.unknown, names[k]));
+      if (unknown.length) lines.push(`${I18N.t('home.hidden_for_lack_of_info_x', unknown.join(', '))}`);
+      const sourceNames = { deezer: I18N.t('common.deezer'), beatport: I18N.t('common.beatport'), musicbrainz: I18N.t('common.musicbrainz') };
       const failed = Object.entries(info?.sources || {}).filter(([, v]) => !v.ok).map(([k]) => sourceNames[k] || k);
-      if (failed.length) lines.push(`Sans réponse : ${failed.join(', ')}.${failed.includes('Beatport') ? ' Sans Beatport, le BPM et la tonalité manquent pour beaucoup de morceaux.' : ''}`);
+      if (failed.length) lines.push(`${I18N.t('home.no_answer_x_x', failed.join(', '), failed.includes('Beatport') ? ` ${I18N.t('home.without_beatport_bpm_and_key_are')}` : '')}`);
       if (!info) { box.classList.add('hidden'); return; }
       $('electro-notice-text').innerHTML = lines.map((l) => escapeHtml(l)).join('<br>');
       box.classList.toggle('hidden', lines.length === 0);
@@ -1350,7 +1350,7 @@
       const box = $('search-notice');
       if (!box) return;
       if (!info) { box.classList.add('hidden'); return; }
-      $('search-notice-text').textContent = `Aucun résultat Deezer / MusicBrainz pour « ${info.original} » : recherche relancée sur « ${info.used} » (${info.why}).`;
+      $('search-notice-text').textContent = `${I18N.t('home.no_deezer_musicbrainz_result_for_x', info.original, info.used, info.why)}`;
       box.classList.remove('hidden');
       $('search-notice-edit').onclick = () => { searchInput.value = info.used; searchInput.focus(); toggleClearButton(); };
     }
@@ -1477,7 +1477,7 @@
         if (token !== searchToken) return; // une recherche plus récente a pris le relais
         if (specialSearch() && !response.ok) {
           searchState.hasMore[type] = false;
-          showResultsMessage('fa-triangle-exclamation text-4xl mb-3 text-amber-400', `<p>${escapeHtml(data.error || 'La recherche a échoué.')}</p>`);
+          showResultsMessage('fa-triangle-exclamation text-4xl mb-3 text-amber-400', `<p>${escapeHtml(data.error || I18N.t('home.the_search_failed'))}</p>`);
           return;
         }
         if (electroOn && isNewSearch) showElectroNotice(data.electroInfo || null, data.results ? data.results.length : 0);
@@ -1498,8 +1498,8 @@
         } else {
           searchState.hasMore[type] = false;
           if (isNewSearch) {
-            if (rawSearchVisible()) renderNoResults(`Aucun résultat trouvé pour "${cleanQuery}".`);
-            else showResultsMessage('fa-face-frown text-4xl mb-3 text-slate-500', `<p>Aucun résultat trouvé pour "${escapeHtml(cleanQuery)}".</p>`);
+            if (rawSearchVisible()) renderNoResults(`${I18N.t('home.no_results_found_for_x', cleanQuery)}`);
+            else showResultsMessage('fa-face-frown text-4xl mb-3 text-slate-500', `<p>${I18N.t('home.no_results_found_for_x', escapeHtml(cleanQuery))}</p>`);
           }
         }
       } catch (err) {
@@ -1520,7 +1520,7 @@
     // -----------------------------------------------------------------------------------------------------------------
     const fmtMs = (v) => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1).replace('.', ',')} s`);
     const deviceKind = () => (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? 'mobile' : 'ordinateur');
-    const browserName = () => { const u = navigator.userAgent; return /Edg\//.test(u) ? 'Edge' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'autre'; };
+    const browserName = () => { const u = navigator.userAgent; return /Edg\//.test(u) ? I18N.t('home.edge') : /Firefox\//.test(u) ? I18N.t('home.firefox') : /Chrome\//.test(u) ? I18N.t('home.chrome') : /Safari\//.test(u) ? I18N.t('home.safari') : 'autre'; };
 
     function reportSearchTiming(timing, data, token) {
       // Rendu : deux images d'animation après l'insertion = la liste est réellement peinte à l'écran
@@ -1535,8 +1535,8 @@
         const slowest = sources.reduce((a, b) => (!a || b.ms > a.ms ? b : a), null);
         const line = $('search-timing');
         if (line) {
-          const server = perf ? ` · serveur ${fmtMs(perf.serverMs)}${slowest && sources.length > 1 ? ` (plus lente : ${slowest.label.replace(/ \(.*\)$/, '')} ${fmtMs(slowest.ms)}${slowest.error ? `, ${slowest.error}` : ''})` : ''}` : '';
-          line.textContent = `Affiché en ${fmtMs(totalMs)}${server} · réseau ${fmtMs(Math.max(0, responseMs - (perf ? perf.serverMs : 0)))} · rendu ${fmtMs(renderMs)}`;
+          const server = perf ? ` · serveur ${fmtMs(perf.serverMs)}${slowest && sources.length > 1 ? ` ${I18N.t('home.slower_x_x_x', slowest.label.replace(/ \(.*\)$/, ''), fmtMs(slowest.ms), slowest.error ? `, ${slowest.error}` : '')}` : ''}` : '';
+          line.textContent = `${I18N.t('home.shown_in_x_x_network_x', fmtMs(totalMs), server, fmtMs(Math.max(0, responseMs - (perf ? perf.serverMs : 0))), fmtMs(renderMs))}`;
           line.title = sources.map((s) => `${s.label} : ${fmtMs(s.ms)}${s.error ? ` (${s.error})` : ` (${s.count})`}`).join('\n');
           line.classList.remove('hidden');
         }
@@ -1576,7 +1576,7 @@
 
       isLoading = true;
       loader.classList.remove('hidden');
-      loaderText.textContent = "Analyse de l'URL et extraction des métadonnées...";
+      loaderText.textContent = I18N.t('home.analyzing_the_url_and_extracting_metadata');
       resultsContainer.innerHTML = '';
       const token = searchToken; // si la croix est cliquée pendant l'analyse, searchToken change : on abandonne
 
@@ -1584,7 +1584,7 @@
         const res = await fetch(`/api/metadata?url=${encodeURIComponent(url)}`);
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Impossible de récupérer les métadonnées de cette URL.');
+          throw new Error(errData.error || I18N.t('home.can_t_retrieve_this_url_s'));
         }
         const meta = await res.json();
         if (token !== searchToken) return; // recherche vidée entre-temps
@@ -1596,9 +1596,9 @@
         } else {
           query = meta.title || meta.query;
         }
-        if (!query) throw new Error('Format de métadonnées non reconnu.');
+        if (!query) throw new Error(I18N.t('home.unrecognized_metadata_format'));
 
-        loaderText.textContent = 'Agrégation des métadonnées en cours...';
+        loaderText.textContent = I18N.t('home.aggregating_metadata');
         isLoading = false;
         searchHint = meta.artist && meta.title ? { artist: meta.artist, title: meta.title } : null;
         await search(query, 'all', true);
@@ -1607,7 +1607,7 @@
         isLoading = false;
         loader.classList.add('hidden');
         showResultsMessage('fa-link-slash text-4xl mb-3 text-red-400', `
-          <p class="text-white font-medium mb-1">Erreur de traitement</p>
+          <p class="text-white font-medium mb-1">${I18N.t('home.processing_error')}</p>
           <p class="text-xs">${escapeHtml(err.message)}</p>`);
       }
     }
@@ -1617,7 +1617,7 @@
      * Vert = connecté au réseau Soulseek ; orange = en veille (déconnecté de Soulseek, plus d'upload) ; rouge = slskd injoignable.
      */
     let slskdSleepState = null; // { asleep, transitioning, busy, confirmUntil, activeDownloads } pour le bouton
-    let slskdInstance = 'OK';
+    let slskdInstance = I18N.t('common.ok');
 
     function paintSlskd(dotColor, textColor, text) {
       const badge = $('status-badge');
@@ -1633,34 +1633,34 @@
       btn.disabled = st.busy || st.transitioning;
       const confirming = !st.asleep && st.confirmUntil > Date.now();
       if (st.asleep) {
-        btn.innerHTML = '<i class="fa-solid fa-power-off text-[11px]"></i><span>Réactiver</span>';
-        btn.title = 'Reconnecter Slskd au réseau Soulseek';
+        btn.innerHTML = `<i class="fa-solid fa-power-off text-[11px]"></i><span>${I18N.t('home.wake_up')}</span>`;
+        btn.title = I18N.t('home.reconnect_slskd_to_the_soulseek_network');
       } else if (confirming) {
-        btn.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-[11px] text-amber-400"></i><span>Interrompre ${Number(st.activeDownloads) || 0} téléchargement(s) ? Confirmer</span>`;
-        btn.title = 'Des téléchargements sont en cours : la veille les interrompt';
+        btn.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-[11px] text-amber-400"></i><span>${I18N.t('home.interrupt_x_download_s_confirm', Number(st.activeDownloads) || 0)}</span>`;
+        btn.title = I18N.t('home.downloads_are_in_progress_sleep_mode');
       } else {
-        btn.innerHTML = '<i class="fa-solid fa-moon text-[11px]"></i><span>Veille</span>';
-        btn.title = 'Mettre Slskd en veille : déconnecté du réseau Soulseek, il n\'upload plus';
+        btn.innerHTML = `<i class="fa-solid fa-moon text-[11px]"></i><span>${I18N.t('home.sleep')}</span>`;
+        btn.title = I18N.t('home.put_slskd_to_sleep_disconnected_from');
       }
     }
 
     function renderSlskd(data) {
       const sk = data && data.soulseek;
       slskdInstance = data.instance || data.name || slskdInstance;
-      if (!(data.success === true || data.status === 'ok' || data.connected === true)) throw new Error('Injoignable');
+      if (!(data.success === true || data.status === 'ok' || data.connected === true)) throw new Error(I18N.t('home.unreachable'));
 
       if (!sk) { // ancienne version de slskd : pas de veille possible
-        paintSlskd('bg-green-500', 'text-green-400', `Slskd Connecté (${slskdInstance})`);
+        paintSlskd('bg-green-500', 'text-green-400', `${I18N.t('home.slskd_connected_x', slskdInstance)}`);
         slskdSleepState = null;
       } else if (sk.online) {
-        paintSlskd('bg-green-500', 'text-green-400', `Slskd Connecté (${slskdInstance})`);
+        paintSlskd('bg-green-500', 'text-green-400', `${I18N.t('home.slskd_connected_x', slskdInstance)}`);
         slskdSleepState = { ...slskdSleepState, asleep: false, transitioning: false };
       } else if (sk.transitioning) {
-        paintSlskd('bg-amber-500 animate-pulse', 'text-amber-400', 'Connexion à Soulseek…');
+        paintSlskd('bg-amber-500 animate-pulse', 'text-amber-400', I18N.t('home.connecting_to_soulseek'));
         slskdSleepState = { ...slskdSleepState, asleep: false, transitioning: true };
         setTimeout(checkSlskdStatus, 2000);
       } else {
-        paintSlskd('bg-amber-500', 'text-amber-400', sk.asleep ? 'Slskd en veille (zzz)' : 'Slskd déconnecté de Soulseek');
+        paintSlskd('bg-amber-500', 'text-amber-400', sk.asleep ? I18N.t('home.slskd_asleep_zzz') : I18N.t('home.slskd_disconnected_from_soulseek'));
         slskdSleepState = { ...slskdSleepState, asleep: true, transitioning: false };
       }
       paintSleepButton();
@@ -1670,10 +1670,10 @@
       if (!$('status-badge')) return;
       try {
         const res = await fetch('/api/slskd/status');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`${I18N.t('home.http_x', res.status)}`);
         renderSlskd(await res.json());
       } catch (err) {
-        paintSlskd('bg-red-500', 'text-red-400', 'Slskd Hors Ligne');
+        paintSlskd('bg-red-500', 'text-red-400', I18N.t('home.slskd_offline'));
         slskdSleepState = null;
         paintSleepButton();
       }
@@ -1704,7 +1704,7 @@
           setTimeout(paintSleepButton, 6100);
           return;
         }
-        if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+        if (!res.ok) throw new Error(data.error || `${I18N.t('common.error_x', res.status)}`);
         slskdSleepState = { ...slskdSleepState, busy: false, confirmUntil: 0 };
         renderSlskd({ success: true, instance: slskdInstance, soulseek: data.soulseek });
       } catch (err) {
@@ -1826,7 +1826,7 @@
       ['youtube.com', 'youtu.be', 'youtube-nocookie.com'], ['deezer.com', 'deezer.page.link'], ['spotify.com', 'spotify.link'],
       ['music.apple.com', 'itunes.apple.com'], ['bandcamp.com'], ['shazam.com', 'shz.am'], ['soundcloud.com'], ['tidal.com'], ['qobuz.com'], ['beatport.com']
     ];
-    const URL_PLATFORM_NAMES = 'YouTube, Deezer, Spotify, Apple Music, Bandcamp, Shazam, SoundCloud, TIDAL, Qobuz, Beatport';
+    const URL_PLATFORM_NAMES = I18N.t('home.youtube_deezer_spotify_apple_music_bandcamp');
     var lastAutoUrl = '';   // (var : utilisé plus haut, dans l'écouteur du champ)
     var urlCheckTimer = null;
 
@@ -1875,8 +1875,8 @@
         return;
       }
       lastAutoUrl = '';
-      if (kind === 'unsupported') setUrlHint(`Ce lien n'est pas pris en charge. Liens acceptés : ${URL_PLATFORM_NAMES}.`);
-      else if (kind === 'not-url') setUrlHint('Ce n\'est pas un lien : colle une adresse complète qui commence par https://');
+      if (kind === 'unsupported') setUrlHint(`${I18N.t('home.this_link_isn_t_supported_accepted', URL_PLATFORM_NAMES)}`);
+      else if (kind === 'not-url') setUrlHint(I18N.t('home.not_a_link'));
       else setUrlHint('');
     }
 
@@ -2010,7 +2010,7 @@
         const data = await res.json();
         const label = $('profile-switch');
         if (!Array.isArray(data.profiles) || data.profiles.length < 2) { label.style.display = 'none'; profileSwitchActive = data.active; return; }
-        select.innerHTML = data.profiles.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+        select.innerHTML = data.profiles.map((p) => `<option value="${escapeHtml(p.id)}" translate="no">${escapeHtml(p.name)}</option>`).join('');
         select.value = data.active;
         label.style.display = 'inline-flex';
         const changedElsewhere = profileSwitchActive !== null && profileSwitchActive !== data.active;
@@ -2036,11 +2036,11 @@
           body: JSON.stringify({ id: wanted })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+        if (!res.ok) throw new Error(data.error || `${I18N.t('common.error_x', res.status)}`);
         profileSwitchActive = data.active || wanted;
         refreshLook(); // couleur et nom du profil, appliqués tout de suite
         const name = select.selectedOptions[0] ? select.selectedOptions[0].textContent : '';
-        window.showToast?.(`Profil actif : ${name}`, 'success');
+        window.showToast?.(`${I18N.t('home.active_profile_x', name)}`, 'success');
       } catch (err) {
         select.value = profileSwitchActive || select.value;
         window.showToast?.(err.message, 'error');

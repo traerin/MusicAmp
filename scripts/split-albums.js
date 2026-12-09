@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 'use strict';
 /**
  * Albums éclatés : les morceaux d'un même album rangés en deux entités ou plus (deux dossiers, ou deux albums dans Beets),
@@ -132,9 +133,9 @@ async function coverHash(dir) {
 
 async function scan() {
   const only = norm(option('--only') || '');
-  console.log(`Bibliothèque : ${ROOT} (profil « ${PROFILE.name} », Beets : ${PROFILE.beetsConfig})`);
+  console.log(`${i18n.t('tools.library_x_profile_x_beets_x', ROOT, PROFILE.name, PROFILE.beetsConfig)}`);
   const items = (await readLibrary()).filter((it) => isInside(ROOT, it.path));
-  console.log(`${items.length} morceaux dans la base Beets.`);
+  console.log(`${i18n.t('tools.x_tracks_in_the_beets_database', items.length)}`);
 
   // Entité = un album Beets dans un dossier (un morceau seul compte avec son dossier)
   const entities = new Map();
@@ -254,9 +255,10 @@ async function scan() {
   }
   await fs.writeFile(`${base}.txt`, lines.join('\n'));
   console.log(lines.slice(1).join('\n'));
-  console.log(`@@résumé ${JSON.stringify({ level: plan.groups.length ? 'warn' : 'ok', text: plan.groups.length ? `${plan.groups.length} album${plan.groups.length > 1 ? 's' : ''} éclaté${plan.groups.length > 1 ? 's' : ''} : ${safe} prêt${safe > 1 ? 's' : ''} à réunir, ${plan.groups.length - safe} à vérifier` : 'Aucun album éclaté', count: plan.groups.length, fixable: safe > 0, safe })}`);
-  if (!FROM_PAGE) console.log(`Rapport : ${base}.txt\nPlan    : ${base}.json\nRien n'a été modifié. Ensuite : node scripts/split-albums.js apply (résumé), puis apply --yes.`);
-  else console.log('\nRien n\'a été modifié.');
+  console.log(`@@résumé ${JSON.stringify({ level: plan.groups.length ? 'warn' : 'ok', text: plan.groups.length ? `${i18n.t('tools.x_split_album_x_x_ready', plan.groups.length, plan.groups.length > 1 ? 's' : '', plan.groups.length > 1 ? 's' : '', safe, safe > 1 ? 's' : '', plan.groups.length - safe)}` : i18n.t('tools.no_split_album'), count: plan.groups.length, fixable: safe > 0, safe })}`);
+  if (!FROM_PAGE) console.log(`${i18n.t('tools.report_x_txt_plan_x_json', base, base)}`);
+  else console.log(`
+${i18n.t('tools.nothing_was_changed')}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +315,7 @@ async function tidy(dir, mainDir, report) {
 
 async function apply() {
   const file = positional || await latest('plan-');
-  if (!file) { console.error('Aucun plan : lance d\'abord « scan ».'); process.exit(1); }
+  if (!file) { console.error(i18n.t('tools.no_plan_run_scan_first')); process.exit(1); }
   const plan = await fs.readJson(file);
   const only = norm(option('--only') || '');
   // --group <clé> : un seul album, choisi dans la page Outils (même « à vérifier » : la personne a décidé)
@@ -330,7 +332,8 @@ async function apply() {
     : plan.groups.filter((g) => !g.done && (g.status === 'sûr' || flag('--avec-douteux')) && (!only || g.key.includes(only)));
   if ((one || chosen) && !groups.length) { console.error('Cet album n\'est plus dans la dernière analyse (ou il est déjà réuni) : relance l\'analyse.'); process.exit(1); }
   const skipped = plan.groups.length - groups.length;
-  console.log(`${FROM_PAGE ? '' : `Plan : ${file}\n`}${groups.length} album(s) à réunir${skipped && !one && !chosen ? ` (${skipped} laissé(s) : déjà réuni(s), « à vérifier » sans --avec-douteux, ou hors --only)` : ''}.`);
+  console.log(`${i18n.t('tools.x_x_album_s_to_merge', FROM_PAGE ? '' : `${i18n.t('tools.plan_x', file)}
+`, groups.length, skipped && !one && !chosen ? ` ${i18n.t('tools.x_left_already_merged_to_check', skipped)}` : '')}`);
   // Disposition de chaque album : dossier gardé et informations (celles de l'analyse, ou celles choisies dans la page)
   for (const g of groups) {
     const e = editsOf.get(g.key) || {};
@@ -345,12 +348,17 @@ async function apply() {
     }
     g.arranged = { ...a, target };
   }
+  // Playlists (titres aimés compris) : notées avant de déplacer, pour que les morceaux y reviennent à leur place
+  const before = new Map();
+  for (const g of groups) for (const e of [g.arranged.main, ...g.arranged.others]) for (const it of e.items || []) if (it.id && it.path) before.set(Number(it.id), it.path);
+  const follow = await require('../src/playlistFollow').snapshot([...before.values()]);
   for (const g of groups) {
     const { main, others, target } = g.arranged;
     const changed = mainChanges(main, target) ? ` · informations : « ${target.album} », ${target.albumartist}${target.year ? `, ${target.year}` : ''}` : '';
     console.log(`  • ${g.artist} — ${g.album} : ${others.reduce((n, o) => n + o.count, 0)} morceau(x) rejoignent ${rel(main.dir)}${changed}`);
   }
-  if (!flag('--yes')) { console.log('\nRien n\'a été modifié. Pour appliquer : ajoute --yes.'); return; }
+  if (!flag('--yes')) { console.log(`
+${i18n.t('tools.nothing_was_changed_to_apply_add')}`); return; }
 
   const journal = { createdAt: new Date().toISOString(), plan: file, beetsConfig: PROFILE.beetsConfig, changes: [] };
   const report = [];
@@ -375,7 +383,7 @@ async function apply() {
           for (const it of main.items) await beet('modify', '-y', `id:${it.id}`, ...setArgs(t));
           journal.changes.push({ kind: 'items', group: g.key, old, items: main.items.map((it) => it.id) });
         }
-        console.log(`  ✓ album gardé : « ${t.album} », ${t.albumartist}${t.year ? `, ${t.year}` : ''}`);
+        console.log(`  ${i18n.t('tools.kept_album_x_x_x', t.album, t.albumartist, t.year ? `, ${t.year}` : '')}`);
         g.done = new Date().toISOString();
         if (mainDir !== main.dir) await tidy(main.dir, mainDir, report);
       } catch (err) {
@@ -388,7 +396,7 @@ async function apply() {
       const moving = o.items.filter((it) => !duplicates.includes(it.id) && fs.existsSync(it.path));
       const dupes = o.items.filter((it) => duplicates.includes(it.id) && fs.existsSync(it.path));
       const missing = o.items.filter((it) => !fs.existsSync(it.path));
-      for (const d of dupes) console.log(`  ⚠ laissé (en double) : ${rel(d.path)}`);
+      for (const d of dupes) console.log(`  ${i18n.t('tools.left_duplicate_x', rel(d.path))}`);
       for (const m of missing) console.log(`  · entrée sans fichier : ${rel(m.path)}`);
       leftDupes += dupes.length;
       // Rien à déplacer, mais des entrées sans fichier : rattachées quand même (sinon l'ancien album ne se vide jamais)
@@ -438,7 +446,7 @@ async function apply() {
               emptied = true;
             }
           }
-          if (ghostIds.length) console.log(`  = ${ghostIds.length} entrée(s) sans fichier rattachée(s) aussi (« Entrées fantômes » s'en occupe)`);
+          if (ghostIds.length) console.log(`  ${i18n.t('tools.x_entry_ies_without_a_file', ghostIds.length)}`);
           gGhosts += ghostIds.length; ghostsTotal += ghostIds.length;
           // Même album Beets (fichier seulement dans un autre dossier) : rien à défaire dans Beets à l'annulation
           if (o.albumId && o.albumId === main.albumId) journal.changes.push({ kind: 'moved', group: g.key, old, items: moving.map((it) => it.id) });
@@ -461,7 +469,7 @@ async function apply() {
           }
           journal.changes.push({ kind: o.albumId ? 'items' : 'singles', group: g.key, old, items: moving.map((it) => it.id), titles: moving.map((it) => it.title), album: t.album, albumartist: t.albumartist });
         }
-        if (moving.length) console.log(`  ✓ ${moving.length} morceau(x) de ${rel(o.dir)}`);
+        if (moving.length) console.log(`  ${i18n.t('tools.x_track_s_of_x', moving.length, rel(o.dir))}`);
         joined += moving.length;
         g.done = new Date().toISOString();
         await tidy(o.dir, mainDir, report);
@@ -478,29 +486,37 @@ async function apply() {
   const jf = path.join(OUT_DIR, `journal-${stamp()}.json`);
   await fs.writeJson(jf, journal, { spaces: 1 });
   await fs.writeJson(file, plan, { spaces: 1 }); // albums réunis marqués « done » (la page Outils les montre réunis)
-  console.log(FROM_PAGE ? '\nAnnulable avec « Annuler la dernière réunion ».' : `\nJournal : ${jf}  (annulation : node scripts/split-albums.js undo --yes)`);
+  console.log(FROM_PAGE ? `
+${i18n.t('tools.can_be_undone_with_undo_the')}` : `
+${i18n.t('tools.log_x_undo_node_scripts_split', jf)}`);
   failed.forEach((f) => console.log(`  ✗ ${f}`));
   const albums = did.length;
   console.log(`@@résumé ${JSON.stringify({
     level: failed.length ? (albums ? 'warn' : 'error') : 'ok',
-    text: `${albums} album${albums > 1 ? 's' : ''} réuni${albums > 1 ? 's' : ''}${failed.length ? ` · ${failed.length} échec${failed.length > 1 ? 's' : ''}` : ''}`,
+    text: `${i18n.t('tools.x_album_x_merged_x', albums, albums > 1 ? 's' : '', albums > 1 ? 's' : '', failed.length ? ` · ${i18n.t('tools.x_failure_x', failed.length, failed.length > 1 ? 's' : '')}` : '')}`,
     report: {
-      did: did.length ? [...did, 'Les morceaux ont pris les informations de l\'album gardé et y sont rattachés dans Beets. Les dossiers vidés ont été retirés, et le serveur a été scanné.'] : [],
-      untouched: `Aucun fichier n'a été supprimé.${ghostsTotal ? ` ${ghostsTotal > 1 ? `${ghostsTotal} entrées Beets sans fichier ont été rattachées` : 'Une entrée Beets sans fichier a été rattachée'} sans toucher à aucun fichier : « Entrées fantômes » ${ghostsTotal > 1 ? 'les retirera' : 'la retirera'}.` : ''}${leftDupes ? ` ${leftDupes} morceau${leftDupes > 1 ? 'x en double sont restés' : ' en double est resté'} à ${leftDupes > 1 ? 'leur' : 'sa'} place : passe ensuite « Doublons de qualité », ou « Doublons de morceaux » s'il s'agit de deux éditions.` : ''}`,
+      did: did.length ? [...did, i18n.t('tools.the_tracks_took_the_information_of')] : [],
+      untouched: `${i18n.t('tools.no_file_was_deleted_x_x', ghostsTotal ? ` ${i18n.t('tools.x_without_touching_any_file_ghost', ghostsTotal > 1 ? `${i18n.t('tools.x_beets_entries_without_a_file', ghostsTotal)}` : i18n.t('tools.a_beets_entry_without_a_file'), ghostsTotal > 1 ? 'les retirera' : 'la retirera')}` : '', leftDupes ? ` ${i18n.t('tools.x_track_x_to_x_place_2', leftDupes, leftDupes > 1 ? i18n.t('tools.x_in_duplicate_remained') : ` ${i18n.t('tools.duplicate_remained')}`, leftDupes > 1 ? 'leur' : 'sa')}` : '')}`,
       failed, failedCount: failed.length,
-      next: albums ? 'Vérifie dans ton lecteur que chaque album n\'apparaît plus qu\'une fois. Si quelque chose ne va pas, « Annuler la dernière réunion » remet tout comme avant.' : '',
-      nextAction: albums ? { tool: 'split-albums', action: 'undo', label: 'Annuler la dernière réunion', confirm: 'Remettre les albums comme avant la dernière réunion ?' } : null
+      next: albums ? i18n.t('tools.check_in_your_player_that_each') : '',
+      nextAction: albums ? { tool: 'split-albums', action: 'undo', label: i18n.t('tools.undo_the_last_merge'), confirm: i18n.t('tools.put_the_albums_back_as_before') } : null
     }
   })}`);
   await rescan();
+  if (follow.size) {
+    const now = new Map((await readLibrary().catch(() => [])).map((it) => [Number(it.id), it.path]));
+    const pairs = [...before].filter(([id, from]) => follow.has(from) && now.get(id) && now.get(id) !== from).map(([id, from]) => ({ from, to: now.get(id), memberships: follow.get(from) }));
+    const kept = require('../src/playlistFollow').remember(pairs);
+    if (kept) console.log(i18n.n('tools.count_playlist_entries_will_follow', kept));
+  }
 }
 
 async function rescan() {
   try {
     const profiles = require('../src/libraryProfiles');
     const p = profiles.byId(PROFILE.id);
-    if (p) { await require('../src/postProcess').triggerLibraryScan(p); console.log('Scan du serveur multimédia demandé.'); }
-  } catch (e) { console.log(`Scan du serveur multimédia non demandé (${e.message}) : lance-le à la main.`); }
+    if (p) { await require('../src/postProcess').triggerLibraryScan(p); console.log(i18n.t('tools.media_server_scan_requested')); }
+  } catch (e) { console.log(`${i18n.t('tools.media_server_scan_not_requested_x', e.message)}`); }
 }
 
 // ---------------------------------------------------------------------------
@@ -527,7 +543,7 @@ async function detach(c) {
     // Retiré seulement s'il est vide (Beets a déplacé les fichiers) : sinon, rien n'est effacé et le dossier reste visible
     const left = await fs.pathExists(tmp) ? await fs.readdir(tmp) : []; // Beets retire souvent lui-même le dossier vidé
     if (!left.length) await fs.rmdir(tmp).catch(() => {});
-    else console.log(`  ⚠ des fichiers sont restés dans ${rel(tmp)} : importe ce dossier (onglet Beets, « Importer un dossier sur place »).`);
+    else console.log(`  ${i18n.t('tools.files_remained_in_x_import_this', rel(tmp))}`);
   } else {
     for (const p of paths) await withKeepDuplicates((cfg) => execFileAsync('beet', ['-c', cfg, 'import', '-A', '-q', '-s', p], { maxBuffer: 64 * 1024 * 1024 }));
   }
@@ -535,25 +551,25 @@ async function detach(c) {
 
 async function undo() {
   const file = positional || await latest('journal-');
-  if (!file) { console.error('Aucun journal.'); process.exit(1); }
+  if (!file) { console.error(i18n.t('tools.no_log')); process.exit(1); }
   const journal = await fs.readJson(file);
   // Une réunion ne s'annule qu'une fois : rejouer l'annulation pourrait viser d'autres morceaux (numéros réutilisés par Beets)
   if (journal.undoneAt) {
-    console.log(`La dernière réunion a déjà été annulée (${new Date(journal.undoneAt).toLocaleString('fr-FR')}). Rien n'a été modifié.`);
-    console.log(`@@résumé ${JSON.stringify({ level: 'info', text: 'Déjà annulée : rien à faire', report: { did: [], untouched: 'Rien n\'a été modifié : la dernière réunion avait déjà été annulée.', failed: [], next: 'Relance l\'analyse pour voir les albums à réunir.' } })}`);
+    console.log(`${i18n.t('tools.the_last_merge_was_already_undone', new Date(journal.undoneAt).toLocaleString('fr-FR'))}`);
+    console.log(`@@résumé ${JSON.stringify({ level: 'info', text: i18n.t('tools.already_canceled_nothing_to_do'), report: { did: [], untouched: i18n.t('tools.nothing_was_changed_the_last_merge'), failed: [], next: i18n.t('tools.run_the_analysis_again_to_see_2') } })}`);
     return;
   }
-  console.log(`Journal : ${file}\n${journal.changes.length} modification(s) à annuler.`);
-  if (!flag('--yes')) { console.log('Rien n\'a été modifié. Pour annuler : ajoute --yes.'); return; }
+  console.log(`${i18n.t('tools.log_x_x_change_s_to', file, journal.changes.length)}`);
+  if (!flag('--yes')) { console.log(i18n.t('tools.nothing_was_changed_to_undo_add')); return; }
   const undone = new Set();
   for (const c of journal.changes.slice().reverse()) {
     try {
-      if (c.kind === 'moved') { console.log(`  = « ${c.old.album} » : fichier(s) rangé(s) dans le dossier de leur album, rien à défaire dans Beets`); undone.add(c.group); continue; }
+      if (c.kind === 'moved') { console.log(`  ${i18n.t('tools.x_file_s_filed_in_their', c.old.album)}`); undone.add(c.group); continue; }
       if (c.kind === 'attach') await detach(c);
       else if (c.kind === 'album') await beet('modify', '-a', '-y', `id:${c.albumId}`, ...setArgs(c.old));
       else if (c.kind === 'items') for (const id of c.items) await beet('modify', '-y', `id:${id}`, ...setArgs(c.old));
       else for (const title of c.titles) await beet('modify', '-y', `album:${c.album}`, `albumartist:${c.albumartist}`, `title:${title}`, ...setArgs(c.old));
-      console.log(`  ✓ « ${c.old.album} » (${c.old.albumartist}) remis`);
+      console.log(`  ${i18n.t('tools.x_x_put_back', c.old.album, c.old.albumartist)}`);
       undone.add(c.group);
     } catch (err) { console.log(`  ✗ ${String(err.stderr || err.message).trim().split('\n').pop()}`); }
   }
@@ -565,9 +581,9 @@ async function undo() {
     plan.groups.forEach((g) => { if (undone.has(g.key)) delete g.done; });
     await fs.writeJson(journal.plan, plan, { spaces: 1 });
   }
-  console.log(`@@résumé ${JSON.stringify({ level: 'ok', text: `${undone.size} album${undone.size > 1 ? 's' : ''} remis comme avant`, report: {
-    did: [`${undone.size} album${undone.size > 1 ? 's ont retrouvé leurs' : ' a retrouvé ses'} anciennes informations (album, artiste, année) ; Beets a rangé les fichiers d'après elles.`],
-    untouched: 'Aucun fichier n\'a été supprimé.', failed: [], next: 'Ces albums sont de nouveau proposés dans le résultat de l\'analyse.' } })}`);
+  console.log(`@@résumé ${JSON.stringify({ level: 'ok', text: `${i18n.t('tools.x_album_x_restored_as_before', undone.size, undone.size > 1 ? 's' : '')}`, report: {
+    did: [`${i18n.t('tools.x_album_x_old_information_album', undone.size, undone.size > 1 ? i18n.t('tools.s_found_their') : ` ${i18n.t('tools.found_its')}`)}`],
+    untouched: i18n.t('tools.no_file_was_deleted'), failed: [], next: i18n.t('tools.these_albums_are_offered_again_in') } })}`);
   await rescan();
 }
 

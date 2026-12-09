@@ -276,6 +276,10 @@
       border-radius: 8px;
     }
 
+    .history-day-input {
+      padding: 4px 8px; border-radius: 8px; font-size: 13px; color-scheme: light dark;
+      background: rgb(var(--n-800)); border: 1px solid rgb(var(--n-700)); color: rgb(var(--n-200));
+    }
     .history-check {
       width: 18px;
       height: 18px;
@@ -488,70 +492,78 @@
   <!-- EN-TÊTE -->
   <header class="page-head page-width">
     <span class="page-head-icon"><i class="fa-solid fa-download"></i></span>
-    <h1>Téléchargements</h1>
+    <h1>{{common.downloads}}</h1>
   </header>
 
   <!-- LISTES (remplies par le script ci-dessous) -->
   <main class="page-width">
     <div class="container">
       <!-- Onglets -->
-      <div class="dl-tabs" role="tablist" aria-label="Sections de la page">
+      <div class="dl-tabs" role="tablist" aria-label="{{downloads.page_sections}}">
         <button type="button" role="tab" id="tab-btn-downloads" aria-selected="true" aria-controls="tab-downloads" data-tab="downloads" class="dl-tab">
-          <i class="fa-solid fa-download"></i> Téléchargements
+          <i class="fa-solid fa-download"></i> {{common.downloads}}
         </button>
         <button type="button" role="tab" id="tab-btn-failures" aria-selected="false" aria-controls="tab-failures" data-tab="failures" class="dl-tab">
-          <i class="fa-solid fa-triangle-exclamation"></i> Échecs <span class="dl-tab-count" id="failures-tab-count" style="display: none;"></span>
+          <i class="fa-solid fa-triangle-exclamation"></i> {{common.failures}} <span class="dl-tab-count" id="failures-tab-count" style="display: none;"></span>
         </button>
       </div>
 
       <div id="tab-downloads" role="tabpanel" aria-labelledby="tab-btn-downloads">
       <!-- Recherches en cours : chaque demande avant que son téléchargement démarre, étape par étape (voir src/activity.js) -->
       <div id="activity-block" style="margin-bottom: 32px;">
-        <h2 class="section-title" data-section="activity"><i class="fa-solid fa-magnifying-glass"></i> Recherches en cours <span class="section-count" id="activity-count"></span></h2>
+        <h2 class="section-title" data-section="activity"><i class="fa-solid fa-magnifying-glass"></i> {{downloads.searches_in_progress}} <span class="section-count" id="activity-count"></span></h2>
         <div id="activity-list" data-section-body="activity">
-          <div class="empty-state" data-act-empty>Chargement des recherches...</div>
+          <div class="empty-state" data-act-empty>{{downloads.loading_searches}}</div>
         </div>
       </div>
 
       <!-- Téléchargements en cours : un téléchargement terminé quitte ce bloc pour l'historique -->
-      <h2 class="section-title" data-section="downloads"><i class="fa-solid fa-arrow-down"></i> Téléchargements <span class="section-count" id="active-count"></span> <span class="section-count" id="total-speed" style="text-transform: none;"></span></h2>
+      <h2 class="section-title" data-section="downloads"><i class="fa-solid fa-arrow-down"></i> {{common.downloads}} <span class="section-count" id="active-count"></span> <span class="section-count" id="total-speed" style="text-transform: none;"></span></h2>
       <div id="downloads-list" data-section-body="downloads">
-        <div class="empty-state">Chargement des téléchargements...</div>
+        <div class="empty-state">{{downloads.loading_downloads}}</div>
       </div>
 
       <!-- Historique : tous les téléchargements terminés (fichier JSON côté serveur) -->
-      <h2 class="section-title" data-section="history" style="margin-top: 36px;"><i class="fa-solid fa-clock-rotate-left"></i> Historique <span class="section-count" id="history-count"></span></h2>
+      <h2 class="section-title" data-section="history" style="margin-top: 36px;"><i class="fa-solid fa-clock-rotate-left"></i> {{common.history}} <span class="section-count" id="history-count"></span></h2>
       <div id="history-toolbar" class="history-toolbar" data-section-body="history" style="display: none;">
         <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
-          <input type="checkbox" id="history-select-all" class="history-check" aria-label="Tout sélectionner / désélectionner">
-          <span>Tout sélectionner</span>
+          <input type="checkbox" id="history-select-all" class="history-check" aria-label="{{downloads.select_deselect_all}}">
+          <span>{{common.select_all}}</span>
         </label>
+        <!-- Cocher d'un coup les téléchargements d'un jour (aujourd'hui par défaut), en plus de ce qui est déjà coché -->
+        <div class="history-day flex items-center gap-1.5">
+          <input type="date" id="history-day" class="history-day-input" aria-label="{{downloads.day_to_select}}">
+          <button type="button" id="history-select-day" title="{{downloads.select_the_downloads_of_this_day}}"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95">
+            <i class="fa-regular fa-calendar-check mr-1"></i> <span id="history-select-day-label">{{downloads.select_today}}</span>
+          </button>
+        </div>
         <span id="history-selected" class="text-xs text-slate-400"></span>
         <div class="flex items-center gap-2 ml-auto">
           <button type="button" id="history-playlist-selected" disabled
-                  title="Ajouter les lignes sélectionnées à une playlist du serveur (Plex, Jellyfin ou Navidrome)"
+                  title="{{downloads.add_the_selected_rows_to_a}}"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-            <i class="fa-solid fa-folder-plus mr-1"></i> <span id="history-playlist-label">Playlist</span>
+            <i class="fa-solid fa-folder-plus mr-1"></i> <span id="history-playlist-label">{{common.playlist}}</span>
           </button>
           <button type="button" id="history-move-selected" disabled
-                  title="Changer de profil de bibliothèque : déplace les fichiers sélectionnés vers un autre dossier / une autre bibliothèque Plex, Jellyfin ou Navidrome"
+                  title="{{downloads.switch_library_profile_moves_the_selected}}"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed hidden">
-            <i class="fa-solid fa-right-left mr-1"></i> Profil
+            <i class="fa-solid fa-right-left mr-1"></i> {{common.profile}}
           </button>
           <button type="button" id="history-remove-selected" disabled
-                  title="Enlever les lignes sélectionnées de l'historique, sans supprimer les fichiers"
+                  title="{{downloads.remove_the_selected_rows_from_the}}"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-            <i class="fa-solid fa-eraser mr-1"></i> Retirer de la liste
+            <i class="fa-solid fa-eraser mr-1"></i> {{common.remove_from_the_list}}
           </button>
           <button type="button" id="history-delete-selected" disabled
-                  title="Supprimer de la bibliothèque les fichiers des lignes sélectionnées"
+                  title="{{downloads.delete_the_selected_rows_files_from}}"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-            <i class="fa-solid fa-trash-can mr-1"></i> Supprimer
+            <i class="fa-solid fa-trash-can mr-1"></i> {{common.delete}}
           </button>
         </div>
       </div>
       <div id="history-list" data-section-body="history">
-        <div class="empty-state">Chargement de l'historique...</div>
+        <div class="empty-state">{{downloads.loading_history}}</div>
       </div>
       </div>
 
@@ -561,73 +573,73 @@
              sélection en dessous (dont les boutons agissent sur les demandes sélectionnées) -->
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4">
           <p class="text-sm text-slate-400" style="flex: 1 1 15rem;" id="failures-intro">
-            Morceaux et albums pour lesquels aucune source n'a été trouvée sur Soulseek.
+            {{downloads.tracks_and_albums_for_which_no}}
           </p>
           <button type="button" id="failures-pause"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600/60 bg-slate-800/60 text-slate-200 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40">
-            <i class="fa-solid fa-pause mr-1"></i> <span id="failures-pause-label">Mettre en pause les relances</span>
+            <i class="fa-solid fa-pause mr-1"></i> <span id="failures-pause-label">{{downloads.pause_retries}}</span>
           </button>
         </div>
         <!-- Relances en pause (bouton ci-dessus) : ce qui tourne encore, pour savoir quand redémarrer sans rien couper -->
         <div id="failures-pause-note" class="hidden mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-400" role="status" aria-live="polite"></div>
         <div id="failures-toolbar" class="history-toolbar mb-4" style="display: none;">
           <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
-            <input type="checkbox" id="failures-select-all" class="history-check" aria-label="Tout sélectionner / désélectionner">
-            <span>Tout sélectionner</span>
+            <input type="checkbox" id="failures-select-all" class="history-check" aria-label="{{downloads.select_deselect_all}}">
+            <span>{{common.select_all}}</span>
           </label>
           <span id="failures-selected" class="text-xs text-slate-400"></span>
           <div class="flex flex-wrap items-center gap-2 ml-auto">
             <span class="inline-flex items-center gap-1.5">
               <button type="button" id="failures-retry-selected" disabled
-                      title="Relancer les demandes sélectionnées, une par une : chacune a droit à ce nombre d'essais (le premier part tout de suite)"
+                      title="{{downloads.retry_the_selected_requests_one_by}}"
                       class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-                <i class="fa-solid fa-rotate-right mr-1"></i> Relancer pour
+                <i class="fa-solid fa-rotate-right mr-1"></i> {{downloads.retry_for}}
               </button>
-              <select id="failures-attempts" data-action="f-attempts" aria-label="Nombre d'essais" class="failure-quality" style="padding:5px 6px"></select>
+              <select id="failures-attempts" data-action="f-attempts" aria-label="{{downloads.number_of_attempts}}" class="failure-quality" style="padding:5px 6px"></select>
               <span class="text-xs text-slate-400">essais</span>
             </span>
             <span class="inline-flex items-center gap-1.5">
-              <select id="failures-quality-bulk" aria-label="Qualité des demandes sélectionnées" class="failure-quality" style="padding:5px 6px"
-                      title="Qualité des prochains essais pour les demandes sélectionnées (les réglages généraux et les profils ne changent pas)">
-                <option value="">Qualité…</option>
-                <option value="greater">Lossless</option>
+              <select id="failures-quality-bulk" aria-label="{{downloads.quality_of_the_selected_requests}}" class="failure-quality" style="padding:5px 6px"
+                      title="{{downloads.quality_of_the_next_attempts_for}}">
+                <option value="">{{downloads.quality}}</option>
+                <option value="greater">{{common.lossless}}</option>
                 <option value="exact">320 kbps</option>
                 <option value="lower">&lt; 320 kbps</option>
               </select>
               <button type="button" id="failures-quality-apply" disabled
                       class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600/60 bg-slate-800/60 text-slate-200 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-                Appliquer
+                {{common.apply}}
               </button>
             </span>
             <button type="button" id="failures-remove-selected" disabled
-                    title="Retirer les demandes sélectionnées de la liste des échecs (plus aucun essai)"
+                    title="{{downloads.remove_the_selected_requests_from_the}}"
                     class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-              <i class="fa-solid fa-trash-can mr-1"></i> Supprimer
+              <i class="fa-solid fa-trash-can mr-1"></i> {{common.delete}}
             </button>
             <button type="button" id="failures-retry-all"
-                    title="Relancer tous les échecs, un par un"
+                    title="{{downloads.retry_all_failures_one_by_one}}"
                     class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-              <i class="fa-solid fa-rotate-right mr-1"></i> <span id="failures-retry-all-label">Tout relancer</span>
+              <i class="fa-solid fa-rotate-right mr-1"></i> <span id="failures-retry-all-label">{{downloads.retry_all}}</span>
             </button>
           </div>
         </div>
         <div id="failures-filters" class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3" style="display: none;">
-          <label class="inline-flex items-center gap-2 text-xs text-slate-400" style="max-width: 100%;">Afficher
+          <label class="inline-flex items-center gap-2 text-xs text-slate-400" style="max-width: 100%;">{{common.show}}
             <select id="failures-filter" class="failure-quality" style="padding:5px 6px; min-width: 0; flex: 1 1 auto;"></select>
           </label>
-          <label class="inline-flex items-center gap-2 text-xs text-slate-400">Trier par
+          <label class="inline-flex items-center gap-2 text-xs text-slate-400">{{common.sort_by}}
             <select id="failures-sort" class="failure-quality" style="padding:5px 6px">
-              <option value="recent">Dernier essai (récent d'abord)</option>
-              <option value="next">Prochain essai</option>
-              <option value="attempts">Nombre d'essais</option>
-              <option value="artist">Artiste (A → Z)</option>
-              <option value="added">Date d'ajout</option>
+              <option value="recent">{{downloads.last_attempt_newest_first}}</option>
+              <option value="next">{{downloads.next_attempt}}</option>
+              <option value="attempts">{{downloads.number_of_attempts}}</option>
+              <option value="artist">{{common.artist_a_z}}</option>
+              <option value="added">{{downloads.date_added}}</option>
             </select>
           </label>
           <span id="failures-shown" class="text-xs text-slate-500"></span>
         </div>
         <div id="failures-list">
-          <div class="empty-state">Chargement...</div>
+          <div class="empty-state">{{downloads.loading}}</div>
         </div>
       </div>
     </div>
@@ -661,23 +673,23 @@
     // --- Pastille d'état d'un album (classes Tailwind écrites en entier pour rester repérables) ---
     const BADGE_BASE = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border';
     const STATUS_BADGES = {
-      processing: { classes: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: 'fa-gear fa-spin', text: 'Traitement Beets' },
-      completed: { classes: 'bg-green-500/20 text-green-400 border-green-500/30', icon: 'fa-check', text: 'Terminé' },
-      failed: { classes: 'bg-red-500/20 text-red-400 border-red-500/30', icon: 'fa-xmark', text: 'Échec' },
-      downloading: { classes: 'bg-blue-500/20 text-blue-400 border-blue-500/30', icon: 'fa-arrow-down fa-bounce', text: 'En cours' },
-      queued: { classes: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: 'fa-hourglass-half', text: 'En file' }
+      processing: { classes: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: 'fa-gear fa-spin', text: I18N.t('downloads.beets_processing') },
+      completed: { classes: 'bg-green-500/20 text-green-400 border-green-500/30', icon: 'fa-check', text: I18N.t('common.finished') },
+      failed: { classes: 'bg-red-500/20 text-red-400 border-red-500/30', icon: 'fa-xmark', text: I18N.t('common.failed') },
+      downloading: { classes: 'bg-blue-500/20 text-blue-400 border-blue-500/30', icon: 'fa-arrow-down fa-bounce', text: I18N.t('common.in_progress') },
+      queued: { classes: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: 'fa-hourglass-half', text: I18N.t('common.queued') }
     };
 
     /** Pastille d'état ; en file avec une place connue : « En file · 3e », pour la voir d'un coup d'œil. */
     /** Étapes avant le premier octet (voir state.js phaseOf) : la pastille ne dit « En cours » que si des octets arrivent. */
-    const PHASE_TEXT = { requested: 'Demande envoyée', connecting: 'Connexion à la source', starting: 'Démarrage du transfert' };
+    const PHASE_TEXT = { requested: I18N.t('downloads.request_sent'), connecting: I18N.t('downloads.connecting_to_the_source'), starting: I18N.t('downloads.starting_the_transfer') };
     const PHASE_ICON = { requested: 'fa-paper-plane', connecting: 'fa-plug', starting: 'fa-hourglass-start' };
     function getStatusBadge(status, queued, place, waitingSource, phase) {
       const key = isDone(status) ? 'completed' : isFailed(status) ? 'failed' : (status === 'processing' ? 'processing' : queued ? 'queued' : 'downloading');
       const { classes, text } = STATUS_BADGES[key];
       const icon = key === 'downloading' && PHASE_ICON[phase] ? PHASE_ICON[phase] : STATUS_BADGES[key].icon;
-      const label = key === 'downloading' && PHASE_TEXT[phase] ? PHASE_TEXT[phase] : key === 'queued' && waitingSource ? 'En attente' : key === 'queued' && place ? `${text} · ${place}${place === 1 ? 're' : 'e'}` : text;
-      return `<span class="${BADGE_BASE} ${classes}" ${key === 'queued' && place ? `title="${placeText(place)} dans la file d'attente de la source"` : ''}><i class="fa-solid ${icon}"></i> ${label}</span>`;
+      const label = key === 'downloading' && PHASE_TEXT[phase] ? PHASE_TEXT[phase] : key === 'queued' && waitingSource ? I18N.t('common.waiting') : key === 'queued' && place ? `${text} · ${place}${place === 1 ? 're' : 'e'}` : text;
+      return `<span class="${BADGE_BASE} ${classes}" ${key === 'queued' && place ? `title="${I18N.ta('downloads.x_in_source_queue', placeText(place))}"` : ''}><i class="fa-solid ${icon}"></i> ${label}</span>`;
     }
 
     /** Titre affiché : « Artiste - Album » ou, à défaut, ce qu'on trouve. */
@@ -688,8 +700,8 @@
 
       if (artist && albumName) return `${artist} - ${albumName}`;
       if (artist && trackName) return `${artist} - ${trackName}`;
-      if (artist) return `${artist} - Morceau inconnu`;
-      return album.title || album.parentDir || album.filename || album.folder || 'Téléchargement sans titre';
+      if (artist) return `${I18N.t('downloads.x_unknown_track', artist)}`;
+      return album.title || album.parentDir || album.filename || album.folder || I18N.t('downloads.untitled_download');
     }
 
     /** « 1re place », « 12e place » (place dans la file d'attente de la source, donnée par slskd). */
@@ -704,22 +716,22 @@
     /** Fin de la patience, lisible : « dans 40 s », « dans 12 min », « à 14:32 », « demain à 09:10 ». */
     function untilText(ts) {
       const ms = ts - Date.now();
-      if (ms <= 5000) return 'dans un instant';
-      if (ms < 60000) return `dans ${Math.round(ms / 1000)} s`;
-      if (ms < 3600000) return `dans ${Math.round(ms / 60000)} min`;
-      const d = new Date(ts); const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      if (ms <= 5000) return I18N.t('downloads.in_a_moment');
+      if (ms < 60000) return I18N.t('downloads.in_x', `${Math.round(ms / 1000)} s`);
+      if (ms < 3600000) return I18N.t('downloads.in_x', `${Math.round(ms / 60000)} min`);
+      const d = new Date(ts); const hm = d.toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' });
       const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
-      return days === 0 ? `à ${hm}` : days === 1 ? `demain à ${hm}` : `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${hm}`;
+      return days === 0 ? `à ${hm}` : days === 1 ? `${I18N.t('downloads.tomorrow_at_x', hm)}` : `${I18N.t('common.on_x_at_x', d.toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: 'numeric', month: 'short' }), hm)}`;
     }
     /** Patience de la file d'attente : quand la source sera abandonnée (Réglages › Téléchargements), ou « sans limite ». */
     function patienceHtml(album) {
       if (album.queueDeadline) {
         const late = album.queueLate
-          ? ` · <span class="dl-late" title="D'après l'avancement de la file de la source depuis quelques minutes">${album.queueStuck ? 'la file n\'avance pas' : `à ce rythme, son tour viendrait ${untilText(album.queueEta)}`} : trop tard, « Sans limite » pour l'attendre</span>`
-          : album.queueEta ? ` · <span class="dl-patience" title="D'après l'avancement de la file de la source">son tour ${untilText(album.queueEta)}</span>` : '';
-        return ` · <span class="dl-patience" title="Délai réglé dans Réglages › Téléchargements : passé ce délai, la source est abandonnée (source suivante, ou Échecs)">abandon de la source ${untilText(album.queueDeadline)}</span>${late}`;
+          ? ` · <span class="dl-late" title="${I18N.ta('downloads.based_on_the_progress_of_the_2')}">${I18N.t('downloads.x_too_late_no_limit_to', album.queueStuck ? I18N.t('downloads.the_queue_isn_t_moving') : `${I18N.t('downloads.at_this_pace_its_turn_would', untilText(album.queueEta))}`)}</span>`
+          : album.queueEta ? ` · <span class="dl-patience" title="${I18N.ta('downloads.based_on_the_progress_of_the')}">son tour ${untilText(album.queueEta)}</span>` : '';
+        return ` · <span class="dl-patience" title="${I18N.ta('downloads.delay_set_in_settings_downloads_after')}">${I18N.t('downloads.giving_up_on_source_x', untilText(album.queueDeadline))}</span>${late}`;
       }
-      if (album.waitForever && (album.queued || album.queuedCount > 0)) return ' · <span class="dl-patience">attente sans limite</span>';
+      if (album.waitForever && (album.queued || album.queuedCount > 0)) return ` · <span class="dl-patience">${I18N.t('downloads.unlimited_wait')}</span>`;
       return '';
     }
     function queueMetaHtml(album) {
@@ -727,26 +739,26 @@
     }
     function queueMetaBase(album) {
       if (isDone(album.status) || album.status === 'processing') return '';
-      if (album.queuedLocally) return ' · en attente de réponse de la source';
-      if (album.phase) return ` · aucune donnée reçue${album.giveUpAt ? ` · <span class="dl-patience" title="Sans aucun octet reçu, la source est abandonnée (source suivante, ou Échecs)">abandon de la source ${untilText(album.giveUpAt)}</span>` : ''}`;
-      if (album.queued) return ` · en file d'attente chez la source${album.placeInQueue ? ` (<span class="dl-place">${placeText(album.placeInQueue)}</span>)` : album.placeUnknown ? ' (place non communiquée)' : ''}`;
+      if (album.queuedLocally) return ` · ${I18N.t('downloads.waiting_for_the_source_to_answer')}`;
+      if (album.phase) return ` · ${I18N.t('downloads.no_data_received_x', album.giveUpAt ? ` · <span class="dl-patience" title="${I18N.ta('downloads.with_no_byte_received_the_source')}">${I18N.t('downloads.giving_up_on_source_x', untilText(album.giveUpAt))}</span>` : '')}`;
+      if (album.queued) return ` · ${I18N.t('downloads.queued_at_the_source_x', album.placeInQueue ? ` (<span class="dl-place">${placeText(album.placeInQueue)}</span>)` : album.placeUnknown ? ` ${I18N.t('downloads.position_not_given')}` : '')}`;
       const n = Number(album.queuedCount) || 0;
-      if (n > 0) return ` · <span class="dl-place">${n} ${n > 1 ? 'morceaux' : 'morceau'} en file d'attente</span>`;
+      if (n > 0) return ` · <span class="dl-place">${I18N.t('downloads.x_x_queued', n, n > 1 ? 'morceaux' : 'morceau')}</span>`;
       return '';
     }
 
     function trackRowHtml(track) {
-      const [cssClass, text] = isDone(track.status) ? ['status-completed', 'Terminé']
-        : isFailed(track.status) ? ['status-failed', 'Échec']
-        : track.queuedLocally ? ['status-queued', 'En attente de la source']
-        : track.queued ? ['status-queued', track.placeInQueue ? `En file · ${placeText(track.placeInQueue)}` : track.placeUnknown ? 'En file · place non communiquée' : 'En file']
+      const [cssClass, text] = isDone(track.status) ? ['status-completed', I18N.t('common.finished')]
+        : isFailed(track.status) ? ['status-failed', I18N.t('common.failed')]
+        : track.queuedLocally ? ['status-queued', I18N.t('downloads.waiting_for_the_source')]
+        : track.queued ? ['status-queued', track.placeInQueue ? `${I18N.t('downloads.queued_x', placeText(track.placeInQueue))}` : track.placeUnknown ? I18N.t('downloads.queued_position_not_given') : I18N.t('common.queued')]
         : PHASE_TEXT[track.phase] ? ['status-queued', `${PHASE_TEXT[track.phase]}${track.giveUpAt ? ` · abandon ${untilText(track.giveUpAt)}` : ''}`]
-        : ['status-downloading', 'En cours'];
+        : ['status-downloading', I18N.t('common.in_progress')];
 
       return `
         <div class="track-row">
           <div class="track-main">
-            <span class="track-name">🎵 ${escapeHtml(track.filename || track.name || track.title || 'Morceau')}</span>
+            <span class="track-name">🎵 ${escapeHtml(track.filename || track.name || track.title || I18N.t('common.track'))}</span>
             ${cssClass === 'status-downloading' && track.progress > 0 ? `<div class="track-bar" role="progressbar" aria-valuenow="${Math.round(track.progress)}" aria-valuemin="0" aria-valuemax="100"><span style="width: ${Math.min(100, Math.round(track.progress))}%"></span></div>` : ''}
           </div>
           <span class="status-badge ${cssClass}">${text}</span>
@@ -757,11 +769,11 @@
      *  Mis en avant quand, au rythme de sa file, la source n'enverra pas le fichier avant le délai. */
     function waitForeverButtonHtml(album) {
       if (!album.canWaitForever) return '';
-      return `<button type="button" title="Attendre sans limite : garder cette source même après le délai réglé (${escapeHtml(untilText(album.queueDeadline))}), jusqu'à ce qu'elle envoie le fichier" aria-label="Attendre la source sans limite de temps"
+      return `<button type="button" title="${I18N.ta('downloads.wait_with_no_limit_keep_this', escapeHtml(untilText(album.queueDeadline)))}" aria-label="${I18N.ta('downloads.wait_for_the_source_with_no')}"
                 data-group-id="${escapeHtml(String(album.id))}"
                 onclick="event.stopPropagation(); waitForever(this)"
                 class="h-8 px-2.5 flex items-center gap-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition active:scale-95 ${album.queueLate ? 'border-amber-400 bg-amber-500 text-slate-950 dl-late-btn' : 'border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25'}">
-                <i class="fa-solid fa-infinity text-xs"></i><span class="hidden sm:inline">Sans limite</span>
+                <i class="fa-solid fa-infinity text-xs"></i><span class="hidden sm:inline">${I18N.t('downloads.no_limit')}</span>
               </button>`;
     }
 
@@ -769,7 +781,7 @@
     function cancelButtonHtml(album) {
       if (!album.canCancel) return '';
       const busy = cancelingGroups.has(String(album.id));
-      return `<button type="button" title="Arrêter le téléchargement" aria-label="Arrêter le téléchargement" ${busy ? 'disabled' : ''}
+      return `<button type="button" title="${I18N.ta('downloads.stop_the_download')}" aria-label="${I18N.ta('downloads.stop_the_download')}" ${busy ? 'disabled' : ''}
                 data-group-id="${escapeHtml(String(album.id))}"
                 onclick="event.stopPropagation(); cancelDownload(this)"
                 class="w-8 h-8 flex items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''}">
@@ -780,14 +792,14 @@
     /** Vitesse lisible : octets par seconde -> « 2,3 Mo/s » ou « 850 Ko/s ». */
     function formatSpeed(bytesPerSecond) {
       const mb = bytesPerSecond / (1024 * 1024);
-      if (mb >= 1) return `${mb.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo/s`;
-      return `${Math.max(1, Math.round(bytesPerSecond / 1024))} Ko/s`;
+      if (mb >= 1) return `${I18N.t('common.x_mb_s', mb.toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { maximumFractionDigits: 1 }))}`;
+      return `${I18N.t('common.x_kb_s', Math.max(1, Math.round(bytesPerSecond / 1024)))}`;
     }
 
     /** Taille lisible : octets -> « 12,4 Mo ». */
     function formatSize(bytes) {
       const mb = bytes / (1024 * 1024);
-      return mb >= 1 ? `${mb.toLocaleString('fr-FR', { maximumFractionDigits: mb >= 100 ? 0 : 1 })} Mo` : `${Math.max(1, Math.round(bytes / 1024))} Ko`;
+      return mb >= 1 ? `${I18N.t('common.x_mb', mb.toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { maximumFractionDigits: mb >= 100 ? 0 : 1 }))}` : `${I18N.t('common.x_kb', Math.max(1, Math.round(bytes / 1024)))}`;
     }
 
     /**
@@ -831,7 +843,7 @@
             <div class="dl-main">
             ${progressRingHtml(album, progressPercent)}
             <div class="album-info">
-              <div class="album-title">${escapeHtml(formatDisplayTitle(album))}</div>
+              <div class="album-title" translate="no">${escapeHtml(formatDisplayTitle(album))}</div>
               <div class="album-meta">${completedTracks} / ${totalTracks} ${totalTracks > 1 ? 'morceaux' : 'morceau'} (${progressPercent}%)${album.speed > 0 && !isDone(album.status) ? ` · ${formatSpeed(album.speed)}` : ''}${album.totalBytes > 0 && !isDone(album.status) && album.bytes > 0 ? ` · <span class="dl-bytes">${formatSize(album.bytes)} / ${formatSize(album.totalBytes)}</span>` : ''}${queueMetaHtml(album)}</div>
             </div>
             </div>
@@ -845,7 +857,7 @@
             </div>
           </div>
           <div class="accordion-content ${isOpen ? 'open' : ''}" id="acc-${albumKey}">
-            ${tracks.length > 0 ? tracks.map(trackRowHtml).join('') : '<div class="text-xs text-slate-500 py-2">Aucun morceau répertorié</div>'}
+            ${tracks.length > 0 ? tracks.map(trackRowHtml).join('') : `<div class="text-xs text-slate-500 py-2">${I18N.t('downloads.no_tracks_listed')}</div>`}
           </div>
         </div>`;
     }
@@ -870,7 +882,7 @@
         if (!title.querySelector('.section-chevron')) title.insertAdjacentHTML('beforeend', '<i class="fa-solid fa-chevron-down section-chevron" aria-hidden="true"></i>');
         title.setAttribute('role', 'button');
         title.tabIndex = 0;
-        title.title = 'Replier ou déplier';
+        title.title = I18N.t('downloads.collapse_or_expand');
         applySection(name, !closed.has(name));
         const toggle = () => {
           const now = readClosedSections();
@@ -894,9 +906,9 @@
       // Vitesse totale : somme des vitesses de tous les téléchargements en cours
       const totalSpeed = albums.reduce((sum, a) => sum + (isDone(a.status) ? 0 : (Number(a.speed) || 0)), 0);
       const speedEl = document.getElementById('total-speed');
-      if (speedEl) speedEl.textContent = totalSpeed > 0 ? `${formatSpeed(totalSpeed)} au total` : ''; // le « · » est ajouté en CSS (pas sur téléphone)
+      if (speedEl) speedEl.textContent = totalSpeed > 0 ? I18N.t('downloads.x_total', formatSpeed(totalSpeed)) : ''; // le « · » est ajouté en CSS (pas sur téléphone)
       listEl.innerHTML = albums.length === 0
-        ? '<div class="empty-state">Aucun téléchargement en cours.</div>'
+        ? `<div class="empty-state">${I18N.t('downloads.no_downloads_in_progress')}</div>`
         : albums.map(albumHtml).join('');
     }
 
@@ -924,13 +936,13 @@
                 <i class="fa-solid ${icon} text-sm"></i>
               </div>
               <div>
-                <h2 id="confirm-title" class="text-base font-semibold text-white mb-1">${escapeHtml(title)}</h2>
+                <h2 id="confirm-title" class="text-base font-semibold text-white mb-1" translate="no">${escapeHtml(title)}</h2>
                 <p class="text-sm text-slate-400 mb-0">${escapeHtml(detail)}</p>
               </div>
             </div>
             <div class="flex justify-end gap-2 mt-5">
-              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
-              <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 text-snow [@media(hover:hover)]:hover:bg-red-500 transition active:scale-95">Oui</button>
+              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">${I18N.t('common.cancel')}</button>
+              <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 text-snow [@media(hover:hover)]:hover:bg-red-500 transition active:scale-95">${I18N.t('downloads.yes')}</button>
             </div>
           </div>`;
 
@@ -964,10 +976,10 @@
       const scope = profileIds && profileIds.length ? list.filter((p) => profileIds.includes(p.id)) : list.filter((p) => p.active);
       const servers = new Set((scope.length ? scope : list).map((p) => p.server || 'plex'));
       if (servers.size !== 1) return '';
-      return SERVER_NAMES[[...servers][0]] || 'Plex';
+      return SERVER_NAMES[[...servers][0]] || I18N.t('common.plex');
     }
-    const SERVER_NAMES = { plex: 'Plex', jellyfin: 'Jellyfin', navidrome: 'Navidrome' };
-    const playlistTitle = (label) => `Ajouter à une playlist${label ? ` ${label}` : ''}`;
+    const SERVER_NAMES = { plex: I18N.t('common.plex'), jellyfin: I18N.t('common.jellyfin'), navidrome: I18N.t('common.navidrome') };
+    const playlistTitle = (label) => `${I18N.t('downloads.add_to_a_playlist_x', label ? ` ${label}` : '')}`;
 
     const PLAYLIST_BTN_CLASS = 'w-8 h-8 flex items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95';
     let playlistBusy = false; // une demande au serveur (Plex, Jellyfin, Navidrome) est en cours
@@ -999,14 +1011,14 @@
                 <i class="fa-solid fa-folder-plus text-sm"></i>
               </div>
               <div class="min-w-0">
-                <h2 id="pl-title" class="text-base font-semibold text-white mb-1">${escapeHtml(playlistTitle(guess))}</h2>
+                <h2 id="pl-title" class="text-base font-semibold text-white mb-1" translate="no">${escapeHtml(playlistTitle(guess))}</h2>
                 <p class="text-sm text-slate-400 mb-0 break-words">${escapeHtml(label)}</p>
               </div>
             </div>
-            <div id="pl-body" class="mt-4 text-sm text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Chargement des playlists…</div>
+            <div id="pl-body" class="mt-4 text-sm text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>${I18N.t('downloads.loading_playlists')}</div>
             <div class="flex justify-end gap-2 mt-5">
-              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
-              <button type="button" data-answer="yes" disabled class="px-4 py-2 rounded-xl text-sm font-semibold bg-amber-600 text-snow [@media(hover:hover)]:hover:bg-amber-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">Ajouter</button>
+              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">${I18N.t('common.cancel')}</button>
+              <button type="button" data-answer="yes" disabled class="px-4 py-2 rounded-xl text-sm font-semibold bg-amber-600 text-snow [@media(hover:hover)]:hover:bg-amber-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">${I18N.t('common.add')}</button>
             </div>
           </div>`;
 
@@ -1057,28 +1069,28 @@
           .then(async (res) => ({ res, data: await res.json().catch(() => ({})) }))
           .then(({ res, data }) => {
             if (closed) return;
-            const server = data.serverLabel || guess || 'Plex';
+            const server = data.serverLabel || guess || I18N.t('common.plex');
             overlay.querySelector('#pl-title').textContent = playlistTitle(server);
             if (!res.ok || data.error) throw new Error(data.error || `${server} injoignable`);
-            if (data.configured === false) throw new Error(`${server} n'est pas configuré (${data.envHint || 'Réglages › Bibliothèque'})`);
+            if (data.configured === false) throw new Error(`${I18N.t('downloads.x_is_not_set_up_x', server, data.envHint || I18N.t('downloads.settings_library'))}`);
             const playlists = data.playlists || [];
             const preset = playlists.some((p) => p.id === lastPlaylistChoice) ? lastPlaylistChoice : (playlists.length ? playlists[0].id : '');
             body.innerHTML = `
-              <label for="pl-select" class="block text-xs font-semibold text-slate-300 mb-1">Playlist</label>
+              <label for="pl-select" class="block text-xs font-semibold text-slate-300 mb-1">${I18N.t('common.playlist')}</label>
               <select id="pl-select" class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
                 ${playlists.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === preset ? 'selected' : ''}>${escapeHtml(p.title)} (${p.count})</option>`).join('')}
-                <option value="" ${preset === '' ? 'selected' : ''}>➕ Nouvelle playlist…</option>
+                <option value="" ${preset === '' ? 'selected' : ''}>${I18N.t('downloads.new_playlist')}</option>
               </select>
               <div id="pl-new" class="mt-3">
-                <label for="pl-name" class="block text-xs font-semibold text-slate-300 mb-1">Nom de la nouvelle playlist</label>
-                <input id="pl-name" type="text" maxlength="150" autocomplete="off" placeholder="Ex. : Soirée du samedi"
+                <label for="pl-name" class="block text-xs font-semibold text-slate-300 mb-1">${I18N.t('common.name_of_the_new_playlist')}</label>
+                <input id="pl-name" type="text" maxlength="150" autocomplete="off" placeholder="${I18N.ta('downloads.e_g_saturday_night')}"
                        class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
               </div>
-              ${data.skippedSmart ? `<p class="text-xs text-amber-400 mt-3 mb-0">${plural(data.skippedSmart, 'playlist intelligente masquée', 'playlists intelligentes masquées')} : Plex ne permet pas d'y ajouter des morceaux à la main.</p>` : ''}
+              ${data.skippedSmart ? `<p class="text-xs text-amber-400 mt-3 mb-0">${I18N.t('downloads.x_plex_doesn_t_allow_adding', plural(data.skippedSmart, I18N.t('downloads.smart_playlist_hidden'), I18N.t('downloads.smart_playlists_hidden')))}</p>` : ''}
               ${playlists.length === 0 && !data.skippedSmart ? (data.server === 'jellyfin' || data.server === 'navidrome'
-                ? `<p class="text-xs text-slate-500 mt-3 mb-0">Aucune playlist pour l'instant dans ${escapeHtml(server)} : crée la première ici.</p>`
-                : '<p class="text-xs text-slate-500 mt-3 mb-0">Plex n\'a renvoyé aucune playlist musicale pour ce compte (le jeton PLEX_TOKEN est celui d\'un autre utilisateur ?).</p>') : ''}
-              <p class="text-xs text-slate-500 mt-3 mb-0">Les morceaux déjà présents dans la playlist ne sont pas ajoutés une seconde fois.</p>`;
+                ? `<p class="text-xs text-slate-500 mt-3 mb-0">${I18N.t('downloads.no_playlists_yet_in_x_create', escapeHtml(server))}</p>`
+                : `<p class="text-xs text-slate-500 mt-3 mb-0">${I18N.t('downloads.plex_returned_no_music_playlist_for')}</p>`) : ''}
+              <p class="text-xs text-slate-500 mt-3 mb-0">${I18N.t('downloads.tracks_already_in_the_playlist_aren')}</p>`;
             refresh();
             (preset === '' ? overlay.querySelector('#pl-name') : overlay.querySelector('#pl-select')).focus();
           })
@@ -1097,27 +1109,27 @@
       try {
         const choice = await playlistDialog(label, payload, mediaLabelFor(profileIds));
         if (!choice) return;
-        window.showToast?.('Ajout à la playlist en cours…', 'success');
+        window.showToast?.(I18N.t('downloads.adding_to_the_playlist'), 'success');
         const res = await fetch('/api/media/playlist/add', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...payload, ...choice })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Ajout à la playlist impossible');
+        if (!res.ok) throw new Error(data.error || I18N.t('downloads.can_t_add_to_the_playlist'));
 
         const name = `« ${data.playlist?.title || ''} »`;
         const extras = [];
-        if (data.duplicates) extras.push(`${data.duplicates} déjà présent${data.duplicates > 1 ? 's' : ''}`);
-        const server = data.serverLabel || 'Plex';
-        if (data.notFound) extras.push(`${data.notFound} introuvable${data.notFound > 1 ? 's' : ''} dans ${server}`);
+        if (data.duplicates) extras.push(`${I18N.t('downloads.x_already_there', data.duplicates, data.duplicates > 1 ? 's' : '')}`);
+        const server = data.serverLabel || I18N.t('common.plex');
+        if (data.notFound) extras.push(I18N.n('downloads.count_not_found_in', data.notFound, server));
         const suffix = extras.length ? ` (${extras.join(', ')})` : '';
         if (data.added > 0) {
-          window.showToast?.(`${data.added} morceau${data.added > 1 ? 'x' : ''} ajouté${data.added > 1 ? 's' : ''} à ${name}${data.playlist?.created ? ' (playlist créée)' : ''}${suffix}`, 'success');
+          window.showToast?.(`${I18N.t('downloads.x_track_x_added_to_x', data.added, data.added > 1 ? 'x' : '', data.added > 1 ? 's' : '', name, data.playlist?.created ? ` ${I18N.t('downloads.playlist_created')}` : '', suffix)}`, 'success');
         } else if (data.notFound > 0 && !data.duplicates) {
-          window.showToast?.(`Aucun morceau trouvé dans ${server} : le scan de la bibliothèque est peut-être en cours, réessaie dans un instant`, 'error');
+          window.showToast?.(`${I18N.t('downloads.no_track_found_in_x_the', server)}`, 'error');
         } else {
-          window.showToast?.(`Rien à ajouter à ${name}${suffix}`, 'success');
+          window.showToast?.(`${I18N.t('downloads.nothing_to_add_to_x_x', name, suffix)}`, 'success');
         }
       } catch (err) {
         window.showToast?.(err.message, 'error');
@@ -1127,7 +1139,7 @@
     }
 
     window.addGroupToPlaylist = function (button) {
-      return addToPlaylist({ groupId: button.dataset.groupId }, button.dataset.label || 'Téléchargement');
+      return addToPlaylist({ groupId: button.dataset.groupId }, button.dataset.label || I18N.t('downloads.download'));
     };
 
     /** Clic sur la croix (appelé par le onclick du HTML généré, donc global). */
@@ -1137,8 +1149,8 @@
       try {
         const res = await fetch('/api/downloads/wait-forever', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Impossible');
-        window.showToast?.('La source sera attendue sans limite de temps', 'success');
+        if (!res.ok) throw new Error(data.error || I18N.t('downloads.not_possible'));
+        window.showToast?.(I18N.t('downloads.the_source_will_be_waited_for'), 'success');
       } catch (err) {
         window.showToast?.(err.message, 'error'); button.disabled = false;
       } finally {
@@ -1149,7 +1161,7 @@
     window.cancelDownload = async function (button) {
       const id = button.dataset.groupId;
       if (cancelingGroups.has(id)) return;
-      if (!(await confirmDialog('Êtes-vous sûr de vouloir arrêter ce téléchargement ?', 'Le téléchargement sera annulé et les fichiers déjà reçus seront supprimés.', 'fa-xmark'))) return;
+      if (!(await confirmDialog(I18N.t('downloads.are_you_sure_you_want_to'), I18N.t('downloads.the_download_will_be_cancelled_and'), 'fa-xmark'))) return;
 
       cancelingGroups.add(id);
       button.disabled = true;
@@ -1161,8 +1173,8 @@
           body: JSON.stringify({ id })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Annulation impossible');
-        window.showToast?.('Téléchargement annulé', 'success');
+        if (!res.ok) throw new Error(data.error || I18N.t('downloads.can_t_cancel'));
+        window.showToast?.(I18N.t('downloads.download_cancelled'), 'success');
       } catch (err) {
         window.showToast?.(err.message, 'error');
       } finally {
@@ -1239,7 +1251,7 @@
     function formatDateTime(iso) {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return '';
-      return d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
 
     function historyTitle(item) {
@@ -1251,13 +1263,13 @@
       const list = Array.isArray(item.sources) ? item.sources : [];
       if (list.length > 1) {
         const named = list.map((s, i) => {
-          const who = s.username ? `<code>${escapeHtml(s.username)}</code>` : 'essai précédent';
+          const who = s.username ? `<code translate="no">${escapeHtml(s.username)}</code>` : I18N.t('downloads.previous_attempt');
           const n = Number(s.tracks) || 0;
-          return `${who} (${n}${i === 0 ? ` piste${n > 1 ? 's' : ''}` : ''})`;
+          return `${who} (${i === 0 ? I18N.n('downloads.count_tracks_short', n) : n})`;
         });
-        return ` · réuni à partir de ${list.filter((s) => s.username).length} source${list.filter((s) => s.username).length > 1 ? 's' : ''} : ${named.join(', ')}`;
+        return ` · ${I18N.t('downloads.put_together_from_x_source_x', list.filter((s) => s.username).length, list.filter((s) => s.username).length > 1 ? 's' : '', named.join(', '))}`;
       }
-      return item.username ? ` · source <code>${escapeHtml(item.username)}</code>` : '';
+      return item.username ? ` · source <code translate="no">${escapeHtml(item.username)}</code>` : '';
     }
 
     /** Écoute d'un fichier de la ligne dans le lecteur (version MP3 si le navigateur ne lit pas le format d'origine). */
@@ -1276,12 +1288,12 @@
       const busy = busyIds.has(item.id);
       const count = item.trackCount || (item.tracks || []).length || 1;
       const when = formatDateTime(item.completedAt);
-      const profileNames = profilesCount() > 1 && item.profiles?.length ? `Profil : ${item.profiles.map((p) => p.name).join(' + ')}` : '';
+      const profileNames = profilesCount() > 1 && item.profiles?.length ? `${I18N.t('downloads.profile_x', item.profiles.map((p) => p.name).join(' + '))}` : '';
       const metaParts = [when, `${count} ${count > 1 ? 'morceaux' : 'morceau'}`, profileNames].filter(Boolean);
-      const trashLabel = item.canDelete ? 'Supprimer de la bibliothèque' : 'Suppression impossible : emplacement des fichiers inconnu';
+      const trashLabel = item.canDelete ? I18N.t('downloads.delete_from_the_library') : I18N.t('downloads.can_t_delete_file_location_unknown');
       const importBadge = item.imported
         ? ''
-        : '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-amber-500/20 text-amber-400 border-amber-500/30" title="Le rangement dans la bibliothèque n\'a pas abouti"><i class="fa-solid fa-triangle-exclamation"></i> Non rangé</span>';
+        : `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-amber-500/20 text-amber-400 border-amber-500/30" title="${I18N.ta('downloads.filing_into_the_library_didn_t')}"><i class="fa-solid fa-triangle-exclamation"></i> ${I18N.t('downloads.not_filed')}</span>`;
 
       // Fichiers rangés connus : une case par morceau (nom tel qu'il est dans la bibliothèque) ; sinon simple liste
       const files = itemFiles(item);
@@ -1289,8 +1301,8 @@
         ? files.map((file, i) => `
           <label class="history-file-row">
             <input type="checkbox" class="history-check" data-action="select-file" data-id="${escapeHtml(item.id)}" data-i="${i}"
-                   aria-label="Sélectionner ${escapeHtml(baseName(file))}" ${selFiles.has(fileKey(item.id, file)) ? 'checked' : ''}>
-            ${item.imported ? `<button type="button" data-action="play" ${histPlayAttr(item, i)} class="${HIST_PLAY_CLASS} shrink-0" title="Écouter" aria-label="Écouter ${escapeHtml(baseName(file))}"><i class="fa-solid fa-play text-[11px]"></i></button>` : ''}
+                   aria-label="${I18N.ta('downloads.select_x', escapeHtml(baseName(file)))}" ${selFiles.has(fileKey(item.id, file)) ? 'checked' : ''}>
+            ${item.imported ? `<button type="button" data-action="play" ${histPlayAttr(item, i)} class="${HIST_PLAY_CLASS} shrink-0" title="${I18N.ta('common.listen')}" aria-label="${I18N.ta('common.listen_to_x', escapeHtml(baseName(file)))}"><i class="fa-solid fa-play text-[11px]"></i></button>` : ''}
             <span class="track-name">${item.imported ? '' : '🎵 '}${escapeHtml(baseName(file))}</span>
           </label>`).join('')
         : (item.tracks || []).map((name) => `
@@ -1301,28 +1313,28 @@
           <div class="history-header" data-action="toggle" data-key="${key}">
             <div class="history-main">
               <input type="checkbox" class="history-check" data-action="select" data-id="${escapeHtml(item.id)}"
-                     aria-label="Sélectionner ${escapeHtml(historyTitle(item))}" ${entryState(item) === 'all' ? 'checked' : ''}>
+                     aria-label="${I18N.ta('downloads.select_x', escapeHtml(historyTitle(item)))}" ${entryState(item) === 'all' ? 'checked' : ''}>
               <div class="album-info">
-                <div class="album-title">${escapeHtml(historyTitle(item))}</div>
-                <div class="album-meta">${escapeHtml(metaParts.join(' · '))}</div>
+                <div class="album-title" translate="no">${escapeHtml(historyTitle(item))}</div>
+                <div class="album-meta" translate="no">${escapeHtml(metaParts.join(' · '))}</div>
               </div>
             </div>
             <div class="history-actions flex items-center gap-3 shrink-0">
               ${importBadge}
-              ${item.imported && files.length ? `<button type="button" data-action="play" ${histPlayAttr(item, 0)} class="${HIST_PLAY_CLASS}" title="${files.length > 1 ? 'Écouter le premier morceau' : 'Écouter'}" aria-label="Écouter ${escapeHtml(historyTitle(item))}"><i class="fa-solid fa-play text-xs"></i></button>` : ''}
+              ${item.imported && files.length ? `<button type="button" data-action="play" ${histPlayAttr(item, 0)} class="${HIST_PLAY_CLASS}" title="${files.length > 1 ? I18N.t('downloads.listen_to_the_first_track') : I18N.t('common.listen')}" aria-label="${I18N.ta('common.listen_to_x', escapeHtml(historyTitle(item)))}"><i class="fa-solid fa-play text-xs"></i></button>` : ''}
               ${pluginActionsHtml('history', { id: item.id, kind: item.mode === 'album' ? 'album' : 'track', title: item.title || '', artist: item.artist || '', album: item.album || '', year: item.year || '', completedAt: item.completedAt, destination: item.destination || null, libraryFiles: item.libraryFiles || [] })}
               <button type="button" data-action="playlist" data-id="${escapeHtml(item.id)}" ${busy || !item.canDelete ? 'disabled' : ''}
-                      title="${item.canDelete ? playlistTitle(mediaLabelFor((item.profiles || []).map((p) => p.id))) : 'Impossible : emplacement des fichiers inconnu'}" aria-label="${playlistTitle(mediaLabelFor((item.profiles || []).map((p) => p.id)))}"
+                      title="${item.canDelete ? playlistTitle(mediaLabelFor((item.profiles || []).map((p) => p.id))) : I18N.t('downloads.not_possible_file_location_unknown')}" aria-label="${playlistTitle(mediaLabelFor((item.profiles || []).map((p) => p.id)))}"
                       class="${PLAYLIST_BTN_CLASS} ${busy ? 'opacity-50 cursor-wait' : ''} ${item.canDelete ? '' : 'opacity-40 cursor-not-allowed'}">
                 <i class="fa-solid fa-folder-plus text-xs"></i>
               </button>
               ${profilesCount() > 1 ? `<button type="button" data-action="move" data-id="${escapeHtml(item.id)}" ${busy || !item.canDelete ? 'disabled' : ''}
-                      title="${item.canDelete ? 'Changer de profil de bibliothèque (déplace les fichiers)' : 'Impossible : emplacement des fichiers inconnu'}" aria-label="Changer de profil de bibliothèque"
+                      title="${item.canDelete ? I18N.t('downloads.switch_library_profile_moves_the_files') : I18N.t('downloads.not_possible_file_location_unknown')}" aria-label="${I18N.ta('downloads.switch_library_profile')}"
                       class="w-8 h-8 flex items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''} ${item.canDelete ? '' : 'opacity-40 cursor-not-allowed'}">
                 <i class="fa-solid fa-right-left text-xs"></i>
               </button>` : ''}
               <button type="button" data-action="remove" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
-                      title="Retirer de l'historique (les fichiers restent dans la bibliothèque)" aria-label="Retirer de l'historique"
+                      title="${I18N.ta('downloads.remove_from_the_history_the_files')}" aria-label="${I18N.ta('common.remove_from_the_history')}"
                       class="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-700/60 bg-slate-800 text-slate-300 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''}">
                 <i class="fa-solid fa-eraser text-xs"></i>
               </button>
@@ -1336,8 +1348,8 @@
           </div>
           <div class="accordion-content ${isOpen ? 'open' : ''}" id="acc-${key}">
             <div class="history-detail">
-              <div>Téléchargé le <code>${escapeHtml(formatDateTime(item.completedAt) || '—')}</code>${sourcesHtml(item)}</div>
-              <div>Rangé dans : ${item.destination ? `<code>${escapeHtml(item.destination)}</code>` : '<em>inconnu</em>'}</div>
+              <div>${I18N.t('downloads.downloaded_on')} <code>${escapeHtml(formatDateTime(item.completedAt) || '—')}</code>${sourcesHtml(item)}</div>
+              <div>${I18N.t('downloads.filed_in_x', item.destination ? `<code translate="no">${escapeHtml(item.destination)}</code>` : '<em>inconnu</em>')}</div>
             </div>
             ${tracks}
           </div>
@@ -1375,7 +1387,7 @@
       all.disabled = historyBusy;
 
       const selected = selectedCount();
-      document.getElementById('history-selected').textContent = selected ? `${selected} ${selected > 1 ? 'sélectionnés' : 'sélectionné'}` : '';
+      document.getElementById('history-selected').textContent = selected ? `${selected} ${selected > 1 ? I18N.t('downloads.selected_4') : I18N.t('downloads.selected')}` : '';
       document.getElementById('history-remove-selected').disabled = historyBusy || selected === 0;
       document.getElementById('history-playlist-selected').disabled = historyBusy || selectionItems(true).length === 0;
       document.getElementById('history-move-selected').disabled = historyBusy || selectionItems(true).length === 0;
@@ -1392,7 +1404,7 @@
       for (const key of Array.from(selFiles)) if (!alive.has(key)) selFiles.delete(key);
       for (const id of Array.from(selWhole)) if (!historyItems.some((i) => i.id === id && itemFiles(i).length === 0)) selWhole.delete(id);
       listEl.innerHTML = historyItems.length === 0
-        ? '<div class="empty-state">Aucun téléchargement terminé pour le moment.</div>'
+        ? `<div class="empty-state">${I18N.t('downloads.no_finished_downloads_yet')}</div>`
         : historyItems.map(historyRowHtml).join('');
       syncSelectionUi();
     }
@@ -1400,7 +1412,7 @@
     async function loadHistory() {
       try {
         const res = await fetch('/api/downloads/history');
-        if (!res.ok) throw new Error('Historique indisponible');
+        if (!res.ok) throw new Error(I18N.t('downloads.history_unavailable'));
         const data = await res.json();
         historyItems = Array.isArray(data.items) ? data.items : [];
         renderHistory();
@@ -1418,7 +1430,7 @@
         body: JSON.stringify({ items })
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Action impossible');
+      if (!res.ok) throw new Error(data.error || I18N.t('common.action_not_possible'));
       return data;
     }
 
@@ -1443,11 +1455,11 @@
       if (moveBtn) moveBtn.classList.toggle('hidden', profilesCount() < 2);
       // Bouton « Playlist » de la sélection : Plex, Jellyfin ou Navidrome selon les profils (sans nom s'ils en mélangent plusieurs)
       const all = new Set((libProfiles.profiles || []).map((p) => p.server || 'plex'));
-      const label = all.size === 1 ? (SERVER_NAMES[[...all][0]] || 'Plex') : '';
+      const label = all.size === 1 ? (SERVER_NAMES[[...all][0]] || I18N.t('common.plex')) : '';
       const plLabel = document.getElementById('history-playlist-label');
-      if (plLabel) plLabel.textContent = label ? `Playlist ${label}` : 'Playlist';
+      if (plLabel) plLabel.textContent = label ? `${I18N.t('downloads.playlist_x', label)}` : I18N.t('common.playlist');
       const plBtn = document.getElementById('history-playlist-selected');
-      if (plBtn) plBtn.title = `Ajouter les lignes sélectionnées à une playlist${label ? ` ${label}` : ''}`;
+      if (plBtn) plBtn.title = `${I18N.t('downloads.add_the_selected_rows_to_a_2', label ? ` ${label}` : '')}`;
     }
 
     /** Popup « Changer de profil » : liste des profils (hors ceux qui contiennent déjà tout). Renvoie l'id choisi ou null. */
@@ -1459,18 +1471,18 @@
         overlay.className = 'fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60';
         overlay.innerHTML = `
           <div role="dialog" aria-modal="true" aria-labelledby="pf-title" class="w-full max-w-sm rounded-2xl border border-slate-700/60 bg-slate-900 p-5 shadow-2xl">
-            <h2 id="pf-title" class="text-base font-semibold text-white mb-1"><i class="fa-solid fa-right-left text-teal-400 mr-2"></i>Changer de profil</h2>
+            <h2 id="pf-title" class="text-base font-semibold text-white mb-1"><i class="fa-solid fa-right-left text-teal-400 mr-2"></i>${I18N.t('downloads.switch_profile')}</h2>
             <p class="text-sm text-slate-400 mb-3 break-words">${escapeHtml(label)}</p>
             <div class="space-y-2">${choices.map((p) => `
               <label class="flex items-start gap-2 rounded-lg border border-slate-700/60 bg-slate-800/50 px-3 py-2 cursor-pointer">
                 <input type="radio" name="pf" value="${escapeHtml(p.id)}" class="mt-1 accent-teal-500" ${p.id === preset ? 'checked' : ''}>
-                <span class="min-w-0 text-sm text-slate-200 break-words">${escapeHtml(p.name)}${currentIds.includes(p.id) ? ' <span class="text-xs text-slate-500">(actuel)</span>' : ''}
-                  <span class="block text-xs text-slate-500 font-mono break-all">${escapeHtml(p.musicDir)}</span></span>
+                <span class="min-w-0 text-sm text-slate-200 break-words">${escapeHtml(p.name)}${currentIds.includes(p.id) ? ` <span class="text-xs text-slate-500">${I18N.t('downloads.current')}</span>` : ''}
+                  <span class="block text-xs text-slate-500 font-mono break-all" translate="no">${escapeHtml(p.musicDir)}</span></span>
               </label>`).join('')}</div>
-            <p class="text-xs text-slate-500 mt-3 mb-0">Les fichiers sont déplacés dans le dossier du profil choisi (même sous-dossier Artiste/Album), puis le serveur multimédia (Plex, Jellyfin ou Navidrome) rescanne les deux bibliothèques. Un fichier déjà présent à l'arrivée n'est jamais écrasé.</p>
+            <p class="text-xs text-slate-500 mt-3 mb-0">${I18N.t('downloads.the_files_are_moved_to_the')}</p>
             <div class="flex justify-end gap-2 mt-5">
-              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
-              <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95">Déplacer</button>
+              <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">${I18N.t('common.cancel')}</button>
+              <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95">${I18N.t('common.move')}</button>
             </div>
           </div>`;
         const close = (answer) => { document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(answer); };
@@ -1494,7 +1506,7 @@
       const first = historyItems.find((i) => i.id === items[0].id);
       const label = items.length === 1 && first && !items[0].files
         ? historyTitle(first)
-        : plural(selectionFileCount(items), 'morceau sélectionné', 'morceaux sélectionnés');
+        : plural(selectionFileCount(items), I18N.t('downloads.track_selected'), I18N.t('downloads.tracks_selected'));
       const profileId = await profileDialog(label, [...current]);
       if (!profileId) return;
       const target = libProfiles.profiles.find((p) => p.id === profileId);
@@ -1503,7 +1515,7 @@
       historyBusy = true;
       ids.forEach((id) => busyIds.add(id));
       renderHistory();
-      window.showToast?.(`Déplacement vers « ${target?.name || ''} » en cours…`, 'success');
+      window.showToast?.(`${I18N.t('downloads.moving_to_x', target?.name || '')}`, 'success');
       try {
         const res = await fetch('/api/downloads/history/move', {
           method: 'POST',
@@ -1511,11 +1523,11 @@
           body: JSON.stringify({ items, profileId })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Déplacement impossible');
-        if (data.moved > 0) window.showToast?.(`${plural(data.moved, 'fichier déplacé', 'fichiers déplacés')} vers « ${target?.name || ''} »`, 'success');
+        if (!res.ok) throw new Error(data.error || I18N.t('downloads.can_t_move'));
+        if (data.moved > 0) window.showToast?.(`${I18N.t('downloads.x_to_x', plural(data.moved, I18N.t('downloads.file_moved'), I18N.t('downloads.files_moved')), target?.name || '')}`, 'success');
         if (data.skipped?.length) {
           const s = data.skipped[0];
-          window.showToast?.(`${plural(data.skipped.length, 'fichier non déplacé', 'fichiers non déplacés')}${s.file ? ' : ' + baseName(s.file) : ''} (${s.reason})`, data.moved > 0 ? 'success' : 'error');
+          window.showToast?.(`${plural(data.skipped.length, I18N.t('downloads.file_not_moved'), I18N.t('downloads.files_not_moved'))}${s.file ? ' : ' + baseName(s.file) : ''} (${s.reason})`, data.moved > 0 ? 'success' : 'error');
         }
       } catch (err) {
         window.showToast?.(err.message, 'error');
@@ -1530,11 +1542,11 @@
       if (historyBusy || items.length === 0) return;
       const partial = items.some((it) => it.files);
       const question = partial
-        ? `Êtes-vous sûr de vouloir supprimer ${plural(selectionFileCount(items), 'morceau sélectionné', 'morceaux sélectionnés')} ?`
+        ? `${I18N.t('downloads.are_you_sure_you_want_to_2', plural(selectionFileCount(items), I18N.t('downloads.track_selected'), I18N.t('downloads.tracks_selected')))}`
         : items.length > 1
-          ? `Êtes-vous sûr de vouloir supprimer ces ${items.length} téléchargements ?`
-          : 'Êtes-vous sûr de vouloir supprimer ce téléchargement ?';
-      if (!(await confirmDialog(question, 'Les fichiers seront supprimés définitivement de la bibliothèque.'))) return;
+          ? `${I18N.t('downloads.are_you_sure_you_want_to_4', items.length)}`
+          : I18N.t('downloads.are_you_sure_you_want_to_3');
+      if (!(await confirmDialog(question, I18N.t('downloads.the_files_will_be_permanently_deleted')))) return;
 
       const ids = items.map((it) => it.id);
       historyBusy = true;
@@ -1543,13 +1555,13 @@
       try {
         const data = await historyRequest('/api/downloads/history/delete', items);
         if (data.partial > 0) {
-          window.showToast?.(`${plural(data.filesDeleted, 'fichier supprimé', 'fichiers supprimés')} de la bibliothèque`, 'success');
+          window.showToast?.(`${I18N.t('downloads.x_from_the_library', plural(data.filesDeleted, I18N.t('downloads.file_deleted'), I18N.t('downloads.files_deleted')))}`, 'success');
         } else if (data.removed > 0) {
-          window.showToast?.(`${plural(data.removed, 'téléchargement supprimé', 'téléchargements supprimés')} (${plural(data.filesDeleted, 'fichier', 'fichiers')})`, 'success');
+          window.showToast?.(`${plural(data.removed, I18N.t('downloads.download_deleted'), I18N.t('downloads.downloads_deleted'))} (${I18N.n('common.count_files', data.filesDeleted)})`, 'success');
         }
         if (data.kept?.length) {
           const first = data.kept[0];
-          window.showToast?.(`${plural(data.kept.length, 'élément non supprimé', 'éléments non supprimés')} : ${first.title} (${first.reason})`, 'error');
+          window.showToast?.(`${plural(data.kept.length, I18N.t('downloads.item_not_deleted'), I18N.t('downloads.items_not_deleted'))} : ${first.title} (${first.reason})`, 'error');
         }
       } catch (err) {
         window.showToast?.(err.message, 'error');
@@ -1568,8 +1580,8 @@
       try {
         const data = await historyRequest('/api/downloads/history/remove', items);
         window.showToast?.(items.some((it) => it.files)
-          ? 'Sélection retirée de l\'historique'
-          : `${plural(data.removed, 'ligne retirée', 'lignes retirées')} de l'historique`, 'success');
+          ? I18N.t('downloads.selection_removed_from_the_history')
+          : `${I18N.t('downloads.x_from_the_history', plural(data.removed, I18N.t('downloads.line_removed'), I18N.t('downloads.lines_removed')))}`, 'success');
       } catch (err) {
         window.showToast?.(err.message, 'error');
       } finally {
@@ -1617,6 +1629,25 @@
         }
       });
 
+      // Sélection par jour : date de fin du téléchargement, à l'heure de l'appareil. Coche en plus de la sélection en cours.
+      const dayInput = document.getElementById('history-day');
+      const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const paintDayLabel = () => {
+        const today = ymd(new Date());
+        document.getElementById('history-select-day-label').textContent = !dayInput.value || dayInput.value === today
+          ? I18N.t('downloads.select_today') : I18N.t('downloads.select_this_day');
+      };
+      dayInput.value = ymd(new Date()); dayInput.max = dayInput.value;
+      dayInput.addEventListener('change', paintDayLabel);
+      document.getElementById('history-select-day').addEventListener('click', () => {
+        const day = dayInput.value || ymd(new Date());
+        const hits = historyItems.filter((i) => { const d = new Date(i.completedAt); return !Number.isNaN(d.getTime()) && ymd(d) === day; });
+        hits.forEach((i) => setEntry(i, true));
+        syncSelectionUi();
+        const label = new Date(`${day}T12:00:00`).toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: 'numeric', month: 'long', year: 'numeric' });
+        window.showToast?.(hits.length ? I18N.t('downloads.x_downloads_of_x_selected', hits.length, label) : I18N.t('downloads.no_download_on_x', label), hits.length ? 'success' : 'info');
+      });
+
       document.getElementById('history-select-all').addEventListener('change', (event) => {
         // orange ou cochée → tout décocher ; décochée → tout cocher
         const on = globalState() === 'none';
@@ -1631,8 +1662,8 @@
         if (items.length === 0) return;
         const first = historyItems.find((i) => i.id === items[0].id);
         const label = items.length === 1 && first
-          ? (items[0].files ? `${historyTitle(first)} (${plural(items[0].files.length, 'morceau', 'morceaux')})` : historyTitle(first))
-          : `${plural(selectionFileCount(items), 'morceau sélectionné', 'morceaux sélectionnés')}`;
+          ? (items[0].files ? `${historyTitle(first)} (${I18N.n('common.count_tracks', items[0].files.length)})` : historyTitle(first))
+          : `${plural(selectionFileCount(items), I18N.t('downloads.track_selected'), I18N.t('downloads.tracks_selected'))}`;
         addToPlaylist({ historyItems: items }, label);
       });
 
@@ -1678,19 +1709,19 @@
 
     // Filtre et tri de la liste des échecs (gardés pour la prochaine visite, sur cet appareil)
     const FAILURE_FILTERS = [
-      ['all', 'Tous', () => true],
-      ['exhausted', 'Essais épuisés', (i) => i.exhausted && i.status === 'waiting'],
-      ['scheduled', 'Relance prévue', (i) => !i.exhausted && i.status === 'waiting'],
-      ['running', 'En cours (relance ou téléchargement)', (i) => i.status === 'retrying' || i.status === 'downloading'],
-      ['albums', 'Albums', (i) => i.mode === 'album'],
-      ['tracks', 'Morceaux', (i) => i.mode !== 'album'],
+      ['all', I18N.t('common.all'), () => true],
+      ['exhausted', I18N.t('downloads.attempts_used_up'), (i) => i.exhausted && i.status === 'waiting'],
+      ['scheduled', I18N.t('downloads.retry_scheduled'), (i) => !i.exhausted && i.status === 'waiting'],
+      ['running', I18N.t('downloads.in_progress_retry_or_download'), (i) => i.status === 'retrying' || i.status === 'downloading'],
+      ['albums', I18N.t('common.albums'), (i) => i.mode === 'album'],
+      ['tracks', I18N.t('common.tracks'), (i) => i.mode !== 'album'],
       // Qualités trouvées sur Soulseek comparées à la qualité demandée (morceaux ; voir failedStore.availableOf)
-      ['higher', 'Trouvé en meilleure qualité', (i) => qualityGap(i) === 'higher'],
-      ['lowerq', 'Trouvé en qualité inférieure', (i) => qualityGap(i) === 'lower'],
-      ['nothing', 'Aucun résultat exploitable', (i) => i.code === 'NO_RESULTS' || (i.code === 'NO_MATCH' && Array.isArray(i.available) && !i.available.length)],
-      ['transfer', 'Téléchargement échoué', (i) => i.code === 'TRANSFER_FAILED', true],
-      ['incomplete', 'Albums incomplets', (i) => i.code === 'ALBUM_INCOMPLETE', true],
-      ['missingTrack', 'Pistes manquantes d\'un album', (i) => i.code === 'ALBUM_TRACK_MISSING', true]
+      ['higher', I18N.t('downloads.found_in_better_quality'), (i) => qualityGap(i) === 'higher'],
+      ['lowerq', I18N.t('downloads.found_in_lower_quality'), (i) => qualityGap(i) === 'lower'],
+      ['nothing', I18N.t('downloads.no_usable_result'), (i) => i.code === 'NO_RESULTS' || (i.code === 'NO_MATCH' && Array.isArray(i.available) && !i.available.length)],
+      ['transfer', I18N.t('downloads.download_failed'), (i) => i.code === 'TRANSFER_FAILED', true],
+      ['incomplete', I18N.t('common.incomplete_albums'), (i) => i.code === 'ALBUM_INCOMPLETE', true],
+      ['missingTrack', I18N.t('downloads.an_album_s_missing_tracks'), (i) => i.code === 'ALBUM_TRACK_MISSING', true]
     ];
     const FAILURE_SORTS = {
       recent: (a, b) => (b.lastAttemptAt || 0) - (a.lastAttemptAt || 0),
@@ -1727,7 +1758,7 @@
       const sortSel = document.getElementById('failures-sort');
       if (sortSel && document.activeElement !== sortSel) sortSel.value = failureSort;
       const shown = visibleFailures().length;
-      document.getElementById('failures-shown').textContent = failureFilter === 'all' ? '' : `${shown} affiché${shown > 1 ? 's' : ''} sur ${failureItems.length}`;
+      document.getElementById('failures-shown').textContent = failureFilter === 'all' ? '' : `${I18N.t('downloads.x_shown_out_of_x', shown, shown > 1 ? 's' : '', failureItems.length)}`;
     }
     const ATTEMPT_CHOICES = [1, 2, 3, 5, 10, 20];
     let attemptsChoice = 3;
@@ -1737,41 +1768,41 @@
 
     /** « dans 5 h 12 min » / « dans 3 j » ; « dans un instant » quand l'heure est passée. */
     function formatIn(ms) {
-      if (ms <= 60 * 1000) return 'dans un instant';
+      if (ms <= 60 * 1000) return I18N.t('downloads.in_a_moment');
       const minutes = Math.round(ms / 60000);
-      if (minutes < 60) return `dans ${minutes} min`;
+      if (minutes < 60) return I18N.t('downloads.in_x', `${minutes} min`);
       const hours = Math.floor(minutes / 60);
-      if (hours < 24) return `dans ${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+      if (hours < 24) return I18N.t('downloads.in_x', `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`);
       const days = Math.floor(hours / 24);
-      return `dans ${days} j${hours % 24 ? ` ${hours % 24} h` : ''}`;
+      return I18N.t('downloads.in_x', `${days} ${I18N.t('common.day_short')}${hours % 24 ? ` ${hours % 24} h` : ''}`);
     }
 
     function formatAgo(ms) {
       const minutes = Math.round(ms / 60000);
-      if (minutes < 1) return 'à l\'instant';
-      if (minutes < 60) return `il y a ${minutes} min`;
+      if (minutes < 1) return I18N.t('common.just_now');
+      if (minutes < 60) return `${I18N.t('common.x_min_ago', minutes)}`;
       const hours = Math.floor(minutes / 60);
-      if (hours < 24) return `il y a ${hours} h`;
-      return `il y a ${Math.floor(hours / 24)} j`;
+      if (hours < 24) return `${I18N.t('common.x_h_ago', hours)}`;
+      return `${I18N.t('common.x_d_ago', Math.floor(hours / 24))}`;
     }
 
-    const formatClock = (ts) => new Date(ts).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    const QUALITY_NAMES = { greater: 'Lossless', exact: '320 kbps', lower: '< 320 kbps' };
+    const formatClock = (ts) => new Date(ts).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const QUALITY_NAMES = { greater: I18N.t('common.lossless'), exact: '320 kbps', lower: '< 320 kbps' };
 
     function nextAttemptHtml(item) {
-      if (item.status === 'retrying') return '<i class="fa-solid fa-spinner fa-spin text-teal-400"></i> Essai en cours…';
-      if (item.status === 'downloading') return '<i class="fa-solid fa-download text-teal-400"></i> Téléchargement en cours : la demande sortira de la liste quand il sera terminé (s\'il échoue, elle reste ici).';
-      if (item.exhausted) return `<i class="fa-solid fa-ban text-slate-400"></i> Abandonné après ${item.attempts} essai${item.attempts > 1 ? 's' : ''} ${item.customLimit ? '(le nombre choisi)' : '(le maximum réglé)'}. « Relancer maintenant » reste possible.`;
+      if (item.status === 'retrying') return `<i class="fa-solid fa-spinner fa-spin text-teal-400"></i> ${I18N.t('downloads.attempt_in_progress')}`;
+      if (item.status === 'downloading') return `<i class="fa-solid fa-download text-teal-400"></i> ${I18N.t('downloads.download_in_progress_the_request_will')}`;
+      if (item.exhausted) return `<i class="fa-solid fa-ban text-slate-400"></i> ${I18N.t('downloads.gave_up_after_x_attempt_x', item.attempts, item.attempts > 1 ? 's' : '', item.customLimit ? I18N.t('downloads.the_chosen_number') : I18N.t('downloads.the_maximum_set'))}`;
       if (item.queuePos) {
         const conc = failuresBulk?.concurrency || 1;
-        return `<i class="fa-solid fa-list-ol text-teal-400"></i> Dans la file de la relance en cours : <strong>n° ${item.queuePos}</strong> <span class="text-slate-400">(${conc} essai${conc > 1 ? 's' : ''} à la fois)</span>`;
+        return `<i class="fa-solid fa-list-ol text-teal-400"></i> ${I18N.t('downloads.in_the_queue_of_the_current')} <strong>n° ${item.queuePos}</strong> <span class="text-slate-400">${I18N.t('downloads.x_attempt_x_at_a_time', conc, conc > 1 ? 's' : '')}</span>`;
       }
-      if (!item.nextAttemptAt) return '<i class="fa-solid fa-pause text-slate-400"></i> Relance automatique désactivée (Réglages › Téléchargements).';
+      if (!item.nextAttemptAt) return `<i class="fa-solid fa-pause text-slate-400"></i> ${I18N.t('downloads.automatic_retry_turned_off_settings_downloads')}`;
       if (item.nextAttemptAt <= Date.now()) {
         // Heure déjà passée (ex. essais ajoutés à une demande abandonnée depuis longtemps) : on n'affiche pas une date ancienne
-        return `<i class="fa-regular fa-clock text-teal-400"></i> Prochain essai : <strong>dès que possible</strong> <span class="text-slate-400">(${failuresBulkRunning ? 'après la relance en cours' : 'dans la minute'})</span>`;
+        return `<i class="fa-regular fa-clock text-teal-400"></i> ${I18N.t('downloads.next_attempt_2')} <strong>${I18N.t('downloads.as_soon_as_possible')}</strong> <span class="text-slate-400">(${failuresBulkRunning ? I18N.t('downloads.after_the_current_retry') : I18N.t('downloads.within_a_minute')})</span>`;
       }
-      return `<i class="fa-regular fa-clock text-teal-400"></i> Prochain essai : <strong>${escapeHtml(formatClock(item.nextAttemptAt))}</strong> <span class="text-slate-400" data-next="${item.nextAttemptAt}">(${formatIn(item.nextAttemptAt - Date.now())})</span>`;
+      return `<i class="fa-regular fa-clock text-teal-400"></i> ${I18N.t('downloads.next_attempt_2')} <strong>${escapeHtml(formatClock(item.nextAttemptAt))}</strong> <span class="text-slate-400" data-next="${item.nextAttemptAt}">(${formatIn(item.nextAttemptAt - Date.now())})</span>`;
     }
 
     function failureCardHtml(item) {
@@ -1781,58 +1812,58 @@
       const draft = failureDrafts.has(item.id) ? failureDrafts.get(item.id) : item.query;
       const dirty = draft.trim() !== item.query;
       const qualitySelect = `<select data-action="f-quality" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
-                title="Qualité utilisée pour les prochains essais (automatiques et manuels)" aria-label="Qualité utilisée pour les prochains essais"
+                title="${I18N.ta('downloads.quality_used_for_the_next_attempts_2')}" aria-label="${I18N.ta('downloads.quality_used_for_the_next_attempts')}"
                 class="failure-quality">${Object.entries(QUALITY_NAMES).map(([value, label]) => `<option value="${value}" ${value === item.qualityMode ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
       const profileSelect = profilesCount() > 1
         ? `<select data-action="f-profile" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
-                title="Profil de bibliothèque où sera rangé le fichier quand il sera trouvé" aria-label="Profil de bibliothèque"
-                class="failure-quality">${libProfiles.profiles.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === (item.profileId && libProfiles.profiles.some((q) => q.id === item.profileId) ? item.profileId : libProfiles.active) ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>`
+                title="${I18N.ta('downloads.library_profile_where_the_file_will')}" aria-label="${I18N.ta('common.library_profile')}"
+                class="failure-quality">${libProfiles.profiles.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === (item.profileId && libProfiles.profiles.some((q) => q.id === item.profileId) ? item.profileId : libProfiles.active) ? 'selected' : ''} translate="no">${escapeHtml(p.name)}</option>`).join('')}</select>`
         : '';
       const meta = [
-        item.mode === 'album' ? 'Album' : 'Morceau',
-        item.maxAttempts ? `essai ${item.attempts}/${item.maxAttempts}` : `essai ${item.attempts} (sans limite)`,
-        item.lastQuality ? `dernier essai en repli : ${QUALITY_NAMES[item.lastQuality] || item.lastQuality}` : '',
+        item.mode === 'album' ? I18N.t('common.album') : I18N.t('common.track'),
+        item.maxAttempts ? `${I18N.t('downloads.attempt_x_x', item.attempts, item.maxAttempts)}` : `${I18N.t('downloads.attempt_x_no_limit', item.attempts)}`,
+        item.lastQuality ? `${I18N.t('downloads.last_attempt_in_fallback_x', QUALITY_NAMES[item.lastQuality] || item.lastQuality)}` : '',
         `dernier ${formatAgo(Date.now() - item.lastAttemptAt)}`,
-        item.origin === 'telegram' ? 'via Telegram' : ''
+        item.origin === 'telegram' ? I18N.t('downloads.via_telegram') : ''
       ].filter(Boolean).join(' · ');
       return `
         <div class="failure-card" data-failure-id="${escapeHtml(item.id)}">
           <div class="failure-head">
             <input type="checkbox" class="history-check" data-action="f-select" data-id="${escapeHtml(item.id)}" ${failSel.has(item.id) ? 'checked' : ''}
-                   aria-label="Sélectionner ${escapeHtml(title)}" style="margin-top:3px">
+                   aria-label="${I18N.ta('downloads.select_x', escapeHtml(title))}" style="margin-top:3px">
             <div class="min-w-0 flex-1">
-              <div class="failure-title">${escapeHtml(title)}</div>
+              <div class="failure-title" translate="no">${escapeHtml(title)}</div>
               <div class="failure-meta">${escapeHtml(meta)} · ${qualitySelect}${profileSelect ? ' · ' + profileSelect : ''}</div>
             </div>
             <button type="button" data-action="f-remove" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
-                    title="Retirer de la liste (plus aucun essai)" aria-label="Retirer de la liste"
+                    title="${I18N.ta('downloads.remove_from_the_list_no_more')}" aria-label="${I18N.ta('common.remove_from_the_list')}"
                     class="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-not-allowed' : ''}">
               <i class="fa-solid fa-trash-can text-xs"></i>
             </button>
           </div>
           <div class="failure-next">${nextAttemptHtml(item)}</div>
           ${item.lastMessage ? `<div class="text-xs text-slate-500 mt-1">${escapeHtml(item.lastMessage)}</div>` : ''}
-          <label class="block text-xs text-slate-400 mt-3 mb-1" for="fq-${escapeHtml(item.id)}">Texte de recherche utilisé pour les prochains essais</label>
+          <label class="block text-xs text-slate-400 mt-3 mb-1" for="fq-${escapeHtml(item.id)}">${I18N.t('downloads.search_text_used_for_the_next')}</label>
           <div class="flex flex-col sm:flex-row gap-2">
             <input type="text" id="fq-${escapeHtml(item.id)}" class="failure-query" maxlength="200" data-action="f-input" data-id="${escapeHtml(item.id)}"
                    value="${escapeHtml(draft)}" autocomplete="off" ${busy ? 'disabled' : ''}>
             <button type="button" data-action="f-save" data-id="${escapeHtml(item.id)}" ${dirty && !busy ? '' : 'disabled'}
                     class="px-3 py-2 rounded-lg text-xs font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
-              <i class="fa-solid fa-floppy-disk mr-1"></i> Enregistrer
+              <i class="fa-solid fa-floppy-disk mr-1"></i> ${I18N.t('common.save')}
             </button>
           </div>
           <div class="failure-actions">
             <button type="button" data-action="f-retry" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
                     class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-              <i class="fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-rotate-right'} mr-1"></i> Relancer maintenant
+              <i class="fa-solid ${busy ? 'fa-spinner fa-spin' : 'fa-rotate-right'} mr-1"></i> ${I18N.t('downloads.retry_now')}
             </button>
             <span class="inline-flex items-center gap-1.5">
               <button type="button" data-action="f-retry-n" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
-                      title="Relancer maintenant, puis jusqu'à ce nombre d'essais au total avant d'abandonner"
+                      title="${I18N.ta('downloads.retry_now_then_up_to_this')}"
                       class="px-3 py-2 rounded-lg text-xs font-semibold border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-                <i class="fa-solid fa-rotate-right mr-1"></i> Relancer pour
+                <i class="fa-solid fa-rotate-right mr-1"></i> ${I18N.t('downloads.retry_for')}
               </button>
-              <select data-action="f-attempts" aria-label="Nombre d'essais" ${busy ? 'disabled' : ''} class="failure-quality" style="padding:6px 6px">${attemptsOptionsHtml()}</select>
+              <select data-action="f-attempts" aria-label="${I18N.ta('downloads.number_of_attempts')}" ${busy ? 'disabled' : ''} class="failure-quality" style="padding:6px 6px">${attemptsOptionsHtml()}</select>
               <span class="text-xs text-slate-400">essais</span>
             </span>
           </div>
@@ -1845,11 +1876,11 @@
       const paused = Boolean(failuresPause && failuresPause.paused);
       const label = document.getElementById('failures-pause-label');
       if (label) {
-        label.textContent = paused ? 'Reprendre les relances' : 'Mettre en pause les relances'; // bouton seul en tête : son nom dit sur quoi il agit
+        label.textContent = paused ? I18N.t('downloads.resume_retries') : I18N.t('downloads.pause_retries'); // bouton seul en tête : son nom dit sur quoi il agit
         label.previousElementSibling.className = `fa-solid ${paused ? 'fa-play' : 'fa-pause'} mr-1`;
         document.getElementById('failures-pause').title = paused
-          ? 'Les relances automatiques et groupées reprennent'
-          : 'Plus aucune relance ne démarre (celles en cours se terminent, les téléchargements continuent). Pratique avant une mise à jour.';
+          ? I18N.t('downloads.automatic_and_grouped_retries_resume')
+          : I18N.t('downloads.no_more_retries_start_those_in');
       }
       const note = document.getElementById('failures-pause-note');
       if (!note) return;
@@ -1857,10 +1888,10 @@
       if (!paused) return;
       const trying = failureItems.filter((i) => i.status === 'retrying').length;
       const downloading = failureItems.filter((i) => i.status === 'downloading').length;
-      const since = failuresPause.since ? new Date(failuresPause.since).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
-      const busy = [trying ? `${trying} essai${trying > 1 ? 's' : ''} en train de se terminer` : '', downloading ? `${downloading} téléchargement${downloading > 1 ? 's' : ''} lancé${downloading > 1 ? 's' : ''} par des relances` : ''].filter(Boolean);
-      note.innerHTML = `<i class="fa-solid fa-pause mr-1.5"></i><strong>Relances en pause${since ? ` depuis ${since}` : ''}.</strong> Aucune nouvelle relance ne démarre. `
-        + (busy.length ? `Encore en cours : ${busy.join(', ')}. Attends que ce soit fini pour redémarrer l'application.` : 'Plus rien ne tourne : tu peux redémarrer l\'application, la pause sera gardée.');
+      const since = failuresPause.since ? new Date(failuresPause.since).toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' }) : '';
+      const busy = [trying ? `${I18N.t('downloads.x_attempt_x_finishing', trying, trying > 1 ? 's' : '')}` : '', downloading ? `${I18N.t('downloads.x_download_x_started_by_retries', downloading, downloading > 1 ? 's' : '', downloading > 1 ? 's' : '')}` : ''].filter(Boolean);
+      note.innerHTML = `<i class="fa-solid fa-pause mr-1.5"></i><strong>${I18N.t('downloads.retries_paused_x', since ? I18N.t('common.since_x', since) : '')}</strong> ${I18N.t('downloads.no_new_retry_starts')} `
+        + (busy.length ? `${I18N.t('downloads.still_in_progress_x_wait_until', busy.join(', '))}` : I18N.t('downloads.nothing_is_running_anymore_you_can'));
     }
 
     function updateRetryAllButton() {
@@ -1874,8 +1905,8 @@
       button.disabled = running;
       updateFailuresSelectionUi(running);
       document.getElementById('failures-retry-all-label').textContent = failuresBulkRunning
-        ? `Relance en cours… ${failuresBulk ? `${failuresBulk.done}/${failuresBulk.total}` : ''}`.trim()
-        : `Tout relancer (${failureItems.length})`;
+        ? `${I18N.t('downloads.retrying_x', failuresBulk ? `${failuresBulk.done}/${failuresBulk.total}` : '')}`.trim()
+        : `${I18N.t('downloads.retry_all_x', failureItems.length)}`;
       button.querySelector('i').className = `fa-solid ${failuresBulkRunning ? 'fa-spinner fa-spin' : 'fa-rotate-right'} mr-1`;
     }
 
@@ -1888,7 +1919,7 @@
       const n = failSel.size;
       all.checked = visible.length > 0 && n === visible.length;
       all.indeterminate = n > 0 && n < visible.length;
-      document.getElementById('failures-selected').textContent = n ? `${n} ${n > 1 ? 'sélectionnées' : 'sélectionnée'}` : '';
+      document.getElementById('failures-selected').textContent = n ? `${n} ${n > 1 ? I18N.t('downloads.selected_3') : I18N.t('downloads.selected_2')}` : '';
       document.getElementById('failures-retry-selected').disabled = running || n === 0;
       document.getElementById('failures-remove-selected').disabled = n === 0;
       document.getElementById('failures-quality-apply').disabled = n === 0 || !document.getElementById('failures-quality-bulk').value;
@@ -1917,8 +1948,8 @@
       renderFailureFilters();
       const visible = visibleFailures();
       listEl.innerHTML = failureItems.length === 0
-        ? '<div class="empty-state">Aucun échec : toutes les recherches ont trouvé une source.</div>'
-        : (visible.length ? visible.map(failureCardHtml).join('') : '<div class="empty-state">Aucun échec ne correspond à ce filtre.</div>');
+        ? `<div class="empty-state">${I18N.t('downloads.no_failures_every_search_found_a')}</div>`
+        : (visible.length ? visible.map(failureCardHtml).join('') : `<div class="empty-state">${I18N.t('downloads.no_failure_matches_this_filter')}</div>`);
       updateFailuresSelectionUi();
     }
 
@@ -1926,7 +1957,7 @@
       try {
         if (!libProfiles.profiles.length) await loadProfiles(); // pour le menu « profil » de chaque échec
         const res = await fetch('/api/failures');
-        if (!res.ok) throw new Error('Liste des échecs indisponible');
+        if (!res.ok) throw new Error(I18N.t('downloads.failures_list_unavailable'));
         const text = await res.text();
         // Liste identique à celle déjà affichée (cas courant en changeant d'onglet) : pas besoin de tout redessiner.
         // Un nouvel affichage reste fait au moins chaque minute (« dernier il y a … »).
@@ -1948,7 +1979,7 @@
     async function failureRequest(url, body) {
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || data.error || 'Action impossible');
+      if (!res.ok) throw new Error(data.message || data.error || I18N.t('common.action_not_possible'));
       return data;
     }
 
@@ -2000,7 +2031,7 @@
           profileSelectEl.blur();
           runFailureAction(id, async () => {
             await failureRequest('/api/failures/update', { id, profileId });
-            window.showToast?.(`Quand il sera trouvé, le fichier ira dans « ${name} »`, 'success');
+            window.showToast?.(`${I18N.t('downloads.when_found_the_file_will_go', name)}`, 'success');
           });
           return;
         }
@@ -2011,7 +2042,7 @@
         select.blur(); // sinon la liste ne se redessine pas (champ actif) et garderait une qualité refusée par le serveur
         runFailureAction(id, async () => {
           const d = await failureRequest('/api/failures/update', { id, qualityMode });
-          window.showToast?.(d.merged ? `Prochains essais en ${QUALITY_NAMES[qualityMode] || qualityMode}. ${d.message}` : `Prochains essais en ${QUALITY_NAMES[qualityMode] || qualityMode}`, 'success');
+          window.showToast?.(d.merged ? `${I18N.t('downloads.next_attempts_in_x_x', QUALITY_NAMES[qualityMode] || qualityMode, d.message)}` : `${I18N.t('downloads.next_attempts_in_x', QUALITY_NAMES[qualityMode] || qualityMode)}`, 'success');
         });
       });
       listEl.addEventListener('focusout', () => {
@@ -2036,7 +2067,7 @@
           runFailureAction(id, async () => {
             await failureRequest('/api/failures/update', { id, query });
             failureDrafts.delete(id);
-            window.showToast?.('Texte de recherche enregistré', 'success');
+            window.showToast?.(I18N.t('downloads.search_text_saved'), 'success');
           });
         } else if (action === 'f-retry') {
           runFailureAction(id, async () => {
@@ -2047,7 +2078,7 @@
               failureDrafts.delete(id);
             }
             await failureRequest('/api/failures/retry', { id });
-            window.showToast?.('Nouvel essai lancé', 'success');
+            window.showToast?.(I18N.t('downloads.new_attempt_started'), 'success');
           });
         } else if (action === 'f-retry-n') {
           const attempts = attemptsChoice;
@@ -2058,15 +2089,15 @@
               failureDrafts.delete(id);
             }
             await failureRequest('/api/failures/retry', { id, attempts });
-            window.showToast?.(`Nouvel essai lancé (${attempts} essai${attempts > 1 ? 's' : ''} au total)`, 'success');
+            window.showToast?.(`${I18N.t('downloads.new_attempt_started_x_attempt_x', attempts, attempts > 1 ? 's' : '')}`, 'success');
           });
         } else if (action === 'f-remove') {
           const label = item.artist ? `${item.artist} - ${item.mode === 'album' ? (item.album || item.title) : item.title}` : item.title;
-          if (!(await confirmDialog('Retirer de la liste des échecs ?', `« ${label} » ne sera plus réessayé.`))) return;
+          if (!(await confirmDialog(I18N.t('downloads.remove_from_the_failures_list'), `${I18N.t('downloads.x_will_no_longer_be_retried', label)}`))) return;
           runFailureAction(id, async () => {
             await failureRequest('/api/failures/remove', { id });
             failureDrafts.delete(id);
-            window.showToast?.('Retiré de la liste des échecs', 'success');
+            window.showToast?.(I18N.t('downloads.removed_from_the_failures_list'), 'success');
           });
         }
       });
@@ -2101,7 +2132,7 @@
           const data = await failureRequest('/api/failures/retry-selected', { ids: Array.from(failSel), attempts: attemptsChoice });
           if (!data.warning && !data.queued) failuresBulkRunning = true;
           failSel.clear();
-          window.showToast?.(data.message || 'Relance lancée', data.toast || (data.warning ? 'warning' : 'success')); // un seul toast : résumé du serveur
+          window.showToast?.(data.message || I18N.t('downloads.retry_started'), data.toast || (data.warning ? 'warning' : 'success')); // un seul toast : résumé du serveur
         } catch (err) {
           window.showToast?.(err.message, 'error');
         } finally {
@@ -2116,7 +2147,7 @@
         try {
           const d = await failureRequest('/api/failures/pause', { paused: pause });
           failuresPause = d.pause;
-          window.showToast?.(pause ? 'Relances en pause : celles en cours se terminent, les téléchargements continuent.' : 'Relances reprises.', 'success');
+          window.showToast?.(pause ? I18N.t('downloads.retries_paused_those_in_progress_finish') : I18N.t('downloads.retries_resumed'), 'success');
         } catch (err) {
           window.showToast?.(err.message, 'error');
         } finally {
@@ -2133,11 +2164,11 @@
         button.disabled = true;
         try {
           const d = await failureRequest('/api/failures/quality-many', { ids: Array.from(failSel), qualityMode });
-          const extra = [d.merged ? `${d.merged} réunie${d.merged > 1 ? 's' : ''} avec la même demande déjà dans cette qualité` : '',
-            d.unchanged ? `${d.unchanged} déjà dans cette qualité` : '', d.busy ? `${d.busy} en cours d'essai, inchangée${d.busy > 1 ? 's' : ''}` : '',
-            d.conflicts ? `${d.conflicts} ignorée${d.conflicts > 1 ? 's' : ''} (double en cours d'essai)` : ''].filter(Boolean);
+          const extra = [d.merged ? `${I18N.t('downloads.x_merged_with_the_same_request', d.merged, d.merged > 1 ? 's' : '')}` : '',
+            d.unchanged ? `${I18N.t('downloads.x_already_in_this_quality', d.unchanged)}` : '', d.busy ? `${I18N.t('downloads.x_being_retried_unchanged', d.busy, d.busy > 1 ? 's' : '')}` : '',
+            d.conflicts ? `${I18N.t('downloads.x_skipped_duplicate_being_retried', d.conflicts, d.conflicts > 1 ? 's' : '')}` : ''].filter(Boolean);
           const changedCount = d.updated + (d.merged || 0);
-          window.showToast?.(`Qualité « ${QUALITY_NAMES[qualityMode]} » : ${changedCount} demande${changedCount > 1 ? 's' : ''} modifiée${changedCount > 1 ? 's' : ''}${extra.length ? ` (${extra.join(', ')})` : ''}. S'applique aux prochains essais.`, changedCount ? 'success' : 'info');
+          window.showToast?.(`${I18N.t('downloads.quality_x_x_request_x_changed', QUALITY_NAMES[qualityMode], changedCount, changedCount > 1 ? 's' : '', changedCount > 1 ? 's' : '', extra.length ? ` (${extra.join(', ')})` : '')}`, changedCount ? 'success' : 'info');
           select.value = '';
         } catch (err) {
           window.showToast?.(err.message, 'error');
@@ -2149,12 +2180,12 @@
         const button = event.currentTarget;
         if (button.disabled || failSel.size === 0) return;
         const n = failSel.size;
-        if (!(await confirmDialog('Retirer de la liste des échecs ?', `${n} demande${n > 1 ? 's' : ''} ne ser${n > 1 ? 'ont' : 'a'} plus réessayée${n > 1 ? 's' : ''}.`))) return;
+        if (!(await confirmDialog(I18N.t('downloads.remove_from_the_failures_list'), `${I18N.t('downloads.x_request_x_will_no_longer', n, n > 1 ? 's' : '', n > 1 ? 'ont' : 'a', n > 1 ? 's' : '')}`))) return;
         button.disabled = true;
         try {
           const data = await failureRequest('/api/failures/remove-many', { ids: Array.from(failSel) });
           failSel.clear();
-          window.showToast?.(data.skipped ? `${data.removed} retirée${data.removed > 1 ? 's' : ''}, ${data.skipped} ignorée${data.skipped > 1 ? 's' : ''} (essai en cours)` : `${data.removed} retirée${data.removed > 1 ? 's' : ''} de la liste des échecs`, 'success');
+          window.showToast?.(data.skipped ? `${I18N.t('downloads.x_removed_x_skipped_attempt_in', data.removed, data.removed > 1 ? 's' : '', data.skipped, data.skipped > 1 ? 's' : '')}` : `${I18N.t('downloads.x_removed_from_the_failures_list', data.removed, data.removed > 1 ? 's' : '')}`, 'success');
         } catch (err) {
           window.showToast?.(err.message, 'error');
         } finally {
@@ -2169,7 +2200,7 @@
         try {
           const data = await failureRequest('/api/failures/retry-all', {});
           if (!data.queued) failuresBulkRunning = true;
-          window.showToast?.(data.message || 'Relance lancée', data.toast || 'success'); // un seul toast : résumé du serveur
+          window.showToast?.(data.message || I18N.t('downloads.retry_started'), data.toast || 'success'); // un seul toast : résumé du serveur
         } catch (err) {
           window.showToast?.(err.message, 'error');
         } finally {
@@ -2232,10 +2263,10 @@
     const activityRevs = new Map();      // id -> version des étapes déjà affichée
     // État d'une demande : pastille comme celles des téléchargements (BADGE_BASE)
     const ACT_STATUS = {
-      searching: { classes: 'bg-teal-500/20 text-teal-400 border-teal-500/30', icon: 'fa-spinner fa-spin', text: 'Recherche' },
-      started: { classes: 'bg-green-500/20 text-green-400 border-green-500/30', icon: 'fa-check', text: 'Lancé' },
-      failed: { classes: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: 'fa-clock-rotate-left', text: 'Dans les échecs' },
-      error: { classes: 'bg-red-500/20 text-red-400 border-red-500/30', icon: 'fa-xmark', text: 'Arrêté' }
+      searching: { classes: 'bg-teal-500/20 text-teal-400 border-teal-500/30', icon: 'fa-spinner fa-spin', text: I18N.t('common.search_2') },
+      started: { classes: 'bg-green-500/20 text-green-400 border-green-500/30', icon: 'fa-check', text: I18N.t('common.started') },
+      failed: { classes: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: 'fa-clock-rotate-left', text: I18N.t('downloads.in_failures') },
+      error: { classes: 'bg-red-500/20 text-red-400 border-red-500/30', icon: 'fa-xmark', text: I18N.t('common.stopped') }
     };
     // Type d'étape : icône et couleur
     const ACT_TONES = {
@@ -2255,13 +2286,13 @@
       if (m < 60) return `${m} min ${String(t % 60).padStart(2, '0')}`;
       return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
     }
-    const activityTime = (a) => (a.endedAt ? `il y a ${shortDuration(Date.now() - a.endedAt)}` : `depuis ${shortDuration(Date.now() - a.startedAt)}`);
-    const clockTime = (ms) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const activityTime = (a) => (a.endedAt ? `${I18N.t('downloads.x_ago', shortDuration(Date.now() - a.endedAt))}` : I18N.t('downloads.for_x', shortDuration(Date.now() - a.startedAt)));
+    const clockTime = (ms) => new Date(ms).toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     /** « à 15:32 » aujourd'hui, sinon « le 27/10 à 15:32 ». */
     function nextAttemptText(ms) {
       const d = new Date(ms);
-      const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      return d.toDateString() === new Date().toDateString() ? `à ${hm}` : `le ${d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} à ${hm}`;
+      const hm = d.toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' });
+      return d.toDateString() === new Date().toDateString() ? `à ${hm}` : `${I18N.t('common.on_x_at_x', d.toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit' }), hm)}`;
     }
 
     function activityCardHtml(a) {
@@ -2275,12 +2306,12 @@
             </div>
             <div class="act-side flex items-center gap-3 shrink-0">
               <span data-act-badge></span>
-              <button type="button" data-act-cancel="${escapeHtml(a.id)}" title="Arrêter cette recherche" aria-label="Arrêter cette recherche" class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700/60 text-slate-300 hover:text-red-300 hover:border-red-500/50 transition inline-flex items-center justify-center" hidden><i class="fa-solid fa-stop text-xs"></i></button>
+              <button type="button" data-act-cancel="${escapeHtml(a.id)}" title="${I18N.ta('downloads.stop_this_search')}" aria-label="${I18N.ta('downloads.stop_this_search')}" class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700/60 text-slate-300 hover:text-red-300 hover:border-red-500/50 transition inline-flex items-center justify-center" hidden><i class="fa-solid fa-stop text-xs"></i></button>
               <span class="accordion-toggle-icon" data-act-arrow>▼</span>
             </div>
           </div>
           <div class="accordion-content" data-act-body>
-            <ol class="act-steps" data-act-steps><li class="text-xs text-slate-500">Chargement…</li></ol>
+            <ol class="act-steps" data-act-steps><li class="text-xs text-slate-500">${I18N.t('common.loading')}</li></ol>
           </div>
         </div>`;
     }
@@ -2306,15 +2337,15 @@
       card.querySelector('[data-act-label]').textContent = a.label;
       card.querySelector('[data-act-meta]').textContent = `${a.kind} · ${activityTime(a)}`;
       card.querySelector('[data-act-badge]').innerHTML = a.cancelling
-        ? `<span class="${BADGE_BASE} ${ACT_STATUS.searching.classes}"><i class="fa-solid fa-hourglass-half"></i> Arrêt en cours…</span>`
-        : a.cancelled ? `<span class="${BADGE_BASE} bg-slate-800 text-slate-300 border border-slate-700"><i class="fa-solid fa-stop"></i> Arrêtée</span>`
+        ? `<span class="${BADGE_BASE} ${ACT_STATUS.searching.classes}"><i class="fa-solid fa-hourglass-half"></i> ${I18N.t('downloads.stopping')}</span>`
+        : a.cancelled ? `<span class="${BADGE_BASE} bg-slate-800 text-slate-300 border border-slate-700"><i class="fa-solid fa-stop"></i> ${I18N.t('downloads.stopped')}</span>`
           : `<span class="${BADGE_BASE} ${status.classes}"><i class="fa-solid ${status.icon}"></i> ${status.text}</span>`;
       // « Arrêter » : seulement pendant la recherche (une fois le téléchargement lancé, la demande passe dans « Téléchargements », qui a son propre bouton)
       const stopBtn = card.querySelector('[data-act-cancel]');
       if (stopBtn) { stopBtn.hidden = Boolean(a.endedAt) || a.status !== 'searching'; stopBtn.disabled = Boolean(a.cancelling); }
       // Résumé : l'étape en cours, ou le résultat
-      let summary = a.endedAt ? a.result : (a.step || 'Démarrage…');
-      if (a.status === 'failed' && a.nextAttemptAt) summary += ` Nouvel essai automatique ${nextAttemptText(a.nextAttemptAt)}.`;
+      let summary = a.endedAt ? a.result : (a.step || I18N.t('downloads.starting'));
+      if (a.status === 'failed' && a.nextAttemptAt) summary += ` ${I18N.t('downloads.new_automatic_attempt_x', nextAttemptText(a.nextAttemptAt))}`;
       const tone = a.endedAt ? (a.status === 'started' ? 'ok' : 'fail') : 'search';
       const [icon, color] = ACT_TONES[a.endedAt && a.status === 'failed' ? 'warn' : tone];
       card.querySelector('[data-act-summary-icon]').className = `fa-solid ${a.endedAt ? icon : 'fa-circle-notch fa-spin'} ${a.endedAt ? color : 'text-teal-400'} text-xs`;
@@ -2339,7 +2370,7 @@
         const steps = item.steps || [];
         ol.innerHTML = steps.length
           ? steps.map((st, i) => stepHtml(st, !item.endedAt && i === steps.length - 1)).join('')
-          : '<li class="text-xs text-slate-500">Démarrage…</li>';
+          : `<li class="text-xs text-slate-500">${I18N.t('downloads.starting')}</li>`;
         activityRevs.set(id, item.rev);
       } catch (e) { /* réseau : au prochain tour */ }
     }
@@ -2357,10 +2388,10 @@
       }
       if (empty) {
         if (activityItems.length) empty.remove();
-        else empty.textContent = 'Aucune recherche en cours.';
+        else empty.textContent = I18N.t('downloads.no_search_in_progress');
       }
       const running = activityItems.filter((a) => !a.endedAt).length;
-      document.getElementById('activity-count').textContent = activityItems.length ? `${running} en cours${activityItems.length > running ? ` · ${activityItems.length - running} terminée${activityItems.length - running > 1 ? 's' : ''}` : ''}` : '';
+      document.getElementById('activity-count').textContent = activityItems.length ? `${running} en cours${activityItems.length > running ? ` · ${I18N.t('downloads.x_finished', activityItems.length - running, activityItems.length - running > 1 ? 's' : '')}` : ''}` : '';
       const ids = new Set(activityItems.map((a) => a.id));
       list.querySelectorAll('[data-act]').forEach((card) => { if (!ids.has(card.dataset.act)) { card.remove(); activityOpen.delete(card.dataset.act); activityRevs.delete(card.dataset.act); } });
       let previous = null;
@@ -2404,7 +2435,7 @@
         stop.disabled = true;
         try {
           const res = await fetch('/api/activity/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: stop.dataset.actCancel }) });
-          if (!res.ok) { const d = await res.json().catch(() => ({})); window.MusicUI?.toast?.(d.error || 'Arrêt impossible.'); }
+          if (!res.ok) { const d = await res.json().catch(() => ({})); window.MusicUI?.toast?.(d.error || I18N.t('downloads.can_t_stop')); }
         } catch (e) { stop.disabled = false; }
         loadActivity();
         return;

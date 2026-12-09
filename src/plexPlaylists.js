@@ -12,6 +12,7 @@
  * Une seule opération à la fois (file d'attente) : évite deux playlists du même nom créées en parallèle
  * et les doublons si on clique deux fois.
  */
+const i18n = require('./i18n');
 const path = require('path');
 const axios = require('axios');
 const config = require('./config');
@@ -43,14 +44,14 @@ async function plex(method, route, params = {}) {
     });
     return res.data?.MediaContainer || {};
   } catch (err) {
-    if (err.response?.status === 401) throw new HttpError(502, 'Plex a refusé le jeton (PLEX_TOKEN invalide)');
-    if (err.response) throw new HttpError(502, `Plex a répondu ${err.response.status}`);
-    throw new HttpError(502, `Plex injoignable : ${err.message}`);
+    if (err.response?.status === 401) throw new HttpError(502, i18n.t('server.plex_refused_the_token_plex_token'));
+    if (err.response) throw new HttpError(502, `${i18n.t('server.plex_answered_x', err.response.status)}`);
+    throw new HttpError(502, `${i18n.t('server.plex_unreachable_x', err.message)}`);
   }
 }
 
 function requireConfigured() {
-  if (!isConfigured()) throw new HttpError(503, 'Plex n\'est pas configuré (PLEX_URL / PLEX_TOKEN)');
+  if (!isConfigured()) throw new HttpError(503, i18n.t('server.plex_is_not_configured_plex_url'));
 }
 
 // ---------------------------------------------------------------------------
@@ -59,7 +60,7 @@ function requireConfigured() {
 
 async function getMachineId() {
   const root = await plex('get', '/');
-  if (!root.machineIdentifier) throw new HttpError(502, 'Plex n\'a pas donné son identifiant de serveur');
+  if (!root.machineIdentifier) throw new HttpError(502, i18n.t('server.plex_did_not_give_its_server'));
   return root.machineIdentifier;
 }
 
@@ -79,7 +80,7 @@ async function listPlaylists() {
     .map((p) => ({ id: String(p.ratingKey), title: p.title || '', count: Number(p.leafCount) || 0 }))
     .sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
   const skippedSmart = audio.length - playlists.length;
-  log(`[Plex] ${playlists.length} playlist(s) musicale(s) modifiable(s)${skippedSmart ? `, ${skippedSmart} intelligente(s) ignorée(s)` : ''} (${(c.Metadata || []).length} reçue(s) de Plex).`);
+  log(`${i18n.t('log.plex_x_editable_music_playlist_s', playlists.length, skippedSmart ? `, ${skippedSmart} intelligente(s) ignorée(s)` : '', (c.Metadata || []).length)}`);
   return { playlists, skippedSmart };
 }
 
@@ -250,13 +251,13 @@ function addFilesToPlaylist(files, target) {
 async function doAdd(files, target) {
   requireConfigured();
   const list = [...new Set((Array.isArray(files) ? files : []).filter((f) => typeof f === 'string' && AUDIO_EXT.test(f)))];
-  if (list.length === 0) throw new HttpError(409, 'Aucun fichier audio à ajouter');
-  if (list.length > MAX_FILES) throw new HttpError(400, `Trop de fichiers (${MAX_FILES} maximum à la fois)`);
+  if (list.length === 0) throw new HttpError(409, i18n.t('server.no_audio_file_to_add'));
+  if (list.length > MAX_FILES) throw new HttpError(400, `${i18n.t('server.too_many_files_x_maximum_at', MAX_FILES)}`);
 
   const playlistId = target?.playlistId ? String(target.playlistId) : '';
   const newTitle = typeof target?.title === 'string' ? target.title.trim().replace(/\s+/g, ' ') : '';
-  if (!playlistId && !newTitle) throw new HttpError(400, 'Choisis une playlist ou saisis un nom');
-  if (newTitle.length > 150) throw new HttpError(400, 'Nom de playlist trop long (150 caractères maximum)');
+  if (!playlistId && !newTitle) throw new HttpError(400, i18n.t('server.choose_a_playlist_or_enter_a'));
+  if (newTitle.length > 150) throw new HttpError(400, i18n.t('server.playlist_name_too_long_150_characters'));
 
   const machineId = await getMachineId();
 
@@ -266,7 +267,7 @@ async function doAdd(files, target) {
   if (playlistId) {
     const all = (await listPlaylists()).playlists;
     existing = all.find((p) => p.id === playlistId);
-    if (!existing) throw new HttpError(404, 'Playlist introuvable (supprimée dans Plex ?)');
+    if (!existing) throw new HttpError(404, i18n.t('server.playlist_not_found_deleted_in_plex'));
   } else {
     const all = (await listPlaylists()).playlists;
     existing = all.find((p) => p.title.toLocaleLowerCase('fr') === newTitle.toLocaleLowerCase('fr')) || null;
@@ -293,18 +294,18 @@ async function doAdd(files, target) {
   // puis on réessaie quelques fois, seulement pour les fichiers manquants. Rien de tout cela si tout est trouvé.
   for (let attempt = 0; missing.length > 0 && attempt < RESCAN_DELAYS_MS.length; attempt++) {
     if (attempt === 0) {
-      log(`[Plex] ${missing.length} fichier(s) pas encore connu(s) de Plex : nouveau scan de la bibliothèque, puis nouvel essai.`);
+      log(`${i18n.t('log.plex_x_file_s_not_yet', missing.length)}`);
       await require('./postProcess').triggerLibraryScan(profile);
     }
     await new Promise((resolve) => setTimeout(resolve, RESCAN_DELAYS_MS[attempt]));
     missing = await lookup(missing);
   }
   const notFound = missing.length;
-  for (const file of missing.slice(0, 20)) log(`[Plex] Introuvable dans la bibliothèque Plex (n° ${sectionId}) : ${file}`);
+  for (const file of missing.slice(0, 20)) log(`${i18n.t('log.plex_not_found_in_the_plex', sectionId, file)}`);
   if (missing.length) {
     try {
       const latest = (await recentTracks(sectionId)).slice(0, 3).map((t) => trackFiles(t)[0] || t.title).filter(Boolean);
-      log(`[Plex] Pour comparer, derniers fichiers ajoutés dans cette bibliothèque Plex : ${latest.join(' | ') || '(aucun lu)'}`);
+      log(`${i18n.t('log.plex_for_comparison_last_files_added', latest.join(' | ') || i18n.t('server.none_read'))}`);
     } catch (err) { /* diagnostic seulement */ }
   }
 
@@ -326,7 +327,7 @@ async function doAdd(files, target) {
       notFound,
       total: list.length
     };
-    log(`[Plex] Playlist « ${out.playlist.title} » : rien à ajouter (${duplicates} déjà présent(s), ${notFound} introuvable(s)).`);
+    log(`${i18n.t('log.plex_playlist_x_nothing_to_add', out.playlist.title, duplicates, notFound)}`);
     return out;
   }
 
@@ -344,14 +345,14 @@ async function doAdd(files, target) {
       uri: itemUri(machineId, chunks.shift())
     });
     const created = (c.Metadata || [])[0];
-    if (!created?.ratingKey) throw new HttpError(502, 'Plex n\'a pas confirmé la création de la playlist');
+    if (!created?.ratingKey) throw new HttpError(502, i18n.t('server.plex_did_not_confirm_the_creation'));
     playlist = { id: String(created.ratingKey), title: created.title || newTitle, created: true };
   }
   for (const chunk of chunks) {
     await plex('put', `/playlists/${encodeURIComponent(playlist.id)}/items`, { uri: itemUri(machineId, chunk) });
   }
 
-  log(`[Plex] Playlist « ${playlist.title} »${playlist.created ? ' (créée)' : ''} : ${toAdd.length} ajouté(s), ${duplicates} déjà présent(s), ${notFound} introuvable(s).`);
+  log(`${i18n.t('log.plex_playlist_x_x_x_added', playlist.title, playlist.created ? ` ${i18n.t('server.created')}` : '', toAdd.length, duplicates, notFound)}`);
   return { playlist, added: toAdd.length, duplicates, notFound, total: list.length };
 }
 
@@ -365,5 +366,5 @@ async function listMusicSections() {
 }
 
 module.exports = { isConfigured, listPlaylists, listMusicSections, addFilesToPlaylist, _internals: { segments, commonTail, titleGuess, pickMatch, searchVariants, AUDIO_EXT, MAX_FILES },
-  _ops: { plex, getMachineId, playlistItemKeys, itemUri, requireConfigured, baseUrl } // outil Playlists (src/playlistManager.js)
+  _ops: { plex, getMachineId, playlistItemKeys, itemUri, requireConfigured, baseUrl, findTrackKey, isSmart } // outil Playlists (src/playlistManager.js)
 };

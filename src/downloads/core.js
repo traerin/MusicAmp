@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const axios = require('axios');
 const config = require('../config');
 const history = require('../downloadHistory');
@@ -39,7 +40,7 @@ slskdApi.interceptors.request.use(async (cfg) => {
     const body = typeof cfg.data === 'string' ? JSON.parse(cfg.data) : cfg.data;
     const rewritten = await plugins.applyFilter('search:query', String(body.searchText || ''), {});
     if (rewritten !== body.searchText) {
-      require('../logger').log(`🧩 Recherche réécrite par un plugin : « ${body.searchText} » → « ${rewritten} »`);
+      require('../logger').log(`${i18n.t('log.search_rewritten_by_a_plugin_x', body.searchText, rewritten)}`);
       cfg.data = { ...body, searchText: rewritten };
     }
   }

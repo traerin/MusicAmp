@@ -68,23 +68,23 @@
 <div class="logs-view">
   <header class="page-head ">
     <span class="page-head-icon"><i class="fa-solid fa-screwdriver-wrench"></i></span>
-    <h1>Outils</h1>
+    <h1>{{common.tools}}</h1>
   </header>
   <!-- Les Logs sont une partie de la page Outils : mêmes onglets que la gestion de la bibliothèque (composant de Téléchargements) -->
-  <div class="dl-tabs" role="tablist" aria-label="Parties des outils">
-    <a href="/outils" data-link role="tab" aria-selected="false" class="dl-tab"><i class="fa-solid fa-folder-tree"></i> Gestion de la bibliothèque</a>
-    <a href="/log" data-link role="tab" aria-selected="true" class="dl-tab"><i class="fa-solid fa-terminal"></i> Logs</a>
+  <div class="dl-tabs" role="tablist" aria-label="{{common.tool_parts}}">
+    <a href="/tools" data-link role="tab" aria-selected="false" class="dl-tab"><i class="fa-solid fa-folder-tree"></i> {{common.library_management}}</a>
+    <a href="/log" data-link role="tab" aria-selected="true" class="dl-tab"><i class="fa-solid fa-terminal"></i> {{common.logs}}</a>
   </div>
 <!-- EN-TÊTE : titre et boutons -->
   <div class="header">
-    <h2>📜 Logs en temps réel</h2>
+    <h2>{{log.live_logs}}</h2>
     <div class="btn-actions">
-      <button type="button" class="btn-action" id="logs-copy" title="Copier toutes les lignes affichées">📋 Copier</button>
-      <button type="button" class="btn-action" id="logs-export" title="Télécharger les lignes affichées dans un fichier .log">💾 Exporter (.log)</button>
-      <button class="btn-action" onclick="clearLogs()">Effacer l'écran</button>
+      <button type="button" class="btn-action" id="logs-copy" title="{{log.copy_all_displayed_lines}}">{{log.copy}}</button>
+      <button type="button" class="btn-action" id="logs-export" title="{{log.download_the_displayed_lines_as_a}}">{{log.export_log}}</button>
+      <button class="btn-action" onclick="clearLogs()">{{log.clear_the_screen}}</button>
     </div>
   </div>
-  <div class="status" id="status">Connexion en cours...</div>
+  <div class="status" id="status">{{log.connecting}}</div>
 
   <!-- Les lignes de log s'ajoutent ici -->
   <div id="log-container"></div>
@@ -109,7 +109,7 @@
       function connectSSE() {
         eventSource = new EventSource('/api/logs/stream');
 
-        eventSource.onopen = () => setStatus('🟢 Connecté au flux de logs', 'rgb(var(--green-400))');
+        eventSource.onopen = () => setStatus(I18N.t('log.connected_to_the_log_stream'), 'rgb(var(--green-400))');
 
         eventSource.onmessage = (event) => {
           const line = document.createElement('div');
@@ -120,7 +120,7 @@
         };
 
         eventSource.onerror = () => {
-          setStatus('🔴 Connexion perdue, tentative de reconnexion...', 'rgb(var(--red-400))');
+          setStatus(I18N.t('log.connection_lost_trying_to_reconnect'), 'rgb(var(--red-400))');
           eventSource.close();
           reconnectTimer = setTimeout(connectSSE, 3000);
         };
@@ -164,24 +164,24 @@
         area.select();
         const ok = document.execCommand('copy');
         area.remove();
-        if (!ok) throw new Error('copie refusée par le navigateur');
+        if (!ok) throw new Error(I18N.t('log.copy_refused_by_the_browser'));
       }
 
       document.getElementById('logs-copy').addEventListener('click', async (e) => {
         const button = e.currentTarget;
         const text = logsText();
-        if (!text) { flash(button, 'Rien à copier'); return; }
+        if (!text) { flash(button, I18N.t('common.nothing_to_copy')); return; }
         try {
           await copyText(text);
-          flash(button, '✅ Copié');
+          flash(button, I18N.t('log.copied'));
         } catch (err) {
-          flash(button, '❌ Copie impossible');
+          flash(button, I18N.t('log.can_t_copy'));
         }
       });
 
       document.getElementById('logs-export').addEventListener('click', (e) => {
         const text = logsText();
-        if (!text) { flash(e.currentTarget, 'Rien à exporter'); return; }
+        if (!text) { flash(e.currentTarget, I18N.t('log.nothing_to_export')); return; }
         const d = new Date();
         const two = (n) => String(n).padStart(2, '0');
         const name = `musicamp-logs_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}h${two(d.getMinutes())}.log`;

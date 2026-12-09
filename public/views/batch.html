@@ -6,6 +6,35 @@
     color: rgb(var(--amber-400)); background: rgb(var(--amber-500) / .15); border: 1px solid rgb(var(--amber-500) / .35); vertical-align: 1px; }
   .src-row { display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem; border-bottom: 1px solid rgb(var(--n-800)); cursor: pointer; }
   .src-row:last-child { border-bottom: 0; }
+  /* Pochette d'un morceau reconnu : un clic lance l'extrait dans le lecteur de l'outil */
+  .src-cover { position: relative; flex-shrink: 0; width: 40px; height: 40px; border-radius: 6px; overflow: hidden; background: rgb(var(--n-800)); color: rgb(var(--n-500)); display: inline-flex; align-items: center; justify-content: center; border: 0; padding: 0; }
+  .src-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .src-cover.has-preview { cursor: pointer; }
+  .src-cover.is-empty { background: transparent; }
+  /* Commentaires SoundCloud postés pendant un morceau (repliés sous sa ligne, hors de la ligne : les ouvrir ne la coche pas) */
+  .src-cmts { padding: 0 .75rem .5rem 3.6rem; border-bottom: 1px solid rgb(var(--n-800)); font-size: 12px; color: rgb(var(--n-300)); margin-top: -.35rem; }
+  .src-cmts summary { cursor: pointer; color: rgb(var(--n-400)); padding: .15rem 0; }
+  .src-cmts ul { list-style: none; margin: .25rem 0 0; padding: 0; display: grid; gap: .2rem; }
+  .src-cmts .src-time { margin-right: .35rem; }
+  .src-from-cmt { white-space: nowrap; }
+  .src-row:has(+ .src-cmts) { border-bottom: 0; }
+  /* Le même set ailleurs */
+  .src-related { padding: .6rem .75rem; border-radius: .6rem; border: 1px solid rgb(var(--n-700) / .6); background: rgb(var(--n-800) / .35); }
+  .src-related-head { font-size: 12px; font-weight: 600; color: rgb(var(--n-300)); margin-bottom: .35rem; }
+  .src-related ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+  .src-related-item { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; font-size: 13px; }
+  .src-related-svc { color: rgb(var(--n-400)); width: 1rem; text-align: center; }
+  .src-related-btn { font-size: 11.5px; font-weight: 600; padding: .15rem .5rem; border-radius: .4rem; border: 1px solid rgb(var(--n-700)); color: rgb(var(--n-300)); background: transparent; white-space: nowrap; }
+  @media (hover: hover) { .src-related-btn:hover { color: rgb(var(--n-100)); border-color: rgb(var(--n-500)); } }
+  .src-related-ex { margin-top: .5rem; font-size: 12px; color: rgb(var(--n-400)); }
+  .src-related-ex summary { cursor: pointer; }
+  .src-related-ex li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin-top: .3rem; }
+  .src-related-ex a { color: rgb(var(--n-300)); text-decoration: line-through; overflow-wrap: anywhere; }
+  .src-related-link { color: rgb(var(--n-100)); font-weight: 600; text-decoration: underline; text-decoration-color: rgb(var(--n-600)); overflow-wrap: anywhere; }
+  @media (hover: hover) { .src-related-link:hover { text-decoration-color: currentColor; } }
+  .src-cover-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / .35); color: #fff; font-size: 13px; opacity: .85; transition: opacity .15s; }
+  @media (hover: hover) { .src-cover.has-preview .src-cover-play { opacity: 0; } .src-cover.has-preview:hover .src-cover-play, .src-cover.has-preview:focus-visible .src-cover-play { opacity: 1; } }
+  #src-file-bar { height: 4px; }
   .src-row.is-unknown { opacity: .55; }
   .src-row.is-wrong .src-name { text-decoration: line-through; opacity: .55; }
   .src-tools { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto; }
@@ -46,65 +75,65 @@
 <div id="batch-view" class="page-width pb-16">
   <header class="page-head ">
     <span class="page-head-icon"><i class="fa-solid fa-file-import"></i></span>
-    <h1>Import par lot</h1>
+    <h1>{{common.batch_import}}</h1>
   </header>
   <!-- Onglets -->
   <div class="seg flex mb-5" role="tablist">
-    <button type="button" role="tab" id="tabbtn-list" data-tab="list" aria-selected="true" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-list mr-1.5"></i><span class="sm:hidden">Liste</span><span class="hidden sm:inline">Import par liste</span></button>
-    <button type="button" role="tab" id="tabbtn-sources" data-tab="sources" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-compact-disc mr-1.5"></i><span class="sm:hidden">Playlists</span><span class="hidden sm:inline">Playlists et sets</span><span class="beta-pill hidden sm:inline">Bêta</span></button>
-    <button type="button" role="tab" id="tabbtn-upload" data-tab="upload" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-upload mr-1.5"></i><span class="sm:hidden">Fichiers</span><span class="hidden sm:inline">Envoyer des fichiers</span></button>
+    <button type="button" role="tab" id="tabbtn-list" data-tab="list" aria-selected="true" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-list mr-1.5"></i><span class="sm:hidden">{{common.list}}</span><span class="hidden sm:inline">{{common.import_from_a_list}}</span></button>
+    <button type="button" role="tab" id="tabbtn-sources" data-tab="sources" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-compact-disc mr-1.5"></i><span class="sm:hidden">{{common.playlists}}</span><span class="hidden sm:inline">{{common.playlists_and_sets}}</span><span class="beta-pill hidden sm:inline">{{batch.beta}}</span></button>
+    <button type="button" role="tab" id="tabbtn-upload" data-tab="upload" aria-selected="false" class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition"><i class="fa-solid fa-upload mr-1.5"></i><span class="sm:hidden">{{common.files}}</span><span class="hidden sm:inline">{{common.send_files}}</span></button>
   </div>
 
   <div id="tab-list" role="tabpanel">
   <p class="text-sm text-slate-400 mb-5">
-    Une ligne = une recherche (texte ou lien). Chaque ligne est cherchée sur Soulseek puis téléchargée, plusieurs à la fois (réglable dans la file d'import) ; ce qui n'est pas trouvé va dans l'onglet « Échecs » de la page Téléchargements.
+    {{batch.one_line_one_search_text_or}}
   </p>
 
   <!-- ===================== 1. LISTE ===================== -->
   <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
-    <h2 class="text-base font-semibold text-white mb-3 flex items-center gap-2"><i class="fa-solid fa-list text-emerald-400 text-sm"></i>1. Ta liste</h2>
+    <h2 class="text-base font-semibold text-white mb-3 flex items-center gap-2"><i class="fa-solid fa-list text-emerald-400 text-sm"></i>{{batch.1_your_list}}</h2>
 
     <label id="batch-drop" for="batch-file" class="drop-zone flex flex-col items-center justify-center gap-1 rounded-xl px-4 py-6 text-center cursor-pointer">
       <i class="fa-solid fa-cloud-arrow-up text-2xl"></i>
-      <span class="text-sm text-slate-200 font-medium"><span class="drop-hint-mouse">Glisse ta liste n'importe où sur la page, ou clique ici pour la choisir</span><span class="drop-hint-touch">Touche ici pour choisir le fichier de ta liste</span></span>
+      <span class="text-sm text-slate-200 font-medium"><span class="drop-hint-mouse">{{batch.drag_your_list_anywhere_on_the}}</span><span class="drop-hint-touch">{{batch.tap_here_to_choose_your_list}}</span></span>
       <span class="text-xs text-slate-500">.csv · .tsv · .json · .txt</span>
       <!-- pas de filtre « accept » : sur certains systèmes, le filtre « formats pris en charge » masquait les fichiers .json ; le format est reconnu au contenu -->
       <input id="batch-file" type="file" class="sr-only">
     </label>
 
-    <label for="batch-text" class="block text-xs font-semibold text-slate-400 mt-4 mb-1">… ou colle ta liste ici (une recherche ou un lien par ligne)</label>
+    <label for="batch-text" class="block text-xs font-semibold text-slate-400 mt-4 mb-1">{{batch.or_paste_your_list_here_one}}</label>
     <textarea id="batch-text" rows="5" spellcheck="false" autocomplete="off" placeholder="Daft Punk - One More Time&#10;Versalife Machine Life Roman Flügel Remix&#10;https://www.deezer.com/track/…"
               class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2 font-mono"></textarea>
 
     <div class="grid gap-3 sm:grid-cols-3 mt-4">
       <div>
-        <label for="batch-mode" class="block text-xs font-semibold text-slate-400 mb-1">Type par défaut</label>
+        <label for="batch-mode" class="block text-xs font-semibold text-slate-400 mb-1">{{batch.default_type}}</label>
         <select id="batch-mode" class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
-          <option value="track">Morceau</option>
-          <option value="album">Album</option>
+          <option value="track">{{common.track}}</option>
+          <option value="album">{{common.album}}</option>
         </select>
       </div>
       <div>
-        <label for="batch-quality" class="block text-xs font-semibold text-slate-400 mb-1">Qualité</label>
+        <label for="batch-quality" class="block text-xs font-semibold text-slate-400 mb-1">{{common.quality}}</label>
         <select id="batch-quality" class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
-          <option value="greater">Lossless</option>
-          <option value="exact">MP3 320 kbps</option>
+          <option value="greater">{{common.lossless}}</option>
+          <option value="exact">{{common.mp3_320_kbps}}</option>
           <option value="lower">MP3 &lt; 320 kbps</option>
         </select>
       </div>
       <label class="flex items-start gap-2 sm:pt-5 cursor-pointer select-none">
         <input type="checkbox" id="batch-split" checked class="w-4 h-4 mt-0.5 accent-teal-500">
-        <span class="text-xs text-slate-300">Lignes de texte « Artiste - Titre » : séparer l'artiste et le titre (l'artiste devient obligatoire dans les fichiers retenus)</span>
+        <span class="text-xs text-slate-300">{{batch.artist_title_text_lines_split_artist}}</span>
       </label>
     </div>
 
     <details class="mt-4 text-xs text-slate-400">
-      <summary class="cursor-pointer text-slate-300 font-semibold">Formats acceptés</summary>
+      <summary class="cursor-pointer text-slate-300 font-semibold">{{batch.accepted_formats}}</summary>
       <div class="mt-2 space-y-2">
-        <p><strong class="text-slate-200">Texte (.txt)</strong> : une ligne par recherche ; les lignes vides et celles qui commencent par # sont ignorées. Un lien (http…) est reconnu automatiquement.</p>
-        <p><strong class="text-slate-200">CSV / TSV</strong> : avec une ligne d'en-tête dont les colonnes se nomment <code>artist</code> (ou artiste), <code>title</code> (titre, track), <code>album</code>, <code>url</code> (lien), <code>query</code> (recherche, texte), et en option <code>mode</code> (track/album) et <code>quality</code> (flac / 320 / lower). Séparateur « , » « ; » ou tabulation. Sans en-tête : colonne 1 = recherche ou lien ; avec 2 colonnes ou plus : artiste, titre, album.</p>
-        <p><strong class="text-slate-200">JSON</strong> : une liste de textes <code>["Artiste - Titre", "https://…"]</code> ou d'objets <code>[{"artist":"…","title":"…"}, {"url":"…"}, {"query":"…"}]</code> (mêmes noms de champs que le CSV).</p>
-        <p>Tu peux corriger ou retirer des lignes dans l'aperçu avant de lancer. Un lien est lu pour en tirer l'artiste et le titre ; en mode Album, liens et textes sont cherchés par mots du dossier.</p>
+        <p><strong class="text-slate-200">{{batch.text_txt}}</strong> {{batch.one_line_per_search_empty_lines}}</p>
+        <p><strong class="text-slate-200">{{batch.csv_tsv}}</strong> {{batch.with_a_header_line_whose_columns}} <code>artist</code> {{batch.or_artist}}, <code>title</code> {{batch.title_track}}, <code>album</code>, <code>url</code> {{batch.link}}, <code>query</code> {{batch.search_text_and_optionally}} <code>mode</code> {{batch.track_album_and}} <code>quality</code> {{batch.flac_320_lower_separator_or_tab}}</p>
+        <p><strong class="text-slate-200">{{batch.json}}</strong> {{batch.a_list_of_texts}} <code>["Artiste - Titre", "https://…"]</code> {{batch.or_objects}} <code>[{"artist":"…","title":"…"}, {"url":"…"}, {"query":"…"}]</code> {{batch.same_field_names_as_the_csv}}</p>
+        <p>{{batch.you_can_fix_or_remove_lines}}</p>
       </div>
     </details>
   </section>
@@ -112,17 +141,17 @@
   <!-- ===================== 2. APERÇU ===================== -->
   <section id="batch-preview" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-      <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-eye text-emerald-400 text-sm"></i>2. Aperçu</h2>
+      <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-eye text-emerald-400 text-sm"></i>{{batch.2_preview}}</h2>
       <span id="batch-preview-summary" class="text-xs text-slate-400"></span>
     </div>
     <p id="batch-preview-warn" class="hidden text-xs text-amber-400 mb-2"></p>
     <div class="flex flex-wrap items-center gap-2 mb-3">
-      <label class="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300"><input type="checkbox" id="batch-auto" checked class="w-4 h-4 accent-teal-500">Choisir le contenu de chaque ligne (sinon : import automatique, Soulseek choisit seul)</label>
-      <button type="button" id="batch-suggest" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-emerald-400"></i><span id="batch-suggest-label">Chercher les propositions</span></button>
-      <button type="button" id="batch-sug-refresh" title="Relance les recherches de toutes les lignes (les choix faits sont perdus)" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-rotate mr-1"></i><span id="batch-sug-refresh-label">Actualiser les résultats</span></button>
-      <button type="button" id="batch-sug-first" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Sélectionner le 1er résultat partout</button>
+      <label class="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300"><input type="checkbox" id="batch-auto" checked class="w-4 h-4 accent-teal-500">{{batch.choose_each_line_s_content_otherwise}}</label>
+      <button type="button" id="batch-suggest" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-emerald-400"></i><span id="batch-suggest-label">{{batch.find_suggestions}}</span></button>
+      <button type="button" id="batch-sug-refresh" title="{{batch.run_all_lines_searches_again_choices}}" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-rotate mr-1"></i><span id="batch-sug-refresh-label">{{batch.refresh_the_results}}</span></button>
+      <button type="button" id="batch-sug-first" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">{{batch.select_the_1st_result_everywhere}}</button>
     </div>
-    <p id="batch-sug-help" class="hidden text-xs text-slate-400 mb-2">Chaque ligne affiche les 5 premiers résultats de son type (Morceau ou Album, selon la liste à droite de la ligne). Clique sur les résultats voulus (un second clic retire le choix). Une ligne sans choix n'est pas importée.</p>
+    <p id="batch-sug-help" class="hidden text-xs text-slate-400 mb-2">{{batch.each_line_shows_the_first_5}}</p>
     <div id="batch-preview-box" class="max-h-96 overflow-auto rounded-lg border border-slate-700/60">
       <table class="w-full text-sm">
         <tbody id="batch-preview-rows"></tbody>
@@ -131,11 +160,11 @@
     <div class="flex flex-wrap items-center gap-2 mt-3">
       <button type="button" id="batch-launch"
               class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-        <i class="fa-solid fa-play mr-1"></i> <span id="batch-launch-label">Lancer l'import</span>
+        <i class="fa-solid fa-play mr-1"></i> <span id="batch-launch-label">{{batch.start_the_import}}</span>
       </button>
       <button type="button" id="batch-reset"
               class="px-3 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">
-        Effacer la liste
+        {{batch.clear_the_list}}
       </button>
     </div>
   </section>
@@ -143,34 +172,34 @@
   <!-- ===================== 3. FILE ===================== -->
   <section id="batch-queue" class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-      <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-bars-progress text-emerald-400 text-sm"></i>File d'import</h2>
+      <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-bars-progress text-emerald-400 text-sm"></i>{{batch.import_queue}}</h2>
       <div class="flex flex-wrap items-center gap-2 ml-auto">
         <span id="batch-queue-summary" class="text-xs text-slate-400"></span>
-        <select id="batch-filter" aria-label="Afficher" class="rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs font-semibold px-2 py-1"></select>
+        <select id="batch-filter" aria-label="{{common.show}}" class="rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs font-semibold px-2 py-1"></select>
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-2 mb-3 text-xs text-slate-400">
-      <label for="batch-concurrency">Recherches en parallèle</label>
+      <label for="batch-concurrency">{{batch.searches_in_parallel}}</label>
       <select id="batch-concurrency" class="rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-2 py-1">
         <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
         <option value="5">5</option>
       </select>
-      <span class="text-slate-500">5 au maximum : slskd ne fait tourner que quelques recherches à la fois et fait patienter les autres, donc plus de lignes en parallèle n'irait pas plus vite et solliciterait trop le réseau Soulseek. 3 est un bon réglage. S'applique tout de suite.</span>
+      <span class="text-slate-500">{{batch.5_at_most_slskd_only_runs}}</span>
     </div>
-    <div id="batch-queue-empty" class="text-sm text-slate-500">Aucune ligne dans la file.</div>
-    <div id="batch-paused-note" class="hidden mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"><i class="fa-solid fa-pause mr-1"></i>File en pause : aucune nouvelle recherche n'est lancée. Les recherches déjà en cours se terminent et les téléchargements lancés continuent.</div>
+    <div id="batch-queue-empty" class="text-sm text-slate-500">{{batch.no_lines_in_the_queue}}</div>
+    <div id="batch-paused-note" class="hidden mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"><i class="fa-solid fa-pause mr-1"></i>{{batch.queue_paused_no_new_search_is}}</div>
     <div id="batch-queue-actions" class="hidden flex flex-wrap gap-2 mb-3">
-      <button type="button" data-batch-action="pause" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-300 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95"><i class="fa-solid fa-pause mr-1"></i>Pause</button>
-      <button type="button" data-batch-action="resume" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 [@media(hover:hover)]:hover:bg-emerald-500/25 transition active:scale-95"><i class="fa-solid fa-play mr-1"></i>Reprendre</button>
-      <button type="button" data-batch-action="cancel" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">Annuler les lignes en attente</button>
-      <button type="button" data-batch-action="retry-errors" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Réessayer les erreurs</button>
-      <button type="button" id="batch-export" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95" title="Télécharge les lignes en attente, en cours, en erreur ou annulées avant d'être lancées, pour les recharger plus tard ici"><i class="fa-solid fa-file-export mr-1"></i>Exporter les lignes non lancées (.json)</button>
-      <button type="button" data-batch-action="clear" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Vider les lignes terminées</button>
+      <button type="button" data-batch-action="pause" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-300 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95"><i class="fa-solid fa-pause mr-1"></i>{{common.pause}}</button>
+      <button type="button" data-batch-action="resume" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 [@media(hover:hover)]:hover:bg-emerald-500/25 transition active:scale-95"><i class="fa-solid fa-play mr-1"></i>{{batch.resume}}</button>
+      <button type="button" data-batch-action="cancel" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">{{batch.cancel_waiting_lines}}</button>
+      <button type="button" data-batch-action="retry-errors" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">{{batch.retry_errors}}</button>
+      <button type="button" id="batch-export" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95" title="{{batch.downloads_the_lines_waiting_in_progress}}"><i class="fa-solid fa-file-export mr-1"></i>{{batch.export_unstarted_lines_json}}</button>
+      <button type="button" data-batch-action="clear" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">{{batch.clear_finished_lines}}</button>
     </div>
     <div class="max-h-96 overflow-auto rounded-lg border border-slate-700/60 hidden" id="batch-queue-box">
       <table class="w-full text-sm"><tbody id="batch-queue-rows"></tbody></table>
     </div>
-    <p class="text-xs text-slate-500 mt-3 mb-0">La file continue même si tu fermes cette page, et reprend après un redémarrage de l'application. Si Soulseek est déconnecté, elle attend sa reconnexion.</p>
+    <p class="text-xs text-slate-500 mt-3 mb-0">{{batch.the_queue_continues_even_if_you}}</p>
   </section>
   </div><!-- /tab-list -->
 
@@ -180,41 +209,50 @@
        Serveur : src/importSources.js (/api/import-sources/…). -->
   <div id="tab-sources" role="tabpanel" class="hidden">
     <p class="text-sm text-slate-400 mb-5">
-      <span class="beta-pill" style="margin-left:0;margin-right:.35rem">Bêta</span>Colle le lien d'une playlist, d'un album, d'un profil ou d'un set : ses morceaux s'affichent, tu sélectionnes ceux que tu veux, et ils rejoignent ta liste d'import. Sans compte ni connexion : seul ce qui est public est lisible.
+      <span class="beta-pill" style="margin-left:0;margin-right:.35rem">{{batch.beta}}</span>{{batch.paste_the_link_of_a_playlist}}
     </p>
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
-      <label for="src-input" class="block text-xs font-semibold text-slate-400 mb-1">Lien ou identifiant de profil Deezer</label>
+      <label for="src-input" class="block text-xs font-semibold text-slate-400 mb-1">{{batch.deezer_profile_link_or_id}}</label>
       <div class="relative">
         <i class="fa-solid fa-link absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
         <input id="src-input" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-               placeholder="https://www.deezer.com/fr/profile/… · open.spotify.com/playlist/… · soundcloud.com/…"
+               placeholder="https://www.deezer.com/fr/profile/… · open.spotify.com/playlist/… · soundcloud.com/… · mixcloud.com/…"
                class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm pl-10 pr-9 py-2.5">
-        <button type="button" id="src-clear" aria-label="Vider" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" id="src-clear" aria-label="{{common.empty}}" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-xmark"></i></button>
       </div>
-      <p id="src-hint" class="text-xs text-slate-500 mt-2" role="status" aria-live="polite">La lecture se lance dès qu'un lien est collé (Entrée pour relire).</p>
+      <p id="src-hint" class="text-xs text-slate-500 mt-2" role="status" aria-live="polite">{{batch.playback_starts_as_soon_as_a}}</p>
+      <!-- Ou : l'enregistrement d'un set (fichier de l'ordinateur), reconnu à l'écoute puis supprimé du serveur -->
+      <div class="src-file flex flex-wrap items-center gap-2 mt-3">
+        <label for="src-file-input" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-file-audio mr-1"></i>{{batch.analyze_a_set_recording}}</label>
+        <input id="src-file-input" type="file" accept=".mp3,.flac,.wav,.aif,.aiff,.m4a,.aac,.ogg,.opus,.wma,.webm,.mp4,audio/*" class="sr-only">
+        <span id="src-file-status" class="text-xs text-slate-400" role="status" aria-live="polite"></span>
+        <div id="src-file-bar" class="hidden src-audio-bar w-full"><div id="src-file-fill"></div></div>
+      </div>
       <details class="mt-3 text-xs text-slate-400">
-        <summary class="cursor-pointer text-slate-300 font-semibold">Ce qui est pris en charge</summary>
+        <summary class="cursor-pointer text-slate-300 font-semibold">{{batch.what_is_supported}}</summary>
         <ul class="mt-2 space-y-1.5 list-disc pl-5">
-          <li><strong class="text-slate-200">Deezer</strong> : ton profil (lien ou identifiant : le nombre à la fin du lien de ton profil) pour voir tes playlists publiques et tes coups de cœur s'ils sont publics ; une playlist ; un album.</li>
-          <li><strong class="text-slate-200">SoundCloud</strong> : un profil (ses playlists et ses « J'aime ») ; une playlist ou un album ; un set (sa tracklist, lue dans la description et les commentaires ; sans tracklist écrite, Shazam peut reconnaître les morceaux à l'écoute).</li>
-          <li><strong class="text-slate-200">Spotify</strong> : une playlist ou un album (Partager › Copier le lien). Pas de profil ni de « Titres likés » : Spotify exige une connexion au compte.</li>
-          <li><strong class="text-slate-200">YouTube / YouTube Music</strong> : une playlist ou un album ; une vidéo de set (sa tracklist, lue dans la description, et dans les commentaires si la bibliothèque youtubei.js est installée).</li>
-          <li><strong class="text-slate-200">Apple Music</strong> : un album, une playlist partagée.</li>
+          <li><strong class="text-slate-200">{{common.deezer}}</strong> {{batch.your_profile_link_or_id_the}}</li>
+          <li><strong class="text-slate-200">{{common.soundcloud}}</strong> {{batch.a_profile_its_playlists_and_likes}}</li>
+          <li><strong class="text-slate-200">{{batch.spotify}}</strong> {{batch.a_playlist_or_an_album_share}}</li>
+          <li><strong class="text-slate-200">{{batch.youtube_youtube_music}}</strong> {{batch.a_playlist_or_an_album_a}}</li>
+          <li><strong class="text-slate-200">{{batch.apple_music}}</strong> {{batch.an_album_a_shared_playlist}}</li>
+          <li><strong class="text-slate-200">Mixcloud</strong> {{batch.mixcloud_a_show_its_published_tracklist}}</li>
+          <li><strong class="text-slate-200">{{batch.uploaded_set}}</strong> {{batch.uploaded_set_explained}}</li>
         </ul>
-        <p class="mt-2">Fonction en bêta : les pages publiques de ces services changent parfois de forme. Si un lien ne passe pas, le message dit pourquoi.</p>
+        <p class="mt-2">{{batch.beta_feature_these_services_public_pages}}</p>
       </details>
     </section>
 
     <!-- Historique : liens déjà ouverts (profils, playlists, albums, sets) et analyses à l'écoute (en cours, en attente, terminées).
          Gardé sur le serveur (data/source-history.json) : survit à un rafraîchissement et à un redémarrage. -->
     <section id="src-jobs" class="hidden src-jobs mb-5" aria-live="polite">
-      <h3 class="text-xs font-semibold text-slate-400 mb-2">Historique <span id="src-jobs-count" class="font-normal text-slate-500"></span></h3>
+      <h3 class="text-xs font-semibold text-slate-400 mb-2">{{common.history}} <span id="src-jobs-count" class="font-normal text-slate-500"></span></h3>
       <div id="src-jobs-list" class="space-y-2"></div>
       <button type="button" id="src-jobs-more" class="hidden mt-2 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white"></button>
     </section>
 
-    <div id="src-loading" class="hidden text-sm text-slate-400 mb-5"><i class="fa-solid fa-spinner fa-spin mr-2"></i><span id="src-loading-text">Lecture…</span></div>
+    <div id="src-loading" class="hidden text-sm text-slate-400 mb-5"><i class="fa-solid fa-spinner fa-spin mr-2"></i><span id="src-loading-text">{{batch.reading}}</span></div>
     <p id="src-error" class="hidden text-sm text-red-400 mb-5"></p>
 
     <!-- Profil : ses listes -->
@@ -231,34 +269,36 @@
 
     <!-- Playlist, album ou set : ses morceaux -->
     <section id="src-collection" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
-      <button type="button" id="src-back" class="hidden mb-3 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-arrow-left mr-1"></i>Retour aux listes</button>
+      <button type="button" id="src-back" class="hidden mb-3 text-xs font-semibold text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-arrow-left mr-1"></i>{{batch.back_to_the_lists}}</button>
       <div class="flex items-start gap-3 mb-3">
         <img id="src-col-cover" alt="" class="w-14 h-14 rounded-lg object-cover bg-slate-800 shrink-0">
         <div class="min-w-0 flex-1">
           <div id="src-col-title" class="text-base font-semibold text-white" style="overflow-wrap:anywhere"></div>
           <div id="src-col-sub" class="text-xs text-slate-400 mt-0.5"></div>
         </div>
-        <button type="button" id="src-col-close" title="Fermer" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800/60 border border-slate-700/60 [@media(hover:hover)]:hover:text-white [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">
-          <i id="src-col-close-icon" class="fa-solid fa-xmark"></i><span id="src-col-close-label" class="ml-1.5">Fermer</span>
+        <button type="button" id="src-col-close" title="{{common.close}}" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800/60 border border-slate-700/60 [@media(hover:hover)]:hover:text-white [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">
+          <i id="src-col-close-icon" class="fa-solid fa-xmark"></i><span id="src-col-close-label" class="ml-1.5">{{common.close}}</span>
         </button>
       </div>
       <p id="src-col-note" class="hidden text-xs text-amber-400 mb-3"></p>
       <div id="src-audio" class="hidden src-audio mb-3">
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" id="src-audio-start" class="px-3 py-1.5 rounded-lg text-sm font-semibold bg-slate-700 text-white [@media(hover:hover)]:hover:bg-slate-600 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-            <i class="fa-solid fa-wave-square mr-1"></i> <span id="src-audio-label">Reconnaître les morceaux à l'écoute</span>
+            <i class="fa-solid fa-wave-square mr-1"></i> <span id="src-audio-label">{{batch.recognize_tracks_by_listening}}</span>
           </button>
-          <button type="button" id="src-audio-cancel" class="hidden px-3 py-1.5 rounded-lg text-sm font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/20 transition active:scale-95"><i class="fa-solid fa-xmark mr-1"></i> Annuler l'analyse</button>
-          <label id="src-audio-deep-box" class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none" title="Un DJ joue souvent ses disques un peu accélérés : un passage non reconnu est réessayé en compensant la vitesse (+3 %, +6 %, −3 %). Plus de morceaux trouvés, mais plus long.">
-            <input type="checkbox" id="src-audio-deep" checked class="w-4 h-4 accent-teal-500">Écoute approfondie
+          <button type="button" id="src-audio-cancel" class="hidden px-3 py-1.5 rounded-lg text-sm font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/20 transition active:scale-95"><i class="fa-solid fa-xmark mr-1"></i> {{batch.cancel_the_analysis}}</button>
+          <label id="src-audio-deep-box" class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none" title="{{batch.a_dj_often_plays_records_slightly}}">
+            <input type="checkbox" id="src-audio-deep" checked class="w-4 h-4 accent-teal-500">{{batch.deep_listening}}
           </label>
         </div>
         <p id="src-audio-text" class="text-xs text-slate-400 mt-2" role="status" aria-live="polite"></p>
         <div id="src-audio-bar" class="hidden src-audio-bar"><div id="src-audio-fill"></div></div>
         <div id="src-audio-eta" class="hidden src-audio-eta"><span id="src-audio-pct"></span><span id="src-audio-left"></span></div>
       </div>
+      <!-- Le même set sur d'autres plateformes : lien vers chaque version, ses morceaux complètent la liste (doublons retirés) -->
+      <div id="src-related" class="hidden src-related mb-3" aria-live="polite"></div>
       <div id="src-col-tools" class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-2">
-        <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none"><input type="checkbox" id="src-all" class="w-4 h-4 accent-teal-500">Tout sélectionner</label>
+        <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none"><input type="checkbox" id="src-all" class="w-4 h-4 accent-teal-500">{{common.select_all}}</label>
         <span id="src-count" class="text-xs text-slate-400"></span>
       </div>
       <div id="src-tracks-box" class="max-h-[28rem] overflow-auto rounded-lg border border-slate-700/60">
@@ -266,10 +306,16 @@
       </div>
       <p id="src-verdict-sum" class="hidden text-xs text-slate-400 mt-2 mb-0"></p>
       <div id="src-add-row" class="flex flex-wrap items-center gap-2 mt-3">
-        <button type="button" id="src-add" disabled class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
-          <i class="fa-solid fa-plus mr-1"></i> <span id="src-add-label">Ajouter à la liste d'import</span>
+        <!-- Qualité de tous les morceaux cochés, puis import direct (comme l'import par liste) ; ou ajout à la liste pour la revoir -->
+        <label for="src-quality" class="text-xs font-semibold text-slate-400">{{common.quality}}</label>
+        <select id="src-quality" class="rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-2 py-2"></select>
+        <button type="button" id="src-import" disabled class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+          <i class="fa-solid fa-download mr-1"></i> <span id="src-import-label">{{batch.import_the_selection}}</span>
         </button>
-        <span class="text-xs text-slate-500">Les morceaux rejoignent l'onglet « Import par liste » : tu vérifies l'aperçu, puis tu lances l'import.</span>
+        <button type="button" id="src-add" disabled class="px-3 py-2 rounded-lg text-sm font-semibold border border-slate-600/60 text-slate-200 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+          <i class="fa-solid fa-plus mr-1"></i> <span id="src-add-label">{{batch.add_to_the_import_list}}</span>
+        </button>
+        <span class="text-xs text-slate-500 w-full">{{batch.import_the_selection_explained}}</span>
       </div>
     </section>
   </div>
@@ -277,29 +323,29 @@
   <!-- ===================== ONGLET : ENVOYER DES FICHIERS ===================== -->
   <div id="tab-upload" role="tabpanel" class="hidden">
     <p class="text-sm text-slate-400 mb-5">
-      Choisis des morceaux (ou des dossiers d'album) présents sur ton ordinateur : ils sont envoyés au serveur, passent par Beets et sont rangés automatiquement dans ta bibliothèque, puis Plex, Jellyfin ou Navidrome est mis à jour.
+      {{batch.choose_tracks_or_album_folders_on}}
     </p>
     <p id="up-dest" class="hidden text-xs text-slate-400 -mt-3 mb-5"></p>
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
-      <h2 class="text-base font-semibold text-white mb-3 flex items-center gap-2"><i class="fa-solid fa-music text-emerald-400 text-sm"></i>1. Tes fichiers</h2>
+      <h2 class="text-base font-semibold text-white mb-3 flex items-center gap-2"><i class="fa-solid fa-music text-emerald-400 text-sm"></i>{{batch.1_your_files}}</h2>
       <div id="up-drop" class="drop-zone flex flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center">
         <i class="fa-solid fa-cloud-arrow-up text-2xl"></i>
-        <span class="text-sm text-slate-200 font-medium"><span class="drop-hint-mouse">Glisse tes morceaux ou tes dossiers d'album n'importe où sur la page</span><span class="drop-hint-touch">Choisis tes morceaux ou un dossier d'album</span></span>
-        <span class="text-xs text-slate-500">mp3 · flac · wav · aiff · m4a · aac · ogg · opus · wma</span>
+        <span class="text-sm text-slate-200 font-medium"><span class="drop-hint-mouse">{{batch.drag_your_tracks_or_album_folders}}</span><span class="drop-hint-touch">{{batch.choose_your_tracks_or_an_album}}</span></span>
+        <span class="text-xs text-slate-500">{{batch.mp3_flac_wav_aiff_m4a_aac}}</span>
         <div class="flex flex-wrap justify-center gap-2 mt-1">
-          <label for="up-files" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-file-audio mr-1"></i>Choisir des fichiers</label>
-          <label for="up-folder" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-folder-open mr-1"></i>Choisir un dossier</label>
+          <label for="up-files" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-file-audio mr-1"></i>{{batch.choose_files}}</label>
+          <label for="up-folder" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-folder-open mr-1"></i>{{batch.choose_a_folder}}</label>
         </div>
         <input id="up-files" type="file" multiple accept=".mp3,.flac,.wav,.aif,.aiff,.m4a,.aac,.ogg,.opus,.wma,audio/*" class="sr-only">
         <input id="up-folder" type="file" webkitdirectory multiple class="sr-only">
       </div>
-      <p class="text-xs text-slate-500 mt-3 mb-0">Un dossier envoyé est importé comme un album (les sous-dossiers CD1/CD2 sont gardés). Les fichiers seuls sont importés ensemble ; Beets les classe d'après leurs tags (artiste, album, titre).</p>
+      <p class="text-xs text-slate-500 mt-3 mb-0">{{batch.an_uploaded_folder_is_imported_as}}</p>
     </section>
 
     <section id="up-preview" class="hidden rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 mb-5">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-eye text-emerald-400 text-sm"></i>2. À envoyer</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-eye text-emerald-400 text-sm"></i>{{batch.2_to_send}}</h2>
         <span id="up-summary" class="text-xs text-slate-400"></span>
       </div>
       <p id="up-warn" class="hidden text-xs text-amber-400 mb-2"></p>
@@ -311,17 +357,17 @@
         <div id="up-progress-text" class="text-xs text-slate-400 mt-1"></div>
       </div>
       <div class="flex flex-wrap items-center gap-2 mt-3">
-        <button type="button" id="up-send" class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"><i class="fa-solid fa-upload mr-1"></i> Envoyer et classer</button>
-        <button type="button" id="up-cancel" class="hidden px-3 py-2 rounded-lg text-sm font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">Arrêter l'envoi</button>
-        <button type="button" id="up-reset" class="px-3 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Vider la liste</button>
+        <button type="button" id="up-send" class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"><i class="fa-solid fa-upload mr-1"></i> {{batch.send_and_file}}</button>
+        <button type="button" id="up-cancel" class="hidden px-3 py-2 rounded-lg text-sm font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">{{batch.stop_the_upload}}</button>
+        <button type="button" id="up-reset" class="px-3 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">{{batch.empty_the_list}}</button>
       </div>
     </section>
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
-      <h2 class="text-base font-semibold text-white mb-2 flex items-center gap-2"><i class="fa-solid fa-bars-progress text-emerald-400 text-sm"></i>Imports récents</h2>
-      <div id="up-recent-empty" class="text-sm text-slate-500">Aucun envoi pour l'instant.</div>
+      <h2 class="text-base font-semibold text-white mb-2 flex items-center gap-2"><i class="fa-solid fa-bars-progress text-emerald-400 text-sm"></i>{{batch.recent_imports}}</h2>
+      <div id="up-recent-empty" class="text-sm text-slate-500">{{batch.no_uploads_yet}}</div>
       <div id="up-recent" class="space-y-3"></div>
-      <p class="text-xs text-slate-500 mt-3 mb-0">Garde cette page ouverte pendant l'envoi des fichiers ; une fois envoyés, l'import se poursuit sur le serveur même si tu la fermes.</p>
+      <p class="text-xs text-slate-500 mt-3 mb-0">{{batch.keep_this_page_open_while_the}}</p>
     </section>
   </div>
 </div>
@@ -365,8 +411,8 @@
   // APERÇU
   // ===========================================================================
 
-  const MODE_OPTIONS = [['track', 'Morceau'], ['album', 'Album']];
-  const QUALITY_OPTIONS = [['greater', 'Lossless'], ['exact', 'MP3 320'], ['lower', 'MP3 <320']];
+  const MODE_OPTIONS = [['track', I18N.t('common.track')], ['album', I18N.t('common.album')]];
+  const QUALITY_OPTIONS = [['greater', I18N.t('common.lossless')], ['exact', I18N.t('batch.mp3_320_2')], ['lower', I18N.t('batch.mp3_320')]];
 
   function rowHtml(item, index) {
     const icon = item.kind === 'url' ? 'fa-link' : (item.artist ? 'fa-music' : 'fa-magnifying-glass');
@@ -374,19 +420,19 @@
     const quality = item.quality || $('batch-quality').value;
     return `<tr class="${suggest ? '' : 'border-b border-slate-800/80 last:border-0'}">
       <td class="pl-3 pr-1 py-2 w-6 align-top" data-sug-state="${index}">${stateIconHtml(item, icon)}</td>
-      <td class="px-2 py-2 break-words" style="overflow-wrap:anywhere">${escapeHtml(labelOf(item))}</td>
+      <td class="px-2 py-2 break-words" style="overflow-wrap:anywhere" translate="no">${escapeHtml(labelOf(item))}</td>
       <td class="px-1 py-2 align-top w-[6.5rem] sm:w-[14.5rem]">
         <div class="flex flex-col sm:flex-row-reverse gap-1">
-          <select data-row-mode="${index}" aria-label="Type" class="w-full rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-1 py-1">
+          <select data-row-mode="${index}" aria-label="${I18N.ta('common.type')}" class="w-full rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-1 py-1">
             ${MODE_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === mode ? 'selected' : ''}>${l}</option>`).join('')}
           </select>
-          <select data-row-quality="${index}" aria-label="Qualité" class="w-full rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-1 py-1">
+          <select data-row-quality="${index}" aria-label="${I18N.ta('common.quality')}" class="w-full rounded-md border border-slate-700/60 bg-slate-800 text-slate-100 text-xs px-1 py-1">
             ${QUALITY_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === quality ? 'selected' : ''}>${l}</option>`).join('')}
           </select>
         </div>
       </td>
       <td class="pl-1 pr-3 py-2 w-8 align-top text-right">
-        <button type="button" data-row-remove="${index}" title="Retirer cette ligne" aria-label="Retirer cette ligne" class="w-6 h-6 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-red-400 [@media(hover:hover)]:hover:bg-red-500/10"><i class="fa-solid fa-xmark text-xs"></i></button>
+        <button type="button" data-row-remove="${index}" title="${I18N.ta('batch.remove_this_line')}" aria-label="${I18N.ta('batch.remove_this_line')}" class="w-6 h-6 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-red-400 [@media(hover:hover)]:hover:bg-red-500/10"><i class="fa-solid fa-xmark text-xs"></i></button>
       </td>
     </tr>${suggest ? `<tr class="border-b border-slate-800/80 last:border-0"><td colspan="4" class="px-3 pb-2" data-sug-cell="${index}">${cardsHtml(item, index)}</td></tr>` : ''}`;
   }
@@ -406,7 +452,7 @@
   function moreRowHtml() {
     const left = rows.length - previewShown;
     if (left <= 0) return '';
-    return `<tr data-preview-more><td colspan="4" class="px-3 py-3 text-center"><button type="button" data-preview-more-btn class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700">Afficher ${Math.min(PREVIEW_PAGE, left)} lignes de plus (${left} restantes)</button></td></tr>`;
+    return `<tr data-preview-more><td colspan="4" class="px-3 py-3 text-center"><button type="button" data-preview-more-btn class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700">${I18N.t('batch.show_x_more_lines_x_left', Math.min(PREVIEW_PAGE, left), left)}</button></td></tr>`;
   }
 
   /** Ajoute le paquet de lignes suivant à la fin de l'aperçu, sans redessiner le reste. */
@@ -423,11 +469,11 @@
 
   function updateSummary() {
     const urls = rows.filter((r) => r.kind === 'url').length;
-    const parts = [`${rows.length} ligne${rows.length > 1 ? 's' : ''}`];
-    if (rows.length > previewShown) parts.push(`${previewShown} affichée${previewShown > 1 ? 's' : ''}`);
-    if (urls) parts.push(`${urls} lien${urls > 1 ? 's' : ''}`);
-    if (ignored) parts.push(`${ignored} ignorée${ignored > 1 ? 's' : ''} (doublon ou vide)`);
-    if (suggest) { const n = selectedCount(); parts.push(`${n} sélectionné${n > 1 ? 's' : ''}`); }
+    const parts = [I18N.n('batch.count_lines', rows.length)];
+    if (rows.length > previewShown) parts.push(`${I18N.t('batch.x_shown', previewShown, previewShown > 1 ? 's' : '')}`);
+    if (urls) parts.push(I18N.n('batch.count_links', urls));
+    if (ignored) parts.push(`${I18N.t('batch.x_skipped_duplicate_or_empty', ignored, ignored > 1 ? 's' : '')}`);
+    if (suggest) { const n = selectedCount(); parts.push(`${I18N.t('batch.x_selected', n, n > 1 ? 's' : '')}`); }
     $('batch-preview-summary').textContent = parts.join(' · ');
     syncLaunch();
   }
@@ -529,14 +575,14 @@
       const hint = snap.artist && snap.title ? `&artist=${encodeURIComponent(snap.artist)}&title=${encodeURIComponent(snap.title)}` : '';
       const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&type=${snap.wanted}${sourcesParam()}${hint}`);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Recherche impossible');
+      if (!res.ok) throw new Error(data.error || I18N.t('batch.search_not_possible'));
       const results = Array.isArray(data.results) ? data.results : [];
       const seen = new Set();
       const cards = chooseCards(results, snap.wanted, query, seen);
       // `offset` / `hasMore` : même principe que la page d'accueil, pour demander la suite quand on clique sur la flèche
       return keep({ status: 'done', cards, seen, page: 0, offset: results.length, hasMore: results.length >= 10, more: { query, wanted: snap.wanted } }, []);
     } catch (err) {
-      return { sug: { status: 'error', cards: [], message: err.message || 'Recherche impossible' }, sel: new Set() }; // une erreur n'est pas mémorisée
+      return { sug: { status: 'error', cards: [], message: err.message || I18N.t('batch.search_not_possible') }, sel: new Set() }; // une erreur n'est pas mémorisée
     }
   }
 
@@ -576,13 +622,13 @@
   }
 
   function stateIconHtml(row, icon) {
-    if (suggest && row.sel && row.sel.size) return '<i class="fa-solid fa-circle-check text-sm text-teal-400" title="Choix fait"></i>';
+    if (suggest && row.sel && row.sel.size) return `<i class="fa-solid fa-circle-check text-sm text-teal-400" title="${I18N.ta('batch.choice_made')}"></i>`;
     return `<i class="fa-solid ${icon} text-xs text-slate-500"></i>`;
   }
 
   /** Une carte : pochette + titre + artiste sur une ligne compacte ; sélectionnée = cadre vert et coche. */
   function cardHtml(card, selected, index, j, fixed) {
-    const type = card.kind === 'url' ? 'Lien' : (card.type === 'album' ? 'Album' : 'Titre');
+    const type = card.kind === 'url' ? I18N.t('batch.link_2') : (card.type === 'album' ? I18N.t('common.album') : I18N.t('common.title'));
     const full = `${card.title}${card.shownArtist ? ` — ${card.shownArtist}` : ''}`;
     const frame = selected
       ? 'border-teal-500 bg-teal-600/20 ring-1 ring-teal-500'
@@ -591,7 +637,7 @@
         class="relative flex items-center gap-2 text-left rounded-lg border p-1.5 pr-3 transition active:scale-[0.98] ${frame}" style="${fixed ? 'flex:0 0 9.75rem' : 'flex:1 1 0;min-width:8rem;max-width:12rem'}">
       <img src="${escapeHtml(card.cover || PLACEHOLDER)}" ${COVER_FALLBACK_ATTR} alt="" loading="lazy" class="w-9 h-9 rounded object-cover flex-shrink-0 bg-slate-700">
       <span class="min-w-0 flex-1">
-        <span class="block text-[11px] font-semibold ${selected ? 'text-white' : 'text-slate-200'} truncate">${escapeHtml(card.title)}</span>
+        <span class="block text-[11px] font-semibold ${selected ? 'text-white' : 'text-slate-200'} truncate" translate="no">${escapeHtml(card.title)}</span>
         <span class="block text-[10px] text-slate-400 truncate">${type}${card.shownArtist ? ` · ${escapeHtml(card.shownArtist)}` : ''}</span>
       </span>
       ${selected ? '<span class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-teal-500 text-white flex items-center justify-center"><i class="fa-solid fa-check" style="font-size:9px"></i></span>' : ''}
@@ -600,10 +646,10 @@
 
   function cardsHtml(row, index) {
     const sug = row.sug;
-    if (!sug) return '<div class="text-xs text-slate-500 py-1">En attente…</div>';
-    if (sug.status === 'loading') return '<div class="text-xs text-slate-500 py-1"><i class="fa-solid fa-spinner fa-spin mr-1"></i>Recherche…</div>';
-    if (sug.status === 'error') return `<div class="text-xs text-amber-400 py-1">${escapeHtml(sug.message || 'Recherche impossible')} <button type="button" data-sug-retry="${index}" class="underline ml-1">Réessayer</button></div>`;
-    if (!sug.cards.length) return `<div class="text-xs text-slate-500 py-1">Aucun résultat dans le catalogue. <button type="button" data-sug-retry="${index}" class="underline ml-1">Réessayer</button></div>`;
+    if (!sug) return `<div class="text-xs text-slate-500 py-1">${I18N.t('batch.waiting')}</div>`;
+    if (sug.status === 'loading') return `<div class="text-xs text-slate-500 py-1"><i class="fa-solid fa-spinner fa-spin mr-1"></i>${I18N.t('common.searching')}</div>`;
+    if (sug.status === 'error') return `<div class="text-xs text-amber-400 py-1">${escapeHtml(sug.message || I18N.t('batch.search_not_possible'))} <button type="button" data-sug-retry="${index}" class="underline ml-1">${I18N.t('common.try_again')}</button></div>`;
+    if (!sug.cards.length) return `<div class="text-xs text-slate-500 py-1">${I18N.t('batch.no_results_in_the_catalog')} <button type="button" data-sug-retry="${index}" class="underline ml-1">${I18N.t('common.try_again')}</button></div>`;
     // Écran tactile : pas de flèches, les cartes défilent au doigt et s'ajoutent d'elles-mêmes (voir extendTouch)
     if (isTouch()) {
       const count = sug.shownCount || PAGE_SIZE;
@@ -623,8 +669,8 @@
       return `<button type="button" data-sug-page="${index}:${dir}" ${loading ? 'disabled' : ''} aria-label="${label}" title="${label}"
           class="absolute ${edge} top-2 bottom-1 z-10 w-11 flex items-center from-slate-950/95 via-slate-950/60 to-transparent text-slate-100 transition-opacity duration-200 focus-visible:opacity-100 ${show}"><i class="fa-solid ${loading ? 'fa-spinner fa-spin' : (left ? 'fa-chevron-left' : 'fa-chevron-right')} text-sm"></i></button>`;
     };
-    const prev = start > 0 ? arrow(-1, '5 résultats précédents', false) : '';
-    const next = canNext ? arrow(1, '5 résultats suivants', Boolean(sug.loadingMore)) : '';
+    const prev = start > 0 ? arrow(-1, I18N.t('batch.5_previous_results'), false) : '';
+    const next = canNext ? arrow(1, I18N.t('batch.5_next_results'), Boolean(sug.loadingMore)) : '';
     return `<div class="group/pg relative">${prev}<div class="flex gap-2 overflow-x-auto pt-2 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-sug-scroll="${index}">${shown.map((c, k) => cardHtml(c, row.sel.has(start + k), index, start + k)).join('')}</div>${next}</div>`;
   }
 
@@ -634,7 +680,7 @@
     for (let tries = 0; sug.hasMore && sug.cards.length < want && tries < 3; tries++) {
       const res = await fetch(`/api/search?q=${encodeURIComponent(sug.more.query)}&type=${sug.more.wanted}&offset=${sug.offset}${sourcesParam()}`);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Recherche impossible');
+      if (!res.ok) throw new Error(data.error || I18N.t('batch.search_not_possible'));
       const results = Array.isArray(data.results) ? data.results : [];
       sug.offset += results.length;
       sug.hasMore = results.length >= 10;
@@ -657,7 +703,7 @@
       await loadMoreCards(sug, (page + 1) * PAGE_SIZE);
       if (sug.cards.length > (page + 1) * PAGE_SIZE) { sug.page = page + 1; sug.resetScroll = true; }
     } catch (err) {
-      window.showToast?.(err.message || 'Recherche impossible', 'warning');
+      window.showToast?.(err.message || I18N.t('batch.search_not_possible'), 'warning');
     } finally {
       sug.loadingMore = false;
     }
@@ -681,7 +727,7 @@
       sug.fillBlocked = false;
     } catch (err) {
       sug.fillBlocked = true; // pas de nouvel essai automatique en boucle ; le défilement suivant réessaie
-      window.showToast?.(err.message || 'Recherche impossible', 'warning');
+      window.showToast?.(err.message || I18N.t('batch.search_not_possible'), 'warning');
     } finally {
       sug.loadingMore = false;
     }
@@ -722,10 +768,10 @@
     const button = $('batch-launch');
     if (suggest) {
       const n = selectedCount();
-      $('batch-launch-label').textContent = `Lancer l'import (${n} sélectionné${n > 1 ? 's' : ''})`;
+      $('batch-launch-label').textContent = `${I18N.t('batch.start_the_import_x_selected', n, n > 1 ? 's' : '')}`;
       button.disabled = n === 0;
     } else {
-      $('batch-launch-label').textContent = `Lancer l'import (${rows.length})`;
+      $('batch-launch-label').textContent = `${I18N.t('batch.start_the_import_x', rows.length)}`;
       button.disabled = false;
     }
   }
@@ -733,7 +779,7 @@
   function syncSugBar() {
     // Bouton de recherche : seulement pour une longue liste (pas de recherche automatique au-delà de AUTO_MAX lignes)
     $('batch-suggest').classList.toggle('hidden', suggest || !$('batch-auto').checked || !rows.length);
-    $('batch-suggest-label').textContent = `Chercher les propositions (${rows.length} ligne${rows.length > 1 ? 's' : ''}, au fil de l'affichage)`;
+    $('batch-suggest-label').textContent = `${I18N.t('batch.find_suggestions_x_line_x_as', rows.length, rows.length > 1 ? 's' : '')}`;
     $('batch-sug-first').classList.toggle('hidden', !suggest);
     $('batch-sug-refresh').classList.toggle('hidden', !suggest);
     $('batch-sug-help').classList.toggle('hidden', !suggest);
@@ -772,10 +818,10 @@
     if (filename) previewShown = PREVIEW_PAGE; // nouveau fichier : on repart du premier paquet
     try {
       rows = parseInput(text, filename);
-      if (!rows.length) window.showToast?.('Aucune ligne exploitable dans cette liste.', 'warning');
+      if (!rows.length) window.showToast?.(I18N.t('batch.no_usable_line_in_this_list'), 'warning');
     } catch (err) {
       rows = [];
-      window.showToast?.(`Lecture impossible : ${err.message}`, 'error');
+      window.showToast?.(`${I18N.t('batch.can_t_play_x', err.message)}`, 'error');
     }
     // Les lignes déjà présentes gardent tout ce qu'elles avaient (type choisi, qualité, résultats, choix) : rien n'est recherché à nouveau.
     // Les nouvelles lignes reçoivent la qualité choisie en haut de page À CET INSTANT ; elle ne change plus ensuite.
@@ -812,14 +858,14 @@
   async function api(url, body) {
     const res = await fetch(url, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.success === false) throw new Error(data.message || data.error || 'Action impossible');
+    if (!res.ok || data.success === false) throw new Error(data.message || data.error || I18N.t('common.action_not_possible'));
     return data;
   }
 
   async function launch() {
     const button = $('batch-launch');
     if (button.disabled || !rows.length) return;
-    if (suggest && rows.slice(0, previewShown).some(isLoading)) { window.showToast?.('Les recherches ne sont pas terminées : patiente un instant.', 'warning'); return; }
+    if (suggest && rows.slice(0, previewShown).some(isLoading)) { window.showToast?.(I18N.t('batch.searches_aren_t_finished_wait_a'), 'warning'); return; }
     button.disabled = true;
     try {
       const defaultMode = $('batch-mode').value;
@@ -830,15 +876,15 @@
           url: r.url, text: r.text, artist: r.artist, title: r.title, album: r.album, pick: r.pick,
           mode: r.mode || defaultMode, qualityMode: r.quality || quality
         }));
-      if (!list.length) { window.showToast?.('Aucun contenu sélectionné.', 'warning'); return; }
+      if (!list.length) { window.showToast?.(I18N.t('batch.no_content_selected'), 'warning'); return; }
       let added = 0; let skipped = 0; let invalid = 0;
       for (let i = 0; i < list.length; i += CHUNK) {
-        if (list.length > CHUNK) $('batch-launch-label').textContent = `Envoi… ${Math.min(i + CHUNK, list.length)} / ${list.length}`;
+        if (list.length > CHUNK) $('batch-launch-label').textContent = `${I18N.t('batch.uploading_x_x', Math.min(i + CHUNK, list.length), list.length)}`;
         const r = await api('/api/batch/import', { items: list.slice(i, i + CHUNK), mode: defaultMode, qualityMode: quality });
         added += r.added; skipped += r.skipped; invalid += r.invalid;
       }
-      const extra = [skipped ? `${skipped} déjà en attente` : '', invalid ? `${invalid} invalide${invalid > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
-      window.showToast?.(`${added} ligne${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''} à la file${extra ? ` (${extra})` : ''}`, 'success');
+      const extra = [skipped ? `${I18N.t('batch.x_already_waiting', skipped)}` : '', invalid ? I18N.n('batch.count_invalid', invalid) : ''].filter(Boolean).join(', ');
+      window.showToast?.(`${I18N.t('batch.x_line_x_added_to_the', added, added > 1 ? 's' : '', added > 1 ? 's' : '', extra ? ` (${extra})` : '')}`, 'success');
       resetSuggest();
       rows = [];
       $('batch-text').value = '';
@@ -854,13 +900,13 @@
   }
 
   const STATUS = {
-    pending: ['En attente', 'text-slate-400 border-slate-600/60', ''],
-    working: ['En cours', 'text-teal-400 border-teal-500/40', '<i class="fa-solid fa-spinner fa-spin mr-1"></i>'],
-    started: ['Lancé', 'text-sky-400 border-sky-500/40', '<i class="fa-solid fa-download mr-1"></i>'],
-    done: ['Ajouté', 'text-green-400 border-green-500/40', '<i class="fa-solid fa-check mr-1"></i>'],
-    failed: ['Sans source', 'text-amber-400 border-amber-500/40', '<i class="fa-solid fa-triangle-exclamation mr-1"></i>'],
-    error: ['Erreur', 'text-red-400 border-red-500/40', '<i class="fa-solid fa-xmark mr-1"></i>'],
-    cancelled: ['Annulée', 'text-slate-500 border-slate-700/60', '']
+    pending: [I18N.t('common.waiting'), 'text-slate-400 border-slate-600/60', ''],
+    working: [I18N.t('common.in_progress'), 'text-teal-400 border-teal-500/40', '<i class="fa-solid fa-spinner fa-spin mr-1"></i>'],
+    started: [I18N.t('common.started'), 'text-sky-400 border-sky-500/40', '<i class="fa-solid fa-download mr-1"></i>'],
+    done: [I18N.t('common.added'), 'text-green-400 border-green-500/40', '<i class="fa-solid fa-check mr-1"></i>'],
+    failed: [I18N.t('batch.no_source'), 'text-amber-400 border-amber-500/40', '<i class="fa-solid fa-triangle-exclamation mr-1"></i>'],
+    error: [I18N.t('batch.error'), 'text-red-400 border-red-500/40', '<i class="fa-solid fa-xmark mr-1"></i>'],
+    cancelled: [I18N.t('batch.cancelled'), 'text-slate-500 border-slate-700/60', '']
   };
 
   const FILTER_ORDER = ['pending', 'working', 'started', 'done', 'failed', 'error', 'cancelled'];
@@ -903,28 +949,28 @@
     root.querySelector('[data-batch-action="clear"]').classList.toggle('hidden', !finished);
     $('batch-export').classList.toggle('hidden', !((c.pending || 0) + (c.working || 0) + (c.error || 0) + (c.cancelled || 0)));
     const bits = [];
-    if (state.paused === true) bits.push('En pause');
+    if (state.paused === true) bits.push(I18N.t('batch.paused'));
     if (c.pending) bits.push(`${c.pending} en attente`);
-    if (c.working) bits.push(`${c.working} en cours`);
-    if (c.started) bits.push(`${c.started} lancé${c.started > 1 ? 's' : ''}`);
-    if (c.done) bits.push(`${c.done} ajouté${c.done > 1 ? 's' : ''}`);
-    if (c.failed) bits.push(`${c.failed} sans source`);
-    if (c.error) bits.push(`${c.error} erreur${c.error > 1 ? 's' : ''}`);
+    if (c.working) bits.push(`${I18N.t('stored.x_in_progress', c.working)}`);
+    if (c.started) bits.push(`${I18N.t('batch.x_started', c.started, c.started > 1 ? 's' : '')}`);
+    if (c.done) bits.push(`${I18N.t('batch.x_added', c.done, c.done > 1 ? 's' : '')}`);
+    if (c.failed) bits.push(I18N.n('batch.count_without_source', c.failed));
+    if (c.error) bits.push(I18N.n('batch.count_errors', c.error));
     $('batch-queue-summary').textContent = bits.join(' · ');
     // Filtre par état (menu en haut à droite) : la liste des choix suit les états présents, avec leur nombre
     const filterEl = $('batch-filter');
     // Tous les états sont toujours proposés (avec leur nombre, même 0) : le choix reste stable pendant que la file avance
     if (document.activeElement !== filterEl) {
-      filterEl.innerHTML = [`<option value="all">Tout (${total})</option>`,
+      filterEl.innerHTML = [`<option value="all">${I18N.t('batch.all_x', total)}</option>`,
         ...FILTER_ORDER.map((st) => `<option value="${st}">${STATUS[st][0]} (${c[st] || 0})</option>`)].join('');
       filterEl.value = queueFilter;
     }
     filterEl.classList.toggle('hidden', total === 0);
     const shown = items; // déjà filtrées et limitées par le serveur
     const left = matching - shown.length;
-    const more = left > 0 ? `<tr data-queue-more><td colspan="2" class="px-3 py-3 text-center"><button type="button" data-queue-more-btn class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700">Afficher ${Math.min(QUEUE_PAGE, left)} lignes de plus (${left} restantes)</button></td></tr>` : '';
+    const more = left > 0 ? `<tr data-queue-more><td colspan="2" class="px-3 py-3 text-center"><button type="button" data-queue-more-btn class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700">${I18N.t('batch.show_x_more_lines_x_left', Math.min(QUEUE_PAGE, left), left)}</button></td></tr>` : '';
     $('batch-queue-rows').innerHTML = (shown.length === 0 && total > 0)
-      ? `<tr><td class="px-3 py-3 text-sm text-slate-500">Aucune ligne « ${escapeHtml(STATUS[queueFilter]?.[0] || '')} » pour l'instant.</td></tr>`
+      ? `<tr><td class="px-3 py-3 text-sm text-slate-500">${I18N.t('batch.no_x_lines_yet', escapeHtml(STATUS[queueFilter]?.[0] || ''))}</td></tr>`
       : shown.map((i) => {
       const [label, cls, icon] = STATUS[i.status] || STATUS.pending;
       const note = i.message && i.status !== 'started' && !(i.status === 'done' && !/Beets/.test(i.message)) ? `<div class="text-xs text-slate-500 mt-0.5">${escapeHtml(i.message)}</div>` : '';
@@ -955,10 +1001,10 @@
 
   function readFile(file) {
     if (!file) return;
-    if (file.size > 50 * 1024 * 1024) { window.showToast?.('Fichier trop gros (50 Mo maximum).', 'error'); return; } // garde-fou contre un mauvais fichier (vidéo…), pas une limite de lignes
+    if (file.size > 50 * 1024 * 1024) { window.showToast?.(I18N.t('batch.file_too_large_50_mb_maximum'), 'error'); return; } // garde-fou contre un mauvais fichier (vidéo…), pas une limite de lignes
     const reader = new FileReader();
     reader.onload = () => { $('batch-text').value = String(reader.result || ''); analyse(String(reader.result || ''), file.name); };
-    reader.onerror = () => window.showToast?.('Lecture du fichier impossible.', 'error');
+    reader.onerror = () => window.showToast?.(I18N.t('batch.can_t_read_the_file'), 'error');
     reader.readAsText(file, 'utf-8');
   }
 
@@ -978,7 +1024,7 @@
     const n = Number(e.target.value);
     try {
       await api('/api/batch/concurrency', { concurrency: n });
-      window.showToast?.(`${n} recherche${n > 1 ? 's' : ''} en parallèle`, 'success');
+      window.showToast?.(`${I18N.t('batch.x_search_x_in_parallel', n, n > 1 ? 's' : '')}`, 'success');
       refreshQueue();
     } catch (err) {
       window.showToast?.(err.message, 'error');
@@ -1048,12 +1094,12 @@
     const label = $('batch-sug-refresh-label');
     if (!refreshArmed) {
       refreshArmed = true;
-      label.textContent = 'Confirmer ? (les choix seront perdus)';
-      setTimeout(() => { refreshArmed = false; label.textContent = 'Actualiser les résultats'; }, 4000);
+      label.textContent = I18N.t('batch.confirm_choices_will_be_lost');
+      setTimeout(() => { refreshArmed = false; label.textContent = I18N.t('batch.refresh_the_results'); }, 4000);
       return;
     }
     refreshArmed = false;
-    label.textContent = 'Actualiser les résultats';
+    label.textContent = I18N.t('batch.refresh_the_results');
     rows.forEach((r) => { sugCache.delete(rowKey(r)); r.tok = (r.tok || 0) + 1; delete r.sug; delete r.sel; });
     renderPreview();
     pump();
@@ -1087,8 +1133,8 @@
             </div>
           </div>
           <div class="flex justify-end gap-2 mt-5">
-            <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">Annuler</button>
-            <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 text-snow [@media(hover:hover)]:hover:bg-red-500 transition active:scale-95">Effacer</button>
+            <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">${I18N.t('common.cancel')}</button>
+            <button type="button" data-answer="yes" class="px-4 py-2 rounded-xl text-sm font-semibold bg-red-600 text-snow [@media(hover:hover)]:hover:bg-red-500 transition active:scale-95">${I18N.t('common.clear')}</button>
           </div>
         </div>`;
       const close = (answer) => {
@@ -1114,10 +1160,10 @@
     const hasText = $('batch-text').value.trim() !== '';
     if (hasText || rows.length) {
       const ok = await confirmDialog(
-        'Effacer la liste ?',
+        I18N.t('batch.clear_the_list_2'),
         hasText
-          ? 'Le contenu du champ de saisie, plus haut, sera effacé en même temps que les résultats ci-dessous.'
-          : 'Les lignes et les résultats affichés seront effacés.'
+          ? I18N.t('batch.the_content_of_the_input_field')
+          : I18N.t('batch.the_lines_and_displayed_results_will')
       );
       if (!ok) return;
     }
@@ -1127,7 +1173,7 @@
   $('batch-export').addEventListener('click', async () => {
     try {
       const data = await api('/api/batch/export');
-      if (!data.count) { window.showToast?.('Aucune ligne non lancée à exporter.', 'warning'); return; }
+      if (!data.count) { window.showToast?.(I18N.t('batch.no_unstarted_line_to_export'), 'warning'); return; }
       const d = new Date();
       const two = (n) => String(n).padStart(2, '0');
       const name = `import-non-lance_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}h${two(d.getMinutes())}.json`;
@@ -1139,7 +1185,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      window.showToast?.(`${data.count} ligne${data.count > 1 ? 's' : ''} exportée${data.count > 1 ? 's' : ''} : recharge ce fichier ici pour les relancer plus tard`, 'success');
+      window.showToast?.(`${I18N.t('batch.x_line_x_exported_reload_this', data.count, data.count > 1 ? 's' : '', data.count > 1 ? 's' : '')}`, 'success');
     } catch (err) {
       window.showToast?.(err.message, 'error');
     }
@@ -1151,11 +1197,11 @@
     try {
       const a = btn.dataset.batchAction;
       const r = await api(`/api/batch/${a}`, {});
-      if (a === 'pause') window.showToast?.('File en pause : les recherches en cours se terminent', 'success');
-      if (a === 'resume') window.showToast?.('Reprise de la file', 'success');
-      if (a === 'cancel') window.showToast?.(`${r.cancelled} ligne(s) annulée(s)`, 'success');
-      if (a === 'clear') window.showToast?.(`${r.removed} ligne(s) retirée(s)`, 'success');
-      if (a === 'retry-errors') window.showToast?.(`${r.retried} ligne(s) remise(s) en file`, 'success');
+      if (a === 'pause') window.showToast?.(I18N.t('batch.queue_paused_current_searches_are_finishing'), 'success');
+      if (a === 'resume') window.showToast?.(I18N.t('batch.queue_resumed'), 'success');
+      if (a === 'cancel') window.showToast?.(I18N.n('batch.count_lines_cancelled', r.cancelled), 'success');
+      if (a === 'clear') window.showToast?.(I18N.n('batch.count_lines_removed', r.removed), 'success');
+      if (a === 'retry-errors') window.showToast?.(I18N.n('batch.count_lines_requeued', r.retried), 'success');
     } catch (err) {
       window.showToast?.(err.message, 'error');
     }
@@ -1184,10 +1230,13 @@
   // ===========================================================================
   // ONGLET « PLAYLISTS ET SETS » (BÊTA) : voir src/importSources.js
   // ===========================================================================
-  const SRC_SERVICES = { deezer: 'Deezer', soundcloud: 'SoundCloud', spotify: 'Spotify', youtube: 'YouTube', apple: 'Apple Music' };
-  const SRC_GROUPS = [['loved', 'Coups de cœur'], ['likes', 'J\'aime'], ['own', 'Ses playlists'], ['followed', 'Playlists suivies']];
+  const SRC_SERVICES = { deezer: I18N.t('common.deezer'), soundcloud: I18N.t('common.soundcloud'), spotify: I18N.t('batch.spotify'), youtube: I18N.t('batch.youtube'), apple: I18N.t('batch.apple_music'), mixcloud: 'Mixcloud', file: I18N.t('batch.uploaded_set') };
+  const SRC_GROUPS = [['loved', I18N.t('batch.favorites')], ['likes', I18N.t('batch.likes')], ['own', I18N.t('batch.their_playlists')], ['followed', I18N.t('batch.followed_playlists')]];
   let srcProfile = null;   // dernier profil affiché (pour « Retour aux listes »)
   let srcTracks = [];      // morceaux affichés
+  let srcOrigin = null;    // set affiché : { key, service, url, title, subtitle, duration } (pour chercher ses autres versions)
+  const relatedCache = new Map(); // set → { sets, failed, off:Set(url) } : versions trouvées ailleurs, et celles écartées par l'utilisateur
+  let srcComments = [];    // commentaires SoundCloud placés dans le set ({ at, time, user, text }) : affichés sous le morceau joué à ce moment
   let srcSel = new Set();  // indices cochés
   let srcToken = 0;        // une lecture plus récente annule l'affichage d'une plus ancienne
   let srcLast = '';
@@ -1211,16 +1260,16 @@
     const value = $('src-input').value.trim();
     $('src-clear').classList.toggle('hidden', !value);
     if (!value) { srcLast = ''; srcState(); showAudioBox(null); $('src-profile').classList.add('hidden'); $('src-collection').classList.add('hidden'); shownKey = null; renderJobs(); return; }
-    if (!srcReady(value)) { srcState({ error: 'Colle un lien complet (https://…) ou l\'identifiant de ton profil Deezer.' }); return; }
+    if (!srcReady(value)) { srcState({ error: I18N.t('batch.paste_full_link_or_deezer_id') }); return; }
     if (!force && value === srcLast) return;
     srcLast = value;
     const token = ++srcToken;
-    srcState({ loading: 'Lecture du lien…' });
+    srcState({ loading: I18N.t('batch.reading_the_link') });
     try {
       const { result } = await api('/api/import-sources/inspect', { input: value });
       if (token !== srcToken) return;
       srcState();
-      if (result.kind === 'profile') { showProfile(result); srcProfileKey = `inspect:${value}`; } else { srcProfile = null; showCollection(result); colFromInput = true; }
+      if (result.kind === 'profile') { showProfile(result); srcProfileKey = `inspect:${value}`; } else { srcProfile = null; showCollection({ ...result, url: result.url || value }); colFromInput = true; }
       shownKey = result.audio || `inspect:${value}`;
       pollJob(); // le lien rejoint l'historique
     } catch (err) {
@@ -1238,7 +1287,7 @@
     $('src-profile').classList.remove('hidden');
     $('src-profile-cover').src = getProxyCoverUrl(p.cover || PLACEHOLDER);
     $('src-profile-title').textContent = p.title;
-    $('src-profile-sub').textContent = `${SRC_SERVICES[p.service] || p.service} · ${plural(p.lists.length, 'liste', 'listes')}`;
+    $('src-profile-sub').textContent = `${SRC_SERVICES[p.service] || p.service} · ${I18N.n('common.count_lists', p.lists.length)}`;
     const groups = SRC_GROUPS.map(([g, label]) => [label, p.lists.filter((l) => l.group === g)]).filter(([, l]) => l.length);
     $('src-lists').innerHTML = groups.length ? groups.map(([label, lists]) => `
       <div>
@@ -1246,17 +1295,17 @@
         <div class="grid gap-2 sm:grid-cols-2">
           ${lists.map((l) => `<button type="button" class="src-list-card" data-src-ref="${escapeHtml(l.ref)}">
             <img src="${escapeHtml(getProxyCoverUrl(l.cover || PLACEHOLDER))}" ${COVER_FALLBACK_ATTR || ''} alt="" class="w-11 h-11 rounded-md object-cover bg-slate-800 shrink-0">
-            <span class="min-w-0 flex-1"><span class="block text-sm text-slate-100 font-medium truncate">${escapeHtml(l.title)}</span>
-              <span class="block text-xs text-slate-400 truncate">${plural(l.count, 'morceau', 'morceaux')}${l.group === 'followed' && l.owner ? ` · ${escapeHtml(l.owner)}` : ''}</span></span>
+            <span class="min-w-0 flex-1"><span class="block text-sm text-slate-100 font-medium truncate" translate="no">${escapeHtml(l.title)}</span>
+              <span class="block text-xs text-slate-400 truncate">${I18N.n('common.count_tracks', l.count)}${l.group === 'followed' && l.owner ? ` · ${escapeHtml(l.owner)}` : ''}</span></span>
             <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
           </button>`).join('')}
         </div>
-      </div>`).join('') : '<p class="text-sm text-slate-500">Aucune liste publique sur ce profil.</p>';
+      </div>`).join('') : `<p class="text-sm text-slate-500">${I18N.t('batch.no_public_list_on_this_profile')}</p>`;
   }
 
   async function srcOpen(ref) {
     const token = ++srcToken;
-    srcState({ loading: 'Ouverture de la liste…' });
+    srcState({ loading: I18N.t('batch.opening_the_list') });
     try {
       const { result } = await api(`/api/import-sources/open?ref=${encodeURIComponent(ref)}`);
       if (token !== srcToken) return;
@@ -1276,6 +1325,7 @@
    * « Analyses à l'écoute » (d'où « Afficher » la rouvre). Le lien du champ, s'il était celui de ce set, est effacé.
    */
   function closeCollection() {
+    srcOrigin = null; $('src-related').classList.add('hidden'); // une recherche encore en cours ne s'affichera plus
     srcToken++; srcState();
     showAudioBox(null);
     $('src-collection').classList.add('hidden');
@@ -1288,8 +1338,8 @@
 
   /** Bouton du coin : « Réduire » pendant une analyse (elle continue, dans la liste), « Fermer » sinon. */
   function setCloseLabel(reduce) {
-    $('src-col-close-label').textContent = reduce ? 'Réduire' : 'Fermer';
-    $('src-col-close').title = reduce ? 'Réduire : l\'analyse continue, elle reste dans la liste « Analyses à l\'écoute »' : 'Fermer';
+    $('src-col-close-label').textContent = reduce ? I18N.t('common.collapse') : I18N.t('common.close');
+    $('src-col-close').title = reduce ? I18N.t('batch.collapse_the_analysis_continues_it_stays') : I18N.t('common.close');
     $('src-col-close-icon').className = `fa-solid ${reduce ? 'fa-down-left-and-up-right-to-center' : 'fa-xmark'}`;
   }
 
@@ -1300,29 +1350,37 @@
     $('src-collection').classList.remove('hidden');
     $('src-back').classList.toggle('hidden', !srcProfile);
     $('src-col-cover').src = getProxyCoverUrl(c.cover || PLACEHOLDER);
-    $('src-col-title').textContent = c.title || 'Sans titre';
+    $('src-col-title').textContent = c.title || I18N.t('common.untitled');
     const isSet = c.kind === 'set';
     // Set sans tracklist : rien à importer (chercher sur Soulseek l'enregistrement du set entier ne donne presque jamais rien)
-    srcTracks = c.tracks || [];
+    srcComments = Array.isArray(c.comments) ? c.comments : [];
+    srcTracks = c.source === 'audio' ? inSetOrder(withCommentTracks(withWrittenTracks(c.tracks || [], c.written), c.commentTracks)) : (c.tracks || []);
     srcIsAudio = c.source === 'audio'; // morceaux reconnus à l'écoute : boutons « Juste » / « Faux »
     const bits = [SRC_SERVICES[c.service] || c.service];
     if (c.subtitle) bits.push(c.subtitle);
     if (isSet) {
-      if (c.duration) bits.push(`set de ${fmtLong(c.duration)}`);
-      bits.push(c.source === 'audio' ? 'morceaux reconnus à l\'écoute'
-        : c.tracks.length ? `tracklist trouvée dans ${c.source === 'comments' ? 'les commentaires' : 'la description'}` : 'aucune tracklist trouvée');
+      if (c.duration) bits.push(I18N.t('batch.set_of_x', fmtLong(c.duration)));
+      bits.push(c.source === 'audio' ? I18N.t('batch.tracks_recognized_by_listening')
+        : c.tracks.length ? (c.source === 'mixcloud' ? I18N.t('batch.tracklist_published_by_mixcloud') : c.source === 'timed_comments' ? I18N.t('batch.tracklist_from_timed_comments') : `${I18N.t('batch.tracklist_found_in_x', c.source === 'comments' ? I18N.t('batch.in_the_comments') : I18N.t('batch.in_the_description'))}`) : I18N.t('batch.no_tracklist_found'));
+      // Tracklist complétée par d'autres (commentaires, description) : ce qui a été ajouté
+      if (c.source !== 'audio' && (c.added || c.filled)) bits.push(I18N.t('batch.completed_x_added_x_id_named', c.added || 0, c.filled || 0));
     }
-    if (srcTracks.length || !isSet) bits.push(plural(srcTracks.length, 'morceau', 'morceaux'));
+    if (srcTracks.length || !isSet) bits.push(I18N.n('common.count_tracks', srcTracks.length));
     $('src-col-sub').textContent = bits.join(' · ');
     const notes = [c.warning, c.note];
-    colHint = isSet && !c.tracks.length && c.source !== 'audio' && c.audio ? 'Aucune liste « Artiste - Titre » dans la description' + (c.service === 'soundcloud' || !c.note ? ' ni dans les commentaires' : '') + ' : lance la reconnaissance à l\'écoute ci-dessous pour retrouver les morceaux.' : '';
-    if (isSet && !c.tracks.length && c.source !== 'audio' && !c.audio) notes.unshift('Aucune liste « Artiste - Titre » dans la description' + (c.service === 'soundcloud' || !c.note ? ' ni dans les commentaires' : '') + (c.audio ? ' : lance la reconnaissance à l\'écoute ci-dessous pour retrouver les morceaux.' : ' : rien à importer.'));
-    if (isSet && c.tracks.some((t) => t.unknown)) notes.push('Les morceaux non identifiés (« ID ») sont grisés et non sélectionnés.');
-    if (isSet && c.tracks.some((t) => t.doubtful)) notes.push('Les morceaux « à vérifier » (entendus une seule fois) ne sont pas sélectionnés : écoute le set à l\'heure indiquée avant de les ajouter.');
+    colHint = isSet && !c.tracks.length && c.source !== 'audio' && c.audio ? I18N.t('batch.no_artist_title_list_in_the') + (c.service === 'soundcloud' || !c.note ? ` ${I18N.t('batch.nor_in_the_comments')}` : '') + ` ${I18N.t('batch.start_the_listening_recognition_below_to')}` : '';
+    if (isSet && !c.tracks.length && c.source !== 'audio' && !c.audio) notes.unshift(I18N.t('batch.no_artist_title_list_in_the') + (c.service === 'soundcloud' || !c.note ? ` ${I18N.t('batch.nor_in_the_comments')}` : '') + (c.audio ? ` ${I18N.t('batch.start_the_listening_recognition_below_to')}` : ` ${I18N.t('batch.nothing_to_import')}`));
+    if (isSet && c.tracks.some((t) => t.unknown)) notes.push(I18N.t('batch.unidentified_tracks_id_are_grayed_out'));
+    if (isSet && c.tracks.some((t) => t.doubtful && !t.fromComment)) notes.push(I18N.t('batch.tracks_to_check_heard_only_once'));
+    if (isSet && srcTracks.some((t) => t.fromComment)) notes.push(I18N.t('batch.tracks_named_in_comments_unchecked'));
+    if (isSet && srcTracks.some((t) => t.fromList)) notes.push(I18N.t('batch.written_tracks_not_heard_added'));
     colNotes = notes.filter(Boolean).join(' ');
     showColHint(true);
     // Sélection d'office : ni « ID », ni « à vérifier », ni marqué faux ; un morceau confirmé juste l'est toujours
     srcSel = new Set(srcTracks.map((t, i) => (t.verdict === 'ok' || (!t.unknown && !t.doubtful && t.verdict !== 'wrong') ? i : -1)).filter((i) => i >= 0));
+    // Le même set ailleurs : déjà cherché (ses morceaux sont ajoutés tout de suite) ou cherché maintenant
+    srcOrigin = isSet ? { key: c.url || `${c.service}|${c.title}|${c.duration || ''}`, service: c.service, url: c.url || '', title: c.title || '', subtitle: c.subtitle || '', duration: c.duration || null } : null;
+    if (srcOrigin && relatedCache.has(srcOrigin.key)) { applyRelated(false); renderRelated(); } else if (srcOrigin && !relatedLoading.has(srcOrigin.key)) loadRelated(srcOrigin); else if (!srcOrigin) $('src-related').classList.add('hidden');
     $('src-col-tools').classList.toggle('hidden', !srcTracks.length);
     $('src-tracks-box').classList.toggle('hidden', !srcTracks.length);
     $('src-add-row').classList.toggle('hidden', !srcTracks.length);
@@ -1341,7 +1399,7 @@
   const audioId = (c) => String(c.audio).split(':').pop();
   const audioMinutes = (c) => Math.max(1, Math.round(((c.duration || 3600) / 45) * 2.4 / 60)); // ≈ 3,2 s par demande (Shazam : ~20 / min), environ 1 extrait sur 4 sauté
   // Écoute approfondie : jusqu'à 3 essais de plus par extrait non reconnu (souvent 30 à 40 % des extraits d'un set) → environ ×2
-  const audioIntro = (c) => `Shazam écoute 12 secondes toutes les 45 secondes du set : environ ${audioMinutes(c)} min, ou jusqu'à ${audioMinutes(c) * 2} min avec l'écoute approfondie (elle réessaie les passages non reconnus en compensant la vitesse du DJ). Rien n'est téléchargé ni gardé. Shazam ne connaît pas les morceaux non sortis.`;
+  const audioIntro = (c) => `${I18N.t('batch.shazam_listens_for_12_seconds_every', audioMinutes(c), audioMinutes(c) * 2)}`;
 
   /**
    * Note sous le titre du set. L'invitation « lance la reconnaissance à l'écoute ci-dessous » (colHint) n'est montrée que tant
@@ -1363,6 +1421,8 @@
     setCloseLabel(running);
     $('src-audio-deep-box').classList.toggle('hidden', running);
     if (label) $('src-audio-label').textContent = label;
+    // Enregistrement envoyé : le fichier a été supprimé après l'écoute, on ne peut pas relancer l'analyse
+    if (audioSet && audioSet.service === 'file') { $('src-audio-start').classList.add('hidden'); $('src-audio-deep-box').classList.add('hidden'); }
     $('src-audio-bar').classList.toggle('hidden', progress === null);
     $('src-audio-fill').style.width = `${Math.round((progress || 0) * 100)}%`;
     // Sous la barre : pourcentage à gauche, temps restant estimé à droite
@@ -1384,7 +1444,7 @@
   let historyAll = false;    // « Voir tout » : sinon les 6 premières lignes
   let openResultFor = null;  // set rouvert depuis l'historique : son résultat s'affiche directement
   const HISTORY_SHOWN = 6;
-  const KIND_NAMES = { profile: 'Profil', collection: 'Liste', set: 'Set' };
+  const KIND_NAMES = { profile: I18N.t('common.profile'), collection: I18N.t('common.list'), set: I18N.t('batch.set') };
 
   /** Durée lisible : « 42 s », « 4 min 12 s », « 23 min », « 1 h 05 ». */
   function fmtSpan(ms) {
@@ -1400,12 +1460,12 @@
     const p2 = (n) => String(n).padStart(2, '0');
     if (sec < 60) return `${sec} s`;
     if (sec < 3600) return `${Math.floor(sec / 60)} min ${p2(sec % 60)} s`;
-    return `${Math.floor(sec / 3600)} h ${p2(Math.floor((sec % 3600) / 60))} min ${p2(sec % 60)} s`;
+    return `${I18N.t('batch.x_h_x_min_x_s', Math.floor(sec / 3600), p2(Math.floor((sec % 3600) / 60)), p2(sec % 60))}`;
   }
   /** Heure (HH:MM) d'un instant donné par le serveur, recalée sur l'horloge de l'appareil. */
   /** Date et heure complètes, sur l'horloge de l'appareil : « le 07/11/2026 à 08:33 ». */
-  const dateTimeText = (d) => `le ${d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
-  const clockOf = (serverTs, job) => new Date(serverTs + (Date.now() - (job.now || Date.now()))).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const dateTimeText = (d) => `${I18N.t('common.on_x_at_x', d.toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit', year: 'numeric' }), d.toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' }))}`;
+  const clockOf = (serverTs, job) => new Date(serverTs + (Date.now() - (job.now || Date.now()))).toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' });
 
   /**
    * Repères d'une analyse reçue du serveur, sur l'horloge de l'appareil : début de l'écoute (_t0) et mise en file (_q0).
@@ -1422,10 +1482,10 @@
 
   /** Temps écoulé (à la seconde), temps restant (secondes sous la minute) et heure de fin estimée d'une analyse en cours. */
   function leftText(job) {
-    const elapsed = `Écoulé ${fmtElapsed(elapsedOf(job))}`;
-    if (job.waiting) return `${elapsed} · Shazam fait patienter, estimation suspendue`;
-    if (job.remaining == null || !job.etaAt) return `${elapsed} · temps restant : estimation en cours…`;
-    return `${elapsed} · reste ${job.remaining < 60 ? `${job.remaining} s` : `≈ ${fmtSpan(job.remaining * 1000)}`} · fin vers ${clockOf(job.etaAt, job)}`;
+    const elapsed = `${I18N.t('batch.elapsed_x', fmtElapsed(elapsedOf(job)))}`;
+    if (job.waiting) return `${I18N.t('batch.x_shazam_is_making_us_wait', elapsed)}`;
+    if (job.remaining == null || !job.etaAt) return `${I18N.t('batch.x_time_left_estimating', elapsed)}`;
+    return `${I18N.t('batch.x_x_left_done_around_x', elapsed, job.remaining < 60 ? `${job.remaining} s` : `≈ ${fmtSpan(job.remaining * 1000)}`, clockOf(job.etaAt, job))}`;
   }
 
   // Minuteur d'affichage : temps écoulé mis à jour chaque seconde, entre deux lectures du serveur
@@ -1456,27 +1516,27 @@
 
   /** Place d'une analyse en attente, en clair : « la prochaine » ou « 2e dans la file », et après quelle analyse elle démarrera. */
   function queueText(j, q) {
-    const place = j.position > 1 ? `${j.position}e dans la file` : 'la prochaine';
+    const place = j.position > 1 ? `${I18N.t('batch.x_in_the_queue', j.position)}` : I18N.t('batch.the_next_one');
     const before = j.position > 1 ? q.byPos[j.position - 1] : q.runningTitle;
     const short = before && before.length > 42 ? `${before.slice(0, 40).trim()}…` : before; // titre complet : il est juste au-dessus
-    return `En attente, ${place}${short ? ` · démarre après « ${short} »` : ''}`;
+    return `${I18N.t('batch.waiting_x_x', place, short ? ` · ${I18N.t('batch.starts_after_x', short)}` : '')}`;
   }
 
   /** Résumé d'une analyse pour l'historique (état, durées). */
   function jobSummary(j, q) {
-    const found = j.found ? ` · ${plural(j.found, 'morceau reconnu', 'morceaux reconnus')}` : '';
-    if (j.status === 'running') return `Écoute : ${j.done} / ${j.total} extraits${found} · ${leftText(j).replace(/^É/, 'é')}`;
+    const found = j.found ? ` · ${I18N.n('batch.count_recognized', j.found)}` : '';
+    if (j.status === 'running') return `${I18N.t('batch.listening_x_x_previews_x_x', j.done, j.total, found, leftText(j).replace(/^É/, 'é'))}`;
     if (j.status === 'queued') return queueText(j, q); // pas de « depuis » : elle attend simplement la fin des analyses lancées avant
     const at = j.endedAt ? dateTimeText(new Date(j.endedAt + (Date.now() - (j.now || Date.now())))) : '';
-    if (j.status === 'done') return `Analyse terminée ${at} en ${fmtSpan(j.elapsedMs || 0)}${found || ' : aucun morceau reconnu'}`;
-    if (j.status === 'interrupted') return `Analyse interrompue ${at}${j.done ? ` (${j.done} / ${j.total} extraits écoutés)` : ''} : relance-la`;
-    if (j.status === 'error') return `Analyse arrêtée ${at}${j.elapsedMs >= 1000 ? ` après ${fmtSpan(j.elapsedMs)}` : ''} : ${j.error}`;
+    if (j.status === 'done') return `${I18N.t('batch.analysis_finished_x_in_x_x', at, fmtSpan(j.elapsedMs || 0), found || ` ${I18N.t('batch.no_track_recognized')}`)}`;
+    if (j.status === 'interrupted') return `${I18N.t('batch.analysis_interrupted_x_x_start_it', at, j.done ? ` ${I18N.t('batch.x_x_previews_played', j.done, j.total)}` : '')}`;
+    if (j.status === 'error') return `${I18N.t('batch.analysis_stopped_x_x_x', at, j.elapsedMs >= 1000 ? ` ${I18N.t('batch.after_x', fmtSpan(j.elapsedMs))}` : '', j.error)}`;
     return '';
   }
 
   /** « Ouvert à 14:02 » aujourd'hui, sinon « Ouvert le 31/10 ». */
   function openedText(ts) {
-    return `Ouvert ${dateTimeText(new Date(ts))}`;
+    return `${I18N.t('batch.opened_x', dateTimeText(new Date(ts)))}`;
   }
 
   async function pollJob() {
@@ -1496,29 +1556,29 @@
     const shown = historyAll ? rows : rows.slice(0, HISTORY_SHOWN);
     const more = $('src-jobs-more');
     more.classList.toggle('hidden', rows.length <= HISTORY_SHOWN);
-    more.textContent = historyAll ? 'Réduire l\'historique' : `Voir tout l'historique (${rows.length - HISTORY_SHOWN} de plus)`;
+    more.textContent = historyAll ? I18N.t('batch.collapse_the_history') : `${I18N.t('batch.see_the_whole_history_x_more', rows.length - HISTORY_SHOWN)}`;
     $('src-jobs-list').innerHTML = shown.map((r) => {
       const j = r.job;
       const running = j && j.status === 'running';
       const active = j && (running || j.status === 'queued');
       const open = shownKey === r.key;
-      const what = [`${KIND_NAMES[r.kind] || 'Liste'} ${SRC_SERVICES[r.service] || r.service || ''}`.trim(), r.subtitle,
-        r.kind === 'profile' ? plural(r.count, 'liste', 'listes') : r.kind === 'set' ? (r.duration ? fmtLong(r.duration) : '') : plural(r.count, 'morceau', 'morceaux')].filter(Boolean).join(' · ');
+      const what = [`${KIND_NAMES[r.kind] || I18N.t('common.list')} ${SRC_SERVICES[r.service] || r.service || ''}`.trim(), r.subtitle,
+        r.kind === 'profile' ? I18N.n('common.count_lists', r.count) : r.kind === 'set' ? (r.duration ? fmtLong(r.duration) : '') : I18N.n('common.count_tracks', r.count)].filter(Boolean).join(' · ');
       const status = j ? jobSummary(j, queue) : r.lastAt ? openedText(r.lastAt) : '';
       const icon = !j ? '' : running ? 'fa-wave-square text-teal-400' : j.status === 'queued' ? 'fa-hourglass-half text-slate-400'
         : j.status === 'done' ? 'fa-circle-check text-teal-400' : 'fa-triangle-exclamation text-amber-400';
-      const relaunch = j && (j.status === 'error' || j.status === 'interrupted');
+      const relaunch = j && (j.status === 'error' || j.status === 'interrupted') && /^\d+$/.test(String(j.id));
       return `<div class="src-job ${open ? 'is-open' : ''}" data-key="${escapeHtml(r.key)}">
         <div class="src-job-row">
           <img class="src-job-cover" src="${escapeHtml(getProxyCoverUrl(r.cover || PLACEHOLDER))}" ${COVER_FALLBACK_ATTR || ''} alt="" loading="lazy">
-          <div class="src-job-text"><div class="text-sm font-semibold text-slate-100 truncate">${escapeHtml(r.title || 'Sans titre')}</div>
-            <div class="text-xs text-slate-400 truncate">${escapeHtml(what)}</div>
-            ${status ? `<div class="text-xs ${j ? 'text-slate-300' : 'text-slate-500'} mt-0.5">${j && j.status === 'queued' && j.position ? `<span class="src-queue-pos" title="Place dans la file d'attente">${j.position}</span>` : icon ? `<i class="fa-solid ${icon} mr-1"></i>` : ''}<span data-job-status>${escapeHtml(status)}</span></div>` : ''}</div>
+          <div class="src-job-text"><div class="text-sm font-semibold text-slate-100 truncate" translate="no">${escapeHtml(r.title || I18N.t('common.untitled'))}</div>
+            <div class="text-xs text-slate-400 truncate" translate="no">${escapeHtml(what)}</div>
+            ${status ? `<div class="text-xs ${j ? 'text-slate-300' : 'text-slate-500'} mt-0.5">${j && j.status === 'queued' && j.position ? `<span class="src-queue-pos" title="${I18N.ta('batch.position_in_the_queue')}">${j.position}</span>` : icon ? `<i class="fa-solid ${icon} mr-1"></i>` : ''}<span data-job-status>${escapeHtml(status)}</span></div>` : ''}</div>
           <div class="flex items-center gap-2 ml-auto">
-            <button type="button" data-job-open class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-white [@media(hover:hover)]:hover:bg-slate-600 transition active:scale-95">${open ? 'Réduire' : 'Afficher'}</button>
-            ${active ? '<button type="button" data-job-cancel class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/20 transition active:scale-95"><i class="fa-solid fa-xmark mr-1"></i> Annuler</button>' : ''}
-            ${relaunch ? '<button type="button" data-job-again class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600/60 text-slate-200 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-rotate-right mr-1"></i> Relancer</button>' : ''}
-            ${active ? '' : '<button type="button" data-job-remove aria-label="Retirer de l\'historique" title="Retirer de l\'historique" class="w-7 h-7 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-xmark"></i></button>'}
+            <button type="button" data-job-open class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 text-white [@media(hover:hover)]:hover:bg-slate-600 transition active:scale-95">${open ? I18N.t('common.collapse') : I18N.t('common.show')}</button>
+            ${active ? `<button type="button" data-job-cancel class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/20 transition active:scale-95"><i class="fa-solid fa-xmark mr-1"></i> ${I18N.t('common.cancel')}</button>` : ''}
+            ${relaunch ? `<button type="button" data-job-again class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600/60 text-slate-200 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95"><i class="fa-solid fa-rotate-right mr-1"></i> ${I18N.t('batch.retry')}</button>` : ''}
+            ${active ? '' : `<button type="button" data-job-remove aria-label="${I18N.ta('common.remove_from_the_history')}" title="${I18N.ta('common.remove_from_the_history')}" class="w-7 h-7 rounded-md text-slate-400 [@media(hover:hover)]:hover:text-white"><i class="fa-solid fa-xmark"></i></button>`}
           </div>
         </div>
         ${running ? `<div class="src-audio-bar"><div style="width:${Math.round((j.total ? j.done / j.total : 0) * 100)}%"></div></div>` : ''}
@@ -1527,8 +1587,9 @@
   }
 
   /** Le set d'une analyse, tel que l'affiche la page (sans relire le lien : le champ de saisie n'est pas touché). */
-  const setOfJob = (j) => ({ kind: 'set', service: 'soundcloud', title: j.title, subtitle: j.subtitle || '', cover: j.cover || null,
-    duration: j.duration, source: '', tracks: [], audio: `soundcloud:track:${j.id}` });
+  // Set SoundCloud (identifiant numérique) ou enregistrement envoyé depuis l'ordinateur (« file-… » : pas de nouvelle écoute possible)
+  const setOfJob = (j) => { const sc = /^\d+$/.test(String(j.id)); return { kind: 'set', service: sc ? 'soundcloud' : 'file', title: j.title, subtitle: j.subtitle || '', cover: j.cover || null,
+    duration: j.duration, source: '', tracks: [], audio: sc ? `soundcloud:track:${j.id}` : `file:${j.id}` }; };
 
   /** Ouvre une ligne de l'historique sous la liste, sans toucher au lien du champ de saisie. */
   async function openHistoryRow(r) {
@@ -1538,7 +1599,7 @@
       if (r.job.status !== 'running' && r.job.status !== 'queued') openResultFor = r.job.id;
       showCollection(setOfJob(r.job)); shownKey = r.key; renderJobs(); return;
     }
-    srcState({ loading: 'Ouverture…' });
+    srcState({ loading: I18N.t('batch.opening') });
     try {
       const { result } = r.via === 'open'
         ? await api(`/api/import-sources/open?ref=${encodeURIComponent(r.input)}`)
@@ -1546,7 +1607,7 @@
       if (token !== srcToken) return;
       srcState();
       if (r.job && r.job.status !== 'running' && r.job.status !== 'queued') openResultFor = r.job.id;
-      if (result.kind === 'profile') { showProfile(result); srcProfileKey = r.key; } else showCollection(result);
+      if (result.kind === 'profile') { showProfile(result); srcProfileKey = r.key; } else showCollection({ ...result, url: result.url || r.input });
       shownKey = r.key;
       renderJobs();
       $(result.kind === 'profile' ? 'src-profile' : 'src-collection').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1565,13 +1626,13 @@
     $('src-audio-start').dataset.again = '';
     renderJobs(); // ligne affichée mise en évidence tout de suite
     if (!c) { pollJob(); return; }
-    audioUi({ label: 'Reconnaître les morceaux à l\'écoute', text: audioIntro(c) });
+    audioUi({ label: I18N.t('batch.recognize_tracks_by_listening'), text: audioIntro(c) });
     try {
       const { result } = await api(`/api/import-sources/recognize/${encodeURIComponent(audioId(c))}`);
       if (audioSet !== c) return;
       if (result.status !== 'running' && result.status !== 'queued' && openResultFor === result.id) { openResultFor = null; followAudio(c, result); return; }
       if (result.status === 'running' || result.status === 'queued') followAudio(c, result);
-      else if (result.status === 'done') showColHint(false), audioUi({ label: 'Afficher le résultat de l\'analyse', text: `Ce set a déjà été analysé : ${plural(result.found, 'morceau reconnu', 'morceaux reconnus')}.` });
+      else if (result.status === 'done') showColHint(false), audioUi({ label: I18N.t('batch.show_the_analysis_result'), text: `${I18N.t('batch.this_set_has_already_been_analyzed', I18N.n('batch.count_recognized', result.found))}` });
       else if (result.status === 'interrupted' || result.status === 'error') followAudio(c, result);
     } catch (err) { /* pas encore analysé : rien à reprendre */ }
   }
@@ -1601,11 +1662,11 @@
     if (job.status === 'running' || job.status === 'queued') {
       if (job.status === 'queued') {
         // En file : une seule écoute à la fois, celle-ci démarrera toute seule à son tour
-        audioUi({ running: true, text: `${queueText(job, queueOf(historyRows))}. Elle démarrera toute seule : tu peux coller un autre lien ou changer de page.` });
+        audioUi({ running: true, text: `${queueText(job, queueOf(historyRows))}. ${I18N.t('batch.it_will_start_by_itself')}` });
       } else {
-        const found = job.found ? ` · ${plural(job.found, 'morceau reconnu', 'morceaux reconnus')}` : '';
+        const found = job.found ? ` · ${I18N.n('batch.count_recognized', job.found)}` : '';
         const left = leftText(job);
-        audioUi({ running: true, progress: job.total ? job.done / job.total : 0, left, text: job.waiting || `Écoute en cours : ${job.done} / ${job.total} extraits${found}. Tu peux changer de page, l'analyse continue.` });
+        audioUi({ running: true, progress: job.total ? job.done / job.total : 0, left, text: job.waiting || `${I18N.t('batch.listening_x_x_previews_x_you', job.done, job.total, found)}` });
       }
       audioTimer = setTimeout(async () => {
         try {
@@ -1615,39 +1676,234 @@
       }, 2000);
       return;
     }
-    if (job.status === 'cancelled') { audioUi({ label: 'Reconnaître les morceaux à l\'écoute', text: 'Analyse annulée.' }); return; }
+    if (job.status === 'cancelled') { audioUi({ label: I18N.t('batch.recognize_tracks_by_listening'), text: I18N.t('batch.analysis_cancelled') }); return; }
     // Terminée (ou arrêtée par une erreur) : on affiche ce qui a été reconnu
     srcSetUrl = /^https:\/\/soundcloud\.com\//.test(job.url || c.url || '') ? (job.url || c.url) : '';
     if (job.tracks && job.tracks.length) {
-      showCollection({ ...c, tracks: job.tracks, source: 'audio', single: null, warning: job.warning || '' });
+      showCollection({ ...c, tracks: job.tracks, written: c.tracks || [], source: 'audio', single: null, warning: job.warning || '' }); // written : tracklist écrite, fusionnée
     }
     showVerdictSummary(job);
     const doubts = job.found - (job.sure ?? job.found);
-    const summary = `${plural(job.found, 'morceau reconnu', 'morceaux reconnus')}${doubts ? ` dont ${doubts} à vérifier` : ''}, sur ${plural(job.total, 'extrait écouté', 'extraits écoutés')}.`;
+    const summary = I18N.t('batch.recognized_out_of', plural(job.found, I18N.t('batch.track_recognized'), I18N.t('batch.tracks_recognized')), doubts ? ` ${I18N.t('batch.including_x_to_check', doubts)}` : '', plural(job.total, I18N.t('batch.preview_played'), I18N.t('batch.previews_played')));
     if (job.status === 'interrupted') {
-      audioUi({ error: true, label: 'Relancer l\'analyse', text: `${job.error}${job.found ? ` Morceaux déjà reconnus : ${job.found}.` : ''}` });
+      audioUi({ error: true, label: I18N.t('common.run_the_analysis_again'), text: `${job.error}${job.found ? ` ${I18N.t('batch.tracks_already_recognized_x', job.found)}` : ''}` });
     } else if (job.status === 'error') {
-      audioUi({ error: true, label: 'Relancer l\'analyse', text: `Analyse arrêtée : ${job.error}${job.tracks && job.tracks.length ? ` Morceaux déjà reconnus : ${job.found}.` : ''}` });
+      audioUi({ error: true, label: I18N.t('common.run_the_analysis_again'), text: `${I18N.t('batch.analysis_stopped_x_x', job.error, job.tracks && job.tracks.length ? ` ${I18N.t('batch.tracks_already_recognized_x', job.found)}` : '')}` });
     } else {
-      audioUi({ label: 'Relancer l\'analyse', text: job.found ? `Analyse terminée : ${summary}${job.recovered ? ` L'écoute approfondie a reconnu ${plural(job.recovered, 'extrait de plus', 'extraits de plus')}.` : ''} Les passages non reconnus apparaissent en « ID ».` : `Analyse terminée : aucun morceau reconnu (${plural(job.total, 'extrait écouté', 'extraits écoutés')}).` });
+      audioUi({ label: I18N.t('common.run_the_analysis_again'), text: job.found ? `${I18N.t('batch.analysis_finished_x_x_unrecognized_passages', summary, job.recovered ? ` ${I18N.t('batch.deep_listening_recognized_x', plural(job.recovered, I18N.t('batch.more_preview'), I18N.t('batch.more_previews')))}` : '')}` : `${I18N.t('batch.analysis_finished_no_track_recognized_x', plural(job.total, I18N.t('batch.preview_played'), I18N.t('batch.previews_played')))}` });
     }
     $('src-audio-start').dataset.again = '1';
   }
 
+  /**
+   * Morceaux nommés dans un commentaire placé dans le set (« Justice - Genesis » posté à 34:30) : proposés juste sous la ligne
+   * « ID » de ce passage, à cocher soi-même (pas cochés d'office). Un morceau déjà dans la liste n'est pas reproposé.
+   */
+  function withCommentTracks(list, named) {
+    if (!Array.isArray(named) || !named.length) return list;
+    const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const known = new Set(list.map((t) => `${norm(t.artist)}|${norm(t.title)}`));
+    const out = [];
+    list.forEach((t, i) => {
+      out.push(t);
+      if (!t.unknown || !Number.isFinite(t.seconds)) return;
+      const end = list.slice(i + 1).find((x) => !x.fromList && !x.fromComment && Number.isFinite(x.seconds) && x.seconds > t.seconds); // passage suivant entendu
+      for (const n of named) {
+        if (n.at < t.seconds || (end && n.at >= end.seconds)) continue;
+        const k = `${norm(n.artist)}|${norm(n.title)}`;
+        if (known.has(k)) continue;
+        known.add(k);
+        out.push({ time: n.time, seconds: n.at, artist: n.artist, title: n.title, doubtful: true, fromComment: n.user || true });
+      }
+    });
+    return out;
+  }
+  /**
+   * Résultat de l'écoute + tracklist écrite (description, commentaires) : les morceaux écrits que Shazam n'a pas reconnus sont
+   * ajoutés (marqués « tracklist »), sous la ligne « ID » du passage s'ils ont une heure, à leur place sinon, ou à la fin.
+   * La liste finale est ainsi la plus complète possible.
+   */
+  function withWrittenTracks(heard, written) {
+    if (!Array.isArray(written) || !written.length) return heard;
+    const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\((?:original|extended|radio|club)\s*(?:mix|edit|version)?\)/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+    const same = (a, b) => { const ta = norm(a.title); if (!ta || ta !== norm(b.title)) return false; const aa = norm(a.artist); const ab = norm(b.artist); return !aa || !ab || aa === ab || aa.split(' ')[0] === ab.split(' ')[0] || aa.includes(ab) || ab.includes(aa); };
+    const out = heard.slice();
+    for (const w of written) {
+      if (w.unknown || out.some((h) => !h.unknown && same(h, w))) continue;
+      const row = { ...w, fromList: true };
+      if (Number.isFinite(w.seconds)) {
+        // après la dernière ligne qui commence avant (ou à) cette heure : sous l'« ID » de ce passage s'il y en a un
+        let at = -1;
+        out.forEach((h, k) => { if (Number.isFinite(h.seconds) && h.seconds <= w.seconds) at = k; });
+        while (at + 1 < out.length && (out[at + 1].fromList || out[at + 1].fromComment) && Number.isFinite(out[at + 1].seconds) && out[at + 1].seconds <= w.seconds) at++;
+        out.splice(at + 1, 0, row);
+      } else out.push(row);
+    }
+    return out;
+  }
+  const SVC_ICON = { soundcloud: 'fa-brands fa-soundcloud', youtube: 'fa-brands fa-youtube', mixcloud: 'fa-brands fa-mixcloud' };
+  const SVC_NAME = { soundcloud: 'SoundCloud', youtube: 'YouTube', mixcloud: 'Mixcloud' };
+  /** Cherche le même set sur SoundCloud, YouTube et Mixcloud (serveur : importSources.relatedSets). */
+  const relatedLoading = new Set();
+  async function loadRelated(origin) {
+    if (relatedLoading.has(origin.key)) return; // déjà demandée (le set s'affiche deux fois : lien, puis résultat de l'écoute)
+    relatedLoading.add(origin.key);
+    const box = $('src-related');
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1"></i>${I18N.t('batch.looking_for_this_set_elsewhere')}</div>`;
+    let d;
+    try { d = (await api('/api/import-sources/related', origin)).result; } catch (err) { d = { sets: [], failed: ['?'], error: err.message }; }
+    relatedLoading.delete(origin.key);
+    relatedCache.set(origin.key, { ...d, off: new Set() });
+    if (!srcOrigin || srcOrigin.key !== origin.key) return; // un autre set est affiché entre-temps
+    applyRelated(true); renderRelated();
+  }
+  function renderRelated() {
+    const box = $('src-related');
+    const r = srcOrigin && relatedCache.get(srcOrigin.key);
+    if (!r) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    // Versions exclues (bouton « Exclure ») : repliées, avec « Rétablir »
+    const ex = Array.isArray(r.excluded) ? r.excluded : [];
+    const exHtml = ex.length ? `<details class="src-related-ex"><summary>${I18N.n('batch.count_versions_excluded', ex.length)}</summary><ul>${ex.map((x) => `<li><i class="${SVC_ICON[x.service] || 'fa-solid fa-link'} src-related-svc" aria-hidden="true"></i><a href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer" translate="no">${escapeHtml(x.title || x.url)}</a>
+      <button type="button" data-rel-restore="${escapeHtml(x.url)}" class="src-related-btn"><i class="fa-solid fa-rotate-left mr-1"></i>${I18N.t('batch.restore')}</button></li>`).join('')}</ul></details>` : '';
+    // Plateformes qui n'ont pas répondu (avec la raison) et détail de la recherche : comprendre un « rien trouvé »
+    const failed = (r.failed || []).map((f) => (typeof f === 'string' ? { service: f, error: '' } : f));
+    const failHtml = failed.length ? `<div class="text-xs text-amber-400 mt-1"><i class="fa-solid fa-triangle-exclamation mr-1"></i>${I18N.t('batch.no_answer_from_x', escapeHtml(failed.map((f) => `${SVC_NAME[f.service] || f.service}${f.error ? ` (${f.error})` : ''}`).join(', ')))}</div>` : '';
+    const st = r.stats || {};
+    const statsHtml = Object.keys(st).length || r.query ? `<details class="src-related-ex"><summary>${I18N.t('batch.search_details')}</summary><ul>
+      ${r.parsed ? `<li>${I18N.t('batch.read_in_the_title_x', escapeHtml([r.parsed.artists && `${I18N.t('batch.title_artists')} « ${r.parsed.artists} »`, r.parsed.place && `${I18N.t('batch.title_venue')} « ${r.parsed.place} »`, r.parsed.city && `${I18N.t('batch.title_city')} « ${r.parsed.city} »`, r.parsed.series && `${I18N.t('batch.title_series')} « ${r.parsed.series} »`, r.parsed.date && `${I18N.t('batch.title_date')} « ${r.parsed.date} »`].filter(Boolean).join(' · ')))}</li>` : ''}
+      ${r.query ? `<li>${I18N.t('batch.searched_for_x', escapeHtml(r.query))}</li>` : ''}
+      ${Object.entries(st).map(([svc, x]) => `<li><i class="${SVC_ICON[svc] || 'fa-solid fa-link'} src-related-svc" aria-hidden="true"></i>${escapeHtml(SVC_NAME[svc] || svc)} : ${x.skipped ? I18N.t('batch.not_searched_youtubei_missing') : I18N.t('batch.x_results_x_right_length_x_artists_x_venue_x_date', x.results, x.duration, x.title, x.dj, x.date ?? x.dj)}</li>`).join('')}
+    </ul></details>` : '';
+    if (!r.sets.length) { box.innerHTML = `<div class="text-xs text-slate-500"><i class="fa-solid fa-magnifying-glass mr-1"></i>${I18N.t('batch.this_set_was_not_found_elsewhere')}</div>${failHtml}${statsHtml}${exHtml}`; return; }
+    const added = srcTracks.filter((t) => t.fromOther).length;
+    box.innerHTML = `<div class="src-related-head"><i class="fa-solid fa-clone mr-1"></i>${I18N.t('batch.this_set_elsewhere')}${added ? ` · ${I18N.n('batch.count_tracks_added_from_them', added)}` : ''}</div>
+      <ul>${r.sets.map((x, k) => `<li class="src-related-item">
+        <input type="checkbox" data-rel-k="${k}" ${r.off.has(x.url) ? '' : 'checked'} ${x.tracks.length ? '' : 'disabled'} class="w-4 h-4 accent-teal-500 shrink-0" title="${I18N.ta('batch.use_the_tracks_of_this_version')}" aria-label="${I18N.ta('batch.use_the_tracks_of_this_version')}">
+        <i class="${SVC_ICON[x.service] || 'fa-solid fa-link'} src-related-svc" aria-hidden="true"></i>
+        <a href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer" class="src-related-link" translate="no">${escapeHtml(x.title)}</a>
+        <span class="text-xs text-slate-400">${escapeHtml([SVC_NAME[x.service] || x.service, x.subtitle, x.duration ? fmtLong(x.duration) : '', x.tracks.length ? I18N.n('common.count_tracks', x.tracks.length) : I18N.t('batch.no_tracklist')].filter(Boolean).join(' · '))}</span>
+        ${x.dateUnknown ? `<span class="text-xs text-amber-400" title="${I18N.ta('batch.date_not_given_explained')}"><i class="fa-regular fa-calendar mr-1"></i>${I18N.t('batch.date_not_given')}</span>` : ''}
+        <button type="button" data-rel-exclude="${k}" class="src-related-btn ml-auto" title="${I18N.ta('batch.exclude_this_version_explained')}"><i class="fa-solid fa-ban mr-1"></i>${I18N.t('batch.exclude')}</button>
+      </li>`).join('')}</ul>${failHtml}${statsHtml}${exHtml}`;
+  }
+  // « Exclure » : cette version n'est plus proposée pour ce set (enregistré sur le serveur), ses morceaux quittent la liste
+  $('src-related').addEventListener('click', async (e) => {
+    const exBtn = e.target.closest('[data-rel-exclude]'); const reBtn = e.target.closest('[data-rel-restore]');
+    if (!exBtn && !reBtn) return;
+    const origin = srcOrigin; const r = origin && relatedCache.get(origin.key);
+    if (!r) return;
+    try {
+      if (exBtn) {
+        const x = r.sets[Number(exBtn.dataset.relExclude)];
+        exBtn.disabled = true;
+        const { result } = await api('/api/import-sources/related/exclude', { origin, url: x.url, title: x.title, service: x.service, excluded: true });
+        r.sets = r.sets.filter((y) => y.url !== x.url); r.excluded = result.excluded;
+        window.showToast?.(I18N.t('batch.version_excluded_x', x.title), 'success');
+        if (srcOrigin === origin) { applyRelated(true); renderRelated(); }
+      } else {
+        await api('/api/import-sources/related/exclude', { origin, url: reBtn.dataset.relRestore, excluded: false });
+        relatedCache.delete(origin.key); // relue avec ses morceaux (le serveur garde la recherche 6 h : réponse immédiate)
+        if (srcOrigin === origin) loadRelated(origin);
+      }
+    } catch (err) { window.showToast?.(err.message, 'error'); if (exBtn) exBtn.disabled = false; }
+  });
+  $('src-related').addEventListener('change', (e) => {
+    const cb = e.target.closest('[data-rel-k]'); const r = srcOrigin && relatedCache.get(srcOrigin.key);
+    if (!cb || !r) return;
+    const x = r.sets[Number(cb.dataset.relK)];
+    if (cb.checked) r.off.delete(x.url); else r.off.add(x.url);
+    applyRelated(true); renderRelated();
+  });
+  /**
+   * Morceaux des autres versions du set : comparés à la liste (doublons retirés, sans tenir compte des heures), les nouveaux
+   * ajoutés à la fin, marqués par leur plateforme et cochés (sauf ceux à vérifier). Les coches déjà faites sont gardées.
+   */
+  function applyRelated(repaint) {
+    const r = srcOrigin && relatedCache.get(srcOrigin.key);
+    if (!r) return;
+    const keep = srcTracks.filter((t) => !t.fromOther);
+    keep.forEach((t) => { delete t.alsoOn; });
+    const picked = new Set(srcTracks.filter((t, i) => srcSel.has(i)));
+    const had = new Set(srcTracks.filter((t) => t.fromOther).map((t) => `${t.fromOther}|${t.artist}|${t.title}`));
+    const out = keep.slice();
+    for (const x of r.sets) {
+      if (r.off.has(x.url)) continue;
+      for (const t of x.tracks) {
+        const dup = out.find((o) => !o.unknown && sameSong(o, t));
+        if (dup) {
+          // Morceau à vérifier (nommé dans un seul commentaire, entendu une seule fois…) que cette autre version confirme : coché
+          if (dup.doubtful && !dup.fromOther && !dup.alsoOn) { dup.alsoOn = x.service; picked.add(dup); }
+          continue;
+        }
+        const row = { artist: t.artist, title: t.title, doubtful: !!t.doubtful, fromOther: x.service, fromOtherTitle: x.title };
+        out.push(row);
+        if (!had.has(`${x.service}|${t.artist}|${t.title}`) && !row.doubtful) picked.add(row);
+        else if (srcTracks.some((o, i) => srcSel.has(i) && o.fromOther === x.service && o.artist === t.artist && o.title === t.title)) picked.add(row);
+      }
+    }
+    srcTracks = out;
+    srcSel = new Set(out.map((t, i) => (picked.has(t) ? i : -1)).filter((i) => i >= 0));
+    if (repaint) { $('src-col-tools').classList.toggle('hidden', !srcTracks.length); $('src-tracks-box').classList.toggle('hidden', !srcTracks.length); $('src-add-row').classList.toggle('hidden', !srcTracks.length); renderSrcTracks(); }
+  }
+  /** Même morceau écrit différemment (casse, accents, « (Original Mix) », « feat. ») : voir aussi importSources.sameTrack. */
+  function sameSong(a, b) {
+    const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\((?:original|extended|radio|club)\s*(?:mix|edit|version)?\)/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/, ' ').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+    const ta = norm(a.title); if (!ta || ta !== norm(b.title)) return false;
+    const aa = norm(a.artist); const ab = norm(b.artist);
+    return !aa || !ab || aa === ab || aa.split(' ')[0] === ab.split(' ')[0] || aa.includes(ab) || ab.includes(aa);
+  }
+  /** Dans l'ordre du set : une ligne sans heure reste après la précédente ; un ajout sans heure va à la fin. */
+  function inSetOrder(list) {
+    if (!list.some((t) => Number.isFinite(t.seconds))) return list;
+    let last = -1;
+    return list.map((t, k) => {
+      if (Number.isFinite(t.seconds)) { last = t.seconds; return { t, key: t.seconds, k }; }
+      return { t, key: (t.fromList || t.fromComment) ? Infinity : last + 0.001 * (k + 1), k };
+    }).sort((a, b) => a.key - b.key || a.k - b.k).map((x) => x.t);
+  }
+  /** Commentaires postés pendant ce morceau (de son début au suivant), repliés sous sa ligne. */
+  function commentsHtml(i) {
+    if (!srcComments.length) return '';
+    const t = srcTracks[i];
+    if (!t || t.fromComment || t.fromList || t.fromOther || !Number.isFinite(t.seconds)) return '';
+    const firstTimed = srcTracks.find((x) => Number.isFinite(x.seconds));
+    const start = t === firstTimed ? -1 : t.seconds; // avant le premier morceau : rattachés au premier
+    const next = srcTracks.slice(i + 1).find((x) => !x.fromComment && !x.fromList && Number.isFinite(x.seconds) && x.seconds > t.seconds);
+    const list = srcComments.filter((c) => c.at >= start && (!next || c.at < next.seconds));
+    if (!list.length) return '';
+    return `<details class="src-cmts"><summary><i class="fa-regular fa-comment"></i> ${I18N.n('batch.count_comments_at_this_moment', list.length)}</summary><ul>${list.map((c) => `<li><span class="src-time">${escapeHtml(c.time)}</span> ${c.user ? `<span class="text-slate-400">${escapeHtml(c.user)} :</span> ` : ''}<span translate="no">${escapeHtml(c.text)}</span></li>`).join('')}</ul></details>`;
+  }
+  /** Pochette d'un morceau reconnu : un clic lance l'extrait dans le lecteur de l'outil (s'il y en a un). */
+  function coverHtml(t, i) {
+    const img = t.cover ? `<img src="${escapeHtml(getProxyCoverUrl(t.cover))}" alt="" loading="lazy">` : '<i class="fa-solid fa-music"></i>';
+    return t.preview
+      ? `<button type="button" class="src-cover has-preview" data-preview-i="${i}" title="${I18N.ta('batch.play_a_preview_of_this_track')}" aria-label="${I18N.ta('common.play_a_preview_of_x', escapeHtml(t.title))}">${img}<span class="src-cover-play"><i class="fa-solid fa-play"></i></span></button>`
+      : `<span class="src-cover">${img}</span>`;
+  }
   function renderSrcTracks() {
     const showTime = srcTracks.some((t) => t.time);
+    const showCovers = srcTracks.some((t) => t.cover || t.preview);
     $('src-tracks').innerHTML = srcTracks.map((t, i) => `
       <label class="src-row ${t.unknown ? 'is-unknown' : ''} ${t.verdict === 'wrong' ? 'is-wrong' : ''} ${srcIsAudio && !t.unknown ? 'has-tools' : ''}">
         <input type="checkbox" data-src-i="${i}" ${srcSel.has(i) ? 'checked' : ''} class="w-4 h-4 accent-teal-500 shrink-0">
+        ${showCovers ? (t.unknown ? '<span class="src-cover is-empty" aria-hidden="true"></span>' : coverHtml(t, i)) : ''}
         ${showTime ? `<span class="src-time">${escapeHtml(t.time || '')}</span>` : ''}
-        <span class="src-name min-w-0 flex-1 text-sm" style="overflow-wrap:anywhere"><span class="text-slate-100">${escapeHtml(t.title)}</span>${t.artist ? `<span class="text-slate-400"> · ${escapeHtml(t.artist)}</span>` : ''}</span>
-        ${t.doubtful && !t.verdict ? '<span class="src-doubt" title="Entendu sur un seul extrait, ou titre d\'un mix entier : peut-être une erreur de Shazam">à vérifier</span>' : ''}
-        ${srcIsAudio && !t.unknown ? `<span class="src-tools">${listenHtml(t, i)}<span class="sep" aria-hidden="true"></span><span class="src-verdict" role="group" aria-label="Ce morceau est-il le bon ?">
-          <button type="button" data-verdict-i="${i}" data-v="ok" class="${t.verdict === 'ok' ? 'on' : ''}" aria-pressed="${t.verdict === 'ok'}" title="Juste : c'est bien ce morceau"><i class="fa-solid fa-check"></i></button>
-          <button type="button" data-verdict-i="${i}" data-v="wrong" class="${t.verdict === 'wrong' ? 'on' : ''}" aria-pressed="${t.verdict === 'wrong'}" title="Faux : ce n'est pas ce morceau"><i class="fa-solid fa-xmark"></i></button>
+        <span class="src-name min-w-0 flex-1 text-sm" style="overflow-wrap:anywhere"><span class="text-slate-100" translate="no">${escapeHtml(t.title)}</span>${t.artist ? `<span class="text-slate-400"> · ${escapeHtml(t.artist)}</span>` : ''}</span>
+        ${t.alsoOn ? `<span class="src-doubt src-from-list" title="${I18N.ta('batch.confirmed_by_the_same_set_on_x', SVC_NAME[t.alsoOn] || t.alsoOn)}"><i class="fa-solid fa-check-double"></i> ${escapeHtml(SVC_NAME[t.alsoOn] || t.alsoOn)}</span>` : ''}
+        ${t.fromOther ? `<span class="src-doubt src-from-list" title="${I18N.ta('batch.found_in_the_same_set_on_x', escapeHtml(`${SVC_NAME[t.fromOther] || t.fromOther} : ${t.fromOtherTitle || ''}`))}"><i class="${SVC_ICON[t.fromOther] || 'fa-solid fa-link'}"></i> ${escapeHtml(SVC_NAME[t.fromOther] || t.fromOther)}</span>` : ''}
+        ${t.fromList ? `<span class="src-doubt src-from-list" title="${I18N.ta('batch.in_the_written_tracklist_not_heard')}"><i class="fa-solid fa-list"></i> ${I18N.t('batch.tracklist')}</span>` : ''}
+        ${(t.addedFrom || t.filledFrom) && !t.fromComment && !t.fromList ? `<span class="src-doubt src-from-list" title="${t.filledFrom ? I18N.ta('batch.id_named_in_a_comment') : I18N.ta('batch.added_from_a_comment')}"><i class="fa-regular fa-comment"></i> ${t.filledFrom ? I18N.t('batch.id_named') : I18N.t('batch.added')}</span>` : ''}
+        ${t.fromComment ? `<span class="src-doubt src-from-cmt" title="${I18N.ta('batch.named_in_a_comment_posted_at_x', escapeHtml(t.time || ''))}"><i class="fa-regular fa-comment"></i> ${escapeHtml(typeof t.fromComment === 'string' ? t.fromComment : I18N.t('batch.comment'))}</span>` : ''}
+        ${t.doubtful && !t.verdict && !t.fromComment ? `<span class="src-doubt" title="${I18N.ta('batch.heard_on_a_single_preview_or')}">${I18N.t('batch.to_check')}</span>` : ''}
+        ${(t.fromComment || t.fromList || t.fromOther) && srcIsAudio ? `<span class="src-tools">${listenHtml(t, i)}</span>` : ''}
+        ${srcIsAudio && !t.unknown && !t.fromComment && !t.fromList && !t.fromOther ? `<span class="src-tools">${listenHtml(t, i)}<span class="sep" aria-hidden="true"></span><span class="src-verdict" role="group" aria-label="${I18N.ta('batch.is_this_the_right_track')}">
+          <button type="button" data-verdict-i="${i}" data-v="ok" class="${t.verdict === 'ok' ? 'on' : ''}" aria-pressed="${t.verdict === 'ok'}" title="${I18N.ta('batch.right_it_s_this_track')}"><i class="fa-solid fa-check"></i></button>
+          <button type="button" data-verdict-i="${i}" data-v="wrong" class="${t.verdict === 'wrong' ? 'on' : ''}" aria-pressed="${t.verdict === 'wrong'}" title="${I18N.ta('batch.wrong_it_s_not_this_track')}"><i class="fa-solid fa-xmark"></i></button>
         </span></span>` : ''}
         ${t.duration && !showTime ? `<span class="src-dur">${fmtDur(t.duration)}</span>` : ''}
-      </label>`).join('');
+      </label>${commentsHtml(i)}`).join('');
     syncSrcSel();
   }
 
@@ -1661,9 +1917,8 @@
     const hms = at >= 3600 ? `${Math.floor(at / 3600)}:${String(Math.floor((at % 3600) / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}` : `${Math.floor(at / 60)}:${String(at % 60).padStart(2, '0')}`;
     const setLink = srcSetUrl ? `${srcSetUrl.split('#')[0]}#t=${hms}` : '';
     return `<span class="src-listen">
-      ${t.preview ? `<button type="button" data-preview-i="${i}" title="Écouter un extrait de ce morceau (30 s)" aria-label="Écouter un extrait de ${escapeHtml(t.title)}"><i class="fa-solid fa-play"></i></button>` : ''}
-      ${setLink ? `<a href="${escapeHtml(setLink)}" target="_blank" rel="noopener noreferrer" title="Écouter ce passage dans le set (SoundCloud, à ${escapeHtml(t.time || '')})" aria-label="Écouter ce passage dans le set"><i class="fa-brands fa-soundcloud"></i></a>` : ''}
-      <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener noreferrer" title="Chercher ce morceau sur YouTube" aria-label="Chercher ${escapeHtml(t.title)} sur YouTube"><i class="fa-brands fa-youtube"></i></a>
+      ${setLink ? `<a href="${escapeHtml(setLink)}" target="_blank" rel="noopener noreferrer" title="${I18N.ta('batch.listen_to_this_passage_in_the_2', escapeHtml(t.time || ''))}" aria-label="${I18N.ta('batch.listen_to_this_passage_in_the')}"><i class="fa-brands fa-soundcloud"></i></a>` : ''}
+      <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener noreferrer" title="${I18N.ta('batch.search_this_track_on_youtube')}" aria-label="${I18N.ta('batch.search_x_on_youtube', escapeHtml(t.title))}"><i class="fa-brands fa-youtube"></i></a>
     </span>`;
   }
   // Extrait : lecteur global de l'appli (barre en bas), via le proxy du serveur
@@ -1700,7 +1955,7 @@
     if (!box) return;
     if (!job || !srcIsAudio || !job.found) { box.classList.add('hidden'); return; }
     const left = job.found - (job.confirmed || 0) - (job.wrong || 0);
-    box.textContent = `Vérifiés : ${job.confirmed || 0} juste${(job.confirmed || 0) > 1 ? 's' : ''}, ${job.wrong || 0} faux · ${left} à vérifier. Écoute le set à l'heure indiquée, puis ✓ ou ✗ : tes avis sont gardés et servent à mesurer les progrès de la reconnaissance.`;
+    box.textContent = `${I18N.t('batch.checked_x_right_x_wrong_x', job.confirmed || 0, (job.confirmed || 0) > 1 ? 's' : '', job.wrong || 0, left)}`;
     box.classList.remove('hidden');
   }
 
@@ -1709,10 +1964,62 @@
     const all = $('src-all');
     all.checked = n > 0 && n === srcTracks.length;
     all.indeterminate = n > 0 && n < srcTracks.length;
-    $('src-count').textContent = `${n} / ${srcTracks.length} sélectionné${n > 1 ? 's' : ''}`;
+    $('src-count').textContent = I18N.n('batch.count_selected', n, srcTracks.length);
     $('src-add').disabled = n === 0;
-    $('src-add-label').textContent = n ? `Ajouter ${plural(n, 'morceau', 'morceaux')} à la liste d'import` : 'Ajouter à la liste d\'import';
+    $('src-import').disabled = n === 0;
+    $('src-add-label').textContent = I18N.t('batch.add_to_the_import_list');
+    $('src-import-label').textContent = n ? I18N.t('batch.import_x', I18N.n('common.count_tracks', n)) : I18N.t('batch.import_the_selection');
   }
+
+  // Qualité des morceaux importés depuis un set : les mêmes choix que l'import par liste ; au départ, celle de l'import par liste
+  $('src-quality').innerHTML = QUALITY_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('src-quality').value = $('batch-quality').value;
+  let srcQualityTouched = false;
+  $('src-quality').addEventListener('change', () => { srcQualityTouched = true; });
+  $('batch-quality').addEventListener('change', () => { if (!srcQualityTouched) $('src-quality').value = $('batch-quality').value; });
+
+  /** Importe tout de suite les morceaux cochés (chacun cherché comme une ligne « Artiste - Titre » de l'import par liste). */
+  async function importSrcSelection() {
+    const picked = srcTracks.filter((t, i) => srcSel.has(i) && (t.artist || t.title));
+    if (!picked.length) return;
+    const btn = $('src-import'); btn.disabled = true;
+    const qualityMode = $('src-quality').value;
+    try {
+      const items = picked.map((t) => ({ text: (t.artist ? `${t.artist} - ${t.title}` : t.title).replace(/\s+/g, ' ').trim(), artist: t.artist || '', title: t.title || '', mode: 'track', qualityMode }));
+      let added = 0; let skipped = 0; let invalid = 0;
+      for (let i = 0; i < items.length; i += CHUNK) {
+        const r = await api('/api/batch/import', { items: items.slice(i, i + CHUNK), mode: 'track', qualityMode });
+        added += r.added; skipped += r.skipped; invalid += r.invalid;
+      }
+      const extra = [skipped ? `${I18N.t('batch.x_already_waiting', skipped)}` : '', invalid ? I18N.n('batch.count_invalid', invalid) : ''].filter(Boolean).join(', ');
+      window.showToast?.(`${I18N.t('batch.x_line_x_added_to_the', added, added > 1 ? 's' : '', added > 1 ? 's' : '', extra ? ` (${extra})` : '')}`, 'success');
+      refreshQueue();
+    } catch (err) { window.showToast?.(err.message, 'error'); } finally { btn.disabled = srcSel.size === 0; }
+  }
+  $('src-import').addEventListener('click', importSrcSelection);
+
+  // Enregistrement d'un set envoyé depuis l'ordinateur : envoyé au serveur, analysé à l'écoute (comme un set SoundCloud), puis
+  // supprimé du serveur. L'analyse apparaît dans l'historique.
+  $('src-file-input').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    const st = $('src-file-status'); const bar = $('src-file-bar'); const fill = $('src-file-fill');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/import-sources/recognize-file');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(f.name));
+    bar.classList.remove('hidden'); fill.style.width = '0%';
+    st.textContent = I18N.t('batch.sending_x', f.name);
+    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) { const p = ev.loaded / ev.total; fill.style.width = `${Math.round(p * 100)}%`; st.textContent = I18N.t('batch.sending_x_x', f.name, `${Math.round(p * 100)} %`); } };
+    const done = (msg, ok) => { bar.classList.add('hidden'); st.textContent = msg; st.className = `text-xs ${ok ? 'text-slate-400' : 'text-red-400'}`; };
+    xhr.onload = () => {
+      let j = {}; try { j = JSON.parse(xhr.responseText); } catch (err) { /* réponse non JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300 && j.result) { done(I18N.t('batch.set_recording_sent_analysis_queued', f.name), true); pollJob(); }
+      else done(j.message || I18N.t('batch.upload_failed'), false);
+    };
+    xhr.onerror = () => done(I18N.t('batch.connection_interrupted'), false);
+    xhr.send(f);
+  });
 
   /** Ajoute les morceaux cochés à la liste de l'onglet « Import par liste » (lignes « Artiste - Titre »), puis y bascule. */
   function addSrcToList() {
@@ -1721,19 +2028,19 @@
     const area = $('batch-text');
     const current = area.value.trim();
     if (current && (/^[\[{]/.test(current) || /\.(json|csv|tsv)$/i.test(currentFileName))) {
-      window.showToast?.('La liste actuelle vient d\'un fichier CSV ou JSON : clique sur « Effacer la liste » dans l\'onglet Liste, puis ajoute ces morceaux.', 'warning');
+      window.showToast?.(I18N.t('batch.the_current_list_comes_from_a'), 'warning');
       return;
     }
     const lines = picked.map((t) => (t.artist ? `${t.artist} - ${t.title}` : t.title).replace(/\s+/g, ' ').trim());
     area.value = (current ? `${current}\n` : '') + lines.join('\n');
     currentFileName = '';
     const changed = [];
-    if (!$('batch-split').checked) { $('batch-split').checked = true; changed.push('séparation « Artiste - Titre » activée'); }
-    if ($('batch-mode').value !== 'track') { $('batch-mode').value = 'track'; changed.push('type par défaut : Morceau'); }
+    if (!$('batch-split').checked) { $('batch-split').checked = true; changed.push(I18N.t('batch.artist_title_split_turned_on')); }
+    if ($('batch-mode').value !== 'track') { $('batch-mode').value = 'track'; changed.push(I18N.t('batch.default_type_track')); }
     analyse(area.value, '');
     showTab('list');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    window.showToast?.(`${plural(picked.length, 'morceau ajouté', 'morceaux ajoutés')} à la liste${changed.length ? ` (${changed.join(', ')})` : ''} : vérifie l'aperçu, puis lance l'import.`, 'success');
+    window.showToast?.(`${I18N.t('batch.x_to_the_list_x_check', plural(picked.length, I18N.t('batch.track_added'), I18N.t('batch.tracks_added')), changed.length ? ` (${changed.join(', ')})` : '')}`, 'success');
   }
 
   $('src-input').addEventListener('input', () => {
@@ -1771,7 +2078,7 @@
     } else if (e.target.closest('[data-job-again]')) {
       try {
         await api('/api/import-sources/recognize', { ref: `soundcloud:track:${row.job.id}`, again: true, deep: row.job.deep !== false });
-        window.showToast?.('Analyse relancée.', 'success');
+        window.showToast?.(I18N.t('batch.analysis_restarted'), 'success');
       } catch (err) { window.showToast?.(err.message, 'error'); }
       pollJob();
     } else if (e.target.closest('[data-job-remove]')) {
@@ -1822,7 +2129,7 @@
     if (U.progress) { $('up-bar').style.width = U.progress.pct + '%'; $('up-progress-text').textContent = U.progress.text; }
   }
 
-  const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
+  const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ` ${I18N.t('batch.mb')}` : Math.max(1, Math.round(n / 1024)) + ` ${I18N.t('batch.kb')}`;
 
   function addFiles(list) {
     let skipped = 0, dup = 0;
@@ -1833,8 +2140,8 @@
       U.ups.push({ file, rel, state: 'wait', msg: '' });
     }
     const w = [];
-    if (skipped) w.push(`${skipped} fichier(s) ignoré(s) (format non audio ou limite de ${MAX_UP_FILES} atteinte)`);
-    if (dup) w.push(`${dup} doublon(s) ignoré(s)`);
+    if (skipped) w.push(I18N.n('batch.count_files_ignored_limit', skipped, MAX_UP_FILES));
+    if (dup) w.push(I18N.n('batch.count_dupes_ignored', dup));
     $('up-warn').textContent = w.join(' · ');
     $('up-warn').classList.toggle('hidden', !w.length);
     renderUps();
@@ -1848,7 +2155,7 @@
     $('up-rows').innerHTML = U.ups.map((u, i) => `<tr class="border-b border-slate-800/80 last:border-0">
       <td class="px-3 py-1.5 break-words" style="overflow-wrap:anywhere">${escapeHtml(u.rel)}${u.msg ? `<div class="text-xs text-red-400">${escapeHtml(u.msg)}</div>` : ''}</td>
       <td class="px-2 py-1.5 text-xs text-slate-500 whitespace-nowrap text-right">${fmtSize(u.file.size)}</td>
-      <td class="pl-1 pr-3 py-1.5 w-8 text-center">${U.busy || u.state !== 'wait' ? ICON[u.state] : `<button type="button" data-up-remove="${i}" class="text-slate-500 [@media(hover:hover)]:hover:text-red-400" title="Retirer"><i class="fa-solid fa-xmark"></i></button>`}</td>
+      <td class="pl-1 pr-3 py-1.5 w-8 text-center">${U.busy || u.state !== 'wait' ? ICON[u.state] : `<button type="button" data-up-remove="${i}" class="text-slate-500 [@media(hover:hover)]:hover:text-red-400" title="${I18N.ta('common.remove')}"><i class="fa-solid fa-xmark"></i></button>`}</td>
     </tr>`).join('');
     $('up-send').disabled = U.busy || !U.ups.some((u) => u.state === 'wait');
     $('up-reset').disabled = U.busy;
@@ -1908,10 +2215,10 @@
     // Le type des fichiers n'est connu qu'au dépôt ; pendant le glisser, seul le type MIME (souvent vide) l'est
     const audio = [...(e.dataTransfer?.items || [])].some((it) => it.kind === 'file' && /^audio\//.test(it.type || ''));
     const upload = audio || currentTab() === 'upload';
-    overlay.querySelector('.page-drop-title').textContent = upload ? 'Dépose tes morceaux ici' : 'Dépose ta liste ici';
+    overlay.querySelector('.page-drop-title').textContent = upload ? I18N.t('batch.drop_your_tracks_here') : I18N.t('batch.drop_your_list_here');
     overlay.querySelector('.page-drop-text').textContent = upload
-      ? 'Fichiers audio ou dossiers d\'album : ils seront envoyés au serveur, puis rangés par Beets dans ta bibliothèque.'
-      : 'Fichier .csv, .tsv, .json ou .txt : ses lignes remplissent la liste. Des morceaux audio ? Ils iront dans « Envoyer des fichiers ».';
+      ? I18N.t('batch.audio_files_or_album_folders_they')
+      : I18N.t('batch.csv_tsv_json_or_txt_file');
     overlay.hidden = false;
   }
   const hideOverlay = () => { dragDepth = 0; overlay.hidden = true; };
@@ -1926,14 +2233,14 @@
     const files = [...(e.dataTransfer.files || [])];
     const forUpload = entries.some((en) => en.isDirectory) || files.some((f) => AUDIO_RE.test(f.name));
     if (forUpload) {
-      if (U.busy) { window.showToast?.('Un envoi est déjà en cours : attends qu\'il se termine.', 'error'); return; }
+      if (U.busy) { window.showToast?.(I18N.t('batch.an_upload_is_already_in_progress'), 'error'); return; }
       showTab('upload');
       await dropUploads(entries, files);
     } else if (files.length) {
       showTab('list');
       currentFileName = files[0].name || '';
       readFile(files[0]);
-      if (files.length > 1) window.showToast?.('Une seule liste à la fois : seul le premier fichier est lu.', 'error');
+      if (files.length > 1) window.showToast?.(I18N.t('batch.one_list_at_a_time_only'), 'error');
     }
   };
   document.addEventListener('dragenter', onDragEnter);
@@ -1974,12 +2281,12 @@
       xhr.onload = () => {
         if (xhr.status === 429 && attempt < 3) return setTimeout(() => sendOne(id, u, onProgress, attempt + 1).then(resolve), 5000); // trop de requêtes : on patiente
         if (xhr.status >= 200 && xhr.status < 300) return resolve(null);
-        let msg = 'Échec de l\'envoi';
+        let msg = I18N.t('batch.upload_failed');
         try { msg = JSON.parse(xhr.responseText).error || msg; } catch (err) { /* réponse non JSON */ }
         resolve(msg);
       };
-      xhr.onerror = () => resolve('Connexion interrompue');
-      xhr.onabort = () => resolve('Envoi arrêté');
+      xhr.onerror = () => resolve(I18N.t('batch.connection_interrupted'));
+      xhr.onabort = () => resolve(I18N.t('batch.upload_stopped'));
       xhr.send(u.file);
     });
   }
@@ -1990,7 +2297,7 @@
     if (!todo.length) return;
     U.busy = true; U.abort = false;
     const t0 = Date.now();
-    setProgress(0, 'Préparation de l\'envoi…');
+    setProgress(0, I18N.t('batch.preparing_the_upload'));
     const totalBytes = todo.reduce((n, u) => n + u.file.size, 0);
     let doneBytes = 0, okCount = 0, id = null;
     try {
@@ -2004,7 +2311,7 @@
           const pct = Math.min(100, Math.round(((doneBytes + loaded) / totalBytes) * 100));
           const secs = (Date.now() - t0) / 1000;
           const speed = secs > 2 ? ` · ${fmtSize((doneBytes + loaded) / secs)}/s` : '';
-          setProgress(pct, `Envoi ${i + 1}/${todo.length} · ${pct} %${speed}`);
+          setProgress(pct, `${I18N.t('batch.upload_x_x_x_x', i + 1, todo.length, pct, speed)}`);
         });
         doneBytes += u.file.size;
         if (err === 'Envoi annulé') { U.abort = true; U.cancelled = true; u.state = 'wait'; break; } // annulé (ici ou depuis un autre appareil)
@@ -2012,18 +2319,18 @@
         U.notify();
       }
       if (U.cancelled) {
-        window.showToast?.('Envoi annulé : rien n\'a été importé.', 'info');
+        window.showToast?.(I18N.t('batch.upload_cancelled_nothing_was_imported'), 'info');
       } else if (okCount) {
         await api('/api/upload/finish', { id });
-        window.showToast?.(U.abort ? `Envoi arrêté : ${okCount} fichier(s) envoyé(s), import en cours` : `${okCount} fichier(s) envoyé(s) : import en cours`, 'success');
+        window.showToast?.(U.abort ? `${I18N.t('batch.upload_stopped_x_file_s_sent', okCount)}` : I18N.t('batch.x_files_sent_import_in_progress', okCount), 'success');
       } else {
-        window.showToast?.('Aucun fichier n\'a pu être envoyé.', 'error');
+        window.showToast?.(I18N.t('batch.no_file_could_be_sent'), 'error');
       }
     } catch (err) {
       window.showToast?.(err.message, 'error');
     }
     U.busy = false; U.xhr = null; U.sessionId = null;
-    setProgress(U.cancelled ? 0 : 100, U.cancelled ? 'Envoi annulé.' : 'Envoi terminé.');
+    setProgress(U.cancelled ? 0 : 100, U.cancelled ? I18N.t('batch.upload_cancelled_2') : I18N.t('batch.upload_finished'));
     U.cancelled = false;
     // Les fichiers envoyés quittent la liste ; ceux en erreur restent pour pouvoir réessayer
     U.ups = U.ups.filter((u) => u.state !== 'ok').map((u) => (u.state === 'error' || u.state === 'sending' ? { ...u, state: 'wait' } : u));
@@ -2033,10 +2340,10 @@
   $('up-send').addEventListener('click', sendAll);
 
   const GROUP_STATUS = {
-    waiting: ['En attente', 'text-slate-400 border-slate-600/50'],
-    importing: ['Import Beets…', 'text-teal-300 border-teal-500/40'],
-    done: ['Classé', 'text-emerald-400 border-emerald-500/40'],
-    error: ['Erreur', 'text-red-400 border-red-500/40']
+    waiting: [I18N.t('common.waiting'), 'text-slate-400 border-slate-600/50'],
+    importing: [I18N.t('batch.beets_import'), 'text-teal-300 border-teal-500/40'],
+    done: [I18N.t('batch.filed'), 'text-emerald-400 border-emerald-500/40'],
+    error: [I18N.t('batch.error'), 'text-red-400 border-red-500/40']
   };
   function renderUploads(data) {
     const now = data.now || Date.now(); // heure du serveur (les durées ne dépendent pas de l'horloge de l'appareil)
@@ -2052,22 +2359,22 @@
         const pct = c && c.total ? Math.min(100, Math.round((c.received / c.total) * 100)) : 0;
         live = `<div class="px-3 py-2 border-t border-slate-800/80">
           <div class="text-xs text-slate-300 break-words" style="overflow-wrap:anywhere">${c
-            ? `<i class="fa-solid fa-arrow-up-from-bracket text-teal-400 mr-1"></i>Réception de « ${escapeHtml(c.name)} » : ${fmtSize(c.received)}${c.total ? ` / ${fmtSize(c.total)}` : ''} · ${fmtSize(c.received / secs)}/s`
-            : (idle ? `<i class="fa-solid fa-circle-pause text-amber-400 mr-1"></i>Plus rien n'arrive depuis ${Math.round((now - s.lastActivity) / 60000) || 1} min (page fermée ou envoi arrêté ?)` : '<i class="fa-solid fa-spinner fa-spin text-teal-400 mr-1"></i>En attente du fichier suivant…')}</div>
+            ? `<i class="fa-solid fa-arrow-up-from-bracket text-teal-400 mr-1"></i>${I18N.t('batch.receiving_x_x_x_x_s', escapeHtml(c.name), fmtSize(c.received), c.total ? ` / ${fmtSize(c.total)}` : '', fmtSize(c.received / secs))}`
+            : (idle ? `<i class="fa-solid fa-circle-pause text-amber-400 mr-1"></i>${I18N.t('batch.nothing_has_arrived_for_x_min', Math.round((now - s.lastActivity) / 60000) || 1)}` : `<i class="fa-solid fa-spinner fa-spin text-teal-400 mr-1"></i>${I18N.t('batch.waiting_for_the_next_file')}`)}</div>
           ${c && c.total ? `<div class="h-1.5 rounded bg-slate-800 overflow-hidden mt-1.5"><div class="h-1.5 bg-teal-500" style="width:${pct}%"></div></div>` : ''}
           <div class="flex flex-wrap gap-2 mt-2">
-            ${s.files && !s.current ? `<button type="button" data-up-finish="${s.id}" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95">Importer les ${s.files} fichier(s) reçu(s)</button>` : ''}
-            <button type="button" data-up-abort="${s.id}" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">Annuler l'envoi</button>
+            ${s.files && !s.current ? `<button type="button" data-up-finish="${s.id}" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-600 text-white [@media(hover:hover)]:hover:bg-teal-500 transition active:scale-95">${I18N.t('batch.import_the_x_received_file_s', s.files)}</button>` : ''}
+            <button type="button" data-up-abort="${s.id}" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-400 [@media(hover:hover)]:hover:bg-red-500/25 transition active:scale-95">${I18N.t('batch.cancel_the_upload')}</button>
           </div>
         </div>`;
       }
-      const head = receiving ? `<span class="text-teal-300 font-semibold">Envoi en cours · ${s.files} fichier(s) reçu(s)${s.bytes ? ` · ${fmtSize(s.bytes)}` : ''}</span>`
-        : s.status === 'cancelled' ? '<span class="text-slate-400 font-semibold">Envoi annulé</span>' : `<span>${s.files} fichier(s)</span>`;
+      const head = receiving ? `<span class="text-teal-300 font-semibold">${I18N.t('batch.uploading_x_file_s_received_x', s.files, s.bytes ? ` · ${fmtSize(s.bytes)}` : '')}</span>`
+        : s.status === 'cancelled' ? `<span class="text-slate-400 font-semibold">${I18N.t('batch.upload_cancelled')}</span>` : `<span>${s.files} fichier(s)</span>`;
       return `<div class="rounded-lg border border-slate-700/60 overflow-hidden">
-      <div class="px-3 py-1.5 text-xs text-slate-400 bg-slate-800/60 flex flex-wrap justify-between gap-x-3"><span>${new Date(s.createdAt).toLocaleString('fr-FR')}</span>${head}</div>
+      <div class="px-3 py-1.5 text-xs text-slate-400 bg-slate-800/60 flex flex-wrap justify-between gap-x-3"><span>${new Date(s.createdAt).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'))}</span>${head}</div>
       ${live}
       ${s.groups.map((g) => {
-        const [label, cls] = receiving ? ['Réception…', 'text-teal-300 border-teal-500/40'] : s.status === 'cancelled' ? ['Annulé', 'text-slate-400 border-slate-600/50'] : (GROUP_STATUS[g.status] || GROUP_STATUS.waiting);
+        const [label, cls] = receiving ? [I18N.t('batch.receiving'), 'text-teal-300 border-teal-500/40'] : s.status === 'cancelled' ? [I18N.t('common.cancelled'), 'text-slate-400 border-slate-600/50'] : (GROUP_STATUS[g.status] || GROUP_STATUS.waiting);
         const note = g.status === 'done' && g.destination ? `<div class="text-xs text-slate-500 mt-0.5">→ ${escapeHtml(g.destination)}</div>` : (g.message ? `<div class="text-xs text-slate-500 mt-0.5">${escapeHtml(g.message)}</div>` : '');
         return `<div class="flex items-start justify-between gap-2 px-3 py-2 border-t border-slate-800/80"><div class="min-w-0 break-words" style="overflow-wrap:anywhere">${escapeHtml(g.name)} <span class="text-[10px] text-slate-500">${g.files} fichier(s)</span>${note}</div><span class="shrink-0 text-[11px] font-semibold border rounded px-1.5 py-0.5 ${cls}">${label}</span></div>`;
       }).join('')}
@@ -2080,7 +2387,7 @@
     const finishBtn = e.target.closest('[data-up-finish]');
     if (!abortBtn && !finishBtn) return;
     const id = (abortBtn || finishBtn).dataset[abortBtn ? 'upAbort' : 'upFinish'];
-    if (abortBtn && !window.confirm('Annuler cet envoi ? Les fichiers déjà reçus seront effacés et rien ne sera importé.')) return;
+    if (abortBtn && !window.confirm(I18N.t('batch.cancel_this_upload_files_already_received'))) return;
     (abortBtn || finishBtn).disabled = true;
     try {
       if (abortBtn) {
@@ -2088,7 +2395,7 @@
         await api('/api/upload/cancel', { id });
       } else {
         await api('/api/upload/finish', { id });
-        window.showToast?.('Import des fichiers reçus lancé.', 'success');
+        window.showToast?.(I18N.t('batch.import_of_the_received_files_started'), 'success');
       }
     } catch (err) { window.showToast?.(err.message, 'error'); }
     refreshUploads();
@@ -2099,7 +2406,7 @@
       const r = await api('/api/library-profiles');
       const a = (r.profiles || []).find((p) => p.active);
       if (!a) return;
-      $('up-dest').innerHTML = `Destination : profil <strong class="text-slate-200">${escapeHtml(a.name)}</strong> · <span class="font-mono">${escapeHtml(a.musicDir)}</span> · <a href="/settings?tab=library" data-link class="underline text-teal-400">changer</a>`;
+      $('up-dest').innerHTML = `${I18N.t('batch.destination_profile')} <strong class="text-slate-200" translate="no">${escapeHtml(a.name)}</strong> · <span class="font-mono" translate="no">${escapeHtml(a.musicDir)}</span> · <a href="/settings?tab=library" data-link class="underline text-teal-400">changer</a>`;
       $('up-dest').classList.remove('hidden');
     } catch (err) { /* information facultative */ }
   })();

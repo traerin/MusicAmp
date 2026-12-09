@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const config = require('../config');
 const { log } = require('../logger');
 const { sleep, HttpError } = require('../helpers');
@@ -19,14 +20,14 @@ const fetchSlskdOptions = (timeout) =>
 /** Vérifie au démarrage que slskd répond, et journalise le résultat. */
 async function checkSlskdConnection() {
   try {
-    log(`🔄 Tentative de connexion à Slskd sur ${config.SLSKD_URL.replace(/\/$/, '')}/api/v0/options...`);
+    log(`${i18n.t('log.trying_to_connect_to_slskd_at', config.SLSKD_URL.replace(/\/$/, ''))}`);
     const response = await fetchSlskdOptions(5000);
-    log(`✅ Connexion à Slskd réussie ! (Instance : ${response.data.instanceName || 'default'})`);
+    log(`${i18n.t('log.connected_to_slskd_instance_x', response.data.instanceName || 'default')}`);
     return true;
   } catch (error) {
     log(error.response
-      ? `❌ Échec Slskd : Status ${error.response.status} sur ${error.config.url}`
-      : `❌ Échec Slskd : ${error.message}`);
+      ? `${i18n.t('server.slskd_failure_status_x_on_x', error.response.status, error.config.url)}`
+      : `${i18n.t('server.slskd_failure_x', error.message)}`);
     return false;
   }
 }
@@ -69,7 +70,7 @@ function startSleepWatchdog() {
     try {
       const state = await getSoulseekState();
       if (state.connected && !state.transitioning) {
-        log('😴 Slskd s\'est reconnecté pendant la veille : nouvelle déconnexion.');
+        log(i18n.t('log.slskd_reconnected_during_sleep_disconnecting_aga'));
         await slskdApi.delete('/api/v0/server', { data: JSON.stringify('Veille') });
       }
     } catch (err) { /* slskd injoignable : on réessaiera */ }
@@ -90,25 +91,25 @@ function stopSleepWatchdog() {
  * @returns {Promise<object>} l'état après l'action
  */
 async function setSoulseekConnection(action, { force = false, auto = false } = {}) {
-  if (action !== 'sleep' && action !== 'wake') throw new HttpError(400, 'Action inconnue (sleep ou wake).');
+  if (action !== 'sleep' && action !== 'wake') throw new HttpError(400, i18n.t('server.unknown_action_sleep_or_wake'));
   if (!auto) autoSlept = false; // un geste manuel (bouton Veille) reprend la main : le retour sur le site ne réveillera pas slskd tout seul
 
   if (action === 'sleep') {
     const active = countActiveTransfers();
     if (active > 0 && !force) {
-      const err = new HttpError(409, `${active} téléchargement(s) en cours seraient interrompus.`);
+      const err = new HttpError(409, `${i18n.t('server.x_download_s_in_progress_would', active)}`);
       err.activeDownloads = active;
       throw err;
     }
     await slskdApi.delete('/api/v0/server', { data: JSON.stringify('Veille') });
     soulseekAsleep = true;
     startSleepWatchdog();
-    log('😴 Slskd mis en veille : déconnecté du réseau Soulseek.');
+    log(i18n.t('log.slskd_put_to_sleep_disconnected_from'));
   } else {
     soulseekAsleep = false;
     stopSleepWatchdog();
     await slskdApi.put('/api/v0/server');
-    log('☀️ Slskd réactivé : reconnexion au réseau Soulseek.');
+    log(i18n.t('log.slskd_woken_up_reconnecting_to_the'));
   }
 
   // La reconnexion prend quelques secondes : on attend un état stable (6 s au plus) pour répondre avec le bon indicateur
@@ -159,7 +160,7 @@ async function tryAutoSleep() {
     if (!state.connected && !state.transitioning) return; // déjà déconnecté (par autre chose) : rien à faire, rien à rétablir
     await setSoulseekConnection('sleep', { auto: true });
     autoSlept = true;
-    log('😴 Veille automatique : plus personne sur le site, Slskd est déconnecté de Soulseek.');
+    log(i18n.t('log.automatic_sleep_nobody_on_the_site'));
   } catch (err) {
     scheduleAutoSleep(5 * 60 * 1000); // slskd injoignable ou autre souci : on réessaie plus tard
   }
@@ -170,8 +171,8 @@ async function wakeIfAutoSlept() {
   if (!autoSlept && !wakeInFlight) return;
   if (!wakeInFlight) {
     wakeInFlight = setSoulseekConnection('wake', { auto: true })
-      .then(() => log('☀️ Slskd réactivé automatiquement (retour sur le site ou recherche demandée).'))
-      .catch((err) => log(`⚠️ Réactivation automatique de Slskd impossible : ${err.message}`))
+      .then(() => log(i18n.t('log.slskd_woken_up_automatically_back_on')))
+      .catch((err) => log(`${i18n.t('log.can_t_wake_slskd_up_automatically', err.message)}`))
       .finally(() => { wakeInFlight = null; });
     autoSlept = false;
   }

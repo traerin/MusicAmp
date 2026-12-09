@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const { log } = require('../logger');
 const { plainSearchText, isUuid, sleep, escapeRegExp } = require('../helpers');
 const { fetchAlbumDetails } = require('../catalog');
@@ -19,9 +20,9 @@ const { prepareSoulseekWork } = require('./soulseekConnection');
 function blacklistPeer(username, reason) {
   if (!username) return;
   const seconds = settings.getBlacklistSettings().seconds;
-  if (!seconds) { log(`⚠️ Source "${username}" en échec (${reason}) : liste noire désactivée dans les réglages.`); return; }
+  if (!seconds) { log(`${i18n.t('log.source_x_failed_x_blacklist_turned', username, reason)}`); return; }
   peerBlacklist.set(username.toLowerCase(), Date.now() + seconds * 1000);
-  log(`🚫 Utilisateur "${username}" ajouté à la liste noire temporaire (${formatWait(seconds)}). Motif : ${reason}`);
+  log(`${i18n.t('log.user_x_added_to_the_temporary', username, formatWait(seconds), reason)}`);
 }
 
 function isPeerBlacklisted(username) {
@@ -82,26 +83,26 @@ async function resolveOfficialTracks(source, meta, mode) {
   if (mode === 'album' && !tracks.length) {
     const albumId = meta.id || meta.deezerId || source.albumId || source.id;
     if (albumId) {
-      log(`ℹ️ officialTracks non fourni. Récupération des pistes officielles pour l'album ID ${albumId}...`);
+      log(`${i18n.t('log.officialtracks_not_given_fetching_the_official', albumId)}`);
       for (let attempt = 1; attempt <= OFFICIAL_TRACKS_ATTEMPTS; attempt++) {
         try {
           // Album SoundCloud : repli sur la liste officielle de Deezer si SoundCloud ne la donne pas ou la donne incomplète
           const details = /^sc_set_/.test(String(albumId))
             ? await require('../catalog').fetchSoundCloudAlbumWithFallback(albumId, { artist: meta.artist, title: meta.title || meta.album })
             : await fetchAlbumDetails(albumId);
-          if (details?.fallback) log(`🔁 Album « ${meta.title || details.title} » : ${details.fallback} (« ${details.artist} - ${details.title} »).`);
+          if (details?.fallback) log(`${i18n.t('log.album_x_x_x_x', meta.title || details.title, details.fallback, details.artist, details.title)}`);
           if (details?.tracks?.length) {
             tracks = details.tracks;
             meta.tracks = tracks;
             meta.artist = meta.artist || details.artist;
             meta.title = meta.title || details.title;
             meta.year = meta.year || details.year;
-            log(`✅ ${tracks.length} piste(s) officielle(s) récupérée(s).`);
+            log(`${i18n.t('log.x_official_track_s_fetched', tracks.length)}`);
             break;
           }
-          log(`⚠️ Aucune piste officielle renvoyée pour ID ${albumId} (essai ${attempt}/${OFFICIAL_TRACKS_ATTEMPTS}).`);
+          log(`${i18n.t('log.no_official_track_returned_for_id', albumId, attempt, OFFICIAL_TRACKS_ATTEMPTS)}`);
         } catch (err) {
-          log(`⚠️ Impossible de récupérer les pistes officielles chez ${require('../catalog').albumDetailsSource(albumId)} pour ID ${albumId} (essai ${attempt}/${OFFICIAL_TRACKS_ATTEMPTS}): ${err.message}`);
+          log(`${i18n.t('log.can_t_fetch_the_official_tracks', require('../catalog').albumDetailsSource(albumId), albumId, attempt, OFFICIAL_TRACKS_ATTEMPTS, err.message)}`);
           // Demande refusée (400 / 404) : inutile de réessayer, la réponse sera la même
           if ([400, 404].includes(err.response?.status)) break;
         }
@@ -169,13 +170,13 @@ async function pollSearchResponses(searchId, { minPeers, minFiles, attempts = SE
       // Pas encore démarrée par slskd : ce tour ne compte pas
       const waited = Date.now() - queuedSince;
       if (waited > SEARCH_QUEUE_MAX_WAIT_MS) {
-        log(`⚠️ Recherche toujours en attente dans slskd après ${Math.round(waited / 60000)} min (état : ${progress.state}) : abandon de cet essai.`);
+        log(`${i18n.t('log.search_still_waiting_in_slskd_after', Math.round(waited / 60000), progress.state)}`);
         activity.step({ key: `poll:${searchId}`, tone: 'warn', text: 'Recherche abandonnée', detail: `slskd ne l'a toujours pas lancée après ${Math.round(waited / 60000)} min.` });
         break;
       }
       if (Date.now() - lastQueueLog >= SEARCH_QUEUE_LOG_MS) {
         lastQueueLog = Date.now();
-        log(`⏳ Recherche en file d'attente dans slskd (pas encore démarrée, état : ${progress.state}) : on attend son tour.`);
+        log(`${i18n.t('log.search_queued_in_slskd_not_started', progress.state)}`);
       }
       activity.step({ key: `poll:${searchId}`, tone: 'wait', text: 'En attente de slskd', detail: 'D\'autres recherches passent avant : celle-ci démarrera à son tour.' });
       attempt--;
@@ -185,11 +186,11 @@ async function pollSearchResponses(searchId, { minPeers, minFiles, attempts = SE
     try {
       responses = await fetchSearchResponses(searchId);
     } catch (err) {
-      log(`⚠️ Lecture des résultats de recherche impossible (essai ${attempt}) : ${err.message}`);
+      log(`${i18n.t('log.can_t_read_the_search_results', attempt, err.message)}`);
     }
 
     const totalFiles = responses.reduce((sum, r) => sum + getFiles(r).length, 0);
-    log(`🔎 [Essai ${attempt}/${attempts}] ${totalFiles} fichier(s) trouvé(s) chez ${responses.length} pair(s)${progress?.done ? ' — recherche terminée dans slskd' : ''}`);
+    log(`${i18n.t('log.attempt_x_x_x_file_s', attempt, attempts, totalFiles, responses.length, progress?.done ? ` — ${i18n.t('server.search_finished_in_slskd')}` : '')}`);
     activity.step({
       key: `poll:${searchId}`,
       tone: 'search',
@@ -222,7 +223,7 @@ async function recheckWhileSearching(searchId, responses, pick) {
     } catch (e) { /* état illisible : on considère la recherche terminée */ }
     if (!running) break;
 
-    log(`⏳ Recherche Soulseek encore en cours, rien de convenable pour l'instant : nouvelle lecture des résultats dans ${LATE_RECHECK_DELAY_MS / 1000} s (${i}/${LATE_RECHECKS}).`);
+    log(`${i18n.t('log.soulseek_search_still_in_progress_nothing', LATE_RECHECK_DELAY_MS / 1000, i, LATE_RECHECKS)}`);
     await sleep(LATE_RECHECK_DELAY_MS);
     try {
       current = (await fetchSearchResponses(searchId)).filter(notBlacklisted);
@@ -230,7 +231,7 @@ async function recheckWhileSearching(searchId, responses, pick) {
       break;
     }
     const total = current.reduce((sum, r) => sum + getFiles(r).length, 0);
-    log(`🔎 Relecture : ${total} fichier(s) chez ${current.length} pair(s)`);
+    log(`${i18n.t('log.reread_x_file_s_at_x', total, current.length)}`);
     found = pick(current);
   }
   return { responses: current, found };
@@ -247,7 +248,7 @@ async function startSlskdSearch(searchText, options = {}) {
     ? rawText
     : plainSearchText(rawText);
   if (options.preserveLeadingWildcard) {
-    log(`🔎 Envoi du fallback wildcard à slskd : « ${query} »`);
+    log(`${i18n.t('log.sending_the_wildcard_fallback_to_slskd', query)}`);
   }
   const { data } = await slskdApi.post('/api/v0/searches', { searchText: query });
   return data.id;

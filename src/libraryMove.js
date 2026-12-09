@@ -7,6 +7,7 @@
  *      les fichiers sont quand même déplacés : seul un avertissement est journalisé) ;
  *   4. Plex / Jellyfin rescanne les deux bibliothèques.
  */
+const i18n = require('./i18n');
 const path = require('path');
 const fs = require('fs-extra');
 const { execFile } = require('child_process');
@@ -42,8 +43,8 @@ async function pruneEmptyDirs(dir, root) {
  */
 async function moveFiles(files, targetId) {
   const target = profiles.byId(targetId);
-  if (!target) throw new profiles.ProfileError('Profil cible introuvable.');
-  if (busy) throw new profiles.ProfileError('Un déplacement est déjà en cours, patiente.');
+  if (!target) throw new profiles.ProfileError(i18n.t('server.target_profile_not_found'));
+  if (busy) throw new profiles.ProfileError(i18n.t('server.a_move_is_already_in_progress'));
   busy = true;
   const moved = [];
   const skipped = [];
@@ -93,12 +94,12 @@ async function moveFiles(files, targetId) {
         for (const m of moved) {
           const source = profiles.byId(m.source);
           try { await execFileAsync('beet', ['-c', source.beetsConfig, 'remove', '-f', `path:${m.from}`], { timeout: BEETS_TIMEOUT_MS }); }
-          catch (err) { log(`⚠️ Entrée Beets non retirée pour ${m.from} : ${err.message}`); }
+          catch (err) { log(`${i18n.t('log.beets_entry_not_removed_for_x', m.from, err.message)}`); }
         }
         for (const dir of new Set(moved.map((m) => path.dirname(m.to)))) {
           // « sur place » : les fichiers ne bougent pas, ils sont seulement enregistrés dans la base du profil cible
           try { await execFileAsync('beet', ['-c', profiles.inPlaceConfig(target), 'import', '-q', '-A', '-C', '-W', dir], { timeout: BEETS_TIMEOUT_MS }); }
-          catch (err) { log(`⚠️ Ajout à la base Beets du profil « ${target.name} » impossible pour ${dir} : ${err.message}`); }
+          catch (err) { log(`${i18n.t('log.can_t_add_x_to_the', target.name, dir, err.message)}`); }
         }
       });
 
@@ -113,7 +114,7 @@ async function moveFiles(files, targetId) {
         await triggerLibraryScan(prof);
       }
     }
-    log(`📦 Changement de profil vers « ${target.name} » : ${moved.length} fichier(s) déplacé(s), ${skipped.length} ignoré(s).`);
+    log(`${i18n.t('log.profile_switch_to_x_x_file', target.name, moved.length, skipped.length)}`);
     if (moved.length) require('./plugins').emit('library:moved', { profile: target.name, moved: moved.map(({ from, to }) => ({ from, to })) });
     return { moved: moved.map(({ from, to }) => ({ from, to })), skipped };
   } finally {

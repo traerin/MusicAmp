@@ -32,7 +32,7 @@ mettre à jour les pages listées dans « Affiché dans », puis lancer `npm run
 Une recherche qui n'a rien donné, dans la liste « Échecs » (réessayée automatiquement).
 
 - **Code** : `src/failedStore.js`, `src/downloads/retries.js`
-- **Affiché dans** : `public/views/downloads.html` (onglet Échecs), `public/lite/echecs.html`
+- **Affiché dans** : `public/views/downloads.html` (onglet Échecs), `public/lite/failures.html`
 - **Enregistré** : `data/failed-searches.json` (survit à un redémarrage)
 - **Au redémarrage** : `retrying` devient `waiting` ; `downloading` devient `waiting`
 - **Fin** : retirée de la liste quand le téléchargement se termine (elle passe dans l'historique des réussites), ou à la main
@@ -245,7 +245,7 @@ stateDiagram-v2
 Une demande affichée dans « Recherches en cours » (page Téléchargements).
 
 - **Code** : `src/activity.js`
-- **Affiché dans** : `public/views/downloads.html` (Recherches en cours), `public/lite/telechargements.html`
+- **Affiché dans** : `public/views/downloads.html` (Recherches en cours), `public/lite/downloads.html`
 - **Enregistré** : non, en mémoire seulement
 - **Fin** : en mémoire seulement
 
@@ -343,7 +343,7 @@ stateDiagram-v2
 Une course d'un outil (analyse, réparation, action Beets ou serveur) lancée depuis la page Outils.
 
 - **Code** : `src/tools.js`
-- **Affiché dans** : `public/views/tools.html`, `public/lite/outils.html`
+- **Affiché dans** : `public/views/tools.html`, `public/lite/tools.html`
 - **Enregistré** : non, en mémoire seulement
 - **Fin** : en mémoire pendant la course (un redémarrage l'interrompt) ; le résultat de la dernière course de chaque outil est gardé dans data/tools/state.json
 
@@ -371,7 +371,7 @@ stateDiagram-v2
 Un album ou un titre affiché dans « Téléchargements » (regroupe les fichiers en transfert).
 
 - **Code** : `src/downloads/state.js`
-- **Affiché dans** : `public/views/downloads.html`, `public/js/download-toast.js`, `public/lite/telechargements.html`
+- **Affiché dans** : `public/views/downloads.html`, `public/js/download-toast.js`, `public/lite/downloads.html`
 - **Enregistré** : non, recalculé à chaque affichage à partir des fichiers en transfert : jamais enregistré, jamais changé à la main
 
 | État | Libellé | Sens |

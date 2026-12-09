@@ -1,348 +1,344 @@
 # Plugins
 
-Un plugin ajoute des fonctions à MusicAmp ou change son apparence **sans toucher au code de l'application**.
-Il vit dans son propre dossier, `plugins/`, que Git et les mises à jour ne touchent pas : on met l'application à jour,
-les plugins restent installés et continuent de marcher.
+A plugin adds features to MusicAmp or changes how it looks **without touching the application's code**.
+It lives in its own folder under `plugins/`, which Git and updates leave alone: you update the app, and your plugins
+stay installed and keep working.
 
-> Si tu as modifié directement des fichiers de l'application, transforme ces modifications en plugin une fois pour
-> toutes : tu n'auras plus à les refaire après chaque mise à jour.
+> If you have edited the application's files directly, turn those edits into a plugin once and for all: you won't
+> have to redo them after every update.
 
-L'exemple `exemples-plugins/bonjour` utilise presque tout ce qui est décrit ici : c'est un bon point de départ.
+The example in `exemples-plugins/bonjour` uses almost everything described here, so it's a good place to start.
 
-## Installer un plugin
+## Installing a plugin
 
-1. Copie le dossier du plugin dans `plugins/`, à la racine de l'application (à côté de `src/` et `public/`).
-   Exemple : `plugins/bonjour/plugin.json`.
-2. Ouvre **Réglages › Plugins** et active-le. S'il a des options, elles sont juste en dessous (« Options du plugin »).
-3. Recharge la page. Si le plugin a une partie **Serveur**, redémarre aussi l'application :
-   `docker restart musicamp`.
+1. Copy the plugin folder into `plugins/`, at the root of the app (next to `src/` and `public/`).
+   Example: `plugins/bonjour/plugin.json`.
+2. Open **Settings › Plugins** and enable it. If it has options, they show up right below it ("Plugin options").
+3. Reload the page. If the plugin has a **server** part, restart the app as well: `docker restart musicamp`.
 
-**Sécurité.** La partie serveur d'un plugin peut tout faire dans le conteneur : lire les réglages, les mots de passe,
-la bibliothèque. N'installe que des plugins dont tu connais l'auteur. Rien ne s'installe depuis le site : il faut
-copier le dossier sur le serveur, puis l'activer.
+**Security.** A plugin's server part can do anything inside the container: read the settings, the passwords, the
+library. Only install plugins whose author you know. Nothing can be installed from the web interface: the folder has
+to be copied onto the server, then enabled.
 
-Les plugins ne s'appliquent pas à la version légère (`/lite`).
+Plugins don't apply to the light version of the site (`/lite`).
 
-## Mettre l'application à jour
+## Updating the app
 
-`git pull` (ou la copie de la nouvelle version) ne touche pas à `plugins/` ni à `data/` : les plugins restent installés,
-activés, et gardent leurs options et leurs données.
+`git pull` (or copying a new release over the old one) doesn't touch `plugins/` or `data/`: plugins stay installed and
+enabled, and keep their options and data.
 
-Si une mise à jour change l'API des plugins d'une manière qui peut casser les plugins existants, son numéro augmente
-(voir « Numéro d'API » plus bas). Les plugins prévus pour une API plus récente que celle de l'application sont signalés
-dans les Réglages et ne peuvent pas être activés.
+If an update changes the plugin API in a way that could break existing plugins, the API number goes up (see
+"API number" below). Plugins written for a newer API than the app's are flagged in Settings and can't be enabled.
 
-## Ce qui fait partie du contrat
+## What the contract covers
 
-Un plugin a besoin de s'appuyer sur des choses qui ne bougeront pas d'une version à l'autre : c'est le **contrat**,
-c'est-à-dire tout ce qui est décrit dans ce document (emplacements, boutons, événements, filtres, actions…).
-L'application s'engage à les garder. Un plugin qui n'utilise que ça continue de marcher après les mises à jour.
+A plugin needs things it can rely on from one version to the next. That's the **contract**: everything described in
+this document (slots, buttons, events, filters, actions…). The app commits to keeping them. A plugin that only uses
+these keeps working after updates.
 
-Le reste (fichiers de `src/`, HTML des pages, identifiants et classes CSS, adresses de l'API interne) peut changer à
-chaque version. Par exemple, `document.querySelector('#un-bouton-de-la-page')` marche aujourd'hui, mais rien ne garantit
-que ce bouton existera encore demain. Besoin d'un point d'accroche qui manque ? Demande-le : l'ajouter au contrat est la
-seule façon de le garantir pour les versions suivantes.
+Everything else (files in `src/`, page HTML, CSS ids and classes, internal API routes) can change in any release.
+For example, `document.querySelector('#some-button-on-the-page')` works today, but nothing guarantees that button will
+still exist tomorrow. Missing a hook you need? Ask for it: adding it to the contract is the only way to guarantee it in
+later versions.
 
-## Créer un plugin
+## Writing a plugin
 
 ```
-plugins/mon-plugin/
-├── plugin.json        description (obligatoire)
-├── server.js          partie serveur (facultative)
-└── public/            fichiers envoyés au navigateur (facultatif) : CSS, JavaScript, images, polices
+plugins/my-plugin/
+├── plugin.json        description (required)
+├── server.js          server part (optional)
+└── public/            files sent to the browser (optional): CSS, JavaScript, images, fonts
     ├── style.css
     └── script.js
 ```
 
-Le nom du dossier est l'identifiant du plugin : minuscules, chiffres et tirets (`mon-plugin`). Un dossier dont le nom
-commence par `_` ou `.` est ignoré (pratique pour un modèle).
+The folder name is the plugin's id: lowercase letters, digits and dashes (`my-plugin`). Folders whose name starts with
+`_` or `.` are ignored (handy for a template).
 
 ### plugin.json
 
 ```json
 {
-  "name": "Mon plugin",
+  "name": "My plugin",
   "version": "1.0.0",
-  "description": "Une phrase qui dit ce qu'il fait.",
-  "author": "Ton nom",
+  "description": "One sentence saying what it does.",
+  "author": "Your name",
   "homepage": "https://…",
   "api": 1,
   "browser": { "css": ["style.css"], "js": ["script.js"] },
   "server": "server.js",
   "settings": [
-    { "key": "token", "type": "password", "label": "Clé d'accès", "help": "À créer sur le site du service." },
-    { "key": "max", "type": "number", "label": "Nombre maximum", "default": 10, "min": 1, "max": 100 },
-    { "key": "mode", "type": "select", "label": "Mode", "options": [{ "value": "doux", "label": "Doux" }, "fort"], "default": "doux" },
-    { "key": "actif", "type": "checkbox", "label": "Activer la notification", "default": true }
+    { "key": "token", "type": "password", "label": "Access key", "help": "Create one on the service's website." },
+    { "key": "max", "type": "number", "label": "Maximum count", "default": 10, "min": 1, "max": 100 },
+    { "key": "mode", "type": "select", "label": "Mode", "options": [{ "value": "soft", "label": "Soft" }, "hard"], "default": "soft" },
+    { "key": "enabled", "type": "checkbox", "label": "Send a notification", "default": true }
   ]
 }
 ```
 
-- `api` (obligatoire) : le numéro de l'API des plugins pour laquelle le plugin est écrit. Aujourd'hui : **1**.
-- `browser.css` / `browser.js` : fichiers de `public/`, chargés dans cet ordre sur toutes les pages du site.
-- `server` : fichier JavaScript de la partie serveur, en dehors de `public/`.
-- `settings` : les options du plugin, affichées dans **Réglages › Plugins** sous le plugin, sans rien coder.
-  Types : `text`, `textarea`, `password`, `number` (`min`, `max`), `checkbox`, `select` (`options`).
-  Chaque option peut avoir `label`, `help`, `placeholder` et `default`. Une option `password` n'est jamais renvoyée au
-  navigateur (la page affiche « Déjà renseigné ») : seule la partie serveur peut la lire.
+- `api` (required): the plugin API number the plugin was written for. Currently **1**.
+- `browser.css` / `browser.js`: files from `public/`, loaded in that order on every page of the site.
+- `server`: the JavaScript file for the server part, outside `public/`.
+- `settings`: the plugin's options, shown under the plugin in **Settings › Plugins**, with no code needed.
+  Types: `text`, `textarea`, `password`, `number` (`min`, `max`), `checkbox`, `select` (`options`).
+  Each option can have `label`, `help`, `placeholder` and `default`. A `password` option is never sent back to the
+  browser (the page shows "Already set"): only the server part can read it.
 
-Seul le contenu de `public/` est envoyé au navigateur (types : `.js`, `.css`, `.json`, images, polices).
-`server.js` et `plugin.json` ne sont jamais servis.
+Only the contents of `public/` are sent to the browser (allowed types: `.js`, `.css`, `.json`, images, fonts).
+`server.js` and `plugin.json` are never served.
 
-## Partie navigateur
+## Browser part
 
-Le CSS du plugin est chargé après celui de l'application et du thème : ses règles l'emportent à précision égale.
-Pour ne rien changer d'autre que ce que tu vises, préfixe tes classes (`.mon-plugin-…`).
-N'utilise pas les classes de l'application (Tailwind) dans tes pages : seules celles déjà employées par le site
-existent, et la liste change d'une version à l'autre. Pour suivre la couleur d'accentuation choisie dans les Réglages :
-`rgb(var(--acc-500))` (ou `rgb(var(--acc-500) / .2)` pour une version transparente).
+The plugin's CSS is loaded after the app's and the theme's, so its rules win at equal specificity.
+To avoid changing anything you didn't mean to, prefix your classes (`.my-plugin-…`).
+Don't rely on the app's (Tailwind) classes in your own pages: only the ones the site already uses exist, and that list
+changes between versions. To follow the accent colour chosen in Settings, use `rgb(var(--acc-500))` (or
+`rgb(var(--acc-500) / .2)` for a transparent variant).
 
-Le JavaScript s'enregistre auprès de `MusicApp` ; la fonction peut être `async` :
+The JavaScript registers itself with `MusicApp`; the function can be `async`:
 
-
-> `window.MusicApp` est aussi disponible sous le nom `window.MusicAmp` depuis la 2.0 : les deux désignent la même interface.
+> Since 2.0, `window.MusicApp` is also available as `window.MusicAmp`. Both names point to the same object.
 
 ```js
-MusicApp.register('mon-plugin', async (app) => {
-  app.addMenuLink({ href: '/p/mon-plugin', label: 'Mon plugin', icon: 'fa-solid fa-star' });
-  app.addPage('/p/mon-plugin', { render(root) { root.innerHTML = '<h1>Mon plugin</h1>'; } });
+MusicApp.register('my-plugin', async (app) => {
+  app.addMenuLink({ href: '/p/my-plugin', label: 'My plugin', icon: 'fa-solid fa-star' });
+  app.addPage('/p/my-plugin', { render(root) { root.innerHTML = '<h1>My plugin</h1>'; } });
 
-  app.addToSlot('album.below-header', (el, { album }) => { el.textContent = `${album.tracks.length} pistes`; });
+  app.addToSlot('album.below-header', (el, { album }) => { el.textContent = `${album.tracks.length} tracks`; });
 
   app.addItemAction({
-    label: 'Chercher sur Discogs', icon: 'fa-solid fa-record-vinyl', where: ['result', 'history'],
+    label: 'Search on Discogs', icon: 'fa-solid fa-record-vinyl', where: ['result', 'history'],
     onClick(item) { window.open(`https://www.discogs.com/search/?q=${encodeURIComponent(item.artist + ' ' + item.title)}`); }
   });
 
-  app.on('download:completed', (item) => app.notify(`Arrivé : ${item.title}`, 'success'));
+  app.on('download:completed', (item) => app.notify(`Arrived: ${item.title}`, 'success'));
 
-  const options = await app.settings(); // options du plugin (sans les mots de passe)
+  const options = await app.settings(); // plugin options (passwords excluded)
 });
 ```
 
-### Pages et menu
+### Pages and menu
 
-| Outil | Rôle |
+| Function | What it does |
 |---|---|
-| `app.addPage(chemin, { render(root, { path, search }) })` | Page du plugin. Le chemin ne peut pas être celui d'une page de l'application (`/`, `/download`, `/import`, `/artist`, `/album`, `/log`, `/settings`). Conseil : `/p/<identifiant>`. |
-| `app.addMenuLink({ href, label, icon })` | Lien dans la barre du haut (ordinateur) et dans le menu (téléphone). `icon` : une icône Font Awesome 6 (`fa-solid fa-…`). Sous 1100 px de large, seule l'icône s'affiche dans la barre. |
-| `app.onPage(chemin, fonction)` | Appelée à chaque affichage de la page (`'*'` = toutes), avec `{ root, path, search }`. `root` est la zone de contenu. |
+| `app.addPage(path, { render(root, { path, search }) })` | A page owned by the plugin. The path can't be one of the app's own pages (`/`, `/download`, `/import`, `/artist`, `/album`, `/log`, `/settings`). Suggested: `/p/<id>`. |
+| `app.addMenuLink({ href, label, icon })` | A link in the top bar (desktop) and in the menu (phone). `icon`: a Font Awesome 6 icon (`fa-solid fa-…`). Below 1100 px wide, only the icon is shown in the bar. |
+| `app.onPage(path, fn)` | Called every time the page is shown (`'*'` = every page), with `{ root, path, search }`. `root` is the content area. |
 
-### Emplacements
+### Slots
 
-Des zones prévues dans les pages, où un plugin ajoute son contenu. Chaque plugin reçoit son propre bloc ; un bloc
-laissé vide disparaît.
+Areas set aside in the pages where a plugin can add its own content. Each plugin gets its own block; a block left
+empty disappears.
 
 ```js
-app.addToSlot(emplacement, (el, données) => { … }, { path })   // path : seulement sur cette page (utile pour page.top)
+app.addToSlot(slot, (el, data) => { … }, { path })   // path: only on that page (useful for page.top)
 ```
 
-| Emplacement | Où | Données |
+| Slot | Where | Data |
 |---|---|---|
-| `page.top` | En haut de chaque page (plugins compris). | `{ path, search }` |
-| `home.below-search` | Accueil, sous la recherche et les filtres, au-dessus des résultats. | `{}` |
-| `album.below-header` | Page d'un album, sous l'en-tête, quand l'album est chargé. | `{ album: { id, title, artist, album, cover, year, tracks: [{ title, duration }] } }` |
-| `artist.below-header` | Page d'un artiste, sous l'en-tête, quand l'artiste est chargé. | `{ artist: { name, id, picture, albums } }` |
+| `page.top` | At the top of every page (plugin pages included). | `{ path, search }` |
+| `home.below-search` | Home page, below the search box and filters, above the results. | `{}` |
+| `album.below-header` | Album page, below the header, once the album has loaded. | `{ album: { id, title, artist, album, cover, year, tracks: [{ title, duration }] } }` |
+| `artist.below-header` | Artist page, below the header, once the artist has loaded. | `{ artist: { name, id, picture, albums } }` |
 
-### Boutons sur les titres, albums, téléchargements et l'historique
+### Buttons on tracks, albums, downloads and history
 
 ```js
 app.addItemAction({ label, icon, where, kinds, isVisible(item), onClick(item, { button }) })
 ```
 
-- `where` : une liste parmi
-  - `result` : chaque titre ou album proposé au téléchargement (résultats de l'Accueil en grille et en liste, pistes et
-    en-tête d'un album, pistes d'un artiste ; sur téléphone, dans le menu de téléchargement des pistes) ;
-  - `download` : chaque carte de la section Téléchargements (en cours) ;
-  - `history` : chaque ligne de l'historique.
-- `kinds` (facultatif) : `['track']` ou `['album']` pour n'apparaître que sur l'un des deux.
-- `isVisible(item)` (facultatif) : renvoie `false` pour cacher le bouton sur cet élément.
-- `label` s'affiche au survol (et en toutes lettres sur les cartes en grille et dans le menu du téléphone).
-- Sur téléphone, les résultats en liste n'ont pas la place : le bouton y est caché (il reste sur les cartes en grille).
+- `where`: a list of
+  - `result`: every track or album offered for download (Home results in grid and list view, an album's tracks and
+    header, an artist's tracks; on phones, in the tracks' download menu);
+  - `download`: every card in the Downloads section (in progress);
+  - `history`: every row of the history.
+- `kinds` (optional): `['track']` or `['album']` to show up on only one of them.
+- `isVisible(item)` (optional): return `false` to hide the button for that item.
+- `label` shows on hover (and as text on grid cards and in the phone menu).
+- On phones, list results don't have room for it: the button is hidden there (it stays on grid cards).
 
-L'élément reçu par `onClick` et `isVisible` :
+The item passed to `onClick` and `isVisible`:
 
-| Endroit | Élément |
+| Where | Item |
 |---|---|
-| `result` | `{ kind ('track' ou 'album'), query, artist, title, album, year, cover, id }` |
+| `result` | `{ kind ('track' or 'album'), query, artist, title, album, year, cover, id }` |
 | `download` | `{ id, kind, title, artist, status, progress }` |
 | `history` | `{ id, kind, title, artist, album, year, completedAt, destination, libraryFiles }` |
 
 ### Actions
 
-| Outil | Rôle |
+| Function | What it does |
 |---|---|
-| `app.download({ artist, title, album, kind, quality, query, cover, id })` | Lance un téléchargement, comme les boutons du site (avec la même notification). `kind` : `'track'` (par défaut) ou `'album'` ; `quality` : `'greater'` (sans perte, par défaut), `'exact'` (MP3 320) ou `'lower'`. Pour un album, donne son `id` de catalogue (Deezer) pour une liste exacte des pistes ; sinon la recherche se fait par les mots. |
-| `app.search(texte)` | Ouvre l'Accueil et lance cette recherche (texte ou lien). Même chose avec l'adresse `/?q=texte`. |
-| `app.navigate(adresse)` | Ouvre une page du site sans recharger. |
-| `app.playPreview({ url, title, artist, cover })` | Lit un extrait dans le lecteur du bas. |
-| `app.settings()` | Les options du plugin (Réglages › Plugins), sans les mots de passe. |
-| `app.api(chemin, { method, body })` | Appel à la partie serveur du plugin (`/api/plugin/<identifiant>/<chemin>`) ; renvoie le JSON, ou lève une erreur avec le message du serveur. |
-| `app.notify(message, type)` | Message en bas de l'écran (`info`, `success`, `warning`, `error`). |
+| `app.download({ artist, title, album, kind, quality, query, cover, id })` | Starts a download, just like the site's buttons (with the same notification). `kind`: `'track'` (default) or `'album'`; `quality`: `'greater'` (lossless, default), `'exact'` (MP3 320) or `'lower'`. For an album, pass its catalogue `id` (Deezer) to get an exact track list; otherwise the search goes by keywords. |
+| `app.search(text)` | Opens Home and runs that search (text or link). The URL `/?q=text` does the same. |
+| `app.navigate(url)` | Opens a page of the site without reloading. |
+| `app.playPreview({ url, title, artist, cover })` | Plays a preview in the bottom player. |
+| `app.settings()` | The plugin's options (Settings › Plugins), passwords excluded. |
+| `app.api(path, { method, body })` | Calls the plugin's server part (`/api/plugin/<id>/<path>`); returns the JSON, or throws with the server's message. |
+| `app.notify(message, type)` | A message at the bottom of the screen (`info`, `success`, `warning`, `error`). |
 
-### Événements en direct
+### Live events
 
-`app.on(événement, fonction)`. Les événements du serveur (tableau de la partie serveur) arrivent aussi dans le
-navigateur, avec les mêmes données : `request:created`, `download:started`, `download:completed`, `download:failed`,
-`set:analyzed`, `library:deleted`, `library:moved`. Et deux propres au navigateur :
+`app.on(event, fn)`. Server events (see the server part table) are also delivered to the browser with the same data:
+`request:created`, `download:started`, `download:completed`, `download:failed`, `set:analyzed`, `library:deleted`,
+`library:moved`. Two more exist only in the browser:
 
-| Événement | Quand | Données |
+| Event | When | Data |
 |---|---|---|
-| `downloads:progress` | À chaque mise à jour des téléchargements en cours (plusieurs fois par seconde pendant un téléchargement). | `[{ id, kind, title, artist, status, progress, speed, queued }]` |
-| `search:results` | Des résultats viennent de s'afficher sur l'Accueil. | `{ query, page, items: [élément comme pour where: 'result'] }` |
+| `downloads:progress` | On every update of the downloads in progress (several times a second while downloading). | `[{ id, kind, title, artist, status, progress, speed, queued }]` |
+| `search:results` | Results were just displayed on Home. | `{ query, page, items: [same item as for where: 'result'] }` |
 
-Une erreur dans un plugin est écrite dans la console du navigateur et n'empêche ni le site ni les autres plugins de
-fonctionner.
+An error in a plugin is written to the browser console. It doesn't stop the site or other plugins from working.
 
-## Partie serveur
+## Server part
 
-`server.js` exporte une fonction, appelée une fois au démarrage de l'application (elle peut être `async`) :
+`server.js` exports a function that is called once when the app starts (it can be `async`):
 
 ```js
 module.exports = (plugin) => {
-  plugin.log('Démarré');                                        // ligne dans les Logs de l'application
+  plugin.log('Started');                                        // a line in the app's Logs
 
-  plugin.on('download:completed', (item) => {                   // réagir à un événement
-    plugin.log(`Rangé : ${item.artist} — ${item.title}`);
+  plugin.on('download:completed', (item) => {                   // react to an event
+    plugin.log(`Filed: ${item.artist} — ${item.title}`);
   });
 
-  plugin.filter('source:accept', (ok, file) => (file.username === 'quelquun' ? false : ok)); // changer une décision
+  plugin.filter('source:accept', (ok, file) => (file.username === 'someone' ? false : ok)); // change a decision
 
   plugin.router.get('/stats', (req, res) => res.json({ total: plugin.store.get('total', 0) })); // GET /api/plugin/<id>/stats
 
-  plugin.telegram.command('stats', { description: 'Mes statistiques', run: () => 'Tout va bien' }); // commande /stats
+  plugin.telegram.command('stats', { description: 'My stats', run: () => 'All good' }); // /stats command
 
-  plugin.every(60 * 60 * 1000, async () => { /* toutes les heures */ });
+  plugin.every(60 * 60 * 1000, async () => { /* every hour */ });
 };
 ```
 
-Si la fonction lève une erreur, le plugin est ignoré jusqu'au prochain redémarrage ; l'erreur s'affiche dans les
-Réglages et dans les Logs. Une erreur dans un événement, un filtre ou une commande est écrite dans les Logs (au plus
-une fois par minute pour la même) et n'arrête jamais l'application.
+If the function throws, the plugin is skipped until the next restart; the error is shown in Settings and in the Logs.
+An error in an event handler, a filter or a command is written to the Logs (at most once a minute for the same error)
+and never stops the app.
 
-### Outils
+### Functions
 
-| Outil | Rôle |
+| Function | What it does |
 |---|---|
-| `plugin.id` | Identifiant du plugin. |
-| `plugin.log(message)` | Écrit dans les Logs de l'application, préfixé par le nom du plugin. |
-| `plugin.on(événement, fonction)` | Réagir à un événement (liste ci-dessous). La fonction peut être `async`. |
-| `plugin.filter(nom, fonction)` | Changer une décision de l'application (liste ci-dessous). |
-| `plugin.router` | Routeur Express monté sur `/api/plugin/<identifiant>/`. Derrière la connexion du site, comme le reste de l'API. |
-| `plugin.settings.get(clé)` / `.all()` | Options du plugin (Réglages › Plugins), mots de passe compris. Relues à chaque appel : un changement dans les Réglages s'applique tout de suite. |
-| `plugin.store.get(clé, défaut)` / `.set(clé, valeur)` / `.all()` | Données libres du plugin, conservées dans `data/plugins/<identifiant>.json`. Valeurs JSON uniquement. |
-| `plugin.dataDir` | Dossier où le plugin peut écrire ses propres fichiers (`data/plugins/<identifiant>/`). |
-| `plugin.every(ms, fonction)` | Lance la fonction régulièrement (1 minute au minimum). Ne tourne pas tant que le plugin est désactivé. |
-| `plugin.downloads.request({ artist, title, album, kind, quality, query, id })` | Demande un téléchargement, comme le site (mêmes options que `app.download`). Renvoie `{ success, message }` ; en cas d'échec, la demande va dans « Échecs » et sera réessayée. |
-| `plugin.telegram.send(texte, { chatId })` | Envoie un message par le bot. Sans `chatId` : à toutes les discussions autorisées (Réglages › Sécurité › Telegram). |
-| `plugin.telegram.command(nom, { description, run(arguments, { chatId, user }) })` | Ajoute une commande au bot (ex. `/stats`). `run` renvoie le texte de la réponse (ou rien). Les commandes des plugins apparaissent dans le menu « / » du bot (elles remplacent alors la liste réglée chez BotFather). `/start`, `/help`, `/aide` et `/settings` sont réservées. |
-| `plugin.mail.send({ subject, text, html, to })` | Envoie un mail avec le serveur d'envoi des Réglages. Sans `to` : aux destinataires du résumé des échecs. |
-| `plugin.tools.add({ … })` | Ajoute un outil à la page Outils (voir « Page Outils » ci-dessous). |
-| `plugin.tools.override(id, { … })` | Change un outil existant : ses textes, ou la commande qu'il lance. |
-| `plugin.tools.node(fichier, arguments)` | Commande qui lance un fichier JavaScript du dossier du plugin, à renvoyer par `run`. |
+| `plugin.id` | The plugin's id. |
+| `plugin.log(message)` | Writes to the app's Logs, prefixed with the plugin's name. |
+| `plugin.on(event, fn)` | Reacts to an event (list below). The function can be `async`. |
+| `plugin.filter(name, fn)` | Changes a decision made by the app (list below). |
+| `plugin.router` | An Express router mounted on `/api/plugin/<id>/`. Behind the site's login, like the rest of the API. |
+| `plugin.settings.get(key)` / `.all()` | The plugin's options (Settings › Plugins), passwords included. Read again on every call, so a change in Settings applies right away. |
+| `plugin.store.get(key, fallback)` / `.set(key, value)` / `.all()` | Free-form plugin data, kept in `data/plugins/<id>.json`. JSON values only. |
+| `plugin.dataDir` | A folder where the plugin can write its own files (`data/plugins/<id>/`). |
+| `plugin.every(ms, fn)` | Runs the function on a schedule (1 minute minimum). Doesn't run while the plugin is disabled. |
+| `plugin.downloads.request({ artist, title, album, kind, quality, query, id })` | Requests a download the same way the site does (same options as `app.download`). Returns `{ success, message }`; on failure, the request goes to "Failed" and will be retried. |
+| `plugin.telegram.send(text, { chatId })` | Sends a message through the bot. Without `chatId`: to every allowed chat (Settings › Security › Telegram). |
+| `plugin.telegram.command(name, { description, run(args, { chatId, user }) })` | Adds a command to the bot (e.g. `/stats`). `run` returns the reply text (or nothing). Plugin commands appear in the bot's "/" menu (they then replace the list set in BotFather). `/start`, `/help`, `/aide` and `/settings` are reserved. |
+| `plugin.mail.send({ subject, text, html, to })` | Sends an email through the SMTP server configured in Settings. Without `to`: to the recipients of the failure summary. |
+| `plugin.tools.add({ … })` | Adds a tool to the Tools page (see "Tools page" below). |
+| `plugin.tools.override(id, { … })` | Changes an existing tool: its texts, or the command it runs. |
+| `plugin.tools.node(file, args)` | A command that runs a JavaScript file from the plugin's folder, to be returned by `run`. |
 
-### Page Outils
+### Tools page
 
-Un plugin peut ajouter ses propres outils à la page Outils, ou changer ceux de l'application. Un outil de plugin a tout
-ce qu'ont les autres : sa carte, ses champs, ses boutons, la console en direct, le résumé de la dernière course, le
-compte rendu et, s'il le veut, une vue « Résultat ». Il est lancé de la même façon : un seul outil à la fois, et une
-action qui modifie (`kind: 'write'`) demande une confirmation et attend la fin des téléchargements.
+A plugin can add its own tools to the Tools page, or change the app's own. A plugin tool gets everything the built-in
+ones have: its card, fields, buttons, live console, last-run summary, report and, if it wants, a "Result" view. It runs
+the same way too: one tool at a time, and an action that changes things (`kind: 'write'`) asks for confirmation and
+waits for downloads to finish.
 
 ```js
 module.exports = (plugin) => {
   plugin.tools.add({
-    id: 'compter-flac',                       // identifiant dans le plugin (minuscules, chiffres, tirets)
-    title: 'Compter les FLAC',
-    description: 'Compte les fichiers FLAC, dossier par dossier.',
-    group: 'infos',                           // onglet : doublons, nettoyage, infos, sync, beets, diag ; sinon « Plugins »
-    icon: 'fa-calculator',                    // icône Font Awesome (facultatif)
-    acts: ['files'],                          // où il agit : files, beets, server, deezer (étiquettes de la carte)
-    fields: [{ name: 'dossier', label: 'Seulement le dossier…', placeholder: 'vide : toute la bibliothèque' }],
-    actions: [{ id: 'scan', label: 'Compter' }],  // kind: 'write' pour une action qui modifie ; after: 'scan' pour l'exiger avant
-    run: (action, fields, library) => plugin.tools.node('compter.js', [library.musicDir, fields.dossier]),
-    results: async (library) => ({            // facultatif : vue « Résultat » (bouton « Voir le résultat »)
-      summary: '4 fichiers FLAC.',
+    id: 'count-flac',                         // id within the plugin (lowercase, digits, dashes)
+    title: 'Count FLAC files',
+    description: 'Counts FLAC files, folder by folder.',
+    group: 'infos',                           // tab: doublons, nettoyage, infos, sync, beets, diag; otherwise "Plugins"
+    icon: 'fa-calculator',                    // Font Awesome icon (optional)
+    acts: ['files'],                          // what it touches: files, beets, server, deezer (labels on the card)
+    fields: [{ name: 'folder', label: 'Only this folder…', placeholder: 'empty: the whole library' }],
+    actions: [{ id: 'scan', label: 'Count' }],  // kind: 'write' for an action that changes things; after: 'scan' to require it first
+    run: (action, fields, library) => plugin.tools.node('count.js', [library.musicDir, fields.folder]),
+    results: async (library) => ({            // optional: "Result" view ("See the result" button)
+      summary: '4 FLAC files.',
       items: [{ id: 'air', title: 'Air/Moon Safari', badge: { level: 'info', text: '2 FLAC' } }]
     })
   });
 };
 ```
 
-- `run(action, champs, bibliothèque)` renvoie la commande à lancer : `{ cmd, args, env }` (ou une Promise).
-  `plugin.tools.node(fichier, arguments)` construit celle d'un fichier JavaScript du dossier du plugin. `bibliothèque`
-  donne le profil choisi en haut de la page (`id`, `name`, `musicDir`, `beetsConfig`…).
-- Ce que la commande écrit s'affiche dans la console. Une dernière ligne `@@résumé {"level":"ok","text":"…"}`
-  (`level` : `ok`, `info`, `warn` ou `error`) donne le résumé de la carte ; avec `"report": { "did": […], "untouched": "…",
-  "failed": […], "next": "…" }`, elle donne aussi le compte rendu d'une réparation.
-- Champs : `text`, `checkbox`, `select` (`options: [[valeur, libellé], …]`) et `hidden`. Les valeurs sont vérifiées
-  comme celles de l'application (longueur, choix connus, pas d'option déguisée).
-- `results(bibliothèque)` renvoie `null` (pas encore de résultat) ou `{ summary, explain: [texte], legend, filters,
+- `run(action, fields, library)` returns the command to run: `{ cmd, args, env }` (or a Promise).
+  `plugin.tools.node(file, args)` builds one for a JavaScript file in the plugin's folder. `library` is the profile
+  selected at the top of the page (`id`, `name`, `musicDir`, `beetsConfig`…).
+- Whatever the command prints shows up in the console. A last line `@@résumé {"level":"ok","text":"…"}`
+  (`level`: `ok`, `info`, `warn` or `error`) sets the card's summary; with `"report": { "did": […], "untouched": "…",
+  "failed": […], "next": "…" }` it also sets the report of a repair. (The `@@résumé` marker is spelled exactly like
+  that, accent included.)
+- Fields: `text`, `checkbox`, `select` (`options: [[value, label], …]`) and `hidden`. Values are checked the same way
+  as the app's (length, known choices, no disguised command-line options).
+- `results(library)` returns `null` (no result yet) or `{ summary, explain: [text], legend, filters,
   items: [{ id, title, badge: { level, text }, sections: [{ label, text | list }], actions: [{ tool, action, fields,
-  kind, label, confirm }] }] }`, comme les outils de l'application.
-- Les outils d'un plugin portent l'étiquette « Plugin <nom> ». Leur identifiant complet est `plugin-<plugin>-<id>`.
+  kind, label, confirm }] }] }`, just like the built-in tools.
+- Plugin tools carry a "Plugin <name>" label. Their full id is `plugin-<plugin>-<id>`.
 
-Changer un outil existant : textes, ou commande lancée. `original` est la fonction d'avant, pour l'adapter plutôt que
-la réécrire.
+Changing an existing tool: its texts, or the command it runs. `original` is the previous function, so you can adapt it
+instead of rewriting it.
 
 ```js
-plugin.tools.override('health-zerofiles', { description: 'Mon texte.' });
+plugin.tools.override('health-zerofiles', { description: 'My own text.' });
 plugin.tools.override('beet-stats', {
   run: (action, fields, library, original) => {
     const command = original(action, fields, library);
-    return { ...command, args: [...command.args, '-e'] };   // ici : toujours la taille exacte
+    return { ...command, args: [...command.args, '-e'] };   // here: always the exact size
   }
 });
-plugin.on('tool:finished', (e) => { if (e.status === 'failed') plugin.telegram.send(`${e.title} : échec`); });
+plugin.on('tool:finished', (e) => { if (e.status === 'failed') plugin.telegram.send(`${e.title}: failed`); });
 ```
 
-Les identifiants des outils de l'application sont ceux de `/api/tools` (ex. `split-albums`, `health-dupes`,
-`health-songs`, `beet-stats`, `server-doublons`). Comme le reste de la partie serveur, ces ajouts et changements
-s'appliquent au redémarrage qui suit l'activation du plugin.
+The ids of the app's tools are the ones returned by `/api/tools` (e.g. `split-albums`, `health-dupes`,
+`health-songs`, `beet-stats`, `server-doublons`). Like the rest of the server part, these additions and changes take
+effect at the restart following the plugin's activation.
 
-### Événements
+### Events
 
-| Événement | Quand | Données |
+| Event | When | Data |
 |---|---|---|
-| `app:ready` | L'application a démarré. | `{}` |
-| `request:created` | Une demande de téléchargement arrive (site, Telegram, application externe, import par lot, plugin). Pas pour les relances. | `{ mode, artist, title, album, query, quality, origin }` |
-| `download:started` | Une source a été choisie, le transfert démarre (un événement par envoi : un titre, un album, ou une partie d'album). | `{ mode, artist, title, album, query, quality, username, files }` |
-| `download:completed` | Un album ou un titre vient d'être rangé dans la bibliothèque. | `{ id, mode, title, artist, album, year, trackCount, tracks, username, completedAt, destination, libraryFiles, imported }` |
-| `download:failed` | Une recherche n'a rien donné (elle sera réessayée selon les Réglages). | `{ mode, artist, title, album, query, message, attempts, origin }` |
-| `plex:scan` | Un scan de la bibliothèque Plex vient d'être demandé (profils Plex seulement). | `{ library, profile }` |
-| `library:scan` | Un scan de la bibliothèque vient d'être demandé, que le profil utilise Plex, Jellyfin ou Navidrome (Navidrome scanne toutes ses bibliothèques). | `{ server ('plex', 'jellyfin' ou 'navidrome'), library, profile }` |
-| `set:analyzed` | La reconnaissance des morceaux d'un set est terminée. | `{ title, url, duration, found, tracks }` |
-| `library:deleted` | Des fichiers ont été supprimés de la bibliothèque. | `{ files }` |
-| `library:moved` | Des fichiers ont été déplacés vers un autre profil. | `{ profile, moved: [{ from, to }] }` |
-| `tool:finished` | Un outil de la page Outils vient de finir (analyse ou réparation). Côté serveur seulement. | `{ tool, title, action, label, kind, status, summary, profile }` (`status` : `done`, `failed` ou `stopped` ; `summary` : `{ level, text, report }` ou `null`) |
+| `app:ready` | The app has started. | `{}` |
+| `request:created` | A download request comes in (site, Telegram, external app, batch import, plugin). Not for retries. | `{ mode, artist, title, album, query, quality, origin }` |
+| `download:started` | A source was picked and the transfer starts (one event per transfer: a track, an album, or part of an album). | `{ mode, artist, title, album, query, quality, username, files }` |
+| `download:completed` | An album or track was just filed into the library. | `{ id, mode, title, artist, album, year, trackCount, tracks, username, completedAt, destination, libraryFiles, imported }` |
+| `download:failed` | A search found nothing (it will be retried according to Settings). | `{ mode, artist, title, album, query, message, attempts, origin }` |
+| `plex:scan` | A Plex library scan was just requested (Plex profiles only). | `{ library, profile }` |
+| `library:scan` | A library scan was just requested, whether the profile uses Plex, Jellyfin or Navidrome (Navidrome scans all its libraries). | `{ server ('plex', 'jellyfin' or 'navidrome'), library, profile }` |
+| `set:analyzed` | Track recognition for a DJ set has finished. | `{ title, url, duration, found, tracks }` |
+| `library:deleted` | Files were deleted from the library. | `{ files }` |
+| `library:moved` | Files were moved to another profile. | `{ profile, moved: [{ from, to }] }` |
+| `tool:finished` | A tool on the Tools page just finished (analysis or repair). Server side only. | `{ tool, title, action, label, kind, status, summary, profile }` (`status`: `done`, `failed` or `stopped`; `summary`: `{ level, text, report }` or `null`) |
 
-Chaque plugin reçoit sa propre copie des données : la modifier ne change rien pour l'application.
-Les événements n'attendent pas les plugins : un plugin lent ne ralentit pas les téléchargements.
+Each plugin gets its own copy of the data: changing it has no effect on the app.
+Events don't wait for plugins: a slow plugin doesn't slow down downloads.
 
-### Filtres : changer une décision
+### Filters: changing a decision
 
-`plugin.filter(nom, fonction)`. La fonction reçoit la valeur (déjà passée par les plugins précédents) et des
-informations, et renvoie la nouvelle valeur. Une erreur, ou une valeur du mauvais type, laisse la valeur inchangée.
+`plugin.filter(name, fn)`. The function receives the value (already passed through earlier plugins) plus some context,
+and returns the new value. An error, or a value of the wrong type, leaves the value unchanged.
 
-| Filtre | Valeur | Informations | Remarque |
+| Filter | Value | Context | Notes |
 |---|---|---|---|
-| `search:query` | Le texte envoyé à Soulseek (texte). | `{}` | Peut être `async` ; 3 s au plus, sinon le texte n'est pas changé. Chaque réécriture est notée dans les Logs. |
-| `source:accept` | `true` (garder ce fichier) ou `false` (l'écarter). | `{ username, path, extension, isLossless, bitrate, size, queueLength, hasFreeSlot, uploadSpeed }` | Appelé pour chaque fichier de chaque résultat : la fonction doit répondre tout de suite (pas de `async`). |
-| `source:score` | La note d'une source (nombre ; la plus haute est choisie). | `{ username, kind, folder, isLossless, bitrate, queueLength, hasFreeSlot, uploadSpeed }` | Idem : réponse immédiate. Ordre de grandeur (réglages par défaut) : une source libre et rapide vaut 70 000 à 85 000 ; une file d'attente retire 15 000, plus 2 000 par place. Pour écarter une source, renvoie une note très basse (ou utilise `source:accept`). |
-| `import:before` | (ignorée) | `{ mode, path, isFile, artist, album, title, profile }` | Appelé juste avant que Beets range les fichiers : dernier moment pour les modifier sur le disque (tags…). Peut être `async` ; 2 min au plus. Le dossier final reste décidé par Beets (sa configuration). |
+| `search:query` | The text sent to Soulseek (string). | `{}` | Can be `async`; 3 s at most, otherwise the text is left as is. Every rewrite is noted in the Logs. |
+| `source:accept` | `true` (keep this file) or `false` (drop it). | `{ username, path, extension, isLossless, bitrate, size, queueLength, hasFreeSlot, uploadSpeed }` | Called for every file of every result: the function must answer immediately (no `async`). |
+| `source:score` | A source's score (number; the highest wins). | `{ username, kind, folder, isLossless, bitrate, queueLength, hasFreeSlot, uploadSpeed }` | Same: immediate answer. For scale (default settings): a free, fast source scores 70,000 to 85,000; a queue takes off 15,000, plus 2,000 per position. To rule a source out, return a very low score (or use `source:accept`). |
+| `import:before` | (ignored) | `{ mode, path, isFile, artist, album, title, profile }` | Called right before Beets files the music: the last chance to change the files on disk (tags…). Can be `async`; 2 min at most. The final folder is still decided by Beets (its config). |
 
-## Numéro d'API
+## API number
 
-| API | Version de l'application | Changements |
+| API | App version | Changes |
 |---|---|---|
-| 1 | 2.0 | Première version. |
+| 1 | 2.0 | First version. |
 
-Ajouter un outil, un emplacement ou un événement ne change pas le numéro. Il augmente seulement quand un changement
-peut casser des plugins existants.
+Adding a tool, a slot or an event doesn't change the number. It only goes up when a change could break existing
+plugins.
 
-## Désactiver, supprimer
+## Disabling and removing
 
-- Désactiver dans les Réglages : la partie navigateur disparaît au prochain chargement de page ; les adresses d'API,
-  événements, filtres, commandes et tâches régulières du plugin s'arrêtent tout de suite ; son code serveur est retiré
-  au prochain redémarrage.
-- Supprimer : désactiver, puis effacer son dossier de `plugins/`. Ses options et données restent dans `data/plugins/`
-  (à effacer à la main si tu n'en veux plus).
+- Disabling in Settings: the browser part disappears on the next page load; the plugin's API routes, events, filters,
+  commands and scheduled jobs stop right away; its server code is unloaded at the next restart.
+- Removing: disable it, then delete its folder from `plugins/`. Its options and data stay in `data/plugins/` (delete
+  them by hand if you don't need them anymore).

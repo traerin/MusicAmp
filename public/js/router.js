@@ -12,7 +12,7 @@ const routes = {
   '/album': '/views/album.html',
   '/log': '/views/log.html',
   '/settings': '/views/settings.html',
-  '/outils': '/views/tools.html' // Outils : gestion de la bibliothèque (les Logs en sont l'autre partie)
+  '/tools': '/views/tools.html' // Outils : gestion de la bibliothèque (les Logs en sont l'autre partie)
 };
 window.MusicAppCoreRoutes = Object.keys(routes); // les plugins ne peuvent pas prendre ces adresses (voir js/plugins.js)
 
@@ -68,7 +68,7 @@ window.MusicAppPreviousPage = () => {
 window.MusicAppBackButton = (link) => {
   const prev = window.MusicAppPreviousPage();
   if (!link || !prev) return;
-  const label = { '/': 'Retour à la recherche', '/artist': 'Retour à l\'artiste', '/album': 'Retour à l\'album', '/download': 'Retour aux téléchargements', '/import': 'Retour à l\'import', '/outils': 'Retour aux outils' }[prev.path] || 'Retour';
+  const label = { '/': I18N.t('common.back_to_the_search'), '/artist': I18N.t('site.back_to_the_artist'), '/album': I18N.t('site.back_to_the_album'), '/download': I18N.t('site.back_to_the_downloads'), '/import': I18N.t('site.back_to_the_import'), '/tools': I18N.t('site.back_to_the_tools') }[prev.path] || I18N.t('site.back');
   const span = link.querySelector('span');
   if (span) span.textContent = label;
   link.removeAttribute('data-link');
@@ -87,7 +87,7 @@ function showPluginPage(page, { path, search, url, push, navigationId }) {
     page.render(appContent, { path, search: search ? `?${search}` : '' });
   } catch (err) {
     console.error(`[Plugin ${page.plugin}] page ${path} :`, err);
-    appContent.textContent = `Le plugin « ${page.plugin} » n'a pas pu afficher cette page (détails dans la console du navigateur).`;
+    appContent.textContent = `${I18N.t('site.the_plugin_x_couldn_t_display', page.plugin)}`;
   }
   window.dispatchEvent(new CustomEvent('page-loaded', { detail: { path, search: search ? `?${search}` : '', url } }));
 }
@@ -113,7 +113,7 @@ async function navigateTo(url, push = true) {
     if (pluginPage) return showPluginPage(pluginPage, { path, search, url, push, navigationId });
 
     const res = await (viewRequest || fetch(viewPath));
-    if (!res.ok) throw new Error(`Impossible de charger la vue : ${viewPath}`);
+    if (!res.ok) throw new Error(`${I18N.t('site.can_t_load_the_view_x', viewPath)}`);
     const html = await res.text();
     // Une navigation plus récente a été demandée pendant le chargement : cette réponse tardive est ignorée
     if (navigationId !== navigationCounter) return;

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 'use strict';
 /**
  * Outils du serveur multimédia (Plex, Jellyfin ou Navidrome, celui du profil de bibliothèque).
@@ -64,8 +65,8 @@ const HEALTH_DIR = process.env.LIBRARY_HEALTH_DIR || path.join(__dirname, '..', 
 const EMBEDDED_ART_DIR = path.join(HEALTH_DIR, 'pochettes-integrees'); // pochettes intégrées aux fichiers, proposées par « Choisir et réunir… »
 
 function requireServer() {
-  if (!mediaServer.isConfigured(SERVER)) { summary('error', `${LABEL} n'est pas configuré`); console.error(`${LABEL} n'est pas configuré (${mediaServer.backend(SERVER).envHint}).`); process.exit(1); }
-  if (SERVER !== 'navidrome' && !LIB) { summary('error', 'Aucune bibliothèque choisie pour ce profil'); console.error(`Le profil « ${PROFILE.name} » n'a pas de bibliothèque ${LABEL} (Réglages › Bibliothèque).`); process.exit(1); }
+  if (!mediaServer.isConfigured(SERVER)) { summary('error', `${i18n.t('stored.x_is_not_set_up', LABEL)}`); console.error(`${i18n.t('server.x_is_not_configured_x', LABEL, mediaServer.backend(SERVER).envHint)}`); process.exit(1); }
+  if (SERVER !== 'navidrome' && !LIB) { summary('error', i18n.t('tools.no_library_chosen_for_this_profile')); console.error(`Le profil « ${PROFILE.name} » n'a pas de bibliothèque ${LABEL} (Réglages › Bibliothèque).`); process.exit(1); }
 }
 
 let beetsPy;
@@ -148,10 +149,10 @@ async function waitAndMergePlex(backend, fiches, prefer) {
   const alive = async () => (await Promise.all(fiches.map(async (f) => {
     try { const m = (await plex('get', `/library/metadata/${f.id}`)).Metadata?.[0]; return m && Number(m.leafCount) > 0 ? { id: String(f.id), artist: m.parentTitle || '', title: m.title || '', tracks: Number(m.leafCount) } : null; } catch (e) { return null; }
   }))).filter(Boolean);
-  say('Attente de la fin du scan…'); await waitScan();
+  say(i18n.t('tools.waiting_for_the_scan_to_finish')); await waitScan();
   let left = await alive();
   if (left.length > 1) {
-    say(`Actualisation des ${left.length} fiches dans Plex…`);
+    say(`${i18n.t('tools.refreshing_the_x_entries_in_plex', left.length)}`);
     for (const f of left) await plex('put', `/library/metadata/${f.id}/refresh`, { force: 1 }).catch(() => {});
     await waitScan(); await sleep(5000);
     left = await alive();
@@ -161,7 +162,7 @@ async function waitAndMergePlex(backend, fiches, prefer) {
     const [target, ...rest] = left;
     try {
       await plex('put', `/library/metadata/${target.id}/merge`, { ids: rest.map((f) => f.id).join(',') });
-      say(`Fiches fusionnées dans Plex (fiche #${target.id}).`); kept = target.id;
+      say(`${i18n.t('tools.entries_merged_in_plex_entry_x', target.id)}`); kept = target.id;
       plexStep = ` Les ${left.length} fiches de Plex ont été fusionnées en une.`;
     } catch (e) {
       failed.push(`Plex n'a pas accepté la fusion des fiches (${e.response?.status || e.message}). Dans Plex, sélectionne les deux albums puis « Fusionner ».`);
@@ -192,36 +193,40 @@ const ACTIONS = {
     const b = mediaServer.backend(SERVER);
     const all = await b.listMusicSections();
     const mine = all.find((s) => String(s.id) === String(LIB));
-    say(`${LABEL} répond. Bibliothèques musicales : ${all.map((s) => s.title).join(', ') || 'aucune'}.`);
-    if (SERVER !== 'navidrome') say(mine ? `Bibliothèque du profil : « ${mine.title} ».` : `⚠ La bibliothèque du profil (${LIB}) n'existe plus dans ${LABEL}.`);
+    say(`${i18n.t('tools.x_answers_music_libraries_x', LABEL, all.map((s) => s.title).join(', ') || 'aucune')}`);
+    if (SERVER !== 'navidrome') say(mine ? `${i18n.t('tools.profile_library_x', mine.title)}` : `${i18n.t('tools.the_profile_s_library_x_no', LIB, LABEL)}`);
     const albums = await serverAlbums();
     say(`${albums.length} album(s), ${albums.reduce((n, a) => n + a.tracks, 0)} morceau(x) vus par ${LABEL}.`);
     if (SERVER === 'navidrome') {
       const st = await require('../src/navidrome').checkRealPath();
-      say(st && st.state === 'ok' ? '« Report Real Path » est activé.' : `⚠ « Report Real Path » : ${st?.message || 'pas vérifiable'}.`);
+      say(st && st.state === 'ok' ? i18n.t('tools.report_real_path_is_enabled') : `${i18n.t('tools.report_real_path_x', st?.message || i18n.t('tools.cannot_be_checked'))}`);
     }
-    summary(SERVER !== 'navidrome' && !mine ? 'warn' : 'ok', `${LABEL} connecté · ${albums.length} albums`);
+    summary(SERVER !== 'navidrome' && !mine ? 'warn' : 'ok', `${i18n.t('tools.x_connected_x_albums', LABEL, albums.length)}`);
   },
 
   async comparer() {
     requireServer();
-    say(`Lecture des albums de ${LABEL} et de Beets…`);
+    say(`${i18n.t('tools.reading_the_albums_of_x_and', LABEL)}`);
     const [srv, beets] = await Promise.all([serverAlbums(), beetsAlbums()]);
     const srvMap = new Map();
     for (const a of srv) { const k = keyOf(a.artist, a.album); if (!srvMap.has(k)) srvMap.set(k, []); srvMap.get(k).push(a); }
     const notOnServer = [...beets].filter(([k]) => !srvMap.has(k)).map(([, a]) => a);
     const notInBeets = [...srvMap].filter(([k]) => !beets.has(k)).map(([, l]) => l[0]);
     const counts = [...beets].filter(([k]) => srvMap.has(k)).map(([k, a]) => ({ ...a, server: srvMap.get(k).reduce((n, s) => n + s.tracks, 0) })).filter((a) => a.server !== a.tracks);
-    say(`\n■ Dans Beets mais pas dans ${LABEL} : ${notOnServer.length}`);
-    notOnServer.slice(0, 300).forEach((a) => say(`  ${a.artist} — ${a.album}  (${a.tracks} morceau(x), ${[...a.dirs][0]})`));
-    say(`\n■ Dans ${LABEL} mais pas dans Beets : ${notInBeets.length}`);
-    notInBeets.slice(0, 300).forEach((a) => say(`  ${a.artist} — ${a.album}  (${a.tracks} morceau(x))`));
-    say(`\n■ Nombre de morceaux différent : ${counts.length}`);
-    counts.slice(0, 300).forEach((a) => say(`  ${a.artist} — ${a.album}  : Beets ${a.tracks}, ${LABEL} ${a.server}`));
-    if (notOnServer.length) say(`\nAlbums absents de ${LABEL} : lance « Scanner ». S'ils restent absents, vérifie que ${LABEL} voit bien ce dossier.`);
-    if (notInBeets.length) say('Albums inconnus de Beets : lance « Fichiers hors Beets » (bibliothèque) ou « Entrées fantômes ».');
+    say(`
+${i18n.t('tools.in_beets_but_not_in_x', LABEL, notOnServer.length)}`);
+    notOnServer.slice(0, 300).forEach((a) => say(`  ${i18n.t('tools.x_x_x_track_s_x', a.artist, a.album, a.tracks, [...a.dirs][0])}`));
+    say(`
+${i18n.t('tools.in_x_but_not_in_beets', LABEL, notInBeets.length)}`);
+    notInBeets.slice(0, 300).forEach((a) => say(`  ${i18n.t('tools.x_x_x_track_s', a.artist, a.album, a.tracks)}`));
+    say(`
+${i18n.t('tools.different_number_of_tracks_x', counts.length)}`);
+    counts.slice(0, 300).forEach((a) => say(`  ${i18n.t('tools.x_x_beets_x_x_x', a.artist, a.album, a.tracks, LABEL, a.server)}`));
+    if (notOnServer.length) say(`
+${i18n.t('tools.albums_missing_from_x_run_scan', LABEL, LABEL)}`);
+    if (notInBeets.length) say(i18n.t('tools.albums_unknown_to_beets_run_files'));
     const n = notOnServer.length + notInBeets.length + counts.length;
-    summary(n ? 'warn' : 'ok', n ? `${notOnServer.length} absent(s) de ${LABEL}, ${notInBeets.length} inconnu(s) de Beets, ${counts.length} compte(s) différent(s)` : `Beets et ${LABEL} concordent (${beets.size} albums)`, { count: n });
+    summary(n ? 'warn' : 'ok', n ? `${notOnServer.length} absent(s) de ${LABEL}, ${notInBeets.length} inconnu(s) de Beets, ${counts.length} compte(s) différent(s)` : `${i18n.t('tools.beets_and_x_agree_x_albums', LABEL, beets.size)}`, { count: n });
   },
 
   async doublons() {
@@ -260,13 +265,15 @@ const ACTIONS = {
         groups: dups.map((l) => ({ artist: l[0].artist, album: l[0].album, ...(l.beets ? { beets: l.beets, orphans: l.orphans || [] } : {}), ...(l.beetsError ? { beetsError: l.beetsError } : {}), fiches: l.map((a) => ({ id: a.id, tracks: a.tracks, artist: a.artist, album: a.album, year: a.year || null, dirs: a.dirs || [] })) })) }, { spaces: 1 });
     } catch (e) { /* résultat détaillé facultatif */ }
     dups.forEach((l) => {
-      say(`■ ${l[0].artist} — ${l[0].album} : ${l.length} fiches`);
+      say(`${i18n.t('tools.x_x_x_entries', l[0].artist, l[0].album, l.length)}`);
       l.forEach((a) => say(`   #${a.id}  artiste « ${a.artist} »  ${a.tracks} morceau(x)${a.dirs && a.dirs.length ? `  ${a.dirs.join(' ; ')}` : ''}`));
     });
     if (dups.length) say(SERVER === 'plex'
-      ? '\nCause la plus fréquente : les morceaux sont rangés en plusieurs entités. Lance « Albums éclatés » (bibliothèque) ; pour fusionner seulement les fiches Plex : « Fusion des albums en double (Plex) ».'
-      : `\nCause la plus fréquente : les morceaux sont rangés en plusieurs entités (tags différents). Lance « Albums éclatés » (bibliothèque) ; ${LABEL} n'a pas de fusion de fiches.`);
-    summary(dups.length ? 'warn' : 'ok', dups.length ? `${dups.length} album${dups.length > 1 ? 's' : ''} en plusieurs fiches dans ${LABEL}` : `Aucun album en double dans ${LABEL}`, { count: dups.length });
+      ? `
+${i18n.t('tools.most_frequent_cause_the_tracks_are_2')}`
+      : `
+${i18n.t('tools.most_frequent_cause_the_tracks_are', LABEL)}`);
+    summary(dups.length ? 'warn' : 'ok', dups.length ? `${i18n.t('tools.x_album_x_in_several_entries', dups.length, dups.length > 1 ? 's' : '', LABEL)}` : `${i18n.t('tools.no_duplicate_album_in_x', LABEL)}`, { count: dups.length });
   },
 
   /**
@@ -283,7 +290,7 @@ const ACTIONS = {
     const beet = (...a) => execFileAsync('beet', ['-c', PROFILE.beetsConfig, ...a], { maxBuffer: 64 * 1024 * 1024 });
     const quiet = (p) => p.catch((err) => { if (!/No matching/i.test(String(err.stderr || err.message))) throw err; });
     const pl = (n, s, p) => `${n} ${n > 1 ? p : s}`;
-    say(`« ${album} » : artiste d'album « ${keep} » pour tous ses morceaux.`);
+    say(`${i18n.t('tools.x_album_artist_x_for_all', album, keep)}`);
     // 1. La base Beets : les morceaux de l'album qui portent un des autres artistes (l'album entier d'abord, puis les morceaux seuls)
     for (const o of others) {
       await quiet(beet('modify', '-a', '-y', `album::${rx(album)}`, `albumartist::${rx(o)}`, `albumartist=${keep}`));
@@ -295,13 +302,13 @@ const ACTIONS = {
     const { stdout: listed } = await beet('ls', '-f', '$path', ...mine).catch(() => ({ stdout: '' }));
     const files = listed.split('\n').filter(Boolean);
     if (!files.length) {
-      summary('error', 'Album introuvable dans Beets', { report: { did: [], untouched: 'Rien n\'a été modifié.',
-        failed: [`Beets ne connaît aucun morceau de « ${album} » avec l'artiste « ${keep} » ou ${others.map((o) => `« ${o} »`).join(', ')}.`],
-        next: 'Lance « Fichiers hors Beets » (onglet Bibliothèque) : ces fichiers ne sont sans doute pas dans Beets.' } });
+      summary('error', i18n.t('tools.album_not_found_in_beets'), { report: { did: [], untouched: i18n.t('tools.nothing_was_changed'),
+        failed: [`${i18n.t('tools.beets_knows_no_track_of_x', album, keep, others.map((o) => `« ${o} »`).join(', '))}`],
+        next: i18n.t('tools.run_files_outside_beets_library_tab') } });
       process.exit(1);
     }
     await beet('write', '-f', ...mine);
-    say(`${pl(files.length, 'fichier réécrit', 'fichiers réécrits')}.`);
+    say(`${pl(files.length, i18n.t('tools.file_rewritten'), i18n.t('tools.files_rewritten'))}.`);
     // 3. Vérification dans les fichiers eux-mêmes (extension « info » de Beets)
     let wrong = null;
     try {
@@ -319,17 +326,17 @@ const ACTIONS = {
     const outside = Math.max(0, serverTracks - files.length);
     const backend = mediaServer.backend(SERVER);
     await backend.requestScan(LIB);
-    say(`Scan de ${LABEL} demandé.`);
+    say(`${i18n.t('tools.x_scan_requested', LABEL)}`);
     const failed = [];
     const merged = wrong !== null && !wrong ? await waitAndMergePlex(backend, fiches, (f) => f.artist === keep) : { plexStep: '', failed: [] };
     const plexStep = merged.plexStep; failed.push(...merged.failed);
     if (wrong) failed.push(`${pl(wrong, 'fichier garde', 'fichiers gardent')} un autre artiste d'album malgré la réécriture : vérifie qu'ils ne sont pas en lecture seule.`);
     if (outside) failed.push(`${pl(outside, 'morceau vu', 'morceaux vus')} par ${LABEL} ${outside > 1 ? 'ne sont' : 'n\'est'} pas dans Beets, donc pas ${outside > 1 ? 'modifiés' : 'modifié'} : lance « Fichiers hors Beets » (onglet Bibliothèque).`);
     const checked = wrong === 0 ? ' Vérifié dans les fichiers.' : wrong === null ? ' (Vérification des fichiers impossible ici.)' : '';
-    summary(failed.length ? 'warn' : 'ok', failed.length ? 'Fait en partie' : `Artiste « ${keep} » pour tout l'album`, { report: {
-      did: [`${pl(files.length, 'morceau', 'morceaux')} de « ${album} » : artiste d'album « ${keep} », tags des fichiers réécrits.${checked} ${LABEL} a été rescanné.${plexStep}`],
-      untouched: 'Aucun fichier n\'a été supprimé.', failed,
-      next: `Relance l'analyse dans une minute, le temps que ${LABEL} termine son scan. S'il reste une fiche vide, vide la corbeille de ${LABEL}.` } });
+    summary(failed.length ? 'warn' : 'ok', failed.length ? i18n.t('tools.partly_done') : `${i18n.t('tools.artist_x_for_the_whole_album', keep)}`, { report: {
+      did: [`${i18n.t('tools.x_of_x_album_artist_x', pl(files.length, 'morceau', 'morceaux'), album, keep, checked, LABEL, plexStep)}`],
+      untouched: i18n.t('tools.no_file_was_deleted'), failed,
+      next: `${i18n.t('tools.run_the_analysis_again_in_a_2', LABEL, LABEL)}` } });
   },
 
   /**
@@ -358,7 +365,7 @@ const ACTIONS = {
     }
     const titles = (Array.isArray(plan.titles) ? plan.titles : []).map(String);
     const pl = (n, s, p) => `${n} ${n > 1 ? p : s}`;
-    say(`« ${albumartist} » : réunion sous « ${album} »${year ? ` (${year})` : ' (sans année)'}.`);
+    say(`${i18n.t('tools.x_merged_under_x_x', albumartist, album, year ? ` (${year})` : ` ${i18n.t('tools.no_year')}`)}`);
     // 1. La pochette choisie : une image de la bibliothèque, ou celle d'une fiche du serveur (téléchargée)
     let coverFile = ''; let coverNote = ''; let coverData = null; let tmp = '';
     const cover = plan.cover || null;
@@ -377,7 +384,7 @@ const ACTIONS = {
         coverData = img;
         tmp = path.join(require('os').tmpdir(), `pochette-${process.pid}.${/png/.test(img.type) ? 'png' : 'jpg'}`);
         await fs.writeFile(tmp, img.data); coverFile = tmp; coverNote = `pochette de la fiche ${LABEL}`;
-        say(`Pochette de la fiche ${LABEL} #${cover.server} téléchargée.`);
+        say(`${i18n.t('tools.cover_of_entry_x_x_downloaded', LABEL, cover.server)}`);
       } catch (e) { console.error(`Pochette de la fiche ${LABEL} introuvable (${e.message}).`); process.exit(1); }
     }
     // 2. Réunion dans Beets
@@ -391,10 +398,10 @@ const ACTIONS = {
       const out = String(e.stdout || '').trim().split('\n').pop();
       let msg = String(e.stderr || e.message).trim().split('\n').pop();
       try { msg = JSON.parse(out).error || msg; } catch (x) { /* pas de bilan JSON */ }
-      summary('error', 'Réunion impossible dans Beets', { report: { did: [], untouched: 'Rien n\'a été modifié.', failed: [msg], next: 'Relance l\'analyse : la bibliothèque Beets a peut-être changé depuis.' } });
+      summary('error', i18n.t('tools.merge_impossible_in_beets'), { report: { did: [], untouched: i18n.t('tools.nothing_was_changed'), failed: [msg], next: i18n.t('tools.run_the_analysis_again_the_beets') } });
       process.exit(1);
     } finally { if (tmp) fs.remove(tmp).catch(() => {}); }
-    say(`${pl(r.moved || 0, 'morceau a rejoint', 'morceaux ont rejoint')} l'album de destination${r.dir ? ` (${r.dir})` : ''}.`);
+    say(`${i18n.t('tools.x_the_destination_album_x', pl(r.moved || 0, i18n.t('tools.track_joined'), i18n.t('tools.tracks_joined')), r.dir ? ` (${r.dir})` : '')}`);
     const failed = (r.failed || []).map((m) => `Non rangé : ${m}`);
     if (r.artError) failed.push(`Pochette non posée (${r.artError}).`);
     const renamedNote = (r.renamed || []).length ? ` Autre${r.renamed.length > 1 ? 's' : ''} pochette${r.renamed.length > 1 ? 's' : ''} du dossier renommée${r.renamed.length > 1 ? 's' : ''} (${r.renamed.join(', ')}) pour que ${LABEL} prenne la choisie (rien n'est supprimé).` : '';
@@ -419,7 +426,7 @@ const ACTIONS = {
     } catch (e) { /* résultat d'analyse absent */ }
     const backend = mediaServer.backend(SERVER);
     await backend.requestScan(LIB);
-    say(`Scan de ${LABEL} demandé.`);
+    say(`${i18n.t('tools.x_scan_requested', LABEL)}`);
     const keepTitle = String(plan.keepTitle || '');
     const merged = wrong === 0 || wrong === null ? await waitAndMergePlex(backend, fiches, (f) => (f.title === album ? 2 : f.title === keepTitle ? 1 : 0)) : { plexStep: '', failed: [], kept: null };
     failed.push(...merged.failed);
@@ -432,10 +439,10 @@ const ACTIONS = {
       } catch (e) { failed.push(`Plex n'a pas accepté la pochette (${e.response?.status || e.message}) : dans Plex, sur l'album, « Modifier › Affiche ».`); }
     } else if (coverFile && SERVER !== 'plex') posterStep = ` ${LABEL} lit la pochette dans le dossier de l'album à son scan.`;
     const checked = wrong === 0 ? ' Vérifié dans les fichiers.' : wrong === null ? ' (Vérification des fichiers impossible ici.)' : '';
-    summary(failed.length ? 'warn' : 'ok', failed.length ? 'Fait en partie' : `Album « ${album} » réuni`, { report: {
-      did: [`${pl(files.length, 'morceau', 'morceaux')} réunis dans « ${album} »${year ? ` (${year})` : ' (sans année)'}, artiste d'album « ${albumartist} »${coverNote ? `, ${coverNote}` : ''}, ${r.dir ? `dossier ${r.dir}` : 'tags réécrits'}.${checked} ${LABEL} a été rescanné.${merged.plexStep}${posterStep}${renamedNote}`],
-      untouched: `Aucun fichier de musique n'a été supprimé.${leftNote}`, failed,
-      next: `Relance l'analyse dans une minute, le temps que ${LABEL} termine son scan.` } });
+    summary(failed.length ? 'warn' : 'ok', failed.length ? i18n.t('tools.partly_done') : `${i18n.t('tools.album_x_merged', album)}`, { report: {
+      did: [`${i18n.t('tools.x_merged_in_x_x_album', pl(files.length, 'morceau', 'morceaux'), album, year ? ` (${year})` : ` ${i18n.t('tools.no_year')}`, albumartist, coverNote ? `, ${coverNote}` : '', r.dir ? `dossier ${r.dir}` : i18n.t('tools.tags_rewritten'), checked, LABEL, merged.plexStep, posterStep, renamedNote)}`],
+      untouched: `${i18n.t('tools.no_music_file_was_deleted_x', leftNote)}`, failed,
+      next: `${i18n.t('tools.run_the_analysis_again_in_a', LABEL)}` } });
   },
 
   /** Album découpé par le serveur parce que les tags des fichiers diffèrent : Beets réécrit les tags de l'album, puis scan. */
@@ -446,18 +453,18 @@ const ACTIONS = {
     const rx = `^${album.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
     await execFileAsync('beet', ['-c', PROFILE.beetsConfig, 'write', '-f', `album::${rx}`], { maxBuffer: 64 * 1024 * 1024 });
     await mediaServer.backend(SERVER).requestScan(LIB);
-    say(`Tags de « ${album} » réécrits depuis Beets. Scan de ${LABEL} demandé.`);
-    console.log(`@@résumé ${JSON.stringify({ level: 'ok', text: 'Tags réécrits', report: {
-      did: [`Les tags des fichiers de « ${album} » ont été réécrits d'après Beets. ${LABEL} a été rescanné.`],
-      untouched: 'Aucun fichier n\'a été déplacé ni supprimé.', failed: [],
-      next: `Relance l'analyse dans une minute, le temps que ${LABEL} termine son scan.` } })}`);
+    say(`${i18n.t('tools.tags_of_x_rewritten_from_beets', album, LABEL)}`);
+    console.log(`@@résumé ${JSON.stringify({ level: 'ok', text: i18n.t('tools.tags_rewritten_2'), report: {
+      did: [`${i18n.t('tools.the_tags_of_the_files_of', album, LABEL)}`],
+      untouched: i18n.t('tools.no_file_was_moved_or_deleted_2'), failed: [],
+      next: `${i18n.t('tools.run_the_analysis_again_in_a', LABEL)}` } })}`);
   },
 
   async scanner() {
     requireServer();
     await mediaServer.backend(SERVER).requestScan(LIB);
-    say(`Scan demandé à ${LABEL}. Il se poursuit dans ${LABEL} (quelques secondes à quelques minutes).`);
-    summary('ok', `Scan demandé à ${LABEL}`);
+    say(`${i18n.t('tools.scan_requested_from_x_it_continues', LABEL, LABEL)}`);
+    summary('ok', `${i18n.t('tools.scan_requested_from_x', LABEL)}`);
   },
 
   async actualiser() {
@@ -465,23 +472,23 @@ const ACTIONS = {
     const text = norm(option('--recherche') || '');
     if (SERVER === 'navidrome') {
       await nd('startScan', { fullScan: true });
-      say('Navidrome lit les métadonnées dans les tags : scan complet demandé.');
-      return summary('ok', 'Scan complet demandé à Navidrome');
+      say(i18n.t('tools.navidrome_reads_metadata_from_the_tags'));
+      return summary('ok', i18n.t('tools.full_scan_requested_from_navidrome'));
     }
     if (!text) {
       if (SERVER === 'plex') await plex('get', `/library/sections/${LIB}/refresh`, { force: 1 });
       else await jf('post', `/Items/${LIB}/Refresh`, { params: { Recursive: true, MetadataRefreshMode: 'FullRefresh', ImageRefreshMode: 'FullRefresh', ReplaceAllMetadata: false, ReplaceAllImages: false } });
-      say(`Actualisation des métadonnées de toute la bibliothèque demandée à ${LABEL} (peut être long).`);
-      return summary('ok', 'Actualisation de toute la bibliothèque demandée');
+      say(`${i18n.t('tools.metadata_refresh_of_the_whole_library', LABEL)}`);
+      return summary('ok', i18n.t('tools.refresh_of_the_whole_library_requested'));
     }
     const albums = (await serverAlbums()).filter((a) => norm(`${a.artist} ${a.album}`).includes(text));
-    if (!albums.length) { say(`Aucun album de ${LABEL} ne contient « ${option('--recherche')} ».`); return summary('warn', 'Aucun album trouvé'); }
+    if (!albums.length) { say(`${i18n.t('tools.no_album_by_x_contains_x', LABEL, option('--recherche'))}`); return summary('warn', i18n.t('tools.no_album_found')); }
     for (const a of albums.slice(0, 50)) {
       if (SERVER === 'plex') await plex('put', `/library/metadata/${a.id}/refresh`, { force: 1 });
       else await jf('post', `/Items/${a.id}/Refresh`, { params: { Recursive: true, MetadataRefreshMode: 'FullRefresh', ImageRefreshMode: 'FullRefresh', ReplaceAllMetadata: true, ReplaceAllImages: true } });
       say(`  ↻ ${a.artist} — ${a.album}`);
     }
-    if (albums.length > 50) say(`  … ${albums.length - 50} autres non actualisés : précise la recherche.`);
+    if (albums.length > 50) say(`  ${i18n.t('tools.x_more_not_refreshed_narrow_the', albums.length - 50)}`);
     summary('ok', `${Math.min(albums.length, 50)} album(s) actualisé(s)`);
   },
 
@@ -501,18 +508,18 @@ const ACTIONS = {
       const task = (tasks || []).find((x) => x.Key === t);
       if (!task) throw new Error(`Tâche Jellyfin introuvable : ${t}. Disponibles : ${(tasks || []).map((x) => x.Key).join(', ')}`);
       await jf('post', `/ScheduledTasks/Running/${task.Id}`);
-      say(`Tâche « ${task.Name} » lancée dans Jellyfin.`);
-      return summary('ok', `Tâche « ${task.Name} » lancée`);
+      say(`${i18n.t('tools.task_x_started_in_jellyfin', task.Name)}`);
+      return summary('ok', `${i18n.t('tools.task_x_started', task.Name)}`);
     }
     await nd('startScan', { fullScan: true });
-    say('Scan complet demandé à Navidrome.');
-    summary('ok', 'Scan complet demandé');
+    say(i18n.t('tools.full_scan_requested_from_navidrome_2'));
+    summary('ok', i18n.t('tools.full_scan_requested'));
   },
 
   async playlists() {
     requireServer();
     const { playlists, skippedSmart } = await mediaServer.backend(SERVER).listPlaylists();
-    playlists.forEach((p) => say(`  ${p.count ? ' ' : '⚠'} ${p.title}  (${p.count} morceau(x))`));
+    playlists.forEach((p) => say(`  ${i18n.t('tools.x_x_x_track_s_2', p.count ? ' ' : '⚠', p.title, p.count)}`));
     if (skippedSmart) say(`  ${skippedSmart} playlist(s) intelligente(s) non comptée(s).`);
     const empty = playlists.filter((p) => !p.count).length;
     summary(empty ? 'warn' : 'ok', `${playlists.length} playlist(s)${empty ? `, ${empty} vide(s)` : ''}`, { count: empty });
@@ -524,7 +531,7 @@ const ACTIONS = {
     console.log(require('fs').readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n'use strict';\n\/\*\*\n?/, '').replace(/^ \* ?/gm, ''));
     process.exit(action ? 1 : 0);
   }
-  say(`${LABEL} · profil « ${PROFILE.name} »${SERVER !== 'navidrome' ? ` · bibliothèque ${LIB || '?'}` : ''}`);
+  say(`${i18n.t('tools.x_profile_x_x', LABEL, PROFILE.name, SERVER !== 'navidrome' ? ` · ${i18n.t('server.library_x', LIB || '?')}` : '')}`);
   await ACTIONS[action]();
   process.exit(0);
 })().catch((err) => { console.error(err.message); console.log(`@@résumé ${JSON.stringify({ level: 'error', text: err.message })}`); process.exit(1); });

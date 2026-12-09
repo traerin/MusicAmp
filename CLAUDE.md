@@ -1,42 +1,46 @@
-# MusicAmp — repères pour travailler sur le code
+# MusicAmp — notes for working on the code
 
-Ce fichier est lu automatiquement par Claude Code (et utile à toute personne ou tout agent qui reprend le code).
+This file is read automatically by Claude Code, and is useful to anyone (person or agent) picking up the code.
 
-## Langue et ton
+## Language and tone
 
-- Tout est en français : interface, messages, logs, commentaires, documentation.
-- Textes d'interface clairs, humains et concis.
+- The interface ships in French and English: every text has a key in `lang/fr.json` and `lang/en.json`, and both
+  files must keep the same keys (`node dev/i18n/check.js` must report the dictionaries as complete).
+- Documentation, the README and `CHANGELOG.md` are in English.
+- Code comments are in French.
+- Interface texts: clear, human and short.
 
-## Architecture en bref
+## Architecture in brief
 
-- Serveur Node/Express dans `src/` (point d'entrée `src/index.js`, routes dans `src/routes.js`).
-  Téléchargements Soulseek dans `src/downloads/` (un fichier par étape, voir l'en-tête de `src/downloader.js`).
-- Site en une page dans `public/` : `public/js/router.js` affiche les vues de `public/views/*.html`.
-  Version légère sans bibliothèque dans `public/lite/`.
-- Données dans `data/` (jamais dans Git, jamais dans les livraisons).
-- Docker : le dossier du projet est monté dans le conteneur `musicamp` (`/app`).
+- Node/Express server in `src/` (entry point `src/index.js`, routes in `src/routes.js`).
+  Soulseek downloads in `src/downloads/` (one file per step, see the header of `src/downloader.js`).
+- Single-page site in `public/`: `public/js/router.js` renders the views in `public/views/*.html`.
+  Light version in `public/lite/`. The player (PWA) lives in `public/player/`.
+- Data in `data/` (never in Git, never in deliverables).
+- Docker: the project folder is mounted in the `musicamp` container (`/app`).
 
-## États (`status`) : passer par `transition()`
+## States (`status`): go through `transition()`
 
-Les objets qui changent d'état (échecs, demandes de l'API externe, lignes d'import, analyses de sets, envois de
-fichiers, pistes d'album, transferts…) sont décrits dans **`src/stateMachines.js`**, la seule source de vérité :
-états, libellés, passages autorisés, comportement au redémarrage. Vue lisible : `docs/ETATS.md` (générée).
+Objects that change state (failed requests, external API requests, import rows, set analyses, file uploads, album
+tracks, transfers…) are described in **`src/stateMachines.js`**, the single source of truth: states, labels, allowed
+transitions, behaviour on restart. Readable view: `docs/ETATS.md` (generated).
 
-- Changer un état : `transition('machine', objet, 'état')`, jamais `objet.status = 'état'`.
-- Nouvel état ou nouveau passage : le déclarer d'abord dans `src/stateMachines.js`, puis mettre à jour les pages
-  listées dans `shownIn`.
-- Ensuite : `npm run check:states` (doit afficher ✓) et `npm run docs:states` (régénère `docs/ETATS.md`).
-- Un passage non déclaré n'est jamais bloqué : il est signalé dans les logs par `⚠️ [États]`.
+- To change a state: `transition('machine', object, 'state')`, never `object.status = 'state'`.
+- New state or transition: declare it first in `src/stateMachines.js`, then update the pages listed in `shownIn`.
+- Then: `npm run check:states` (must print ✓) and `npm run docs:states` (regenerates `docs/ETATS.md`).
+- An undeclared transition is never blocked: it is reported in the logs with `⚠️ [États]`.
 
 ## Plugins
 
-Contrat public décrit dans `docs/PLUGINS.md` (serveur : `src/plugins.js`, navigateur : `public/js/plugins.js`).
-Tout ce qui y est décrit doit rester compatible ; un changement incompatible augmente `API_VERSION`.
+The public contract is described in `docs/PLUGINS.md` (server: `src/plugins.js`, browser: `public/js/plugins.js`).
+Everything it describes must stay compatible; an incompatible change bumps `API_VERSION`.
 
-## Avant de livrer
+## Before delivering
 
-- `npm run check:states`.
-- Vérifier l'affichage à 390 px et 1100 px de large, sans débordement, en thème clair et sombre.
-- Après un changement de classes Tailwind dans les pages : `npm run build:css` (régénère `public/css/tailwind.css`).
-- Changements notés dans `CHANGELOG.md`, dans la section de la prochaine version.
-- Ne jamais afficher ni écrire de jetons ou de mots de passe ; ne jamais livrer `data/` ni `.env`.
+- `npm run check:states` and `node dev/i18n/check.js`.
+- Check the layout at 390 px and 1100 px wide, with no overflow, in light and dark themes.
+- After changing Tailwind classes in the pages: `npm run build:css` (regenerates `public/css/tailwind.css`).
+- After changing the player: bump the version (`?p=` / `?v=` in `public/player/index.html`, `lecteur-vNNN` in
+  `public/player/sw.js`).
+- Note changes in `CHANGELOG.md`, in the section for the next version.
+- Never display or write tokens or passwords; never ship `data/` or `.env`.

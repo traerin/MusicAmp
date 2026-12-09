@@ -16,6 +16,7 @@
  *
  * Ne lève jamais d'exception : en cas de problème, le fichier est rangé avec ses tags d'origine.
  */
+const i18n = require('./i18n');
 const axios = require('axios');
 const path = require('path');
 const { log } = require('./logger');
@@ -26,6 +27,10 @@ const DEEZER_TIMEOUT_MS = 6000;
 const FAKE_ALBUM = /^(single\s*\/\s*inconnu|soundcloud single|inconnu|unknown)$/i;
 
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
+const VARIOUS = /^(various(\s+artists)?|va|v\.a\.?|compilation|varios(\s+artistas)?|artistes?\s+divers)$/i;
+const words = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !['the', 'and', 'feat', 'ft', 'dj', 'mc', 'et', 'de', 'la', 'le', 'les', 'vs'].includes(w));
+/** Deux noms d'artistes ont-ils un mot en commun (« Dr. Dre » et « Dr. Dre feat. Eminem ») ? */
+const related = (a, b) => { const B = new Set(words(b)); const A = words(a); return !A.length || A.some((w) => B.has(w) || [...B].some((x) => x.length > 3 && (x.includes(w) || w.includes(x)))); };
 
 /**
  * Filigranes de site dans les tags (ex. artiste « https://djsoundtop.com », album « djsoundtop.com », titre « X [www.site.ru] ») :
@@ -35,9 +40,15 @@ const text = (v) => (typeof v === 'string' ? v.trim() : '');
  */
 const DOMAIN = '(?:[a-z0-9][a-z0-9-]{0,62}\\.)+(?:com|net|org|info|biz|ru|su|ua|top|xyz|io|me|fm|to|cc|club|pro|online|site|store|eu|fr|de|uk|co|us|tv|pl|cz|nl|in|ws|mobi|link|live|music|audio|vip|one)';
 const URLISH = new RegExp(`(?:https?:\\/\\/\\S+|www\\.\\S+|\\b${DOMAIN}\\b(?:\\/\\S*)?)`, 'i');
-/** Valeur d'un tag sans le filigrane : « » si le tag n'était que l'adresse d'un site ; inchangée s'il n'y en a pas. */
+/**
+ * Préfixe de DJ : tonalité (notation Camelot « 9A », ou « Am », « F#m ») et tempo collés devant l'artiste ou le titre par
+ * des logiciels de mix (« 9A - 130 - Muster Men », « 128 BPM - Titre », « 11B - Titre »). Fichiers venus de Soulseek.
+ */
+const DJ_PREFIX = /^\s*(?:(?:(?:1[0-2]|[1-9])[AB]|[A-G][#b]?m?)\s*[-–_|]\s*\d{2,3}(?:[.,]\d+)?\s*(?:bpm)?|\d{2,3}(?:[.,]\d+)?\s*bpm|(?:1[0-2]|[1-9])[AB])\s*[-–_|]\s+(?=\S)/i;
+/** Valeur d'un tag sans le filigrane ni préfixe de DJ : « » si le tag n'était que l'adresse d'un site ; inchangée sinon. */
 function withoutWatermark(value) {
-  const v = text(value);
+  let v = text(value);
+  if (DJ_PREFIX.test(v)) v = v.replace(DJ_PREFIX, '').trim();
   if (!v || !URLISH.test(v)) return v;
   const urlAll = new RegExp(URLISH.source, 'gi');
   return v
@@ -74,7 +85,8 @@ async function deezerDetails(id) {
       albumArtist: albumInfo?.artist || text(t.artist?.name),
       year: albumInfo?.year || year4(t.release_date),
       track: Number.isInteger(t.track_position) && t.track_position > 0 ? t.track_position : null,
-      disc: Number.isInteger(t.disk_number) && t.disk_number > 0 ? t.disk_number : null
+      disc: Number.isInteger(t.disk_number) && t.disk_number > 0 ? t.disk_number : null,
+      cover: text(t.album?.cover_xl || t.album?.cover_big || '') // pochette officielle (remplace une image publicitaire)
     };
   } catch (e) {
     return null;
@@ -103,7 +115,8 @@ async function requestInfo(tracked) {
     albumArtist: dz.albumArtist || base.artist,
     year: dz.year || base.year,
     track: dz.track,
-    disc: dz.disc
+    disc: dz.disc,
+    cover: dz.cover || ''
   };
 }
 
@@ -123,13 +136,13 @@ async function prepareTrackTags(filePath, tracked) {
   const slot = tracked.meta?.albumSlot;
   if (slot && slot.album) {
     const ok = applyAlbumTags(filePath, { ...slot, title: tracked.meta?.title, artist: tracked.meta?.artist });
-    if (ok) log(`🏷️ Tags de l'album « ${slot.album} » écrits sur « ${path.basename(filePath)} » (piste ${slot.track}).`);
+    if (ok) log(`${i18n.t('log.tags_of_the_album_x_written', slot.album, path.basename(filePath), slot.track)}`);
     return { changed: ok ? ['album'] : [] };
   }
   const m = mode(tracked);
   if (m === 'off') return { changed: [] };
   let taglib;
-  try { taglib = require('node-taglib-sharp'); } catch (e) { log(`⚠️ Tags : bibliothèque node-taglib-sharp absente (${e.message}).`); return { changed: [] }; }
+  try { taglib = require('./taglibFix')(); } catch (e) { log(`${i18n.t('log.tags_node_taglib_sharp_library_missing', e.message)}`); return { changed: [] }; }
 
   const name = path.basename(filePath);
   let info;
@@ -137,7 +150,7 @@ async function prepareTrackTags(filePath, tracked) {
 
   let file = null;
   const changed = [];
-  let untagged = false;
+  let untagged = false; let watermarked = false;
   try {
     file = taglib.File.createFromPath(filePath);
     const tag = file.tag;
@@ -162,7 +175,20 @@ async function prepareTrackTags(filePath, tracked) {
     clean('artist', 'artiste', (v) => { tag.performers = v ? [v, ...(tag.performers || []).slice(1).map(withoutWatermark).filter(Boolean)] : []; });
     clean('album', 'album', (v) => { tag.album = v || undefined; });
     clean('albumArtist', 'artiste de l\'album', (v) => { tag.albumArtists = v ? [v] : []; });
-    if (cleaned.length) log(`🧽 Filigrane de site retiré des tags de « ${name} » : ${cleaned.join(', ')}.`);
+    if (cleaned.length) log(`${i18n.t('log.website_watermark_removed_from_the_tags', name, cleaned.join(', '))}`);
+    watermarked = cleaned.length > 0;
+    // Artiste d'album sans aucun rapport avec l'artiste du morceau ni avec celui de la demande, et qui est soit le pseudo de
+    // la personne qui a partagé le fichier (« Djsegamegadrug »), soit posé sur l'album même de la demande : remplacé par
+    // l'artiste de la demande. Compilations et albums d'un autre artiste qui n'est pas la demande (mix d'un DJ…) gardés.
+    const flat = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const byUploader = tracked.username && flat(cur.albumArtist) && (flat(cur.albumArtist) === flat(tracked.username) || flat(tracked.username).includes(flat(cur.albumArtist)));
+    const sameAlbum = info.album && cur.album && flat(info.album) === flat(cur.album);
+    if (info.artist && cur.albumArtist && !VARIOUS.test(cur.albumArtist) && (byUploader || sameAlbum) && !related(cur.albumArtist, `${cur.artist} ${info.artist} ${info.albumArtist || ''}`)) {
+      const aa = info.albumArtist || info.artist; const was = cur.albumArtist;
+      cur.albumArtist = aa;
+      set('artiste de l\'album', () => { tag.albumArtists = [aa]; });
+      log(i18n.t('log.album_artist_x_replaced_by_y', name, was, aa));
+    }
     untagged = !cur.title && !cur.artist;
 
     // 1. Tags vides : complétés avec la demande (les deux modes)
@@ -196,11 +222,34 @@ async function prepareTrackTags(filePath, tracked) {
 
     if (changed.length) file.save();
   } catch (err) {
-    log(`⚠️ Tags non modifiés pour « ${name} » : ${err.message}`);
+    log(`${i18n.t('log.tags_not_changed_for_x_x', name, err.message)}`);
     return { changed: [] };
   } finally {
     if (file) { try { file.dispose(); } catch (e) { /* déjà libéré */ } }
   }
+
+  // 2 bis. Pochette : image publicitaire d'un site (fichier qui portait l'adresse d'un site, image déjà reconnue ailleurs,
+  // ou image qui ne ressemble pas à la pochette officielle de l'album demandé), ou pas de pochette du tout. Remplacée par
+  // la pochette officielle (Deezer, Apple Music, Cover Art Archive) ; une image publicitaire sans pochette officielle
+  // trouvée est retirée. Voir promoArt.js. Jamais bloquant.
+  try {
+    const promo = require('./promoArt');
+    const pic = promo.pictureData(filePath);
+    const hash = pic ? promo.hashOf(pic.data) : null;
+    const flagged = Boolean(pic) && (watermarked || promo.isKnown(hash));
+    const official = await promo.findCover({ artist: info.albumArtist || info.artist, album: info.album, title: info.title, url: info.cover });
+    let why = '';
+    if (!pic && official) why = 'missing';
+    else if (flagged) why = 'promo';
+    else if (pic && official && await promo.looksDifferent(pic.data, official.data) === true) why = 'different';
+    if (why) {
+      if (watermarked && pic) promo.learn([hash]);
+      if (promo.replaceArt(filePath, official)) {
+        changed.push(official ? 'pochette' : 'pochette publicitaire retirée');
+        log(i18n.t(!official ? 'log.promo_cover_removed_x' : why === 'missing' ? 'log.cover_added_x_x' : why === 'different' ? 'log.cover_differs_replaced_x_x' : 'log.promo_cover_replaced_x', name, official?.source || ''));
+      }
+    }
+  } catch (e) { /* pochette : jamais bloquant */ }
 
   // 3. Fichier sans aucun tag et demande sans artiste ni titre : nom du fichier + MusicBrainz (metadataEnricher)
   if (untagged && !info.title && !info.artist) {
@@ -208,12 +257,12 @@ async function prepareTrackTags(filePath, tracked) {
       const { enrichAndTagFile } = require('./metadataEnricher');
       if (await enrichAndTagFile(filePath, '', '', '')) changed.push('titre, artiste, album (MusicBrainz)');
     } catch (err) {
-      log(`⚠️ MusicBrainz : tags non trouvés pour « ${name} » (${err.message}).`);
+      log(`${i18n.t('log.musicbrainz_tags_not_found_for_x', name, err.message)}`);
     }
   }
 
   const fields = [...new Set(changed)];
-  if (fields.length) log(`🏷️ Tags ${m === 'request' ? 'alignés sur la demande' : 'complétés'} pour « ${name} » : ${fields.join(', ')}.`);
+  if (fields.length) log(`${i18n.t('log.tags_x_for_x_x', m === 'request' ? i18n.t('server.aligned_with_the_request') : i18n.t('server.completed'), name, fields.join(', '))}`);
   return { changed: fields };
 }
 
@@ -227,7 +276,7 @@ async function prepareTrackTags(filePath, tracked) {
  */
 function applyAlbumTags(filePath, { album, albumArtist, year, track, trackCount, title, artist }) {
   let taglib;
-  try { taglib = require('node-taglib-sharp'); } catch (e) { log(`⚠️ Tags : bibliothèque node-taglib-sharp absente (${e.message}).`); return false; }
+  try { taglib = require('./taglibFix')(); } catch (e) { log(`${i18n.t('log.tags_node_taglib_sharp_library_missing', e.message)}`); return false; }
   const write = (file) => {
     const tag = file.tag;
     if (album) tag.album = album;
@@ -261,10 +310,10 @@ function applyAlbumTags(filePath, { album, albumArtist, year, track, trackCount,
       }
       if (!dropped.length) throw err;
       write(file);
-      log(`🩹 Tags d'album de « ${name} » : ${dropped.length} cadre(s) ID3 mal formé(s) retiré(s) (${[...new Set(dropped)].join(', ')}), tags écrits.`);
+      log(`${i18n.t('log.album_tags_of_x_x_malformed', name, dropped.length, [...new Set(dropped)].join(', '))}`);
       return true;
     } catch (err2) {
-      log(`⚠️ Tags d'album non écrits pour « ${name} » : ${err.message}`);
+      log(`${i18n.t('log.album_tags_not_written_for_x', name, err.message)}`);
       return false;
     }
   } finally {
@@ -272,4 +321,4 @@ function applyAlbumTags(filePath, { album, albumArtist, year, track, trackCount,
   }
 }
 
-module.exports = { prepareTrackTags, applyAlbumTags, _internals: { requestInfo, deezerDetails, FAKE_ALBUM, withoutWatermark } };
+module.exports = { prepareTrackTags, applyAlbumTags, _internals: { requestInfo, deezerDetails, FAKE_ALBUM, withoutWatermark, related, DJ_PREFIX } };

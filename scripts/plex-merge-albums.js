@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 /**
  * Repère (et fusionne) les albums en double dans la bibliothèque musique de Plex.
  *
@@ -73,9 +74,10 @@ async function folderOf(ratingKey) {
 }
 
 async function main() {
-  console.log(`${APPLY ? 'FUSION' : 'LISTE (aucune modification)'} – bibliothèque Plex n°${SECTION}\n`);
+  console.log(`${i18n.t('tools.x_plex_library_no_x', APPLY ? 'FUSION' : i18n.t('tools.list_no_change'), SECTION)}
+`);
   let albums = await fetchAlbums();
-  console.log(`${albums.length} albums lus.`);
+  console.log(`${i18n.t('tools.x_albums_read', albums.length)}`);
   if (ONLY_ARTIST) albums = albums.filter((a) => norm(a.parentTitle) === norm(ONLY_ARTIST) || norm(a.parentTitle).startsWith(norm(ONLY_ARTIST)));
 
   // Groupes par titre + artiste (sans « feat. … »)
@@ -88,7 +90,8 @@ async function main() {
     groups.get(key).push(a);
   }
   const dupes = [...groups.values()].filter((g) => g.length > 1);
-  console.log(`${dupes.length} groupe(s) de doublons.\n`);
+  console.log(`${i18n.t('tools.x_duplicate_group_s', dupes.length)}
+`);
 
   let merged = 0;
   const manual = [];
@@ -97,29 +100,34 @@ async function main() {
     const sameArtist = new Set(group.map((a) => a.parentRatingKey)).size === 1;
     console.log(`${group[0].parentTitle} – ${group[0].title}`);
     for (const a of group) {
-      console.log(`   #${a.ratingKey}  ${String(a.leafCount ?? '?').padStart(3)} piste(s)  artiste « ${a.parentTitle} » (#${a.parentRatingKey})  ${await folderOf(a.ratingKey)}`);
+      console.log(`   ${i18n.t('tools.x_x_track_s_artist_x', a.ratingKey, String(a.leafCount ?? '?').padStart(3), a.parentTitle, a.parentRatingKey, await folderOf(a.ratingKey))}`);
     }
 
     if (!sameArtist) {
       manual.push(`${group[0].parentTitle} – ${group[0].title}`);
-      console.log('   ↳ artistes Plex différents : non fusionné automatiquement\n');
+      console.log(`   ${i18n.t('tools.different_plex_artists_not_merged_automatically')}
+`);
       continue;
     }
-    if (!APPLY) { console.log('   ↳ serait fusionné\n'); continue; }
+    if (!APPLY) { console.log(`   ${i18n.t('tools.would_be_merged')}
+`); continue; }
 
     const [keep, ...others] = group;
     try {
       await api.put(`/library/metadata/${keep.ratingKey}/merge`, null, { params: { ids: others.map((o) => o.ratingKey).join(',') } });
       merged += others.length;
-      console.log(`   ↳ ✅ fusionné dans #${keep.ratingKey}\n`);
+      console.log(`   ${i18n.t('tools.merged_into_x', keep.ratingKey)}
+`);
     } catch (err) {
-      console.log(`   ↳ ❌ échec : ${err.response?.status || ''} ${err.message}\n`);
+      console.log(`   ${i18n.t('tools.failure_x_x', err.response?.status || '', err.message)}
+`);
     }
   }
 
-  console.log(APPLY ? `${merged} album(s) fusionné(s).` : 'Rien n\'a été modifié. Relance avec --apply pour fusionner.');
+  console.log(APPLY ? `${merged} album(s) fusionné(s).` : i18n.t('tools.nothing_was_changed_run_again_with'));
   if (manual.length) {
-    console.log(`\n${manual.length} groupe(s) à traiter autrement (artistes Plex différents) :`);
+    console.log(`
+${i18n.t('tools.x_group_s_to_handle_differently', manual.length)}`);
     manual.slice(0, 40).forEach((m) => console.log(`  - ${m}`));
   }
 }

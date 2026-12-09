@@ -14,6 +14,9 @@
  */
 (() => {
   'use strict';
+  // Langue de l'interface (/i18n.js) : tx() traduit un texte qui n'est pas dans la page, LOCALE sert aux dates et aux nombres
+  const tx = window.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m, i) => (a[i] !== undefined ? a[i] : m)));
+  const LOCALE = (window.I18N && I18N.locale) || 'fr-FR';
 
   // ===========================================================================
   // OUTILS
@@ -28,6 +31,65 @@
     get(k, d) { try { const v = localStorage.getItem(`player-${k}`); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(`player-${k}`, JSON.stringify(v)); } catch (e) { /* stockage plein ou indisponible */ } }
   };
+  /**
+   * Journal de lecture (diagnostic, page /player/diagnostics) : ce qui a demandé chaque lecture, les sources choisies,
+   * les événements de l'élément audio, du réseau et de la page. Seulement noté : rien ici ne change la lecture.
+   * Gardé sur l'appareil (les 500 dernières lignes), pour retrouver la cause d'un arrêt ou d'un lancement inattendu
+   * même après la fermeture de l'appli. Chaque ligne : { t: date, k: sorte, a: détails } (texte composé à l'affichage,
+   * dans la langue du moment).
+   */
+  const Journal = (() => {
+    const MAX = 500;
+    let list = (() => { const v = store.get('journal', []); return Array.isArray(v) ? v.slice(-MAX) : []; })();
+    let timer = null;
+    const flush = () => { clearTimeout(timer); timer = null; store.set('journal', list); };
+    function add(k, ...a) {
+      list.push({ t: Date.now(), k, a: a.map((x) => (x == null ? '' : String(x).slice(0, 120))) });
+      if (list.length > MAX) list = list.slice(-MAX);
+      if (!timer) timer = setTimeout(flush, 1500);
+    }
+    // L'appli peut être fermée par le système sans prévenir (téléphone) : écrit tout de suite quand la page passe en arrière-plan
+    addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+    return { add, flush, all: () => list.slice(), clear() { list = []; flush(); } };
+  })();
+  /**
+   * Connexion au serveur et intention de lecture (lot 2 de la 2.1).
+   *  - reachable : le SERVEUR répond-il ? navigator.onLine ne suffit pas (en 4G, un serveur joignable seulement à la
+   *    maison est injoignable alors que le téléphone a internet). Mis à jour par chaque requête du lecteur et, tant
+   *    qu'il ne répond pas, par une petite sonde toutes les 10 s (/api/player/ping ; toute réponse compte, même 401/404).
+   *  - wantPlay : la personne veut-elle que ça joue ? Vrai après une demande de lecture, faux après une pause venue
+   *    d'elle ou du système (bouton, touche, casque, écran verrouillé, minuterie, autre onglet). Les reprises
+   *    automatiques (après une coupure, une saturation du serveur, un extrait, une copie abîmée) ne relancent la
+   *    musique que si c'est vrai : un morceau en pause reste en pause.
+   */
+  const Net = (() => {
+    let ok = navigator.onLine !== false; let want = false; let timer = null; let pinging = null;
+    const subs = [];
+    function set(v, why) {
+      if (v === ok) return;
+      ok = v; Journal.add('net', v ? 'reachable' : 'unreachable', why || '');
+      subs.forEach((f) => { try { f(v); } catch (e) { /* rien */ } });
+      if (!v) schedule(); else clearTimeout(timer);
+    }
+    function ping() {
+      if (pinging) return pinging;
+      pinging = fetch('/api/player/ping', { cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then(() => { set(true, 'ping'); return true; }, () => { set(false, 'ping'); return false; })
+        .finally(() => { pinging = null; });
+      return pinging;
+    }
+    // Serveur injoignable : on revérifie toutes les 10 s, seulement si l'appli est à l'écran ou si une écoute attend
+    function schedule() { clearTimeout(timer); timer = setTimeout(async () => { if (ok) return; if (!document.hidden || want) await ping(); if (!ok) schedule(); }, 10000); }
+    addEventListener('online', () => { ping(); });
+    addEventListener('offline', () => set(false, 'offline'));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !ok) ping(); });
+    return {
+      reachable: () => ok, set, ping, onChange: (f) => subs.push(f),
+      wantPlay: () => want,
+      setWant(v, why) { if (want === v) return; want = v; if (!v) Journal.add('want_off', why || ''); }
+    };
+  })();
   document.documentElement.classList.toggle('lefty', store.get('lefty', false) === true); // mode gaucher (⚙)
   // Application installée (écran d'accueil) : pas de bouton « Retour au site » (voir player.css). iOS : navigator.standalone
   document.documentElement.classList.toggle('is-app', navigator.standalone === true || matchMedia('(display-mode: standalone)').matches);
@@ -46,6 +108,12 @@
         const l = document.getElementById('set-lefty'); if (l) l.checked = prefs.lefty === true;
         const a = document.getElementById('set-autoplay'); if (a) a.checked = prefs.autoplay !== false;
         const sm = document.getElementById('set-missing'); if (sm) sm.checked = prefs.showMissing !== false;
+        const sameOrder = JSON.stringify(prefs.homeOrder || []) === JSON.stringify(store.get('home-order', []));
+        if (Array.isArray(prefs.homeOrder)) store.set('home-order', prefs.homeOrder);
+        if (Array.isArray(prefs.homeHidden) && (!sameOrder || JSON.stringify(prefs.homeHidden) !== JSON.stringify(store.get('home-hidden', [])))) {
+          store.set('home-hidden', prefs.homeHidden);
+          if (/^\/player\/?$/.test(location.pathname) && typeof render === 'function') render(false);
+        }
       } catch (e) { /* hors ligne : on garde la copie locale */ }
     },
     set(k, v) {
@@ -81,7 +149,13 @@
   /** Ajoute le profil à une adresse du lecteur (sauf s'il y est déjà). */
   const withProfile = (url, pid = Lib.effective()) => (!pid || /[?&]profile=/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}profile=${enc(pid)}`);
 
+  // Dernière action de la personne sur le site (clic, défilement, frappe, page demandée au serveur) : les
+  // téléchargements hors ligne lèvent le pied quelques secondes pour ne pas ralentir le site.
+  let lastActive = 0;
+  const touched = () => { lastActive = Date.now(); };
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => addEventListener(ev, touched, { capture: true, passive: true }));
   async function api(url, opts = {}) {
+    touched();
     if (/^\/api\/(player|playlists)\//.test(url)) {
       await libReady; // la liste des bibliothèques arrive avant la première requête (choix de l'appareil vérifié)
       // Bibliothèque de l'appareil : dans l'adresse, et dans le corps des envois (s'il ne la précise pas déjà)
@@ -92,28 +166,56 @@
     }
     let res;
     try { res = await fetch(url, { ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } }); } catch (e) {
-      throw Object.assign(new Error('Pas de connexion au serveur.'), { offline: true }); // réseau coupé, serveur injoignable
+      Net.set(false, 'api');
+      throw Object.assign(new Error(I18N.t('player.no_connection_to_the_server')), { offline: true }); // réseau coupé, serveur injoignable
     }
+    Net.set(true, 'api');
     if (res.status === 401) {
       // Session expirée ou révoquée : page de connexion, sauf pendant une écoute (on ne la coupe pas ; message à la place)
       let idle = true; try { idle = audio.paused; } catch (e) { /* lecteur pas encore prêt */ }
       if (idle) location.replace('/login?next=%2Fplayer');
-      throw Object.assign(new Error('Session expirée : reconnecte-toi.'), { auth: true });
+      throw Object.assign(new Error(I18N.t('player.session_expired_sign_in_again')), { auth: true });
     }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.success === false) throw new Error(data.error || `Erreur ${res.status}`);
+    if (!res.ok || data.success === false) throw new Error(data.error || `${I18N.t('common.error_x', res.status)}`);
     return data;
   }
   const post = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
   // Tailles : 'card' (cartes, 320 px), true / 'big' (en-têtes, écran « En cours », 600 px), false (listes, 160 px)
-  const artUrl = (id, size = true, profile) => (id ? withProfile(`/api/playlists/art?id=${enc(id)}${size === 'card' ? '&size=card' : size ? '&size=big' : ''}`, profile || Lib.effective()) : '');
+  // Version des pochettes corrigées (voir playlistManager.forgetArt) : ajoutée à l'adresse, pour que le navigateur et
+  // l'appareil redemandent l'image au lieu de garder l'ancienne
+  let ART_REV = {};
+  try { ART_REV = JSON.parse(localStorage.getItem('player-art-revs') || '{}') || {}; } catch (e) { ART_REV = {}; }
+  fetch('/api/playlists/art-revs', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!d || typeof d !== 'object') return;
+    ART_REV = d; try { localStorage.setItem('player-art-revs', JSON.stringify(d)); } catch (e) { /* stockage plein */ }
+  }).catch(() => {});
+  const artUrl = (id, size = true, profile) => (id && String(id).startsWith('pod:') ? `/api/podcasts/art/${enc(String(id).slice(4))}` : id ? withProfile(`/api/playlists/art?id=${enc(id)}${size === 'card' ? '&size=card' : size ? '&size=big' : ''}&g=2${ART_REV[id] ? `&r=${ART_REV[id]}` : ''}`, profile || Lib.effective()) : '');
   const fmt = (s) => { s = Math.max(0, Math.floor(Number(s) || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const fmtLong = (s) => { const m = Math.round((Number(s) || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   /** Nom de l'application (Réglages › Apparence), gardé par js/accent.js ; titre de l'onglet quand rien ne joue. */
-  const appName = () => { try { return localStorage.getItem('appName') || 'MusicAmp'; } catch (e) { return 'MusicAmp'; } };
-  window.addEventListener('appname', () => { if (!P.queue[P.index]) document.title = `Lecteur · ${appName()}`; });
+  const appName = () => { try { return localStorage.getItem('appName') || I18N.t('common.musicamp'); } catch (e) { return I18N.t('common.musicamp'); } };
+  // Nom défini dans les réglages de l'outil (Réglages › Apparence), en haut à gauche à la place de « Lecteur »
+  // Le nom s'adapte à la place disponible, quel que soit le thème (police large, majuscules…) ou sa longueur :
+  // 1) taille réduite de 20 à 15 px sur une ligne ; 2) sinon deux lignes en 15 px ; 3) sinon « … » et nom complet au survol
+  const fitBrand = () => {
+    const el = document.querySelector('.side-logo span'); if (!el || !el.offsetParent) return;
+    el.classList.remove('two'); let size = 20;
+    el.style.fontSize = size + 'px';
+    while (size > 15 && el.scrollWidth > el.clientWidth + 1) el.style.fontSize = --size + 'px';
+    if (el.scrollWidth > el.clientWidth + 1) { el.classList.add('two'); el.style.fontSize = '15px'; }
+    el.title = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 ? el.textContent : '';
+  };
+  const paintBrand = () => { const el = document.querySelector('.side-logo span'); if (el) { el.textContent = appName(); fitBrand(); } };
+  paintBrand();
+  // Recalcul quand la police du thème arrive, au changement de thème et quand la colonne change de largeur
+  if (document.fonts) { document.fonts.ready.then(fitBrand); document.fonts.addEventListener?.('loadingdone', fitBrand); }
+  window.addEventListener('themechange', () => setTimeout(fitBrand, 50));
+  window.addEventListener('resize', () => { clearTimeout(fitBrand._t); fitBrand._t = setTimeout(fitBrand, 100); });
+  if (window.ResizeObserver) { const side = document.querySelector('#side'); if (side) new ResizeObserver(() => fitBrand()).observe(side); }
+  window.addEventListener('appname', () => { paintBrand(); if (!P.queue[P.index]) document.title = `${I18N.t('player.player_x', appName())}`; });
 
   /** Couleur stable tirée d'un texte : fond des pochettes absentes et des en-têtes. */
   function hue(text) { let h = 0; for (const c of String(text)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
@@ -157,7 +259,12 @@
   }
   // Apparition en fondu (court) : les pochettes arrivent en douceur au lieu de surgir ligne par ligne
   document.addEventListener('load', (e) => { const img = e.target; if (img.tagName === 'IMG' && img.dataset && img.dataset.art) img.classList.add('is-in'); }, true);
+  let artHeld = 0; // depuis quand les pochettes attendent (la musique manque de réserve) ; 6 s au plus
   function artPump() {
+    if (ART.queue.length && audioNeedsData()) {
+      if (!artHeld) artHeld = Date.now();
+      if (Date.now() - artHeld < 6000) { if (!ART.timer) ART.timer = setTimeout(() => { ART.timer = null; artPump(); }, 500); return; }
+    } else artHeld = 0;
     while (ART.active < ART_PARALLEL && ART.queue.length) {
       const wait = ART.pausedUntil - Date.now();
       if (wait > 0) { if (!ART.timer) ART.timer = setTimeout(() => { ART.timer = null; artPump(); }, wait + 50); return; }
@@ -230,7 +337,7 @@
     const el = $('#toast');
     if (html) el.innerHTML = text; else el.textContent = text;
     el.classList.toggle('is-sticky', sticky);
-    if (sticky) el.insertAdjacentHTML('beforeend', '<button type="button" class="toast-x" aria-label="Fermer"><i class="fa-solid fa-xmark"></i></button>');
+    if (sticky) el.insertAdjacentHTML('beforeend', `<button type="button" class="toast-x" aria-label="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button>`);
     el.classList.add('is-on');
     clearTimeout(toastTimer);
     if (!sticky) toastTimer = setTimeout(() => el.classList.remove('is-on'), 2200);
@@ -243,6 +350,17 @@
   // ===========================================================================
   const audio = new Audio();
   audio.preload = 'auto';
+  /** Secondes de musique déjà chargées devant la position de lecture. */
+  function bufferedAhead() {
+    const b = audio.buffered; const now = audio.currentTime || 0;
+    for (let i = 0; i < b.length; i++) if (b.start(i) <= now + 0.5 && b.end(i) >= now) return b.end(i) - now;
+    return 0;
+  }
+  /**
+   * La lecture manque-t-elle de réserve ? (en train de charger, ou moins de 10 s d'avance) Les pochettes et les
+   * téléchargements hors ligne attendent alors leur tour : la musique passe avant l'affichage des pages.
+   */
+  const audioNeedsData = () => !audio.paused && !audio.ended && (audio.readyState < 3 || (Number.isFinite(audio.duration) && audio.duration - audio.currentTime > 10 && bufferedAhead() < 10));
   let hls = null;
   let SERVER = store.get('server', null); // plex | jellyfin | navidrome (donné par /api/player/home)
 
@@ -257,9 +375,57 @@
     uidSeq: 1
   };
   const current = () => P.queue[P.index] || null;
-  const withUid = (t) => ({ id: t.id, title: t.title, artist: t.artist || '', album: t.album || '', albumId: t.albumId || '', art: t.art || '', duration: Number(t.duration) || 0, ...(t.auto ? { auto: t.auto } : {}), profile: t.profile || Lib.effective() || '', uid: P.uidSeq++ });
+  /** « Titre — Artiste (id) », pour le journal de diagnostic. */
+  const trackLabel = (t) => (t ? `${t.title || ''} — ${t.artist || ''} (${t.id})` : '');
+  const withUid = (t) => ({ id: t.id, title: t.title, artist: t.artist || '', album: t.album || '', albumId: t.albumId || '', art: t.art || '', duration: Number(t.duration) || 0, ...(t.auto ? { auto: t.auto } : {}), ...(t.kind === 'episode' ? { kind: 'episode', epId: t.epId, podcastId: t.podcastId, pos: t.pos || 0, done: !!t.done, posAt: t.posAt || 0 } : {}), profile: t.profile || Lib.effective() || '', uid: P.uidSeq++ });
 
   function shuffled(list) { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  /**
+   * Mélange intelligent : la file est d'abord mélangée au hasard (la lecture démarre tout de suite), puis le serveur
+   * renvoie un ordre « par petits groupes de 3 à 5 morceaux proches » (genre, BPM, année, tonalité, artiste), appliqué
+   * aux titres pas encore joués. Pas appliqué si la file a changé entre-temps (titre ajouté, retiré, aléatoire coupé).
+   * À partir de 8 titres à venir ; en dessous, le hasard suffit.
+   */
+  const SmartShuffle = (() => {
+    let seq = 0; let retry = null; let tries = 0; let lastUids = null;
+    async function apply(again = false) {
+      if (!again) { tries = 0; clearTimeout(retry); }
+      const cur = current();
+      if (!cur || !P.shuffle) return;
+      const up = P.queue.slice(P.index + 1).filter((t) => !t.auto);
+      // Nouvel essai : seulement si la file n'a pas été touchée depuis (sinon on garderait pas l'ordre choisi à la main)
+      if (again && (!lastUids || up.some((t, i) => t.uid !== lastUids[lastUids.length - up.length + i]))) return;
+      if (up.length < 8) return;
+      const my = ++seq;
+      let r;
+      try {
+        r = await post(withProfile('/api/player/smart-shuffle', cur.profile || Lib.effective()), {
+          first: cur.id, firstAlbumId: cur.albumId, firstArtist: cur.artist,
+          tracks: up.map((t) => ({ id: t.id, albumId: t.albumId, artist: t.artist }))
+        });
+      } catch (e) { return; } // serveur injoignable : le hasard reste
+      if (my !== seq || !P.shuffle || !r || !Array.isArray(r.order)) return;
+      // File inchangée ? (le titre en cours a pu avancer pendant le calcul : les titres restants sont la fin de ceux envoyés)
+      const now = P.queue.slice(P.index + 1).filter((t) => !t.auto);
+      const tail = up.slice(up.length - now.length);
+      if (!now.length || now.some((t, i) => t.uid !== tail[i].uid)) return;
+      const byId = new Map(); for (const t of now) { if (!byId.has(t.id)) byId.set(t.id, []); byId.get(t.id).push(t); }
+      const ordered = [];
+      for (const id of r.order) { const l = byId.get(String(id)); if (l && l.length) ordered.push(l.shift()); }
+      for (const l of byId.values()) ordered.push(...l); // oubliés par le serveur : à la fin
+      const autos = P.queue.slice(P.index + 1).filter((t) => t.auto);
+      P.queue = [...P.queue.slice(0, P.index + 1), ...ordered, ...autos];
+      P.smart = { known: r.known || 0, total: r.total || ordered.length };
+      lastUids = ordered.map((t) => t.uid);
+      saveState(); renderQueue();
+      // Une partie des titres n'était pas encore analysée : le serveur continue ; on redemande l'ordre dans 20 s
+      // (5 fois au plus), et les titres pas encore joués sont rangés de mieux en mieux
+      clearTimeout(retry);
+      if (r.total && r.known < r.total * 0.9 && tries < 5) { tries++; retry = setTimeout(() => { if (my === seq) apply(true); }, 20000); }
+    }
+    return { apply };
+  })();
 
   /** Lance une liste de morceaux à partir de `start` (en aléatoire si demandé). */
   /**
@@ -333,7 +499,7 @@
     const list = tracks.filter((t) => t && t.id).map(withUid);
     if (!list.length) return;
     if (shuffle !== null) { P.shuffle = shuffle; store.set('shuffle', P.shuffle); }
-    P.source = source;
+    P.source = source; P.radio = false;
     if (P.shuffle) {
       const first = shuffle === true && start === 0 ? list[Math.floor(Math.random() * list.length)] : list[start];
       P.original = list;
@@ -342,7 +508,9 @@
     } else {
       P.original = null; P.queue = list; P.index = Math.min(Math.max(0, start), list.length - 1);
     }
-    load(true);
+    load(true, 0, 'list');
+    P.smart = null;
+    if (P.shuffle) SmartShuffle.apply();
   }
 
   function setShuffle(on) {
@@ -350,8 +518,10 @@
     const cur = current();
     if (cur) {
       if (on) {
+        P.smart = null;
         P.original = P.queue.slice();
         P.queue = [...P.queue.slice(0, P.index + 1), ...shuffled(P.queue.slice(P.index + 1))];
+        setTimeout(() => SmartShuffle.apply(), 0);
       } else if (P.original) {
         // Déjà joués (dans l'ordre où ils l'ont été), titre en cours, puis TOUS les titres pas encore joués, dans
         // l'ordre d'origine : aucun titre de la file n'est perdu, même ceux placés avant le titre en cours à l'origine.
@@ -377,14 +547,14 @@
     if (!current()) return playList(tracks, 0);
     P.queue.splice(P.index + 1, 0, ...list);
     if (P.original) P.original.push(...list);
-    saveState(); renderQueue(); toast(list.length > 1 ? `${list.length} titres lus ensuite` : 'Lu ensuite');
+    saveState(); renderQueue(); toast(list.length > 1 ? `${I18N.t('player.x_tracks_played_next', list.length)}` : I18N.t('player.playing_next'));
   }
   function addToQueue(tracks) {
     const list = tracks.map(withUid);
     if (!current()) return playList(tracks, 0);
     P.queue.push(...list);
     if (P.original) P.original.push(...list);
-    saveState(); renderQueue(); toast(list.length > 1 ? `${list.length} titres ajoutés à la file d'attente` : 'Ajouté à la file d\'attente');
+    saveState(); renderQueue(); toast(list.length > 1 ? `${I18N.t('player.x_tracks_added_to_the_queue', list.length)}` : I18N.t('player.added_to_the_queue'));
   }
 
   // --- Playlists hors ligne : leurs morceaux gardés sur l'appareil (Cache Storage), lus par le service worker ---
@@ -407,7 +577,8 @@
       return new Promise((resolve) => {
         const a = new Audio(); const url = URL.createObjectURL(blob);
         const done = (ok) => { clearTimeout(timer); a.removeAttribute('src'); a.load(); URL.revokeObjectURL(url); resolve(ok); };
-        const timer = setTimeout(() => done(false), 10000);
+        // Délai dépassé ≠ illisible (navigateur occupé, gros fichier) : seule une vraie erreur de lecture fait convertir
+        const timer = setTimeout(() => done(true), 5000);
         a.preload = 'metadata'; a.muted = true;
         a.addEventListener('loadedmetadata', () => done(Number.isFinite(a.duration) || a.duration === Infinity), { once: true });
         a.addEventListener('error', () => done(false), { once: true });
@@ -420,62 +591,249 @@
       clearTimeout(swTimer);
       swTimer = setTimeout(() => { try { const c = navigator.serviceWorker && navigator.serviceWorker.controller; if (c) c.postMessage({ type: 'offline-changed' }); } catch (e) { /* rien */ } }, 300);
     }
+    /** Erreur de contrôle d'un morceau (incomplet, trop court) : le morceau n'est pas gardé, il est redemandé. */
+    const integrity = (why) => Object.assign(new Error(why), { integrity: true });
+    /** Taille annoncée par le serveur (null si inconnue : flux converti, réponse compressée). */
+    const announced = (res) => { const n = Number(res.headers.get('content-length')); return n > 0 && !res.headers.get('content-encoding') ? n : null; };
     async function download(url) {
       const res = await fetch(url);
-      if (res.status === 429) { const e = new Error('Trop de requêtes'); e.retryAfter = Number(res.headers.get('Retry-After')) || 30; throw e; }
-      if (!res.ok) throw new Error(`Erreur ${res.status}`);
+      if (res.status === 429) { const e = new Error(I18N.t('player.too_many_requests')); e.retryAfter = Number(res.headers.get('Retry-After')) || 30; throw e; }
+      if (!res.ok) throw new Error(`${I18N.t('common.error_x', res.status)}`);
       const blob = await res.blob();
       if (!blob.size) throw new Error('fichier vide');
-      return { blob, type: (res.headers.get('content-type') || '').split(';')[0] || 'audio/mpeg' };
+      const len = announced(res);
+      if (len && blob.size !== len) throw integrity(`taille ${blob.size} au lieu de ${len}`);
+      return { blob, type: (res.headers.get('content-type') || '').split(';')[0] || 'audio/mpeg', len };
     }
-    async function fetchTrack(id, profile) {
-      const url = withProfile(`/api/playlists/stream?id=${enc(id)}`, profile || Lib.effective());
-      let f = await download(url).catch((e) => { if (e.retryAfter) throw e; return null; });
-      if (!f || !audio.canPlayType(f.type) || !(await playable(f.blob))) f = await download(`${url}&mp3=1`); // pas lisible ici : version MP3 du serveur
-      await (await open()).put(trackKey(id), new Response(f.blob, { headers: { 'Content-Type': f.type, 'Content-Length': String(f.blob.size) } }));
+    /** Durée que le navigateur lit dans un fichier : nombre, NaN (illisible) ou null (pas de réponse à temps). */
+    function durationOf(blob) {
+      return new Promise((resolve) => {
+        const a = new Audio(); const url = URL.createObjectURL(blob); let over = false;
+        const done = (v) => { if (over) return; over = true; clearTimeout(timer); a.removeAttribute('src'); a.load(); URL.revokeObjectURL(url); resolve(v); };
+        const timer = setTimeout(() => done(null), 8000);
+        a.preload = 'metadata'; a.muted = true;
+        a.addEventListener('loadedmetadata', () => done(a.duration), { once: true });
+        a.addEventListener('error', () => done(NaN), { once: true });
+        a.src = url;
+      });
+    }
+    /** Durée lue nettement plus courte que celle de la bibliothèque (au moins 10 % et 5 s de moins) ? */
+    const tooShort = (d, expect) => expect > 30 && Number.isFinite(d) && d > 0 && d < expect * 0.9 && expect - d > 5;
+    /**
+     * Contrôle par la durée, pour les formats dont la durée se déduit de la taille (MP3, AAC : une version tronquée
+     * annonce une durée plus courte) et pour toute version convertie (sa taille n'est jamais annoncée).
+     */
+    async function checkDuration(blob, type, expect, converted) {
+      if (!(expect > 30) || !(converted || type === 'audio/mpeg' || type === 'audio/aac')) return null;
+      const d = await durationOf(blob);
+      if (Number.isNaN(d)) throw integrity('illisible');
+      if (tooShort(d, expect)) throw integrity(`durée ${Math.round(d)} s au lieu de ${Math.round(expect)} s`);
+      return Number.isFinite(d) ? d : null;
+    }
+    /** Vrai format d'un fichier, d'après ses premiers octets (le type annoncé par le serveur n'est pas toujours fiable). */
+    async function sniff(blob) {
+      const b = new Uint8Array(await blob.slice(0, 12).arrayBuffer().catch(() => new ArrayBuffer(0)));
+      const s = String.fromCharCode(...b);
+      if (s.startsWith('fLaC')) return 'audio/flac';
+      if (s.slice(4, 8) === 'ftyp') return 'audio/mp4';
+      if (s.startsWith('OggS')) return 'audio/ogg';
+      if (s.startsWith('RIFF') && s.slice(8, 12) === 'WAVE') return 'audio/wav';
+      if (s.startsWith('ID3')) return 'audio/mpeg';
+      if (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0) return (b[1] & 0x06) === 0 ? 'audio/aac' : 'audio/mpeg'; // ADTS (AAC) ou MP3
+      return '';
+    }
+    /**
+     * Télécharge un morceau et le garde, après contrôle : taille annoncée par le serveur, et durée comparée à celle de
+     * la bibliothèque (`expect`, en secondes) quand la taille ne suffit pas. Un morceau qui échoue au contrôle n'est pas
+     * gardé (erreur `integrity`), il sera redemandé.
+     * `safe` (réparation d'un morceau déjà gardé) : le nouveau fichier est vérifié avant de remplacer l'ancien.
+     */
+    async function fetchTrack(id, profile, pr, expect = 0, { safe = false } = {}) {
+      // Adresse avec « / » final : jamais servie par le service worker, donc toujours le fichier du serveur (sinon la
+      // réparation d'un morceau déjà gardé relirait la copie abîmée de l'appareil)
+      const url = withProfile(`/api/playlists/stream/?id=${enc(id)}`, profile || Lib.effective());
+      const t0 = performance.now();
+      // Format reconnu d'après les premiers octets, avant de tout télécharger : un fichier que l'appareil ne sait pas
+      // lire part directement en version MP3 (avant : téléchargé en entier pour rien, puis une seconde fois converti)
+      const head = await peek(url);
+      if (head && !audio.canPlayType(head)) {
+        const f2 = await download(`${url}&mp3=1`); if (pr) pr.mp3 = (pr.mp3 || 0) + 1;
+        f2.type = 'audio/mpeg'; f2.dur = await checkDuration(f2.blob, f2.type, expect, true);
+        return store2(id, f2, performance.now() - t0, pr, { orig: head, converted: true });
+      }
+      // Format sûr et lisible ici : écrit dans le stockage au fil de l'arrivée, sans copie en mémoire (avant : le morceau
+      // entier gardé en mémoire puis recopié, des écritures de 3 à 50 s qui se gênaient entre elles)
+      if (!safe && head && STREAMABLE.includes(head) && streamOk) {
+        try { return await streamTo(id, url, head, t0, pr, expect); } catch (e) {
+          if (e.retryAfter || e.integrity) throw e;
+          if (e instanceof TypeError) streamOk = false; // écriture au fil de l'eau pas prise en charge ici : méthode d'avant
+        }
+      }
+      let f = await download(url).catch((e) => { if (e.retryAfter || e.integrity) throw e; return null; });
+      if (f) { const real = await sniff(f.blob); if (real) f.type = real; }
+      const orig = f ? f.type : head;
+      const can = f ? audio.canPlayType(f.type) : '';
+      // « probably » : lisible sans vérifier ; « maybe » : on essaie de le lire ; rien : version MP3 du serveur
+      let netMs = performance.now() - t0; let converted = false;
+      if (!f || !can || (can !== 'probably' && !(await playable(f.blob)))) { const t1 = performance.now(); f = await download(`${url}&mp3=1`); f.type = 'audio/mpeg'; converted = true; netMs += performance.now() - t1; if (pr) pr.mp3 = (pr.mp3 || 0) + 1; }
+      f.dur = await checkDuration(f.blob, f.type, expect, converted);
+      return store2(id, f, netMs, pr, { orig, converted });
+    }
+    /** Premiers octets d'un morceau → son format (ou '' si inconnu / pas de réponse) ; le reste n'est pas téléchargé. */
+    async function peek(url) {
+      const ctrl = new AbortController();
+      try {
+        const res = await fetch(url, { headers: { Range: 'bytes=0-15' }, signal: ctrl.signal });
+        if (!res.ok || !res.body) { ctrl.abort(); return ''; }
+        const rd = res.body.getReader(); const { value } = await rd.read(); ctrl.abort();
+        return value ? await sniff(new Blob([value])) : '';
+      } catch (e) { ctrl.abort(); return ''; }
+    }
+    // Formats dont l'en-tête suffit à savoir qu'ils se liront (le M4A peut cacher de l'ALAC : vérifié après téléchargement)
+    const STREAMABLE = ['audio/mpeg', 'audio/flac', 'audio/wav', 'audio/aac'];
+    let streamOk = typeof TransformStream === 'function';
+    async function streamTo(id, url, type, t0, pr, expect) {
+      const res = await fetch(url);
+      if (res.status === 429) { const e = new Error(I18N.t('player.too_many_requests')); e.retryAfter = Number(res.headers.get('Retry-After')) || 30; throw e; }
+      if (!res.ok || !res.body) throw new Error(`${I18N.t('common.error_x', res.status)}`);
+      let n = 0;
+      const body = res.body.pipeThrough(new TransformStream({ transform(chunk, ctl) { n += chunk.byteLength; ctl.enqueue(chunk); } }));
+      const len = announced(res);
+      // Écriture d'un seul tenant : si le réseau coupe en route, rien n'est gardé (le morceau sera repris plus tard).
+      // La taille notée est celle réellement reçue.
+      const c = await open();
+      await c.put(trackKey(id), new Response(body, { headers: { 'Content-Type': type } }));
+      if (!n) { await c.delete(trackKey(id)); throw new Error('fichier vide'); }
+      // Contrôle après coup (morceau qui n'était pas encore gardé : le retirer ne perd rien)
+      let dur = null;
+      try {
+        if (len && n !== len) throw integrity(`taille ${n} au lieu de ${len}`);
+        if (expect > 30 && (type === 'audio/mpeg' || type === 'audio/aac')) { const hit = await c.match(trackKey(id)); dur = hit ? await checkDuration(await hit.blob(), type, expect, false) : null; }
+      } catch (e) { await c.delete(trackKey(id)); throw e; }
+      setMeta(id, { f: type, o: type, s: n, e: len || 0, d: dur ? Math.round(dur) : 0 });
+      repairs.delete(String(id)); keepRepairs();
+      sizeMemo.set(String(id), n); keepMemo();
       notifySW();
+      if (pr) { (pr.timing = pr.timing || []).push([n, performance.now() - t0, null]); if (pr.timing.length > 12) pr.timing.shift(); }
+      return n;
+    }
+    async function store2(id, f, netMs, pr, { orig = '', converted = false } = {}) {
+      const t2 = performance.now();
+      await (await open()).put(trackKey(id), new Response(f.blob, { headers: { 'Content-Type': f.type, 'Content-Length': String(f.blob.size) } }));
+      setMeta(id, { f: f.type, o: orig || f.type, c: converted ? 1 : 0, s: f.blob.size, e: f.len || 0, d: f.dur ? Math.round(f.dur) : 0 });
+      repairs.delete(String(id)); keepRepairs();
+      sizeMemo.set(String(id), f.blob.size); keepMemo();
+      notifySW();
+      // Où passe le temps : réseau (serveur → appareil) ou enregistrement sur l'appareil
+      if (pr) { (pr.timing = pr.timing || []).push([f.blob.size, netMs, performance.now() - t2]); if (pr.timing.length > 12) pr.timing.shift(); }
+      return f.blob.size;
     }
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     function emit(pid) { document.dispatchEvent(new CustomEvent('offline-progress', { detail: { pid, ...progress[pid] } })); }
-    /** Télécharge les morceaux de la playlist qui manquent (un à la fois). */
+    /**
+     * Télécharge les morceaux de la playlist qui manquent, sans gêner le reste : 3 à la fois seulement quand rien ne
+     * joue et que personne n'utilise le site ; pendant l'écoute ou la navigation, un seul à la fois ; et rien du tout
+     * tant que la lecture charge (mise en mémoire), pour qu'elle ne soit jamais ralentie.
+     * Si le serveur demande d'attendre (429), le morceau est repris après le délai indiqué (3 essais au plus).
+     */
+    const PARALLEL = 3;
+    const listening = () => !audio.paused && !audio.ended;
+    // Lecture qui charge, rattrape son retard ou n'a presque plus d'avance : tout attend, la lecture passe avant
+    const buffering = () => audioNeedsData();
+    const userActive = () => Date.now() - lastActive < 5000;
     function sync(pid) {
       busy = busy.then(async () => {
         const rec = all()[pid]; if (!rec) return;
-        const missing = [];
-        for (const id of rec.ids) if (!(await has(id))) missing.push(id);
-        progress[pid] = { done: rec.ids.length - missing.length, total: rec.ids.length, failed: 0, running: missing.length > 0 };
+        const c = await open();
+        const onDevice = new Set((await c.keys()).map((r) => { const m = /\/player\/hors-ligne\/([^/]+)$/.exec(new URL(r.url).pathname); return m ? decodeURIComponent(m[1]) : null; }).filter(Boolean));
+        const missing = rec.ids.filter((id) => !onDevice.has(id));
+        const data = await saved(pid).catch(() => null); // durées de la bibliothèque, pour le contrôle des morceaux
+        const expectOf = new Map(((data && data.tracks) || []).map((t) => [String(t.id), Number(t.duration) || 0]));
+        progress[pid] = { done: rec.ids.length - missing.length, total: rec.ids.length, failed: 0, running: missing.length > 0 && !rec.paused, paused: !!rec.paused, recent: [] };
         emit(pid);
-        for (const id of missing) {
-          if (!all()[pid]) break; // interrupteur coupé entre-temps
-          // Un morceau à la fois, espacés de 2 s : la lecture garde la priorité. Si le serveur demande d'attendre (429),
-          // on attend le délai indiqué puis on reprend le même morceau (3 essais au plus).
-          let ok = false;
-          for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-            try { await fetchTrack(id, rec.profile); ok = true; } catch (e) { if (!e.retryAfter) break; await wait(e.retryAfter * 1000 + 500); }
+        if (rec.paused) return; // en pause : rien à télécharger tant qu'on ne reprend pas
+        let next = 0;
+        const worker = async (n) => {
+          const going = () => { const r = all()[pid]; return !!r && !r.paused; }; // retirée ou mise en pause : on s'arrête
+          while (next < missing.length && going()) {
+            if (buffering()) { await wait(1000); continue; }
+            // Écoute en cours, ou site en cours d'utilisation : un seul téléchargement continue
+            if (n > 0 && (listening() || userActive())) { await wait(1000); continue; }
+            const id = missing[next++];
+            let ok = false;
+            for (let attempt = 0; attempt < 3 && !ok; attempt++) {
+              try {
+                const n0 = await fetchTrack(id, rec.profile, progress[pid], expectOf.get(String(id)) || 0); ok = true;
+                // Débit réel (60 dernières secondes), affiché à côté de l'avancement
+                const now = Date.now(); const rc = progress[pid].recent; rc.push([now, n0 || 0]);
+                while (rc.length > 1 && now - rc[0][0] > 60000) rc.shift();
+              } catch (e) {
+                // Serveur qui demande d'attendre : on attend ; morceau incomplet : nouvel essai ; autre erreur : abandon
+                if (e.integrity) { Journal.add('off_reject', id, e.message); await wait(2000); continue; }
+                if (!e.retryAfter) break;
+                await wait(e.retryAfter * 1000 + 500);
+              }
+            }
+            if (ok) progress[pid].done++; else progress[pid].failed++;
+            emit(pid);
+            if (listening()) await wait(1000); // respiration entre deux morceaux pendant l'écoute
           }
-          if (ok) progress[pid].done++; else progress[pid].failed++;
-          emit(pid);
-          await wait(2000);
-        }
-        progress[pid].running = false; emit(pid);
+        };
+        await Promise.all(Array.from({ length: PARALLEL }, (_, n) => worker(n)));
+        progress[pid].running = false; progress[pid].paused = !!(all()[pid] || {}).paused; emit(pid);
       }).catch(() => {});
       return busy;
     }
+    /**
+     * Pause / reprise du téléchargement d'une playlist. La pause est retenue (rechargement, redémarrage de l'appli) ;
+     * les morceaux déjà en cours se terminent, aucun autre ne démarre. Les morceaux gardés restent écoutables.
+     */
+    const paused = (pid) => !!(all()[pid] || {}).paused;
+    /** Débit et rythme actuels, pour l'affichage : « 0,6 Mo/s · 1 à la fois (écoute en cours) ». */
+    function speedText(pid) {
+      const pr = progress[pid]; if (!pr || !pr.running || pr.paused) return '';
+      const rc = pr.recent || []; const parts = [];
+      if (rc.length >= 2) { const secs = (Date.now() - rc[0][0]) / 1000; const bytes = rc.slice(1).reduce((n, x) => n + x[1], 0); if (secs > 0) parts.push(I18N.t('player.per_second_x', fmtBytes(bytes / secs))); }
+      const tm = pr.timing || [];
+      if (tm.length) {
+        // Morceaux écrits au fil de l'eau : réseau et enregistrement ne font qu'un (pas de temps d'enregistrement à part)
+        const b = tm.reduce((n, x) => n + x[0], 0); const net = tm.reduce((n, x) => n + x[1], 0) / 1000;
+        const sv = tm.filter((x) => x[2] != null);
+        if (net > 0) parts.push(I18N.t('player.network_x_per_track', fmtBytes(b / net)));
+        if (sv.length) parts.push(I18N.t('player.saving_x_s_per_track', (sv.reduce((n, x) => n + x[2], 0) / 1000 / sv.length).toFixed(1)));
+      }
+      if (pr.mp3) parts.push(I18N.t('player.x_converted_to_mp3', pr.mp3));
+      parts.push(listening() ? I18N.t('player.one_at_a_time_listening') : userActive() ? I18N.t('player.one_at_a_time_using') : I18N.t('player.x_at_a_time', PARALLEL));
+      return ` · ${parts.join(' · ')}`;
+    }
+    function pause(pid) {
+      const v = all(); if (!v[pid]) return;
+      v[pid] = { ...v[pid], paused: true }; save(v);
+      if (progress[pid]) { progress[pid].paused = true; emit(pid); }
+    }
+    function resume(pid) {
+      const v = all(); if (!v[pid]) return;
+      const { paused: _p, ...rest } = v[pid]; v[pid] = rest; save(v);
+      if (progress[pid]) { progress[pid].paused = false; emit(pid); }
+      return sync(pid);
+    }
     async function enable(pid, data) {
-      if (!supported()) throw new Error('Cet appareil ne peut pas garder de musique (connexion non sécurisée : https nécessaire).');
+      if (!supported()) throw new Error(I18N.t('player.this_device_can_t_keep_music'));
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       const lib = Lib.current();
       const v = all(); v[pid] = { title: data.playlist.title, ids: [...new Set(data.tracks.map((t) => t.id))], at: Date.now(), profile: Lib.effective() || null, profileName: lib ? lib.name : '' }; save(v);
+      savedMemo.set(pid, data);
       await (await open()).put(listKey(pid), new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } }));
       sync(pid);
     }
     async function disable(pid) {
       const v = all(); const rec = v[pid]; delete v[pid]; save(v);
-      delete progress[pid];
+      delete progress[pid]; savedMemo.delete(pid);
       if (!rec) return;
       const kept = new Set(Object.values(v).flatMap((r) => r.ids));
       const c = await open();
-      for (const id of rec.ids) if (!kept.has(id)) await c.delete(trackKey(id));
+      for (const id of rec.ids) if (!kept.has(id)) { await c.delete(trackKey(id)); forgetSize(id); dropMeta(id); repairs.delete(String(id)); }
+      keepRepairs();
       await c.delete(listKey(pid));
       notifySW();
     }
@@ -486,9 +844,10 @@
       const gone = rec.ids.filter((id) => !ids.includes(id));
       v[pid] = { ...rec, title: data.playlist.title, ids }; save(v);
       const c = await open();
+      savedMemo.set(pid, data);
       await c.put(listKey(pid), new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } }));
       const kept = new Set(Object.values(v).flatMap((r) => r.ids));
-      for (const id of gone) if (!kept.has(id)) await c.delete(trackKey(id));
+      for (const id of gone) if (!kept.has(id)) { await c.delete(trackKey(id)); forgetSize(id); dropMeta(id); }
       if (gone.length) notifySW();
       sync(pid);
     }
@@ -503,16 +862,24 @@
       const byId = new Map(); const recs = all();
       for (const pid of Object.keys(recs)) {
         const d = await saved(pid).catch(() => null);
-        if (d) for (const t of d.tracks || []) if (cached.has(t.id) && !byId.has(t.id)) byId.set(t.id, { ...t, profile: t.profile || recs[pid].profile || '' });
+        // Épisodes de podcasts gardés : pas des titres de musique (ni Titres, ni recherche)
+        if (d) for (const t of d.tracks || []) if (t.kind !== 'episode' && cached.has(t.id) && !byId.has(t.id)) byId.set(t.id, { ...t, profile: t.profile || recs[pid].profile || '' });
       }
       return [...byId.values()];
     }
     /** Contenu gardé d'une playlist hors ligne (pour l'ouvrir sans réseau), ou null. */
+    // Contenu des playlists gardées, retenu en mémoire : la page « Sur l'appareil » n'attend pas le stockage, occupé
+    // par les morceaux en cours d'enregistrement pendant un téléchargement
+    const savedMemo = new Map();
     async function saved(pid) {
       if (!supported() || !all()[pid]) return null;
+      if (savedMemo.has(pid)) return savedMemo.get(pid);
       const hit = await (await open()).match(listKey(pid));
-      return hit ? hit.json() : null;
+      const d = hit ? await hit.json() : null;
+      if (d) savedMemo.set(pid, d);
+      return d;
     }
+    const savedNow = (pid) => savedMemo.get(pid);
     async function size() {
       if (!supported()) return { tracks: 0, bytes: 0 };
       const c = await open(); let bytes = 0; let tracks = 0;
@@ -522,15 +889,106 @@
       }
       return { tracks, bytes };
     }
-    async function clear() { save({}); for (const k of Object.keys(progress)) delete progress[k]; if (supported()) await caches.delete(CACHE); notifySW(); }
-    /** Taille de chaque morceau gardé : Map id → octets. */
-    async function sizes() {
+    async function clear() { sizeMemo.clear(); savedMemo.clear(); store.set('offline-sizes', {}); store.set('offline-sizes-full', true); save({}); Object.keys(metaMemo).forEach((k) => delete metaMemo[k]); store.set('offline-meta', {}); repairs.clear(); keepRepairs(); for (const k of Object.keys(progress)) delete progress[k]; if (supported()) await caches.delete(CACHE); notifySW(); }
+    /**
+     * Taille de chaque morceau gardé : Map id → octets. Les tailles déjà lues sont retenues (un fichier gardé ne change
+     * pas) : seuls les nouveaux morceaux sont lus, par lots, sinon le décompte d'une grosse playlist (plus de mille
+     * titres) prend plusieurs secondes et la page « Sur l'appareil » ne suit plus pendant un téléchargement.
+     */
+    /**
+     * Fiche de chaque morceau gardé (localStorage « player-offline-meta », depuis la version 2.1) : f format gardé,
+     * o format d'origine, c version MP3 convertie (1), s taille gardée, e taille annoncée par le serveur, d durée lue au
+     * contrôle, at date. Les morceaux gardés avant la 2.1 n'en ont pas : rien ne change pour eux, la page Diagnostic et
+     * la lecture les contrôlent.
+     */
+    const metaMemo = store.get('offline-meta', {});
+    let metaTimer = null;
+    const keepMeta = () => { clearTimeout(metaTimer); metaTimer = setTimeout(() => store.set('offline-meta', metaMemo), 2000); };
+    function setMeta(id, m) { metaMemo[String(id)] = { ...m, at: Date.now() }; keepMeta(); }
+    function dropMeta(id) { if (metaMemo[String(id)]) { delete metaMemo[String(id)]; keepMeta(); } }
+    const meta = (id) => metaMemo[String(id)] || null;
+    /**
+     * Morceaux gardés à retélécharger (version reconnue incomplète à la lecture, ou choisis dans la page Diagnostic).
+     * Retenus jusqu'à ce qu'une bonne copie les remplace ; l'ancienne copie reste en place d'ici là.
+     */
+    const repairs = new Set(store.get('offline-repair', []).map(String));
+    const keepRepairs = () => store.set('offline-repair', [...repairs]);
+    /** Infos d'un morceau gardé (titre, durée de la bibliothèque, profil), tirées des playlists gardées. */
+    async function infoOf(id) {
+      const recs = all();
+      for (const pid of Object.keys(recs)) {
+        const d = await saved(pid).catch(() => null);
+        const t = d && (d.tracks || []).find((x) => String(x.id) === String(id));
+        if (t) return { ...t, profile: t.profile || recs[pid].profile || '' };
+      }
+      return null;
+    }
+    let repairing = null;
+    /**
+     * Retélécharge les morceaux à réparer, un par un, sans gêner l'écoute (même règles que les téléchargements) :
+     * le nouveau fichier est vérifié avant de remplacer l'ancien. Rien n'est effacé si le serveur ne répond pas.
+     */
+    function repair(ids = []) {
+      ids.forEach((id) => repairs.add(String(id))); keepRepairs();
+      if (repairing) return repairing;
+      repairing = (async () => {
+        let done = 0; let failed = 0;
+        for (const id of [...repairs]) {
+          while (buffering()) await wait(1000);
+          const info = await infoOf(id);
+          if (!info) { repairs.delete(id); keepRepairs(); continue; } // plus dans aucune playlist gardée
+          try {
+            await fetchTrack(id, info.profile, null, Number(info.duration) || 0, { safe: true });
+            done++; Journal.add('off_repaired', trackLabel(info));
+          } catch (e) {
+            failed++; Journal.add('off_reject', id, e.message);
+            if (!e.integrity) break; // serveur injoignable : on reprendra plus tard
+          }
+          document.dispatchEvent(new CustomEvent('offline-repair', { detail: { done, failed, left: repairs.size } }));
+        }
+        return { done, failed, left: repairs.size };
+      })().finally(() => { repairing = null; });
+      return repairing;
+    }
+    // Réparations en attente : reprises au retour du réseau, et peu après l'ouverture
+    addEventListener('online', () => { if (repairs.size) setTimeout(() => repair(), 5000); });
+    setTimeout(() => { if (repairs.size && navigator.onLine) repair(); }, 20000);
+    // Retenues aussi d'une visite à l'autre (écrites au téléchargement) : la page « Sur l'appareil » s'affiche tout de suite
+    const sizeMemo = new Map(Object.entries(store.get('offline-sizes', {})).map(([k, v]) => [k, Number(v) || 0]));
+    let memoTimer = null;
+    const keepMemo = () => { clearTimeout(memoTimer); memoTimer = setTimeout(() => store.set('offline-sizes', Object.fromEntries(sizeMemo)), 2000); };
+    const forgetSize = (id) => { if (sizeMemo.delete(String(id))) keepMemo(); };
+    // Relevé complet déjà fait une fois : la liste retenue suffit (tenue à jour à chaque ajout ou retrait)
+    let fullScan = store.get('offline-sizes-full', false) === true;
+    /** Tailles connues, sans toucher au stockage (instantané). partial : relevé complet jamais fait sur cet appareil. */
+    let quickIds = null; // morceaux présents (relevé rapide, tailles pas encore lues)
+    function sizesNow() {
+      const m = new Map(sizeMemo);
+      if (!fullScan && quickIds) for (const id of quickIds) if (!m.has(id)) m.set(id, undefined);
+      m.partial = !fullScan; return m;
+    }
+    /** quick : sans lire les tailles inconnues (morceau présent, taille undefined ; out.partial = true). */
+    async function sizes({ quick = false } = {}) {
       const out = new Map(); if (!supported()) return out;
       const c = await open();
+      const todo = [];
       for (const req of await c.keys()) {
         const m = /\/player\/hors-ligne\/([^/]+)$/.exec(new URL(req.url).pathname);
-        if (m) out.set(decodeURIComponent(m[1]), Number((await c.match(req)).headers.get('content-length')) || 0);
+        if (!m) continue;
+        const id = decodeURIComponent(m[1]);
+        if (sizeMemo.has(id)) out.set(id, sizeMemo.get(id)); else todo.push([id, req]);
       }
+      if (quick && todo.length) { for (const [id] of todo) out.set(id, undefined); out.partial = true; quickIds = new Set(todo.map(([id]) => id)); return out; }
+      for (let i = 0; i < todo.length; i += 50) {
+        await Promise.all(todo.slice(i, i + 50).map(async ([id, req]) => {
+          const r = await c.match(req).catch(() => null); if (!r) return;
+          const n = Number(r.headers.get('content-length')) || 0; sizeMemo.set(id, n); out.set(id, n);
+        }));
+      }
+      let changed = todo.length > 0;
+      for (const id of [...sizeMemo.keys()]) if (!out.has(id)) { sizeMemo.delete(id); changed = true; } // retirés de l'appareil
+      if (changed) keepMemo();
+      if (!fullScan) { fullScan = true; store.set('offline-sizes-full', true); }
       return out;
     }
     /** Titres supprimés de la bibliothèque : retirés de l'appareil et des playlists gardées hors ligne. */
@@ -540,27 +998,82 @@
       for (const pid of Object.keys(v)) { const keep = v[pid].ids.filter((x) => !ids.includes(String(x))); if (keep.length !== v[pid].ids.length) { v[pid] = { ...v[pid], ids: keep }; changed = true; } }
       if (changed) save(v);
       const c = await open();
-      for (const id of ids) await c.delete(trackKey(id));
+      for (const id of ids) { await c.delete(trackKey(id)); forgetSize(id); dropMeta(id); }
       notifySW();
     }
-    return { all, enable, disable, refresh, saved, tracksOnDevice, sync, size, sizes, clear, progress, supported, has, forget };
+    /** Morceau gardé sur l'appareil, d'après la liste retenue (sans lire le stockage) : pour le journal de diagnostic. */
+    const keptNow = (id) => sizeMemo.has(String(id)) || Boolean(quickIds && quickIds.has(String(id)));
+    return { all, enable, disable, refresh, saved, tracksOnDevice, sync, size, sizes, clear, progress, supported, has, forget, pause, resume, paused, speedText, sizesNow, savedNow, keptNow, sniff, CACHE, trackKey, meta, repair, repairing: () => repairing, toRepair: () => repairs.size, tooShort };
   })();
 
   const streamUrl = (t) => withProfile(`/api/playlists/stream?id=${enc(t.id)}`, t.profile || Lib.effective());
   const hlsUrl = (t) => withProfile(`/api/playlists/hls?id=${enc(t.id)}`, t.profile || Lib.effective());
 
+  // Fichier du serveur sans passer par le service worker (adresse avec « / » final, qu'il ne sert jamais depuis
+  // l'appareil) : quand la copie gardée sur l'appareil est reconnue incomplète.
+  const serverDirectUrl = (t) => withProfile(`/api/playlists/stream/?id=${enc(t.id)}`, t.profile || Lib.effective());
+  /**
+   * Copie gardée sur l'appareil reconnue incomplète pendant l'écoute (trop courte, arrêt avant la fin, illisible) :
+   * le morceau est remis à retélécharger (l'ancienne copie reste jusqu'à son remplacement par une bonne) et, si le
+   * serveur répond, l'écoute continue depuis lui, au même endroit. Vrai si la lecture a été reprise ici.
+   */
+  function offlineBad(t, pos, why) {
+    if (t.badHandled) return false;
+    t.badHandled = true;
+    Journal.add('off_bad', why, trackLabel(t));
+    Offline.repair([t.id]);
+    if (!Net.reachable()) { toast(I18N.t('player.offline_copy_incomplete_later')); return false; }
+    const resume = Net.wantPlay();
+    srcGen++; t.src = 'server-direct'; audio.src = serverDirectUrl(t);
+    Journal.add('src', 'direct', trackLabel(t));
+    if (pos > 1) seekWhenReady(t, pos);
+    toast(I18N.t('player.offline_copy_incomplete_server'));
+    if (resume) play('offline_bad');
+    return true;
+  }
   function stopHls() { if (hls) { hls.destroy(); hls = null; } }
 
   /** Charge le morceau courant ; `autoplay` : lance la lecture. `at` : position de reprise (secondes). */
-  function load(autoplay, at = 0) {
+  /**
+   * Position à reprendre dès que le morceau `t` est chargé. Seulement pour lui : avant, si ce morceau ne se chargeait
+   * pas (serveur injoignable au démarrage), la reprise s'appliquait au morceau suivant, qui sautait à sa fin.
+   */
+  function seekWhenReady(t, pos, after) {
+    if (!(pos > 0)) return;
+    const uid = t && t.uid; let gen = srcGen;
+    const go = () => { if (srcGen !== gen) return; audio.removeEventListener('loadedmetadata', go); if (current() && current().uid === uid) { try { audio.currentTime = pos; } catch (e) { /* flux sans saut */ } if (after) after(); } };
+    audio.addEventListener('loadedmetadata', go);
+    // Source changée avant le chargement : la reprise est oubliée
+    const forget = () => { if (srcGen !== gen) { audio.removeEventListener('loadedmetadata', go); audio.removeEventListener('emptied', forget); } };
+    audio.addEventListener('emptied', forget);
+    gen = srcGen;
+  }
+  let srcGen = 0; // change à chaque nouvelle source
+  /** Pose la source du morceau (fichier de l'appareil s'il y est gardé, sinon le serveur) et note laquelle. */
+  function setSource(t) {
+    srcGen++;
+    // Épisode de podcast : commandes propres (−15 s, +30 s, vitesse), vitesse choisie ; musique : vitesse normale
+    const ep = t.kind === 'episode';
+    document.body.classList.toggle('is-episode', ep);
+    const rate = ep ? Episodes.speed() : 1;
+    if (ep) Episodes.paintSpeed();
+    audio.defaultPlaybackRate = rate; audio.playbackRate = rate;
+    audio.src = streamUrl(t);
+    t.src = Offline.keptNow(t.id) ? 'offline' : 'server'; t.badHandled = false; t.firstRetry = false; // source réelle (contrôles, journal)
+  }
+  /** `origin` : ce qui a demandé la lecture (journal de diagnostic seulement). */
+  function load(autoplay, at = 0, origin = '') {
     const t = current();
     stopHls();
     if (!t) { audio.removeAttribute('src'); audio.load(); renderAll(); return; }
     t.conv = 0; // 0 : fichier d'origine, 1 : converti par le serveur, 2 : dernier recours
     P.scrobbled = false;
-    audio.src = streamUrl(t);
-    if (at > 0) audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = at; } catch (e) { /* flux sans saut */ } }, { once: true });
-    if (autoplay) play();
+    blocked = null; if (retryTimer !== null) { clearInterval(retryTimer); retryTimer = null; hideToast(); } // nouvelle source : plus d'attente en cours
+    setSource(t);
+    Journal.add('src', t.src === 'offline' ? 'offline' : 'original', trackLabel(t));
+    // Épisode : reprise là où on s'était arrêté (sauf s'il est fini)
+    seekWhenReady(t, at || (t.kind === 'episode' ? Episodes.resumeAt(t) : 0));
+    if (autoplay) play(origin);
     renderAll(); saveState();
   }
 
@@ -571,31 +1084,66 @@
     stopHls();
     if (SERVER === 'plex' && t.conv === 1) {
       // Plex convertit en flux HLS : on peut avancer dans le morceau
-      if (audio.canPlayType('application/vnd.apple.mpegurl')) { audio.src = hlsUrl(t); play(); return; } // Safari, iPhone
+      if (audio.canPlayType('application/vnd.apple.mpegurl')) { srcGen++; audio.src = hlsUrl(t); t.src = 'hls'; Journal.add('src', 'hls', trackLabel(t)); play('converted'); return; } // Safari, iPhone
       if (window.Hls && window.Hls.isSupported()) {
         hls = new window.Hls({ enableWorker: true });
         hls.on(window.Hls.Events.ERROR, (ev, err) => { if (err.fatal && current() === t) { stopHls(); useConverted(t); } });
-        hls.on(window.Hls.Events.MANIFEST_PARSED, () => { if (resume) audio.currentTime = resume; play(); });
-        hls.loadSource(hlsUrl(t)); hls.attachMedia(audio);
+        hls.on(window.Hls.Events.MANIFEST_PARSED, () => { if (resume) audio.currentTime = resume; play('converted'); });
+        hls.loadSource(hlsUrl(t)); hls.attachMedia(audio); t.src = 'hls'; Journal.add('src', 'hls', trackLabel(t));
         return;
       }
       t.conv = 2;
     }
-    if (t.conv <= 2) { audio.src = `${streamUrl(t)}&mp3=1`; play(); return; }
+    if (t.conv <= 2) { srcGen++; audio.src = `${streamUrl(t)}&mp3=1`; t.src = 'mp3'; Journal.add('src', 'mp3', trackLabel(t)); play('converted'); return; }
     console.warn('[lecteur] titre illisible :', t.title, '—', t.id);
     // Plusieurs titres de suite illisibles (serveur injoignable, trop de requêtes…) : on s'arrête au lieu de
     // parcourir toute la file en demandant chaque titre au serveur
     P.failStreak = (P.failStreak || 0) + 1;
-    if (P.failStreak >= 3) { P.failStreak = 0; audio.pause(); renderAll(); toast('Lecture arrêtée : plusieurs titres de suite n\'ont pas pu être lus. Réessaie dans un instant.', { sticky: true }); return; }
-    toast('Ce morceau ne peut pas être lu');
+    if (P.failStreak >= 3) { P.failStreak = 0; audio.pause(); renderAll(); toast(I18N.t('player.playback_stopped_several_tracks_in_a'), { sticky: true }); return; }
+    toast(I18N.t('player.this_track_can_t_be_played'));
     next(true);
   }
 
-  function play() { audio.play().catch((e) => { if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') console.warn('Lecture impossible :', e); }); }
-  function toggle() {
-    if (!current()) return;
-    if (!audio.src && !hls) { load(true); return; }
-    if (audio.paused) play(); else audio.pause();
+  /**
+   * Reprises automatiques : elles ne relancent la musique que si la personne veut toujours qu'elle joue (Net.wantPlay).
+   * Avant, une reprise après une saturation du serveur, une erreur ou un extrait relançait la musique même mise en pause.
+   */
+  const AUTO_ORIGINS = new Set(['converted', 'retry_429', 'preview_end', 'offline_bad', 'recover', 'autoplay_more']);
+  /** `origin` : ce qui demande la lecture, noté dans le journal (un refus du navigateur aussi). */
+  function play(origin = '') {
+    if (AUTO_ORIGINS.has(origin) && !Net.wantPlay()) { Journal.add('skip_auto', origin); renderPlayState(); return; }
+    Net.setWant(true);
+    Journal.add('ask', origin || '?');
+    audio.play().catch((e) => {
+      Journal.add('refused', e.name, origin || '?');
+      // Refus du navigateur (téléphone en arrière-plan, lecture automatique interdite) : on le dit, le bouton ▶ reprend
+      if (e.name === 'NotAllowedError') { renderPlayState(); if (!document.hidden) toast(I18N.t('player.playback_blocked_by_the_browser')); return; }
+      // Source en échec : le prochain appui sur ▶ la recharge
+      if (e.name === 'NotSupportedError') { const t = current(); if (t) { t.needReload = true; if (!t.errPos) t.errPos = audio.currentTime || 0; } renderPlayState(); return; }
+      if (e.name !== 'AbortError') console.warn('Lecture impossible :', e);
+    });
+  }
+  /** Pause décidée par le lecteur lui-même (coupure réseau, extrait) : la personne veut toujours que ça joue. */
+  let quietPausing = false;
+  function quietPause() { if (!audio.paused) { quietPausing = true; audio.pause(); } }
+  /** Reprise en attente (serveur saturé ou injoignable) que la personne n'a pas annulée : affichée comme « en lecture ». */
+  const resumePending = () => Net.wantPlay() && (retryTimer !== null || blocked !== null);
+  function toggle(origin = 'button') {
+    const t = current();
+    if (!t) return;
+    // Pendant une attente (⏸ affiché) : l'appui l'annule ; la musique ne repartira pas toute seule
+    if (resumePending()) {
+      clearInterval(retryTimer); retryTimer = null; blocked = null; hideToast();
+      t.needReload = true; Net.setWant(false, origin); renderPlayState(); return;
+    }
+    // Source jamais chargée, en échec, ou à recharger (erreur survenue en pause) : rechargée là où on en était.
+    // Avant, après une coupure, ▶ ne faisait plus rien tant qu'on ne changeait pas de titre.
+    if ((!audio.src && !hls) || (audio.error && !hls) || t.needReload) {
+      const pos = audio.src ? (t.errPos || audio.currentTime || 0) : 0;
+      t.needReload = false; Journal.add('reload', fmt(pos));
+      load(true, pos, origin); return;
+    }
+    if (audio.paused) play(origin); else { Journal.add('pause_by', origin); audio.pause(); }
   }
 
   /**
@@ -605,13 +1153,13 @@
    */
   const Autoplay = (() => {
     let pending = null; let lastSeed = null;
-    const on = () => store.get('autoplay', true) !== false && P.repeat === 'off';
+    const on = () => (store.get('autoplay', true) !== false || P.radio) && P.repeat === 'off'; // une radio continue toujours
     function prepare() {
       const t = current();
       if (!on() || !t || P.index < P.queue.length - 1 || pending || lastSeed === t.uid) return pending;
       lastSeed = t.uid;
       const exclude = [...new Set(P.queue.slice(-200).map((x) => x.id))].join(',');
-      pending = api(withProfile(`/api/player/autoplay?seed=${enc(t.id)}&count=10&exclude=${enc(exclude)}`, t.profile || Lib.effective()))
+      pending = api(withProfile(`/api/player/autoplay?seed=${enc(t.id)}&seedAlbum=${enc(t.albumId || '')}&seedArtist=${enc(t.artist || '')}&count=10&exclude=${enc(exclude)}`, t.profile || Lib.effective()))
         .then((r) => {
           const add = (r.tracks || []).map((x) => withUid({ ...x, art: x.art || x.albumId }));
           if (add.length) { P.queue.push(...add); if (P.shuffle && P.original) P.original.push(...add); saveState(); renderAll(); }
@@ -624,23 +1172,155 @@
     return { prepare, on, get pending() { return pending; } };
   })();
 
+  /**
+   * Fondu enchaîné : les dernières secondes d'un morceau se mêlent au début du suivant. Un second lecteur (fantôme)
+   * reprend la fin du morceau en cours pendant que le lecteur principal passe au suivant ; les volumes se croisent.
+   * Réglage propre à l'appareil (0 = désactivé). Impossible sur iPhone / iPad : Safari n'y laisse pas régler le volume.
+   * Pas de fondu : titre répété, flux sans durée (converti, HLS), titre trop court, fin de file sans suite.
+   */
+  const Fade = (() => {
+    const ghost = new Audio(); ghost.preload = 'auto';
+    const supported = (() => { try { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; } catch (e) { return false; } })();
+    let busy = false; let timer = null; let vol = 1;
+    const secs = () => (supported ? Number(store.get('crossfade', 0)) || 0 : 0);
+    function finish() {
+      clearInterval(timer); timer = null;
+      ghost.pause(); ghost.removeAttribute('src');
+      if (busy) audio.volume = vol;
+      busy = false;
+    }
+    function check() {
+      const F = secs();
+      if (!F || busy || audio.paused || hls || P.repeat === 'one') return;
+      const t = current(); const d = audio.duration;
+      if (!t || t.conv || !Number.isFinite(d) || d < F * 3 || d - audio.currentTime > F) return;
+      const nx = P.queue[P.index + 1];
+      if (t.kind === 'episode' || (nx && nx.kind === 'episode')) return; // pas de fondu avec un épisode de podcast
+      if (!(P.index < P.queue.length - 1 || P.repeat === 'all')) return; // la suite doit être déjà là
+      busy = true; vol = audio.volume;
+      const from = audio.currentTime;
+      ghost.src = audio.currentSrc; ghost.muted = audio.muted; ghost.volume = vol;
+      ghost.addEventListener('loadedmetadata', () => { try { ghost.currentTime = audio.currentTime || from; } catch (e) { /* rien */ } }, { once: true });
+      Journal.add('fade');
+      ghost.play().then(() => {
+        // Pause demandée pendant le démarrage du fondu : il s'arrête là (avant : le titre suivant partait quand même)
+        if (!busy || !Net.wantPlay() || audio.paused) { ghost.pause(); finish(); return; }
+        audio.volume = 0;
+        next(true); // le lecteur principal passe au titre suivant (compté, affiché, etc. comme d'habitude)
+        const t0 = Date.now(); const len = Math.max(1, (d - from) * 1000);
+        timer = setInterval(() => {
+          const k = Math.min(1, (Date.now() - t0) / len);
+          audio.volume = vol * k; ghost.volume = vol * (1 - k);
+          if (k >= 1) finish();
+        }, 80);
+      }).catch(() => finish());
+    }
+    audio.addEventListener('timeupdate', check);
+    audio.addEventListener('pause', () => { if (busy && timer) finish(); }); // pause pendant le fondu : tout s'arrête
+    return { supported, secs, active: () => busy, ghost };
+  })();
+
+  /**
+   * Égaliseur (10 bandes, ±12 dB), propre à cet appareil : préréglages fournis et préréglages à soi (enregistrer, modifier,
+   * renommer, supprimer). Le son passe par Web Audio seulement une fois l'égaliseur allumé (avant : rien ne change) ;
+   * le lecteur principal et celui du fondu enchaîné passent tous deux par les mêmes filtres. Un gain d'entrée baisse le
+   * volume d'autant que la bande la plus poussée, pour éviter la saturation. Pas sur iPhone / iPad (le son s'y coupe
+   * écran verrouillé quand il passe par Web Audio).
+   */
+  const EQ = (() => {
+    const FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+    const MAX = 12;
+    const BUILTIN = {
+      flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      bass: [6, 5.5, 4.5, 2.5, 0.5, 0, 0, 0, 0, 0],
+      bass_cut: [-6, -5, -3.5, -2, -0.5, 0, 0, 0, 0, 0],
+      treble: [0, 0, 0, 0, 0, 0.5, 2, 4, 5.5, 6],
+      treble_cut: [0, 0, 0, 0, 0, -0.5, -2, -4, -5.5, -6],
+      vocal: [-2, -2, -1, 1, 3.5, 4, 3, 1.5, 0, -1],
+      loudness: [5, 4, 2, 0, -1, -1, 0, 1.5, 3.5, 4.5],
+      rock: [4.5, 3.5, 2, 0.5, -1, -0.5, 1, 2.5, 3.5, 4],
+      pop: [-1, 0, 1.5, 3, 4, 3, 1.5, 0, -0.5, -1],
+      electronic: [5, 4.5, 2, 0, -1.5, 1, 0.5, 1.5, 4, 5],
+      hiphop: [5.5, 5, 2.5, 3, -1, -1, 1, -0.5, 1.5, 2.5],
+      jazz: [3.5, 2.5, 1, 2, -1.5, -1.5, 0, 1.5, 2.5, 3.5],
+      classical: [4, 3, 2.5, 1.5, -1, -1, 0, 2, 3, 3.5],
+      acoustic: [3.5, 3.5, 2.5, 1, 1.5, 1.5, 2.5, 3, 2.5, 1.5],
+      night: [-3, -2, -1, 0, 1, 2, 2, 1, 0, -1]
+    };
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const supported = Boolean(AC) && Fade.supported && !ios;
+    const clamp = (v) => Math.max(-MAX, Math.min(MAX, Math.round(Number(v) * 2) / 2 || 0));
+    const valid = (g) => Array.isArray(g) && g.length === FREQS.length ? g.map(clamp) : null;
+    let state = (() => { const s = store.get('eq', null) || {}; return { on: Boolean(s.on) && supported, preset: s.preset || 'flat', gains: valid(s.gains) || BUILTIN.flat.slice() }; })();
+    let custom = (store.get('eq-custom', []) || []).filter((p) => p && p.id && p.name && valid(p.gains)).map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 40), gains: valid(p.gains) }));
+    let ctx = null; let pre = null; let filters = null; const hooked = new WeakSet();
+    const save = () => { store.set('eq', state); store.set('eq-custom', custom); };
+    function makeFilters(c) {
+      return FREQS.map((f, i) => { const b = c.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === FREQS.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = 0; return b; });
+    }
+    function hook(el) { if (!ctx || !el || hooked.has(el)) return; try { ctx.createMediaElementSource(el).connect(pre); hooked.add(el); } catch (e) { /* déjà relié */ } }
+    function graph() {
+      if (ctx || !supported) return;
+      ctx = new AC(); pre = ctx.createGain(); filters = makeFilters(ctx);
+      [pre, ...filters].reduce((a, b) => { a.connect(b); return b; }).connect(ctx.destination);
+      hook(audio); hook(Fade.ghost);
+    }
+    function apply() {
+      if (!state.on && !ctx) return; // éteint et jamais allumé : le son ne passe pas par Web Audio
+      graph();
+      const g = state.on ? state.gains : BUILTIN.flat;
+      filters.forEach((f, i) => f.gain.setTargetAtTime(g[i], ctx.currentTime, 0.03));
+      const peak = Math.max(0, ...g);
+      pre.gain.setTargetAtTime(10 ** (-peak * 0.75 / 20), ctx.currentTime, 0.03);
+      if (ctx.state === 'suspended' && !audio.paused) ctx.resume().catch(() => {});
+    }
+    audio.addEventListener('play', () => { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); });
+    if (state.on) audio.addEventListener('play', () => apply(), { once: true }); // au premier « lecture » (geste de l'utilisateur)
+    /** Courbe de réponse (dB) aux fréquences données, calculée avec de vrais filtres (contexte hors ligne si besoin). */
+    let offline = null;
+    function response(gains, freqs) {
+      // Toujours des filtres à part (contexte hors ligne) : toucher aux filtres en service changerait le son
+      if (!offline) { try { offline = { c: new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 128, 44100) }; offline.fs = makeFilters(offline.c); } catch (e) { return freqs.map(() => 0); } }
+      const fs = offline.fs;
+      const f32 = new Float32Array(freqs); const out = new Float32Array(freqs.length).fill(0); const mag = new Float32Array(freqs.length); const ph = new Float32Array(freqs.length);
+      fs.forEach((f, i) => { const keep = f.gain.value; f.gain.value = gains[i]; f.getFrequencyResponse(f32, mag, ph); f.gain.value = keep; for (let k = 0; k < mag.length; k++) out[k] += 20 * Math.log10(mag[k] || 1e-6); });
+      return [...out];
+    }
+    const nameOf = (id) => (BUILTIN[id] ? I18N.t(`player.eq_${id}`) : (custom.find((c) => `c:${c.id}` === id) || {}).name || I18N.t('player.eq_custom'));
+    const presetGains = (id) => (BUILTIN[id] ? BUILTIN[id].slice() : ((custom.find((c) => `c:${c.id}` === id) || {}).gains || null));
+    const modified = () => { const g = presetGains(state.preset); return !g || g.some((v, i) => v !== state.gains[i]); };
+    return {
+      FREQS, MAX, BUILTIN, supported, response, nameOf, modified,
+      get state() { return state; }, get custom() { return custom; },
+      setOn(on) { state.on = Boolean(on) && supported; save(); apply(); },
+      choose(id) { const g = presetGains(id); if (!g) return; state.preset = id; state.gains = g; save(); apply(); },
+      setGain(i, v) { state.gains[i] = clamp(v); save(); apply(); },
+      saveAs(name) { const c = { id: Date.now().toString(36), name: String(name).trim().slice(0, 40), gains: state.gains.slice() }; custom.push(c); state.preset = `c:${c.id}`; save(); return c; },
+      update() { const c = custom.find((x) => `c:${x.id}` === state.preset); if (c) { c.gains = state.gains.slice(); save(); } },
+      rename(name) { const c = custom.find((x) => `c:${x.id}` === state.preset); if (c && String(name).trim()) { c.name = String(name).trim().slice(0, 40); save(); } },
+      remove() { custom = custom.filter((x) => `c:${x.id}` !== state.preset); state.preset = 'flat'; state.gains = BUILTIN.flat.slice(); save(); apply(); }
+    };
+  })();
+
   function next(auto = false) {
     if (!P.queue.length) return;
-    if (P.index < P.queue.length - 1) { P.index++; load(true); return; }
-    if (P.repeat === 'all') { P.index = 0; load(true); return; }
+    const why = auto ? 'next_auto' : 'next';
+    if (P.index < P.queue.length - 1) { P.index++; load(true, 0, why); return; }
+    if (P.repeat === 'all') { P.index = 0; load(true, 0, why); return; }
     // Fin de la file : la lecture automatique a normalement déjà ajouté la suite ; sinon on l'attend
-    if (auto && Autoplay.on()) {
+    if (auto && Autoplay.on() && !(current() && current().kind === 'episode')) {
       const wait = Autoplay.pending || Autoplay.prepare();
-      if (wait) { wait.then((n) => { if (n && P.index < P.queue.length - 1) { P.index++; load(true); } else { audio.pause(); renderAll(); } }); return; }
+      if (wait) { wait.then((n) => { if (n && P.index < P.queue.length - 1) { P.index++; load(true, 0, 'autoplay_more'); } else { audio.pause(); Net.setWant(false, 'queue_end'); renderAll(); } }); return; }
     }
-    if (auto) { audio.pause(); try { audio.currentTime = 0; } catch (e) { /* rien */ } renderAll(); return; } // fin de la file
+    if (auto) { audio.pause(); Net.setWant(false, 'queue_end'); try { audio.currentTime = 0; } catch (e) { /* rien */ } renderAll(); return; } // fin de la file
   }
   function prev() {
     if (!P.queue.length) return;
-    if (audio.currentTime > 3 || P.index === 0) { try { audio.currentTime = 0; } catch (e) { /* rien */ } play(); return; }
-    P.index--; load(true);
+    if (audio.currentTime > 3 || P.index === 0) { try { audio.currentTime = 0; } catch (e) { /* rien */ } play('prev'); return; }
+    P.index--; load(true, 0, 'prev');
   }
-  function jump(i) { if (i >= 0 && i < P.queue.length) { P.index = i; load(true); } }
+  function jump(i) { if (i >= 0 && i < P.queue.length) { P.index = i; load(true, 0, 'queue_pick'); } }
 
   /** Durée : celle du fichier, sinon (flux converti sans durée) celle connue du morceau. */
   const duration = () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (current() ? current().duration : 0));
@@ -651,8 +1331,58 @@
     const t = current();
     if (!t || !audio.src || hls) return;
     if (!audio.error || audio.error.code === 1) return; // lecture interrompue volontairement
-    onPlayError(t, audio.src, audio.currentTime);
+    const code = audio.error.code; const pos = audio.currentTime || 0;
+    Journal.add('err', code, Net.wantPlay() ? 'playing' : 'paused', trackLabel(t));
+    t.errPos = pos;
+    if (t.src === 'offline' && offlineBad(t, pos, 'error')) return; // copie de l'appareil illisible : suite depuis le serveur
+    // En pause : rien à faire tout de suite (avant : passage à une version convertie et relance de la musique) ; la
+    // source sera rechargée au prochain appui sur ▶
+    if (!Net.wantPlay()) { t.needReload = true; return; }
+    onPlayError(t, audio.src, pos, code);
   });
+  /** Même source, nouvelle requête, au même endroit (coupure passagère). `origin` vide : rechargée sans jouer. */
+  function reloadAt(t, pos, origin) {
+    const src = audio.src;
+    srcGen++; audio.src = src;
+    if (pos > 1) seekWhenReady(t, pos);
+    if (origin) play(origin);
+  }
+  /** Prochain titre de la file gardé sur l'appareil (-1 s'il n'y en a pas). */
+  function nextKept() { for (let i = P.index + 1; i < P.queue.length; i++) if (Offline.keptNow(P.queue[i].id)) return i; return -1; }
+  /**
+   * Serveur injoignable pendant l'écoute : on passe au prochain titre gardé sur l'appareil s'il y en a un ; sinon la
+   * lecture attend, et reprend toute seule au même endroit quand le serveur répond de nouveau (si on n'a pas mis en
+   * pause entre-temps).
+   */
+  let blocked = null; // { uid, pos } : titre qui attend le retour du serveur
+  function unreachable(t, pos) {
+    const k = nextKept();
+    if (k >= 0) { Journal.add('skip_offline', trackLabel(t)); toast(I18N.t('player.not_kept_offline_skipping')); P.index = k; load(true, 0, 'skip_offline'); return; }
+    blocked = { uid: t.uid, pos };
+    quietPause(); renderAll(); // ⏸ reste affiché : la lecture attend le serveur (un appui annule l'attente)
+    toast(navigator.onLine === false ? I18N.t('player.no_network_waiting') : I18N.t('player.server_unreachable_waiting'), { sticky: true });
+  }
+  Net.onChange((up) => {
+    if (!up || !blocked) return;
+    const t = current(); const b = blocked; blocked = null;
+    if (!t || t.uid !== b.uid) return; // autre titre choisi entre-temps
+    hideToast(); Journal.add('recover_net', trackLabel(t));
+    load(Net.wantPlay(), b.pos, 'recover');
+  });
+  // Lecture bloquée sur « chargement » plus de 20 s : nouvelle requête au même endroit (ou attente du serveur)
+  let stallTimer = null;
+  audio.addEventListener('waiting', () => {
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(async () => {
+      const t = current();
+      if (!t || audio.paused || audio.readyState >= 3 || hls || t.src === 'mp3' || !Net.wantPlay()) return;
+      Journal.add('stall', fmt(audio.currentTime));
+      if (!(await Net.ping())) { if (current() === t) unreachable(t, audio.currentTime); return; }
+      t.stalls = (t.stalls || 0) + 1;
+      if (t.stalls <= 3 && current() === t) reloadAt(t, audio.currentTime, 'recover');
+    }, 20000);
+  });
+  ['playing', 'pause', 'emptied', 'canplay'].forEach((ev) => audio.addEventListener(ev, () => clearTimeout(stallTimer)));
 
   /** L'élément audio ne donne pas la réponse du serveur : une petite sonde (2 octets) la demande, pour distinguer
    *  « trop de requêtes » (on attend puis on reprend le même titre), « session expirée », « pas de réseau » et
@@ -665,13 +1395,27 @@
     } catch (e) { return { status: 0 }; }
   }
   let retryTimer = null;
-  async function onPlayError(t, src, pos) {
+  async function onPlayError(t, src, pos, code) {
     const d = await probe(src);
     if (current() !== t) return; // l'utilisateur a changé de titre entre-temps
     console.warn(`[lecteur] échec de lecture : ${t.title} — réponse ${d.status || 'aucune'} — ${src}`);
+    Journal.add('probe', d.status || 0);
     if (d.status === 429) { waitAndRetry(t, src, pos, d.retryAfter || 30); return; }
-    if (d.status === 401) { audio.pause(); renderAll(); toast(`Session expirée : <a href="/login?next=%2Fplayer">se reconnecter</a>`, { sticky: true, html: true }); return; }
-    if (d.status === 0) { audio.pause(); renderAll(); toast(navigator.onLine === false ? 'Pas de réseau : seule la musique gardée sur l\'appareil peut être lue.' : 'Serveur injoignable. Réessaie dans un instant.', { sticky: true }); return; }
+    if (d.status === 401) { audio.pause(); renderAll(); toast(`${I18N.t('player.session_expired_2')} <a href="/login?next=%2Fplayer">se reconnecter</a>`, { sticky: true, html: true }); return; }
+    if (d.status === 0) { Net.set(false, 'playback'); unreachable(t, pos); return; }
+    Net.set(true, 'playback');
+    // Le serveur répond. Coupure passagère (erreur réseau, ou refus après le début du morceau) : même source, au même
+    // endroit, 2 fois au plus. Seul un fichier illisible dès le départ fait passer à une version convertie (avant :
+    // toute coupure faisait convertir, et une version MP3 repartait du début).
+    const network = code === 2 || (code === 4 && pos > 1);
+    if (network) {
+      t.netRetries = (t.netRetries || 0) + 1;
+      if (t.netRetries <= 2) { Journal.add('reload', fmt(pos)); reloadAt(t, pos, 'recover'); return; }
+      t.needReload = true; quietPause(); renderAll(); toast(I18N.t('player.server_unreachable_try_again_in_a')); return;
+    }
+    // Refus dès le début, mais le serveur répond maintenant (saturation passagère, connexion perdue) : un nouvel essai
+    // du même fichier avant de conclure qu'il est illisible ici (un vrai format illisible échoue de nouveau aussitôt)
+    if (code === 4 && !t.firstRetry && t.src !== 'hls' && t.src !== 'mp3') { t.firstRetry = true; Journal.add('reload', fmt(pos)); reloadAt(t, pos, 'recover'); return; }
     useConverted(t);
   }
   /** Le serveur limite les écoutes : on attend le délai qu'il indique, puis on reprend le même titre, au même endroit.
@@ -679,38 +1423,78 @@
   function waitAndRetry(t, src, pos, secs) {
     clearInterval(retryTimer);
     t.waits = (t.waits || 0) + 1;
-    if (t.waits > 4) { t.waits = 0; audio.pause(); renderAll(); toast('Le serveur refuse encore les écoutes. Relance la lecture dans une minute.', { sticky: true }); return; }
+    if (t.waits > 4) { t.waits = 0; audio.pause(); renderAll(); toast(I18N.t('player.the_server_is_still_refusing_plays'), { sticky: true }); return; }
     let left = Math.min(Math.max(secs, 2), 120);
-    const show = () => toast(`Le serveur limite les écoutes : reprise de ce titre dans ${left} s`, { sticky: true });
+    Journal.add('retry', left);
+    setTimeout(renderPlayState, 0); // ⏸ : une reprise est en attente
+    const show = () => toast(`${I18N.t('player.the_server_is_limiting_plays_resuming', left)}`, { sticky: true });
     show();
     retryTimer = setInterval(() => {
-      if (current() !== t) { clearInterval(retryTimer); return; }
+      if (current() !== t) { clearInterval(retryTimer); retryTimer = null; renderPlayState(); return; }
       left--; if (left > 0) { show(); return; }
-      clearInterval(retryTimer); hideToast();
-      audio.src = src;
-      if (pos > 1) audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = pos; } catch (e) { /* rien */ } }, { once: true });
-      play();
+      clearInterval(retryTimer); retryTimer = null; hideToast();
+      srcGen++; audio.src = src;
+      if (pos > 1) seekWhenReady(t, pos);
+      play('retry_429');
     }, 1000);
   }
   audio.addEventListener('ended', () => {
+    // Copie de l'appareil qui s'arrête avant sa fin (fichier tronqué) : la suite vient du serveur
+    const t = current();
+    if (t && t.src === 'offline' && Number.isFinite(audio.duration) && audio.duration - audio.currentTime > 5 && offlineBad(t, audio.currentTime, 'early_end')) return;
     markPlayed(true);
-    if (P.repeat === 'one') { audio.currentTime = 0; play(); return; }
+    if (Sleep.atTrackEnd()) return; // minuterie « à la fin du titre »
+    if (P.repeat === 'one') { audio.currentTime = 0; play('repeat_one'); return; }
     next(true);
   });
   audio.addEventListener('play', () => { renderPlayState(); });
-  audio.addEventListener('playing', () => { P.failStreak = 0; const t = current(); if (t) t.waits = 0; Autoplay.prepare(); });
-  audio.addEventListener('pause', () => { renderPlayState(); saveState(); });
-  audio.addEventListener('timeupdate', () => { renderProgress(); markPlayed(false); savePosition(); });
+  audio.addEventListener('playing', () => { P.failStreak = 0; const t = current(); if (t) { t.waits = 0; t.netRetries = 0; } blocked = null; Autoplay.prepare(); });
+  // Pause venue de la personne ou du système (bouton, casque, écran verrouillé, minuterie, autre onglet) : plus de
+  // reprise automatique. Pas pour la fin d'un morceau, une erreur, ni une pause décidée par le lecteur (quietPause).
+  audio.addEventListener('pause', () => {
+    if (quietPausing) quietPausing = false;
+    else if (!audio.ended && !audio.error) Net.setWant(false, 'pause');
+    renderPlayState(); saveState();
+  });
+  audio.addEventListener('timeupdate', () => { renderProgress(); markPlayed(false); savePosition(); Episodes.tick(); });
+  audio.addEventListener('pause', () => Episodes.save(false));
+  audio.addEventListener('ended', () => Episodes.save(true));
   audio.addEventListener('durationchange', renderProgress);
+  audio.addEventListener('progress', renderProgress); // la partie chargée avance aussi en pause
+
+  // Journal de diagnostic : événements de l'élément audio, du réseau et de la page (notés, sans effet sur la lecture)
+  {
+    const at = () => fmt(audio.currentTime || 0);
+    let lastWait = 0;
+    ['play', 'playing', 'pause', 'ended', 'stalled', 'emptied'].forEach((ev) => audio.addEventListener(ev, () => Journal.add('ev', ev, at())));
+    audio.addEventListener('waiting', () => { if (Date.now() - lastWait > 5000) Journal.add('ev', 'waiting', at()); lastWait = Date.now(); });
+    // Durée lue dans le fichier, comparée à celle de la bibliothèque (une version hors ligne incomplète se voit ici)
+    audio.addEventListener('loadedmetadata', () => {
+      const t = current(); if (!t) return;
+      const d = audio.duration;
+      Journal.add('dur', Number.isFinite(d) ? fmt(d) : '∞', t.duration ? fmt(t.duration) : '?', trackLabel(t));
+      if (t.src === 'offline' && Offline.tooShort(d, t.duration)) offlineBad(t, audio.currentTime, 'short');
+      TrackInfo.repaint(); // qualité de la source réellement chargée
+    });
+    addEventListener('online', () => Journal.add('net', 'online'));
+    addEventListener('offline', () => Journal.add('net', 'offline'));
+    document.addEventListener('visibilitychange', () => { Journal.add('vis', document.hidden ? 'hidden' : 'visible'); if (document.hidden) Journal.flush(); });
+    addEventListener('pageshow', (e) => { if (e.persisted) Journal.add('vis', 'pageshow'); });
+    document.addEventListener('freeze', () => Journal.add('vis', 'freeze'));
+    document.addEventListener('resume', () => Journal.add('vis', 'resume'));
+    if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', () => Journal.add('sw'));
+    Journal.add('open', PLAYER_VERSION, navigator.onLine ? 'online' : 'offline');
+  }
 
   /** Écoute comptée par le serveur : plus de la moitié du morceau, ou 4 minutes (comme Last.fm). */
   function markPlayed(ended) {
     const t = current();
     if (!t || P.scrobbled) return;
+    if (t.kind === 'episode') return; // épisode : ni statistiques, ni recommandations (sa position est gardée à part)
     const d = duration(); const pos = audio.currentTime;
     if (!ended && !(d > 30 && (pos >= d / 2 || pos >= 240))) return;
     P.scrobbled = true;
-    sendPlayed(t.id, t.profile);
+    sendPlayed(t);
   }
 
   // Volume
@@ -745,7 +1529,7 @@
     if (!s || !Array.isArray(s.queue) || !s.queue.length) return;
     P.queue = s.queue.map(withUid);
     P.index = Math.min(Math.max(0, Number(s.index) || 0), P.queue.length - 1);
-    P.source = s.source || null;
+    P.source = upgradeSource(s.source || null);
     // Ordre d'origine gardé : désactiver l'aléatoire après un rechargement remet bien la file dans l'ordre
     P.original = P.shuffle && Array.isArray(s.order) ? s.order.map((i) => P.queue[i]).filter(Boolean) : null;
     if (P.shuffle && P.original && !P.original.length) P.original = null;
@@ -753,10 +1537,46 @@
     const at = pos && pos.index === P.index ? Number(pos.at) || 0 : 0;
     const t = current();
     t.conv = 0;
-    audio.src = streamUrl(t);
-    if (at > 0) audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = at; } catch (e) { /* rien */ } renderProgress(); }, { once: true });
+    setSource(t);
+    Journal.add('restore', trackLabel(t));
+    seekWhenReady(t, at, renderProgress);
     renderAll();
   }
+
+  /**
+   * Plusieurs onglets du lecteur ouverts : un seul joue, les autres montrent la même chose (titre, pochette, cœur, file
+   * d'attente). La file et la position sont déjà gardées dans le stockage du navigateur (saveState, savePosition) :
+   * l'événement « storage » prévient les autres onglets. Un onglet qui se met à jouer met les autres en pause.
+   */
+  const TabSync = (() => {
+    const me = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const passive = () => audio.paused;
+    function applyState(s) {
+      if (!s || !Array.isArray(s.queue) || !s.queue.length) return;
+      const before = current();
+      P.queue = s.queue.map(withUid);
+      P.index = Math.min(Math.max(0, Number(s.index) || 0), P.queue.length - 1);
+      P.source = upgradeSource(s.source || null);
+      P.original = P.shuffle && Array.isArray(s.order) ? s.order.map((i) => P.queue[i]).filter(Boolean) : null;
+      if (P.shuffle && P.original && !P.original.length) P.original = null;
+      const t = current();
+      if (!before || String(before.id) !== String(t.id)) { t.conv = 0; setSource(t); Journal.add('tab', 'track', trackLabel(t)); } // titre changé : chargé, sans jouer
+      renderAll();
+    }
+    window.addEventListener('storage', (e) => {
+      if (!e.key || !e.newValue) return;
+      let v; try { v = JSON.parse(e.newValue); } catch (err) { return; }
+      if (e.key === 'player-playing') { if (v.tab !== me && !audio.paused) { Journal.add('tab', 'pause'); audio.pause(); } return; }
+      if (!passive()) return; // l'onglet qui joue garde la main sur sa file
+      if (e.key === 'player-state') applyState(v);
+      else if (e.key === 'player-pos' && v && v.index === P.index && audio.readyState >= 1) { try { audio.currentTime = Number(v.at) || 0; renderProgress(); } catch (err) { /* rien */ } }
+      else if (e.key === 'player-like' && v) TrackInfo.likedElsewhere(v.id, v.on);
+    });
+    audio.addEventListener('play', () => store.set('playing', { tab: me, at: Date.now() }));
+    // Avant de jouer dans un onglet resté passif : reprendre où l'autre onglet en était
+    audio.addEventListener('loadedmetadata', () => { if (!passive()) return; const pos = store.get('pos', null); if (pos && pos.index === P.index && pos.at > 0) { try { audio.currentTime = pos.at; } catch (err) { /* rien */ } } });
+    return { me };
+  })();
 
   /**
    * Pochette absente : la même image que dans les listes (dégradé tiré du nom de l'album, note de musique), dessinée
@@ -809,14 +1629,15 @@
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
     const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch (e) { /* action non prise en charge */ } };
-    on('play', () => play());
-    on('pause', () => audio.pause());
-    on('previoustrack', () => prev());
-    on('nexttrack', () => next());
+    on('play', () => { Journal.add('sys', 'play'); play('system'); });
+    on('pause', () => { Journal.add('sys', 'pause'); audio.pause(); });
+    on('previoustrack', () => { Journal.add('sys', 'previoustrack'); prev(); });
+    on('nexttrack', () => { Journal.add('sys', 'nexttrack'); next(); });
     on('seekto', (d) => { if (canSeek() && d.seekTime != null) audio.currentTime = d.seekTime; });
     if (IOS) { on('seekbackward', null); on('seekforward', null); } else {
-      on('seekbackward', (d) => { if (canSeek()) audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); });
-      on('seekforward', (d) => { if (canSeek()) audio.currentTime = Math.min(audio.duration, audio.currentTime + (d.seekOffset || 10)); });
+      const isEp = () => Boolean(current() && current().kind === 'episode');
+      on('seekbackward', (d) => { if (canSeek()) audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || (isEp() ? 15 : 10))); });
+      on('seekforward', (d) => { if (canSeek()) audio.currentTime = Math.min(audio.duration, audio.currentTime + (d.seekOffset || (isEp() ? 30 : 10))); });
     }
   }
   registerMediaActions();
@@ -837,7 +1658,7 @@
     const label = (q) => {
       if (!q || !q.codec) return '';
       const parts = [q.codec];
-      if (q.lossless && q.bitDepth && q.sampleRate) parts.push(`${q.bitDepth} bits / ${(q.sampleRate / 1000).toLocaleString('fr-FR')} kHz`);
+      if (q.lossless && q.bitDepth && q.sampleRate) parts.push(`${I18N.t('player.x_bits_x_khz', q.bitDepth, (q.sampleRate / 1000).toLocaleString(LOCALE))}`);
       else if (q.bitrate) parts.push(`${Math.round(q.bitrate)} kbps`);
       return parts.join(' · ');
     };
@@ -847,7 +1668,7 @@
         b.hidden = liked == null;
         b.classList.toggle('is-on', !!liked);
         b.setAttribute('aria-pressed', String(!!liked));
-        const label = liked ? 'Retirer des titres aimés' : 'Ajouter aux titres aimés';
+        const label = liked ? I18N.t('player.remove_from_liked_tracks') : I18N.t('player.add_to_liked_tracks');
         b.setAttribute('aria-label', label); b.title = label;
         b.innerHTML = `<i class="fa-${liked ? 'solid' : 'regular'} fa-heart"></i>`;
       });
@@ -859,28 +1680,58 @@
       info.liked = on; paintLike(on); // tout de suite ; annulé si le serveur refuse
       try {
         const r = await api('/api/player/like', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id, on, profile: t.profile || Lib.effective() || undefined }) });
-        toast(on ? `Ajouté aux titres aimés (${r.where})` : 'Retiré des titres aimés');
+        toast(on ? I18N.t('player.added_to_liked_tracks') : I18N.t('player.removed_from_liked_tracks'));
+        store.set('like', { id: String(t.id), on, at: Date.now() }); // autres onglets du lecteur : même cœur (TabSync)
       } catch (err) { info.liked = !on; if (current() === t) paintLike(!on); toast(err.message); }
+    }
+    /**
+     * Qualité de ce qui est réellement lu, et non seulement celle du fichier dans la bibliothèque : une version convertie
+     * (conversion Plex, MP3 du serveur) ou une copie MP3 gardée sur l'appareil n'a pas la qualité de l'original.
+     * Renvoie { text, lossless }.
+     */
+    function sourceQuality(t, info) {
+      const orig = info && info.quality;
+      const meta = t.src === 'offline' ? Offline.meta(t.id) : null;
+      if (t.src === 'hls') return { text: I18N.t('player.q_converted_plex'), lossless: false };
+      if (t.src === 'mp3' || (meta && meta.c)) return { text: `MP3 · 320 kbps · ${t.src === 'mp3' ? I18N.t('player.q_converted_server') : I18N.t('player.q_converted_device')}`, lossless: false };
+      const base = label(orig);
+      if (!base) return { text: t.src === 'offline' ? I18N.t('player.q_on_device') : '', lossless: false };
+      return { text: t.src === 'offline' ? `${base} · ${I18N.t('player.q_on_device')}` : base, lossless: !!orig.lossless };
+    }
+    function paintQuality(t, info) {
+      const q = sourceQuality(t, info);
+      $$('#np-quality, #bar-quality').forEach((el) => { el.textContent = q.text; el.hidden = !q.text; el.classList.toggle('is-lossless', q.lossless); });
     }
     function paint(t, info) {
       if (current() !== t) return;
       paintLike(info ? info.liked : null);
-      const q = label(info && info.quality);
-      const el = $('#np-quality');
-      if (el) { el.textContent = q; el.hidden = !q; el.classList.toggle('is-lossless', !!(info && info.quality && info.quality.lossless)); }
+      paintQuality(t, info);
       if (info && info.artistId) {
-        const a = `<a data-go href="/player/artiste/${enc(info.artistId)}">${esc(t.artist)}</a>`;
+        const a = `<a data-go href="/player/artist/${enc(info.artistId)}">${esc(t.artist)}</a>`;
         $('#np-artist').innerHTML = a; $('#bar-artist').innerHTML = a;
       }
     }
     function show(t) {
-      const el = $('#np-quality'); if (el) { el.textContent = ''; el.hidden = true; }
+      $$('#np-quality, #bar-quality').forEach((el) => { el.textContent = ''; el.hidden = true; });
+      if (t && t.kind === 'episode') { paintLike(null); return; } // épisode de podcast : pas de cœur, pas de fiche
       paintLike(null);
       if (!t || !t.id) return;
-      if (cache.has(t.id)) { paint(t, cache.get(t.id)); return; } // (identifiants : uniques par serveur)
-      api(withProfile(`/api/player/track-info?id=${enc(t.id)}`, t.profile || Lib.effective())).then((info) => { cache.set(t.id, info); if (cache.size > 300) cache.delete(cache.keys().next().value); paint(t, info); }).catch(() => {});
+      const hit = cache.get(t.id); // (identifiants : uniques par serveur)
+      if (hit) paint(t, hit);
+      // Gardé 30 s : au-delà, on redemande (le cœur a pu changer ailleurs, par exemple dans Plex)
+      if (hit && Date.now() - hit.at < 30000) return;
+      api(withProfile(`/api/player/track-info?id=${enc(t.id)}`, t.profile || Lib.effective())).then((info) => { info.at = Date.now(); cache.delete(t.id); cache.set(t.id, info); if (cache.size > 300) cache.delete(cache.keys().next().value); paint(t, info); }).catch(() => {});
     }
-    return { show, toggleLike };
+    /** Playlist modifiée depuis le lecteur : les cœurs gardés en mémoire sont redemandés (et celui du titre en cours tout de suite). */
+    function forget() { cache.clear(); show(current()); }
+    /** Cœur changé dans un autre onglet. */
+    function likedElsewhere(id, on) {
+      const info = cache.get(id); if (info) info.liked = on;
+      const t = current(); if (t && String(t.id) === String(id)) paintLike(on);
+    }
+    /** Source changée (conversion, copie de l'appareil, fichier du serveur) : qualité affichée remise à jour. */
+    function repaint() { const t = current(); if (t) paintQuality(t, cache.get(t.id)); }
+    return { show, toggleLike, forget, likedElsewhere, repaint, label, sourceQuality, cached: (id) => cache.get(id) };
   })();
 
   // Album grisé (pas dans la bibliothèque) : ouvre sa page du catalogue, sauf clic sur un bouton de qualité
@@ -890,7 +1741,7 @@
   });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-src-info]');
-    if (b) toast(`La liste des morceaux de cet album a été récupérée sur ${b.dataset.srcInfo}.`);
+    if (b) toast(`${I18N.t('player.this_album_s_track_list_was', b.dataset.srcInfo)}`);
   });
 
   function renderTrack() {
@@ -907,7 +1758,7 @@
       if (id) img.src = artUrl(id, true, t && t.profile); else if (ph) img.src = ph; else img.removeAttribute('src');
     };
     set($('#bar-art'), t && t.art);
-    $('#bar-title').innerHTML = t ? (t.albumId ? `<a data-go href="/player/album/${enc(t.albumId)}">${esc(t.title)}</a>` : esc(t.title)) : 'Rien en cours';
+    $('#bar-title').innerHTML = t ? (t.albumId ? `<a data-go href="/player/album/${enc(t.albumId)}">${esc(t.title)}</a>` : esc(t.title)) : tx('player.nothing_playing');
     $('#bar-artist').textContent = t ? t.artist : '';
     set($('#np-art'), t && t.art); set($('#np-bg'), t && t.art);
     $('#np-title').textContent = t ? t.title : '';
@@ -917,7 +1768,7 @@
     const src = P.source;
     $('#np-source').textContent = src ? src.label : (t ? t.album : '');
     $('#np-source').setAttribute('href', src ? src.href : '/player');
-    document.title = t ? `${t.title} · ${t.artist} — Lecteur` : `Lecteur · ${appName()}`;
+    document.title = t ? `${I18N.t('player.x_x_player', t.title, t.artist)}` : `${I18N.t('player.player_x', appName())}`;
     placeAz(); // barre # A … Z (téléphone) : s'arrête au-dessus du mini-lecteur quand il apparaît
   }
 
@@ -926,7 +1777,7 @@
     $$('[data-act="repeat"]').forEach((b) => {
       b.classList.toggle('is-on', P.repeat !== 'off');
       b.innerHTML = `<i class="fa-solid fa-repeat"></i>${P.repeat === 'one' ? '<span class="one">1</span>' : ''}`;
-      b.title = { off: 'Répéter', all: 'Répéter la file', one: 'Répéter le titre' }[P.repeat];
+      b.title = { off: I18N.t('player.repeat'), all: I18N.t('player.repeat_the_queue'), one: I18N.t('player.repeat_the_track') }[P.repeat];
       b.setAttribute('aria-label', b.title);
     });
     $$('[data-act="prev"]').forEach((b) => { b.disabled = !current(); });
@@ -934,11 +1785,12 @@
   }
 
   function renderPlayState() {
-    const playing = !audio.paused && !!current();
+    // Un élément en erreur se dit « pas en pause » : il ne joue pourtant rien
+    const playing = ((!audio.paused && !audio.error) || resumePending()) && !!current();
     document.body.classList.toggle('is-paused', !playing);
     $$('[data-act="play"]').forEach((b) => {
       b.innerHTML = `<i class="fa-solid ${playing ? 'fa-pause' : 'fa-play'}"></i>`;
-      b.setAttribute('aria-label', playing ? 'Pause' : 'Lecture'); b.title = playing ? 'Pause' : 'Lecture';
+      b.setAttribute('aria-label', playing ? I18N.t('common.pause') : I18N.t('player.play_2')); b.title = playing ? I18N.t('common.pause') : I18N.t('player.play_2');
     });
     // Bouton ▶ de la page affichée (album, playlist…) : pause si c'est elle qui joue
     $$('[data-play-page]').forEach((b) => {
@@ -954,14 +1806,30 @@
   }
 
   let seeking = false;
+  /**
+   * Parties du morceau déjà chargées (audio.buffered), en dégradé pour le fond de la barre de progression. Rien quand
+   * la durée n'est pas connue du navigateur (conversion MP3 à la volée) : on n'invente pas de progression.
+   */
+  function bufferedStops(d) {
+    const b = audio.buffered;
+    if (!current() || !b || !b.length || !(d > 0) || !Number.isFinite(audio.duration)) return '';
+    const parts = [];
+    for (let i = 0; i < b.length; i++) {
+      const a = Math.max(0, Math.min(100, (b.start(i) / d) * 100)); const z = Math.max(0, Math.min(100, (b.end(i) / d) * 100));
+      if (z - a > 0.2) parts.push(`transparent ${a.toFixed(2)}%, var(--buf-c) ${a.toFixed(2)}%, var(--buf-c) ${z.toFixed(2)}%, transparent ${z.toFixed(2)}%`);
+    }
+    return parts.length ? `linear-gradient(to right, transparent 0%, ${parts.join(', ')}, transparent 100%)` : '';
+  }
   function renderProgress() {
     const d = duration(); const pos = audio.currentTime || 0;
     const pct = d > 0 ? Math.min(100, (pos / d) * 100) : 0;
+    const buf = bufferedStops(d);
     $$('.seek').forEach((s) => {
       if (!seeking) s.value = Math.round(pct * 10);
       s.style.setProperty('--fill', `${seeking ? s.value / 10 : pct}%`);
+      if (buf) s.style.setProperty('--buf', buf); else s.style.removeProperty('--buf');
       s.disabled = !current();
-      s.title = current() && !canSeek() ? 'Ce morceau est converti pendant la lecture : on ne peut pas y avancer' : '';
+      s.title = current() && !canSeek() ? I18N.t('player.this_track_is_converted_while_playing') : '';
     });
     $$('[data-time="cur"]').forEach((e) => { e.textContent = fmt(seeking ? ($('.seek').value / 1000) * d : pos); });
     $$('[data-time="dur"]').forEach((e) => { e.textContent = d > 0 ? fmt(d) : '–:––'; });
@@ -985,23 +1853,23 @@
     return `<div class="qrow${isCurrent ? ' is-current' : ''}" data-q="${i}">
       ${imgHtml(t.art, t.album || t.title, 'fa-music', false)}
       <div class="qrow-text"><div class="qrow-title">${esc(t.title)}</div><div class="qrow-artist">${esc(t.artist)}</div></div>
-      ${isCurrent ? '' : `<button type="button" class="q-rm" data-q-rm="${i}" aria-label="Retirer de la file" title="Retirer de la file"><i class="fa-solid fa-xmark"></i></button>
-      <button type="button" class="q-drag" data-q-drag="${i}" aria-label="Déplacer" title="Faire glisser pour déplacer"><i class="fa-solid fa-grip-lines"></i></button>`}
+      ${isCurrent ? '' : `<button type="button" class="q-rm" data-q-rm="${i}" aria-label="${I18N.ta('player.remove_from_the_queue')}" title="${I18N.ta('player.remove_from_the_queue')}"><i class="fa-solid fa-xmark"></i></button>
+      <button type="button" class="q-drag" data-q-drag="${i}" aria-label="${I18N.ta('common.move')}" title="${I18N.ta('player.drag_to_move')}"><i class="fa-solid fa-grip-lines"></i></button>`}
     </div>`;
   }
   function renderQueue() {
     const body = $('#queue-body');
     if ($('#queue').hidden) return;
     const t = current();
-    if (!t) { body.innerHTML = '<p class="q-empty">La file d\'attente est vide. Lance un album, une playlist ou un titre.</p>'; return; }
+    if (!t) { body.innerHTML = `<p class="q-empty">${I18N.t('player.the_queue_is_empty_start_an')}</p>`; return; }
     const upcoming = P.queue.slice(P.index + 1, P.index + 301);
     // « À suivre » : rien de plus, sauf quand la suite vient de la lecture automatique (dès le premier titre à suivre,
     // y compris après plusieurs séries) ; si des titres à toi passent avant, le repère s'affiche là où elle commence
     const autoNext = upcoming.length > 0 && !!upcoming[0].auto;
-    body.innerHTML = `<div class="q-label">En cours</div>${qrowHtml(t, P.index, true)}
-      <div class="q-label"><span>À suivre${autoNext ? ' · <i class="fa-solid fa-wand-magic-sparkles q-auto-ic"></i> Lecture automatique' : ''}</span>${upcoming.length ? '<button type="button" data-q-clear>Vider</button>' : ''}</div>
-      ${upcoming.length ? upcoming.map((x, k) => `${k && x.auto && !upcoming[k - 1].auto ? '<div class="q-label q-sub"><span><i class="fa-solid fa-wand-magic-sparkles q-auto-ic"></i> Lecture automatique</span></div>' : ''}${qrowHtml(x, P.index + 1 + k, false)}`).join('') : `<p class="q-empty">${Autoplay.on() ? 'Rien après ce titre : la lecture automatique prendra le relais.' : 'Rien après ce titre.'}</p>`}
-      ${P.queue.length - P.index - 1 > upcoming.length ? `<p class="q-empty">… et ${P.queue.length - P.index - 1 - upcoming.length} autres titres</p>` : ''}`;
+    body.innerHTML = `<div class="q-label">${I18N.t('common.in_progress')}</div>${qrowHtml(t, P.index, true)}
+      <div class="q-label"><span>${I18N.t('player.up_next_x', autoNext ? ` · <i class="fa-solid fa-wand-magic-sparkles q-auto-ic"></i> ${I18N.t('player.autoplay')}` : '')}</span>${upcoming.length ? `<button type="button" data-q-clear>${I18N.t('common.empty')}</button>` : ''}</div>
+      ${upcoming.length ? upcoming.map((x, k) => `${k && x.auto && !upcoming[k - 1].auto ? `<div class="q-label q-sub"><span><i class="fa-solid fa-wand-magic-sparkles q-auto-ic"></i> ${I18N.t('player.autoplay')}</span></div>` : ''}${qrowHtml(x, P.index + 1 + k, false)}`).join('') : `<p class="q-empty">${Autoplay.on() ? I18N.t('player.nothing_after_this_track_autoplay_will') : I18N.t('player.nothing_after_this_track')}</p>`}
+      ${P.queue.length - P.index - 1 > upcoming.length ? `<p class="q-empty">${I18N.t('player.and_x_more_tracks', P.queue.length - P.index - 1 - upcoming.length)}</p>` : ''}`;
   }
   function openQueue(open) {
     const q = $('#queue');
@@ -1011,6 +1879,14 @@
     renderQueue();
   }
   $('#queue-close').addEventListener('click', () => openQueue(false));
+  $('#queue').addEventListener('click', (e) => { if (e.target.closest('[data-queue-close]')) openQueue(false); }); // croix du bas (téléphone)
+  /**
+   * Remonter en haut en touchant la barre du haut (hors boutons), comme le toucher de la barre d'état sur iPhone.
+   * Le geste du système ne peut pas servir ici : il ne fait remonter que la page entière, alors que le lecteur fait
+   * défiler sa zone centrale (#main), et le web ne voit pas ce toucher. Même chose pour l'en-tête de la file.
+   */
+  $('#topbar').addEventListener('click', (e) => { if (!e.target.closest('button, a, input')) $('#main').scrollTo({ top: 0, behavior: 'smooth' }); });
+  $('.queue-head').addEventListener('click', (e) => { if (!e.target.closest('button, a')) $('#queue').scrollTo({ top: 0, behavior: 'smooth' }); });
   $('#queue-body').addEventListener('click', (e) => {
     const rm = e.target.closest('[data-q-rm]');
     if (rm) { const i = Number(rm.dataset.qRm); P.queue.splice(i, 1); if (i < P.index) P.index--; saveState(); renderQueue(); renderControls(); return; }
@@ -1094,28 +1970,131 @@
     $('#np').addEventListener('touchend', (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 120) openNowPlaying(false); y0 = null; }, { passive: true });
   })();
 
+  /**
+   * Minuterie de sommeil (écran « En cours », barre du bas sur ordinateur) : arrêter la lecture dans 15 à 60 minutes, ou
+   * à la fin du titre (pratique pour un podcast). Le son baisse doucement les 8 dernières secondes ; le volume revient
+   * ensuite à son réglage. Le temps restant s'affiche sur le bouton. Propre à cet appareil, non gardée au rechargement.
+   */
+  const Sleep = (() => {
+    const FADE = 8000;
+    let until = 0; let endOfTrack = false; let tick = null; let fading = null; let baseVol = null;
+    const active = () => Boolean(until || endOfTrack);
+    function paint() {
+      const left = until ? Math.max(0, Math.ceil((until - Date.now()) / 60000)) : 0;
+      const text = endOfTrack ? I18N.t('player.end_of_the_track') : until ? `${left} min` : '';
+      $$('.sleep-left').forEach((el) => { el.textContent = text || (el.closest('.np-queue-btn') ? I18N.t('player.timer') : ''); });
+      $$('[data-act="sleep"]').forEach((b) => { b.classList.toggle('is-on', active()); b.title = active() ? `${I18N.t('player.timer_x', text)}` : I18N.t('player.sleep_timer'); });
+    }
+    function clear() {
+      clearInterval(tick); tick = null; clearInterval(fading); fading = null;
+      if (baseVol != null) { audio.volume = baseVol; baseVol = null; }
+      until = 0; endOfTrack = false; paint();
+    }
+    function stopNow() { audio.pause(); clear(); toast(I18N.t('player.timer_playback_stopped')); }
+    function fadeOut() {
+      if (fading) return;
+      baseVol = audio.volume; const start = Date.now();
+      fading = setInterval(() => {
+        const k = Math.min(1, (Date.now() - start) / FADE);
+        audio.volume = Math.max(0, baseVol * (1 - k));
+        if (k >= 1) stopNow();
+      }, 200);
+    }
+    function set(minutes) {
+      clear();
+      if (minutes === 'track') endOfTrack = true;
+      else {
+        until = Date.now() + minutes * 60000;
+        tick = setInterval(() => { if (until - Date.now() <= FADE) fadeOut(); paint(); }, 1000);
+      }
+      paint();
+      toast(minutes === 'track' ? I18N.t('player.playback_will_stop_at_the_end') : `${I18N.t('player.playback_will_stop_in_x_min', minutes)}`);
+    }
+    return {
+      menu(btn) {
+        const MINS = [15, 30, 45, 60];
+        const items = [
+          ...MINS.map((m) => ({ label: `${I18N.t('player.in_x_minutes', m)}`, run: () => set(m) })),
+          { label: I18N.t('player.at_the_end_of_the_track'), run: () => set('track') },
+          ...(active() ? [{ label: I18N.t('player.stop_the_timer'), run: () => { clear(); toast(I18N.t('player.timer_stopped')); } }] : [])
+        ];
+        // Carte : titre, état, quatre durées en grosses tuiles, « fin du titre » en large, « arrêter » en lien discret
+        const left = until ? Math.max(0, Math.ceil((until - Date.now()) / 60000)) : 0;
+        const state = endOfTrack ? I18N.t('player.sleep_stops_at_track_end') : until ? I18N.t('player.sleep_stops_in_x_min', left) : I18N.t('player.sleep_pick_when');
+        openMenu(btn, items, {
+          className: 'sleep-pop',
+          html: () => `<div class="sp-head"><div class="sp-title">${I18N.t('player.sleep_timer')}</div><div class="sp-state${active() ? ' is-on' : ''}">${esc(state)}</div></div>
+            <div class="sp-grid">${MINS.map((m, i) => `<button type="button" data-mi="${i}" class="sp-tile"><span class="sp-n">${m}</span><span class="sp-u">${I18N.t('player.min_short')}</span></button>`).join('')}</div>
+            <button type="button" data-mi="4" class="sp-wide${endOfTrack ? ' is-on' : ''}">${esc(I18N.t('player.at_the_end_of_the_track'))}</button>
+            ${active() ? `<button type="button" data-mi="5" class="sp-stop">${esc(I18N.t('player.stop_the_timer'))}</button>` : ''}`
+        });
+      },
+      /** Fin d'un titre : true si la minuterie « fin du titre » arrête la lecture ici. */
+      atTrackEnd() { if (!endOfTrack) return false; clear(); toast(I18N.t('player.timer_playback_stopped')); renderPlayState(); return true; }
+    };
+  })();
+
   // Boutons du lecteur (barre et écran « En cours »)
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
-    if (act === 'play') toggle();
+    if (act === 'play') toggle('button');
+    else if (act === 'back15') Episodes.skip(-15);
+    else if (act === 'fwd30') Episodes.skip(30);
+    else if (act === 'speed') Episodes.cycleSpeed();
     else if (act === 'next') next();
     else if (act === 'prev') prev();
     else if (act === 'shuffle') setShuffle(!P.shuffle);
     else if (act === 'repeat') cycleRepeat();
     else if (act === 'queue') { if (!$('#np').hidden) openNowPlaying(false); openQueue(); }
     else if (act === 'like') TrackInfo.toggleLike();
+    else if (act === 'sleep') Sleep.menu(b);
     else if (act === 'mute') { audio.muted = !audio.muted; store.set('muted', audio.muted); renderVolume(); }
   });
 
-  // Clavier : espace (lecture / pause), Maj + flèches (titre précédent / suivant)
+  // Clavier (ordinateur) : la liste est aussi affichée par « ? »
+  const KEYS = [
+    [I18N.t('player.space'), I18N.t('player.play_pause')], ['→ / ←', I18N.t('player.skip_forward_back_10_s')], [I18N.t('player.shift_shift'), I18N.t('player.next_previous_track')],
+    ['N / P', I18N.t('player.next_previous_track')], ['↑ / ↓', I18N.t('player.volume_up_down')], ['M', I18N.t('player.mute_unmute')],
+    ['L', I18N.t('player.like_unlike_the_track')], ['S', I18N.t('player.shuffle')], ['R', I18N.t('player.repeat_2')], ['Q', I18N.t('player.queue')],
+    ['/', I18N.t('player.search')], ['?', I18N.t('player.this_help')], [I18N.t('player.esc'), I18N.t('common.close')]
+  ];
+  function keysHelp() {
+    let box = $('#kbd-help');
+    if (box) { box.remove(); return; }
+    box = document.createElement('div'); box.id = 'kbd-help'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', I18N.t('player.keyboard_shortcuts'));
+    box.innerHTML = `<div class="kbd-card"><div class="kbd-head"><h2>${I18N.t('player.keyboard_shortcuts')}</h2><button type="button" class="round" data-kbd-close aria-label="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div>
+      <dl>${KEYS.map(([k, l]) => `<dt>${k.split(' / ').map((x) => x.split(' + ').map((y) => `<kbd>${esc(y)}</kbd>`).join(' + ')).join(' / ')}</dt><dd>${esc(l)}</dd>`).join('')}</dl></div>`;
+    box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('[data-kbd-close]')) box.remove(); });
+    document.body.appendChild(box);
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-kbd-open]')) { closeSettings(); keysHelp(); } });
+  // Réglages › Visite guidée : retour à l'accueil (les zones présentées y sont), puis le tour
+  document.addEventListener('click', (e) => { if (!e.target.closest('#set-tour')) return; closeSettings(); if (location.pathname.replace(/\/$/, '') === '/player' && $('#view .greeting')) window.Tutorial?.start('player'); else { history.pushState(null, '', '/player?visite'); window.dispatchEvent(new PopStateEvent('popstate')); } });
+  const clickAct = (act) => { const b = [...document.querySelectorAll(`[data-act="${act}"]`)].find((x) => x.offsetParent) || document.querySelector(`[data-act="${act}"]`); if (b) b.click(); };
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest('input, textarea, select, [contenteditable]')) return;
-    if (e.code === 'Space') { e.preventDefault(); toggle(); }
+    if (e.target.closest('input, textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const nudge = (sec) => { if (canSeek()) audio.currentTime = Math.max(0, Math.min(audio.duration - 0.5, audio.currentTime + sec)); };
+    const volBy = (d) => { audio.muted = false; audio.volume = Math.max(0, Math.min(1, Math.round((audio.volume + d) * 10) / 10)); vol.value = Math.round(audio.volume * 100); store.set('volume', audio.volume); store.set('muted', false); renderVolume(); toast(`${I18N.t('player.volume_x', Math.round(audio.volume * 100))}`); };
+    if (e.code === 'Space') { e.preventDefault(); toggle('key_space'); }
     else if (e.shiftKey && e.key === 'ArrowRight') next();
     else if (e.shiftKey && e.key === 'ArrowLeft') prev();
-    else if (e.key === 'Escape') { openNowPlaying(false); closeMenu(); closePlaylistPop(); closeConfirm(false); if (!$('#settings').hidden) closeSettings(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); nudge(10); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-10); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); volBy(0.1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); volBy(-0.1); }
+    else if (k === 'n') next();
+    else if (k === 'p') prev();
+    else if (k === 'm') clickAct('mute');
+    else if (k === 'l') TrackInfo.toggleLike();
+    else if (k === 's') clickAct('shuffle');
+    else if (k === 'r') clickAct('repeat');
+    else if (k === 'q') clickAct('queue');
+    else if (k === '/') { e.preventDefault(); go('/player/search'); setTimeout(() => { const i = $('#view input[type="search"]'); if (i) i.focus(); }, 300); }
+    else if (k === '?') keysHelp();
+    else if (e.key === 'Escape') { if ($('#kbd-help')) { $('#kbd-help').remove(); return; } openNowPlaying(false); closeMenu(); closePlaylistPop(); closeConfirm(false); if (!$('#settings').hidden) closeSettings(); }
   });
 
   // ===========================================================================
@@ -1123,18 +2102,19 @@
   // ===========================================================================
   let menuItems = null;
   let menuAnchor = null; // bouton qui a ouvert le menu : un nouveau clic dessus le referme
-  function openMenu(anchor, items) {
+  function openMenu(anchor, items, opts = {}) {
     const m = $('#menu');
     if (!m.hidden && menuAnchor === anchor) { closeMenu(); return; }
     menuAnchor = anchor;
     menuItems = items;
-    m.innerHTML = items.map((it, i) => (it.href ? `<a data-go href="${esc(it.href)}" data-mi="${i}"><i class="fa-solid ${it.icon}"></i>${esc(it.label)}</a>` : `<button type="button" data-mi="${i}"${it.danger ? ' class="is-danger"' : ''}><i class="fa-solid ${it.icon}"></i>${esc(it.label)}</button>`)).join('');
+    m.className = opts.className || ''; // présentation propre à un menu (minuterie de sommeil…)
+    m.innerHTML = opts.html ? opts.html(items) : items.map((it, i) => (it.href ? `<a data-go href="${esc(it.href)}" data-mi="${i}">${it.icon ? `<i class="fa-solid ${it.icon}"></i>` : ''}${esc(it.label)}</a>` : `<button type="button" data-mi="${i}"${it.danger ? ' class="is-danger"' : ''}>${it.icon ? `<i class="fa-solid ${it.icon}"></i>` : ''}${esc(it.label)}</button>`)).join('');
     m.hidden = false;
     const r = anchor.getBoundingClientRect(); const mw = m.offsetWidth; const mh = m.offsetHeight;
     m.style.left = `${Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw))}px`;
     m.style.top = `${r.bottom + mh + 8 > window.innerHeight ? Math.max(8, r.top - mh - 4) : r.bottom + 4}px`;
   }
-  function closeMenu() { $('#menu').hidden = true; menuItems = null; menuAnchor = null; $$('[data-card-more][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); }
+  function closeMenu() { $('#menu').hidden = true; $('#menu').className = ''; menuItems = null; menuAnchor = null; $$('[data-card-more][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); }
   $('#menu').addEventListener('click', (e) => {
     const el = e.target.closest('[data-mi]');
     if (!el || !menuItems) return;
@@ -1149,13 +2129,70 @@
   function trackMenu(anchor, t) {
     const inPlaylist = location.pathname.startsWith('/player/playlist/') && t.entry;
     openMenu(anchor, [
-      { icon: 'fa-forward', label: 'Lire après le titre en cours', run: () => playNext([t]) },
-      { icon: 'fa-list-ul', label: 'Ajouter à la fin de la file d\'attente', run: () => addToQueue([t]) },
-      { icon: 'fa-plus', label: 'Ajouter à une playlist', run: () => openPlaylistPop(anchor, [t], t.title) },
-      ...(inPlaylist ? [{ icon: 'fa-minus', label: 'Retirer de cette playlist', run: () => removeFromPlaylist(t) }] : []),
-      ...(t.albumId && location.pathname !== `/player/album/${enc(t.albumId)}` ? [{ icon: 'fa-compact-disc', label: 'Voir l\'album', href: `/player/album/${enc(t.albumId)}` }] : []),
-      { icon: 'fa-trash-can', label: 'Supprimer le fichier…', danger: true, run: () => deleteFromLibrary('track', t.id, t.title, t.profile) }
+      { icon: 'fa-forward', label: I18N.t('player.play_after_the_current_track'), run: () => playNext([t]) },
+      { icon: 'fa-list-ul', label: I18N.t('player.add_to_the_end_of_the'), run: () => addToQueue([t]) },
+      { icon: 'fa-tower-broadcast', label: I18N.t('player.start_a_radio'), run: () => startRadio(t, t.title) },
+      { icon: 'fa-plus', label: I18N.t('player.add_to_a_playlist'), run: () => openPlaylistPop(anchor, [t], t.title) },
+      ...(inPlaylist ? [{ icon: 'fa-minus', label: I18N.t('player.remove_from_this_playlist'), run: () => removeFromPlaylist(t) }] : []),
+      ...(t.albumId && location.pathname !== `/player/album/${enc(t.albumId)}` ? [{ icon: 'fa-compact-disc', label: I18N.t('player.view_the_album'), href: `/player/album/${enc(t.albumId)}` }] : []),
+      { icon: 'fa-circle-info', label: I18N.t('player.track_info'), run: () => showTrackDetails(t) },
+      { icon: 'fa-trash-can', label: I18N.t('player.delete_the_file'), danger: true, run: () => deleteFromLibrary('track', t.id, t.title, t.profile) }
     ]);
+  }
+
+  /**
+   * Informations sur le morceau (menu « … ») : le morceau dans la bibliothèque, son fichier d'origine (format, qualité,
+   * taille, emplacements réels), sa copie sur cet appareil et, s'il est en cours, ce qui est réellement lu. Les deux
+   * fichiers sont distingués : une copie gardée peut être une version MP3 convertie. Champ inconnu : pas affiché.
+   * Fenêtre au centre (ordinateur) ; sur téléphone, même fenêtre, défilante.
+   */
+  async function showTrackDetails(t) {
+    const el = $('#confirm');
+    if (confirmResolve) closeConfirm(false);
+    el.classList.add('is-info');
+    el.innerHTML = `<div class="ti-head"><h2>${I18N.t('player.track_info')}</h2><button type="button" class="round" data-confirm="0" aria-label="${I18N.ta('common.close')}" title="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div><div class="ti-body">${loading('small')}</div>`;
+    el.hidden = false; $('#sheet-bg').hidden = false;
+    new Promise((resolve) => { confirmResolve = resolve; }).then(() => el.classList.remove('is-info'));
+    let d = null; let failed = false;
+    try { d = await api(withProfile(`/api/player/track-details?id=${enc(t.id)}`, t.profile || Lib.effective())); } catch (e) { failed = true; }
+    if (el.hidden || !el.classList.contains('is-info')) return; // fermée entre-temps
+    d = d || {};
+    const row = (k, v, cls = '') => (v === undefined || v === null || v === '' ? '' : `<div class="ti-row"><dt>${k}</dt><dd${cls ? ` class="${cls}"` : ''}>${v}</dd></div>`);
+    const group = (title, rows) => (rows.trim() ? `<section class="ti-group"><h3>${title}</h3><dl>${rows}</dl></section>` : '');
+    const date = (x) => { const v = new Date(x); return Number.isNaN(v.getTime()) ? '' : v.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }); };
+    const FMT = { 'audio/flac': 'FLAC', 'audio/mpeg': 'MP3', 'audio/mp4': 'M4A', 'audio/ogg': 'OGG', 'audio/wav': 'WAV', 'audio/aac': 'AAC' };
+    const chan = (n) => (n === 1 ? I18N.t('player.ti_mono') : n === 2 ? I18N.t('player.ti_stereo') : n ? I18N.t('player.ti_channels_x', n) : '');
+    const artist = d.artist || t.artist; const albumArtist = d.albumArtist && d.albumArtist !== artist ? d.albumArtist : '';
+    const trackNo = d.trackNo ? (d.discNo > 1 ? `${d.discNo}-${d.trackNo}` : String(d.trackNo)) : '';
+    const song = group(I18N.t('player.ti_track'), row(I18N.t('common.title'), esc(d.title || t.title)) + row(I18N.t('common.artist'), esc(artist || ''))
+      + row(I18N.t('player.ti_album_artist'), esc(albumArtist)) + row(I18N.t('common.album'), esc(d.album || t.album || '')) + row(I18N.t('player.ti_year'), d.year ? esc(String(d.year)) : '')
+      + row(I18N.t('player.ti_track_no'), esc(trackNo)) + row(I18N.t('player.ti_duration'), (d.duration || t.duration) ? fmt(d.duration || t.duration) : '')
+      + row(I18N.t('player.ti_genres'), esc((d.genres || []).join(', '))) + row(I18N.t('player.ti_added'), d.added ? date(d.added) : ''));
+    const SERVERS = { plex: 'Plex', jellyfin: 'Jellyfin', navidrome: 'Navidrome' };
+    const file = group(I18N.t('player.ti_original_file'), row(I18N.t('player.ti_format'), d.format ? esc(String(d.format).toUpperCase()) : '')
+      + row(I18N.t('player.ti_quality'), esc(TrackInfo.label(d.quality) || '')) + row(I18N.t('player.ti_channels'), chan(d.channels))
+      + row(I18N.t('player.ti_size'), d.size ? fmtBytes(d.size) : '') + row(I18N.t('player.ti_server'), SERVERS[d.server] || '')
+      // Même chemin pour le serveur et pour MusicAmp (même dossier monté au même endroit) : une seule ligne. Deux lignes quand
+      // ils diffèrent (conteneurs montés autrement, serveur sur une autre machine) ou que MusicAmp ne retrouve pas le fichier.
+      + (d.serverPath && d.localPath && d.serverPath === d.localPath
+        ? row(I18N.t('player.ti_path'), esc(d.serverPath), 'ti-path')
+        : row(I18N.t('player.ti_server_path'), d.serverPath ? esc(d.serverPath) : '', 'ti-path')
+          + row(I18N.t('player.ti_local_path'), d.localPath ? esc(d.localPath) : d.serverPath ? `<span class="muted">${I18N.t('player.ti_local_path_missing')}</span>` : '', d.localPath ? 'ti-path' : '')));
+    // Copie sur cet appareil (hors ligne)
+    const kept = Offline.keptNow(t.id); const m = Offline.meta(t.id);
+    const keptSize = (m && m.s) || Offline.sizesNow().get(String(t.id));
+    const version = !m ? I18N.t('player.ti_kept_before_21') : m.c ? I18N.t('player.ti_kept_mp3', FMT[m.o] || m.o || '?') : I18N.t('player.ti_kept_original', FMT[m.f] || m.f || '?');
+    const device = Offline.supported() ? group(I18N.t('player.ti_device'), row(I18N.t('player.ti_offline'), kept ? `<i class="fa-solid fa-circle-down trow-kept"></i>${I18N.t('player.ti_yes')}` : I18N.t('player.ti_no'))
+      + (kept ? row(I18N.t('player.ti_kept_version'), esc(version)) + row(I18N.t('player.ti_size'), keptSize ? fmtBytes(keptSize) : '')
+        + row(I18N.t('player.ti_kept_on'), m && m.at ? date(m.at) : '') + row(I18N.t('player.ti_checked_duration'), m && m.d ? fmt(m.d) : '') : '')) : '';
+    // Ce qui est lu en ce moment (si c'est ce morceau)
+    const cur = current(); let now = '';
+    if (cur && String(cur.id) === String(t.id)) {
+      const q = TrackInfo.sourceQuality(cur, TrackInfo.cached(cur.id));
+      const SRC = { offline: JR_SRC.offline, server: JR_SRC.original, 'server-direct': JR_SRC.direct, hls: JR_SRC.hls, mp3: JR_SRC.mp3 };
+      now = group(I18N.t('player.ti_now'), row(I18N.t('player.ti_source'), SRC[cur.src] ? esc(SRC[cur.src]()) : '') + row(I18N.t('player.ti_quality'), esc(q.text)));
+    }
+    $('.ti-body', el).innerHTML = (failed ? `<p class="set-note"><i class="fa-solid fa-plane"></i> ${I18N.t('player.ti_server_unavailable')}</p>` : '') + now + song + file + device;
   }
 
   /**
@@ -1165,7 +2202,7 @@
    */
   async function deleteFromLibrary(kind, id, name, profile) {
     const album = kind === 'album';
-    const ok = await askConfirm(`Supprimer définitivement ${album ? 'l\'album' : 'le titre'} <b>${esc(name || '')}</b> ?<br><span class="muted">${album ? 'Tous ses fichiers seront effacés' : 'Son fichier sera effacé'} du disque, sans corbeille. ${album ? 'Ses titres disparaîtront' : 'Il disparaîtra'} aussi des playlists et des titres aimés.</span>`, 'Supprimer');
+    const ok = await askConfirm(`${I18N.t('player.permanently_delete_x', album ? I18N.t('common.the_album') : I18N.t('player.the_track'))} <b>${esc(name || '')}</b> ?<br><span class="muted">${I18N.t('player.x_from_the_disk_no_recycle', album ? I18N.t('player.all_its_files_will_be_deleted') : I18N.t('player.its_file_will_be_deleted'), album ? I18N.t('player.its_tracks_will_disappear') : I18N.t('player.it_will_disappear'))}</span>`, I18N.t('common.delete'));
     if (!ok) return;
     let r;
     try { r = await post('/api/player/delete', { kind, ids: [id], profile: profile || Lib.effective() || undefined }); } catch (err) { toast(err.message); return; }
@@ -1179,8 +2216,8 @@
     if (P.original) P.original = P.original.filter((t) => !ids.includes(String(t.id)) || t === cur);
     saveState(); renderQueue(); renderControls();
     Offline.forget(ids).catch(() => {});
-    toast(album ? `Album supprimé (${plural(r.deleted, 'fichier', 'fichiers')})` : 'Titre supprimé');
-    if (album && location.pathname === `/player/album/${enc(id)}`) { if (history.length > 1) history.back(); else go('/player/bibliotheque', { replace: true }); return; }
+    toast(album ? `${I18N.t('player.album_deleted_x', I18N.n('common.count_files', r.deleted))}` : I18N.t('player.track_deleted'));
+    if (album && location.pathname === `/player/album/${enc(id)}`) { if (history.length > 1) history.back(); else go('/player/library', { replace: true }); return; }
     $$('.trow[data-id], .card[data-play-album]').forEach((el) => { if (Gone.has(el.dataset.id || el.dataset.playAlbum)) el.hidden = true; });
   }
 
@@ -1200,6 +2237,8 @@
     }
     return PL.loading;
   }
+  /** Relit les playlists sur le serveur puis met à jour la colonne de gauche et l'accueil (après création, suppression…). */
+  async function refreshPlaylists() { try { await loadPlaylists(true); playlistsChanged(); } catch (e) { /* liste gardée */ } }
   /** Après un changement : colonne de gauche, accueil et bibliothèque à jour (dernière modification en tête). */
   function playlistsChanged() {
     if (!PL.list) return;
@@ -1223,7 +2262,7 @@
 
   async function openPlaylistPop(anchor, tracks, label) {
     const list = tracks.filter((t) => t && t.id);
-    if (!list.length) { toast('Rien à ajouter'); return; }
+    if (!list.length) { toast(I18N.t('player.nothing_to_add')); return; }
     closeMenu();
     pop = { tracks: list, ids: [...new Set(list.map((t) => t.id))], label, order: [], busy: new Map(), filter: '', creating: false, error: '', anchor };
     renderPop(true);
@@ -1244,7 +2283,7 @@
     // Playlists préparées (pas encore sur le serveur) en tête, puis les autres dans l'ordre figé
     const rows = [...(PL.list ? DRAFTS.map((d) => ({ id: `d:${d}`, title: d, count: 'vide', draft: true })) : []),
       ...(pop.order || []).map((id) => PL.list && PL.list.find((p) => p.id === id)).filter(Boolean)];
-    const what = pop.ids.length > 1 ? `${pop.ids.length} titres` : (pop.label || pop.tracks[0].title);
+    const what = pop.ids.length > 1 ? `${I18N.t('stored.x_tracks', pop.ids.length)}` : (pop.label || pop.tracks[0].title);
     const rowHtml = (p) => {
       const busy = pop.busy.has(p.id);
       const st = busy ? pop.busy.get(p.id) : stateOf(p.id);
@@ -1253,19 +2292,19 @@
         <span class="plpop-name">${esc(p.title)}</span><span class="plpop-count${p.draft ? ' is-draft' : ''}">${p.count}</span></label>`;
     };
     const create = pop.creating
-      ? `<form class="plpop-new-form" data-pl-create><input type="text" id="plpop-name" maxlength="120" placeholder="Nom de la nouvelle playlist" autocomplete="off" aria-label="Nom de la nouvelle playlist" required>
-          <button type="submit" class="plpop-create">Créer</button></form>`
-      : '<button type="button" class="plpop-new" data-pl-new><span class="plpop-plus"><i class="fa-solid fa-plus"></i></span>Nouvelle playlist</button>';
-    el.innerHTML = `<div class="plpop-head"><div><div class="plpop-title" id="plpop-title">Ajouter à une playlist</div><div class="plpop-sub">${esc(what)}</div></div>
-        <button type="button" class="round" data-pl-close aria-label="Fermer"><i class="fa-solid fa-xmark"></i></button></div>
+      ? `<form class="plpop-new-form" data-pl-create><input type="text" id="plpop-name" maxlength="120" placeholder="${I18N.ta('common.name_of_the_new_playlist')}" autocomplete="off" aria-label="${I18N.ta('common.name_of_the_new_playlist')}" required>
+          <button type="submit" class="plpop-create">${I18N.t('common.create')}</button></form>`
+      : `<button type="button" class="plpop-new" data-pl-new><span class="plpop-plus"><i class="fa-solid fa-plus"></i></span>${I18N.t('common.new_playlist')}</button>`;
+    el.innerHTML = `<div class="plpop-head"><div><div class="plpop-title" id="plpop-title">${I18N.t('player.add_to_a_playlist')}</div><div class="plpop-sub">${esc(what)}</div></div>
+        <button type="button" class="round" data-pl-close aria-label="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div>
       <div class="plpop-search"><i class="fa-solid fa-magnifying-glass"></i>
-        <input type="text" id="plpop-filter" value="${esc(pop.filter)}" placeholder="Rechercher une playlist" autocomplete="off" aria-label="Rechercher une playlist">
-        <button type="button" class="plpop-clear" data-pl-clear aria-label="Vider"${pop.filter ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
+        <input type="text" id="plpop-filter" value="${esc(pop.filter)}" placeholder="${I18N.ta('player.search_for_a_playlist')}" autocomplete="off" aria-label="${I18N.ta('player.search_for_a_playlist')}">
+        <button type="button" class="plpop-clear" data-pl-clear aria-label="${I18N.ta('common.empty')}"${pop.filter ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
       ${create}
       ${pop.error ? `<p class="plpop-error">${esc(pop.error)}</p>` : ''}
-      <div class="plpop-list">${loadingList && !PL.list ? loading() : rows.map(rowHtml).join('')}
-        <p class="plpop-none"${rows.some((p) => !f || fold(p.title).includes(f)) || !rows.length ? ' hidden' : ''}>Aucune playlist ne correspond.</p>
-        ${PL.list && !rows.length ? '<p class="plpop-none">Aucune playlist pour l\'instant : crée la première ci-dessus.</p>' : ''}</div>`;
+      <div class="plpop-list">${loadingList && !PL.list ? loading('small') : rows.map(rowHtml).join('')}
+        <p class="plpop-none"${rows.some((p) => !f || fold(p.title).includes(f)) || !rows.length ? ' hidden' : ''}>${I18N.t('common.no_playlist_matches')}</p>
+        ${PL.list && !rows.length ? `<p class="plpop-none">${I18N.t('player.no_playlists_yet_create_the_first')}</p>` : ''}</div>`;
     // Cases « en partie » : quelques titres seulement sont déjà dans la playlist
     $$('[data-pl-check]', el).forEach((c) => { if (!pop.busy.has(c.dataset.plCheck) && stateOf(c.dataset.plCheck) === 'some') c.indeterminate = true; });
     const wasHidden = el.hidden;
@@ -1297,7 +2336,7 @@
     const cur = pop;
     cur.busy.set(pid, on); cur.error = ''; renderPop();
     try {
-      const r = await post('/api/playlists/set', { playlistId: pid, tracks: cur.ids, on });
+      const r = await post('/api/playlists/set', { playlistId: pid, tracks: cur.ids, on }); TrackInfo.forget();
       const p = PL.list.find((x) => x.id === pid);
       const m = new Set(PL.members[pid] || []);
       cur.ids.forEach((id) => (on ? m.add(id) : m.delete(id)));
@@ -1316,15 +2355,15 @@
     if (!name || cur.creatingBusy) return;
     cur.creatingBusy = true; cur.error = '';
     if (draftKey) { cur.busy.set(draftKey, true); renderPop(); }
-    const btn = $('.plpop-create', popEl()); if (btn) { btn.disabled = true; btn.textContent = 'Création…'; }
+    const btn = $('.plpop-create', popEl()); if (btn) { btn.disabled = true; btn.textContent = I18N.t('common.creating'); }
     try {
-      const r = await post('/api/playlists/set', { title: name, tracks: cur.ids, on: true });
+      const r = await post('/api/playlists/set', { title: name, tracks: cur.ids, on: true }); TrackInfo.forget();
       const p = { id: r.playlist.id, title: r.playlist.title, count: r.added, updatedAt: Date.now(), touchedAt: Date.now() };
       PL.list.unshift(p); PL.members[p.id] = cur.ids.slice();
       cur.order.unshift(p.id); cur.creating = false; cur.filter = '';
       if (draftKey) { const k = DRAFTS.indexOf(name); if (k >= 0) DRAFTS.splice(k, 1); saveDrafts(); }
       playlistsChanged();
-      toast(`Playlist « ${p.title} » créée`);
+      toast(`${I18N.t('player.playlist_x_created', p.title)}`);
     } catch (err) { cur.error = err.message; }
     if (draftKey) cur.busy.delete(draftKey);
     cur.creatingBusy = false;
@@ -1350,7 +2389,7 @@
   let confirmResolve = null;
   function askConfirm(text, okLabel) {
     const el = $('#confirm');
-    el.innerHTML = `<p id="confirm-text">${text}</p><div class="confirm-actions"><button type="button" class="chip" data-confirm="0">Annuler</button><button type="button" class="btn-danger" data-confirm="1">${esc(okLabel)}</button></div>`;
+    el.innerHTML = `<p id="confirm-text">${text}</p><div class="confirm-actions"><button type="button" class="chip" data-confirm="0">${I18N.t('common.cancel')}</button><button type="button" class="btn-danger" data-confirm="1">${esc(okLabel)}</button></div>`;
     el.hidden = false; $('#sheet-bg').hidden = false;
     $('[data-confirm="0"]', el).focus();
     return new Promise((resolve) => { confirmResolve = resolve; });
@@ -1363,15 +2402,15 @@
   $('#confirm').addEventListener('click', (e) => { const b = e.target.closest('[data-confirm]'); if (b) closeConfirm(b.dataset.confirm === '1'); });
 
   async function deletePlaylist(id, title) {
-    const ok = await askConfirm(`Supprimer la playlist <b>${esc(title || 'sans nom')}</b> ?<br><span class="muted">Elle sera supprimée du serveur. Les morceaux restent dans la bibliothèque.</span>`, 'Supprimer');
+    const ok = await askConfirm(`${I18N.t('player.delete_the_playlist')} <b>${esc(title || I18N.t('common.untitled_lower'))}</b> ?<br><span class="muted">${I18N.t('player.it_will_be_deleted_from_the')}</span>`, I18N.t('common.delete'));
     if (!ok) return;
     try {
-      await post('/api/playlists/delete', { id });
+      await post('/api/playlists/delete', { id }); TrackInfo.forget();
       if (PL.list) { PL.list = PL.list.filter((p) => p.id !== id); delete PL.members[id]; }
       if (homeData) homeData.playlists = homeData.playlists.filter((p) => p.id !== id);
-      renderSidePlaylists(homeData ? homeData.playlists : (PL.list || []));
-      toast(`Playlist « ${title} » supprimée`);
-      if (location.pathname === `/player/playlist/${enc(id)}`) go('/player/bibliotheque?onglet=playlists', { replace: true });
+      renderSidePlaylists(homeData ? homeData.playlists : (PL.list || [])); refreshPlaylists();
+      toast(`${I18N.t('player.playlist_x_deleted', title)}`);
+      if (location.pathname === `/player/playlist/${enc(id)}`) go('/player/library?tab=playlists', { replace: true });
       else $$(`.card[data-play-playlist="${CSS.escape(id)}"]`).forEach((c) => c.remove());
     } catch (err) { toast(err.message); }
   }
@@ -1380,10 +2419,10 @@
   async function removeFromPlaylist(t) {
     const pid = decodeURIComponent(location.pathname.split('/').pop());
     try {
-      await post('/api/playlists/remove-entry', { id: pid, entry: t.entry, key: t.id });
+      await post('/api/playlists/remove-entry', { id: pid, entry: t.entry, key: t.id }); TrackInfo.forget();
       PL.list = null; // listes et contenus relus à la prochaine ouverture de la mini-fenêtre
       if (homeData) { const h = homeData.playlists.find((x) => x.id === pid); if (h) { h.count = Math.max(0, h.count - 1); h.updatedAt = Date.now(); h.touchedAt = Date.now(); homeData.playlists.sort(byRecent); renderSidePlaylists(homeData.playlists); } }
-      toast('Retiré de la playlist');
+      toast(I18N.t('player.removed_from_the_playlist'));
       render(false);
     } catch (err) { toast(err.message); }
   }
@@ -1397,27 +2436,103 @@
   let pageSource = null;    // { label, href } de la page affichée
   let homeData = null;
 
+  /**
+   * Nom d'artiste cliquable (cartes, lignes de titres) : sa page dans la bibliothèque. Sur un titre, l'identifiant est
+   * celui de l'artiste de l'album : s'il ne s'agit pas du même nom (« A feat. B », compilation « Various Artists »), la
+   * recherche sur le nom affiché plutôt qu'une mauvaise page. Le clic sur le lien n'ouvre ni ne lit la carte.
+   */
+  const sameName = (a, b) => String(a || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() === String(b || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  function artistLink(name, id, albumArtist) {
+    if (!name) return '';
+    const href = id && (albumArtist === undefined || sameName(name, albumArtist)) ? `/player/artist/${enc(id)}` : `/player/search?q=${enc(name)}`;
+    return `<a class="artist-link" data-go href="${href}" title="${I18N.ta('player.view_the_artist')}">${esc(name)}</a>`;
+  }
   const cardHtml = {
+    /** Un titre (rangées « Recommandés », « Il y a un an ») : `i`, sa place dans pageTracks ; toucher la carte le lit. */
+    track: (t, i) => `<div class="card" data-play-track="${i}"${Gone.has(t.id) ? ' hidden' : ''} role="button" tabindex="0" title="${I18N.ta('player.play_x_3', esc(t.title))}">
+      <div class="card-cover">${imgHtml(t.art, t.album || t.title, 'fa-music')}<button type="button" class="card-play" aria-label="${I18N.ta('player.play_x_3', esc(t.title))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-more="${i}" aria-label="${I18N.ta('player.more_options_for_x', esc(t.title))}" aria-haspopup="menu" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no" title="${esc(t.title)}">${esc(t.title)}</div><div class="card-sub">${artistLink(t.artist, t.artistId, t.albumArtist || '')}</div></div>`,
+    /** Une sortie du catalogue (« Nouveautés de tes artistes ») : dans la bibliothèque, sa carte ; sinon grisée, vers sa page. */
+    release: (a) => (a.libId ? cardHtml.album({ id: a.libId, title: a.title, art: a.art, artist: a.artist, year: fmtRelease(a.date) })
+      : `<div class="card is-missing" data-catalog="/player/catalog/${enc(a.catalogId)}?type=${enc(a.type === 'ep' ? I18N.t('common.ep') : a.type === 'single' ? I18N.t('common.single') : I18N.t('common.album'))}" role="link" tabindex="0" title="${I18N.ta('player.not_in_your_library_see_the')}">
+      <div class="card-cover">${a.cover ? `<img data-art="${esc(a.cover)}" alt="" data-ph="${esc(a.title)}" data-icon="fa-compact-disc">` : phHtml(a.title, 'fa-compact-disc')}</div>
+      <div class="card-title" translate="no" title="${esc(a.title)}">${esc(a.title)}</div><div class="card-sub">${esc([fmtRelease(a.date), a.artist, (a.sources || []).includes('beatport') && !(a.sources || []).includes('deezer') ? I18N.t('common.beatport') : ''].filter(Boolean).join(' · '))}</div></div>`),
     album: (a) => `<div class="card"${Gone.has(a.id) ? ' hidden' : ''} data-href="/player/album/${enc(a.id)}" data-play-href="/player/album/${enc(a.id)}" data-play-album="${esc(a.id)}">
-      <div class="card-cover">${imgHtml(a.art, a.title, 'fa-compact-disc')}<button type="button" class="card-play" aria-label="Lire ${esc(a.title)}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="Plus d'options pour ${esc(a.title)}" aria-haspopup="menu" title="Plus d'options"><i class="fa-solid fa-ellipsis"></i></button></div>
-      <div class="card-title" title="${esc(a.title)}">${esc(a.title)}</div><div class="card-sub">${esc([a.year, a.artist].filter(Boolean).join(' · '))}</div></div>`,
-    artist: (a) => `<div class="card is-round" data-href="/player/artiste/${enc(a.id)}" data-play-href="/player/artiste/${enc(a.id)}" data-play-artist="${esc(a.id)}">
-      <div class="card-cover">${imgHtml(a.art, a.name, null)}<button type="button" class="card-play" aria-label="Lire ${esc(a.name)}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="Plus d'options pour ${esc(a.name)}" aria-haspopup="menu" title="Plus d'options"><i class="fa-solid fa-ellipsis"></i></button></div>
-      <div class="card-title">${esc(a.name)}</div><div class="card-sub">Artiste</div></div>`,
+      <div class="card-cover">${imgHtml(a.art, a.title, 'fa-compact-disc')}<button type="button" class="card-play" aria-label="${I18N.ta('player.play_x_3', esc(a.title))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="${I18N.ta('player.more_options_for_x', esc(a.title))}" aria-haspopup="menu" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no" title="${esc(a.title)}">${esc(a.title)}</div><div class="card-sub">${[a.year ? esc(a.year) : '', artistLink(a.artist, a.artistId)].filter(Boolean).join(' · ')}</div></div>`,
+    artist: (a) => `<div class="card is-round" data-href="/player/artist/${enc(a.id)}" data-play-href="/player/artist/${enc(a.id)}" data-play-artist="${esc(a.id)}">
+      <div class="card-cover">${imgHtml(a.art, a.name, null)}<button type="button" class="card-play" aria-label="${I18N.ta('player.play_x_3', esc(a.name))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="${I18N.ta('player.more_options_for_x', esc(a.name))}" aria-haspopup="menu" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no">${esc(a.name)}</div><div class="card-sub">${I18N.t('common.artist')}</div></div>`,
     playlist: (p) => `<div class="card" data-href="/player/playlist/${enc(p.id)}" data-play-href="/player/playlist/${enc(p.id)}" data-play-playlist="${esc(p.id)}">
-      <div class="card-cover">${p.art ? imgHtml(p.art, p.title, 'fa-list') : phHtml(p.title, 'fa-list')}<button type="button" class="card-play" aria-label="Lire ${esc(p.title)}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="Plus d'options pour ${esc(p.title)}" aria-haspopup="menu" title="Plus d'options"><i class="fa-solid fa-ellipsis"></i></button></div>
-      <div class="card-title">${esc(p.title)}</div><div class="card-sub">${esc(plural(p.count || 0, 'titre', 'titres'))}</div></div>`
+      <div class="card-cover">${p.art ? imgHtml(p.art, p.title, 'fa-list') : phHtml(p.title, 'fa-list')}<button type="button" class="card-play" aria-label="${I18N.ta('player.play_x_3', esc(p.title))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="${I18N.ta('player.more_options_for_x', esc(p.title))}" aria-haspopup="menu" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no">${esc(p.title)}</div><div class="card-sub">${esc(I18N.n('common.count_titles', p.count || 0))}</div></div>`
   };
-  const shelfHtml = (title, html, more) => (html ? `<section class="section"><div class="section-head"><h2>${esc(title)}</h2>${more ? `<a data-go href="${esc(more)}">Tout afficher</a>` : ''}</div><div class="shelf">${html}</div></section>` : '');
+  /** Carte d'un mix (accueil) : 4 pochettes du mix en mosaïque, nom du mix par-dessus. */
+  cardHtml.newMix = () => `<a class="card card-mix card-newmix" data-go href="/player/custom?mix=new" title="${I18N.ta('player.create_a_mix_with_your_own')}">
+      <div class="card-cover mix-cover newmix-cover"><i class="fa-solid fa-plus"></i></div><div class="card-title" translate="no">${tx('player.new_mix')}</div><div class="card-sub">${I18N.t('player.your_criteria')}</div></a>`;
+  cardHtml.mix = (m) => `<div class="card card-mix${m.custom ? ' is-custom' : ''}" data-play-mix="${esc(m.id)}" data-mix-title="${esc(m.title)}" data-mix-custom="${m.custom ? '1' : ''}" title="${I18N.ta('player.play_x', esc(m.title))}">
+      <div class="card-cover mix-cover" style="--hero:hsl(${hue(m.title)} 45% 35%)">${(m.arts || []).length >= 4 ? `<div class="mix-grid">${m.arts.slice(0, 4).map((a) => imgHtml(a, m.title, 'fa-music')).join('')}</div>` : (m.arts || [])[0] ? imgHtml(m.arts[0], m.title, 'fa-music') : phHtml(m.title, 'fa-shuffle')}
+        <div class="mix-name">${esc(m.title.replace(/^Mix /, ''))}</div><button type="button" class="card-play" aria-label="${I18N.ta('player.play_x', esc(m.title))}"><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="mix-more" data-mix-more="${esc(m.id)}" aria-label="${I18N.ta('player.edit_or_hide_x', esc(m.title))}" title="${I18N.ta('player.edit_hide')}"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no">${esc(tx(m.title))}</div><div class="card-sub">${esc(m.sub || '')}</div></div>`;
+  /**
+   * Radio : le titre de départ, puis 20 titres proches (lecture automatique : titres similaires du serveur, même
+   * artiste, rangés par proximité) ; la suite s'ajoute toute seule, même si la lecture automatique est coupée.
+   */
+  async function startRadio(seed, label) {
+    if (!seed || !seed.id) return;
+    try {
+      const r = await api(withProfile(`/api/player/autoplay?seed=${enc(seed.id)}&seedAlbum=${enc(seed.albumId || '')}&seedArtist=${enc(seed.artist || '')}&count=20&exclude=${enc(seed.id)}`, seed.profile || Lib.effective()));
+      const list = [seed, ...(r.tracks || []).map((x) => ({ ...x, art: x.art || x.albumId }))];
+      playList(list, 0, { source: { label: `${I18N.t('player.radio_x', label)}`, href: null } });
+      P.radio = true;
+      toast(`${I18N.t('player.x_radio_more_tracks_are_added', label)}`);
+    } catch (err) { toast(err.message); }
+  }
+  /** Radio d'un artiste : à partir d'un de ses titres, tiré au hasard. */
+  async function artistRadio(id, name) {
+    try {
+      const { tracks } = await tracksOf('artist', id);
+      if (!tracks.length) { toast(I18N.t('player.nothing_to_play_here')); return; }
+      startRadio(tracks[Math.floor(Math.random() * tracks.length)], name);
+    } catch (err) { toast(err.message); }
+  }
+  /** Lance un mix : 60 titres tirés dans le style ou la tranche de BPM, déjà rangés par proximité par le serveur. */
+  async function playMix(id, title) {
+    try {
+      const d = await api(withProfile(`/api/player/mix?id=${enc(id)}`));
+      if (!d.tracks || !d.tracks.length) { toast(I18N.t('player.nothing_to_play_in_this_mix')); return; }
+      playList(d.tracks, 0, { source: { label: d.title || title, href: null } });
+      toast(`${d.title || title} : ${I18N.n('common.count_titles', d.tracks.length)}`);
+    } catch (err) { toast(err.message); }
+  }
+  /** Menu d'un mix : personnaliser / modifier, masquer (automatique) ou supprimer (personnalisé). */
+  function mixMenu(btn, id, title, custom) {
+    const edit = `/player/custom?mix=${enc(id)}&title=${enc(title || '')}`;
+    setTimeout(() => openMenu(btn, custom ? [
+      { icon: 'fa-pen', label: I18N.t('player.edit_the_mix_2'), href: edit },
+      { icon: 'fa-trash-can', label: I18N.t('player.delete_this_mix'), danger: true, run: async () => {
+        if (!await askConfirm(`${I18N.t('player.delete_the_mix_x', esc(title))}<br><span class="muted">${I18N.t('player.only_its_criteria_are_deleted_no')}</span>`, I18N.t('common.delete'))) return;
+        try { await api(withProfile(`/api/player/mixes/${enc(id)}`), { method: 'DELETE' }); toast(I18N.t('player.mix_deleted')); render(false); } catch (e) { toast(e.message); }
+      } }
+    ] : [
+      { icon: 'fa-sliders', label: I18N.t('player.customize_this_mix'), href: edit },
+      { icon: 'fa-eye-slash', label: I18N.t('player.hide_this_mix'), run: async () => { try { await post(withProfile('/api/player/mixes/hidden'), { id, hidden: true }); toast(tx('player.x_hidden', tx(title))); render(false); } catch (e) { toast(e.message); } } }
+    ]), 0);
+  }
+  let mixHiddenCount = 0;
+  const shelfHtml = (title, html, more, row) => (html ? `<section class="section"${row ? ` data-row="${row}"` : ''}><div class="section-head"><h2>${esc(title)}</h2><span class="section-tools">${more ? `<a data-go href="${esc(more)}">${I18N.t('player.show_all')}</a>` : ''}${row ? `<button type="button" class="row-more" data-row-more="${row}" aria-label="${esc(tx('player.options_for_the_x_row', tx(title)))}" title="${I18N.ta('player.row_options')}"><i class="fa-solid fa-ellipsis"></i></button>` : ''}</span></div><div class="shelf">${html}</div></section>` : '');
 
+  /** Petite icône devant le titre d'un morceau gardé sur l'appareil (écoutable hors connexion). */
+  const keptBadge = `<i class="fa-solid fa-circle-down trow-kept" role="img" aria-label="${I18N.ta('player.kept_offline_badge')}" title="${I18N.ta('player.kept_offline_badge')}"></i>`;
   /** Une ligne de titre ; `i` : sa place dans les titres de la page (pageTracks). */
   function trackRowHtml(t, i, { numbered = false, showArt = true, showAlbum = true, pos = null } = {}) {
     return `<div class="trow${numbered ? ' numbered' : ''}" data-i="${i}" data-id="${esc(t.id)}"${Gone.has(t.id) ? ' hidden' : ''}>
         <div class="trow-no"><span class="n">${numbered ? (t.no || i + 1) : (pos || i + 1)}</span><span class="p"><i class="fa-solid fa-play"></i></span><span class="eq"><b></b><b></b><b></b></span></div>
-        <div class="trow-main">${showArt ? imgHtml(t.art, t.album || t.title, 'fa-music', false) : ''}<div class="trow-text"><div class="trow-title">${esc(t.title)}</div><div class="trow-artist">${esc(t.artist)}</div></div></div>
-        ${showAlbum ? `<div class="trow-album">${t.albumId ? `<a data-go href="/player/album/${enc(t.albumId)}">${esc(t.album)}</a>` : esc(t.album)}</div>` : ''}
+        <div class="trow-main">${showArt ? imgHtml(t.art, t.album || t.title, 'fa-music', false) : ''}<div class="trow-text"><div class="trow-title" translate="no">${Offline.keptNow(t.id) ? keptBadge : ''}${esc(t.title)}</div><div class="trow-artist" translate="no">${artistLink(t.artist, t.artistId, t.albumArtist || '')}</div></div></div>
+        ${showAlbum ? `<div class="trow-album" translate="no">${t.albumId ? `<a data-go href="/player/album/${enc(t.albumId)}">${esc(t.album)}</a>` : esc(t.album)}</div>` : ''}
         <div class="trow-dur">${t.duration ? fmt(t.duration) : ''}</div>
-        <button type="button" class="trow-more" data-more="${i}" aria-label="Plus d'options" title="Plus d'options"><i class="fa-solid fa-ellipsis"></i></button>
+        <button type="button" class="trow-more" data-more="${i}" aria-label="${I18N.ta('player.more_options')}" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button>
       </div>`;
   }
   function trackRowsHtml(tracks, { numbered = false, showArt = true, showAlbum = true, discs = false } = {}) {
@@ -1425,15 +2540,28 @@
     const multiDisc = discs && new Set(tracks.map((t) => t.disc)).size > 1;
     const rows = tracks.map((t, i) => {
       let head = '';
-      if (multiDisc && t.disc !== lastDisc) { lastDisc = t.disc; head = `<div class="disc"><i class="fa-solid fa-compact-disc"></i>Disque ${t.disc}</div>`; }
+      if (multiDisc && t.disc !== lastDisc) { lastDisc = t.disc; head = `<div class="disc"><i class="fa-solid fa-compact-disc"></i>${I18N.t('player.disc_x', t.disc)}</div>`; }
       return head + trackRowHtml(t, i, { numbered, showArt, showAlbum });
     }).join('');
     return `<div class="tracks${showAlbum ? '' : ' no-album'}${numbered ? ' numbered' : ''}">
-      <div class="tracks-head"><span style="text-align:right">#</span><span>Titre</span>${showAlbum ? '<span>Album</span>' : ''}<span style="text-align:right"><i class="fa-regular fa-clock"></i></span><span></span></div>
+      <div class="tracks-head"><span style="text-align:right">#</span><span>${I18N.t('common.title')}</span>${showAlbum ? `<span>${I18N.t('common.album')}</span>` : ''}<span style="text-align:right"><i class="fa-regular fa-clock"></i></span><span></span></div>
       ${rows}</div>`;
   }
 
-  const loading = () => '<div class="spinner" role="status" aria-label="Chargement"></div>';
+  // Chargement : squelette de la page à venir (formes grises animées), plutôt qu'un rond qui tourne
+  //   list : liste de titres · grid : grille de cartes · home : rangées de cartes · hero : en-tête (album, artiste,
+  //   playlist) puis titres · small : quelques lignes (fenêtres, zones de résultats) · spin : ancien rond
+  const skRows = (n) => Array.from({ length: n }, (_, i) => `<div class="sk-row"><span class="sk sk-thumb"></span><span class="sk-lines"><span class="sk sk-line" style="width:${48 + ((i * 37) % 35)}%"></span><span class="sk sk-line sk-sub" style="width:${24 + ((i * 23) % 25)}%"></span></span></div>`).join('');
+  const skCards = (n) => Array.from({ length: n }, (_, i) => `<div class="sk-card"><span class="sk sk-cover"></span><span class="sk sk-line" style="width:${60 + ((i * 29) % 30)}%"></span><span class="sk sk-line sk-sub" style="width:${35 + ((i * 17) % 25)}%"></span></div>`).join('');
+  const loading = (kind = 'list') => {
+    const a = 'role="status" aria-label="Chargement" aria-busy="true"';
+    if (kind === 'spin') return `<div class="spinner" ${a}></div>`;
+    if (kind === 'small') return `<div class="sk-wrap" ${a}>${skRows(4)}</div>`;
+    if (kind === 'grid') return `<div class="sk-wrap" ${a}><span class="sk sk-title"></span><div class="sk-grid">${skCards(10)}</div></div>`;
+    if (kind === 'home') return `<div class="sk-wrap" ${a}><span class="sk sk-title sk-big"></span>${[0, 1, 2].map(() => `<span class="sk sk-title"></span><div class="sk-shelf">${skCards(6)}</div>`).join('')}</div>`;
+    if (kind === 'hero') return `<div class="sk-wrap" ${a}><div class="sk-hero"><span class="sk sk-art"></span><span class="sk-lines"><span class="sk sk-line sk-sub" style="width:18%"></span><span class="sk sk-title sk-big" style="width:60%"></span><span class="sk sk-line" style="width:34%"></span></span></div>${skRows(8)}</div>`;
+    return `<div class="sk-wrap" ${a}><span class="sk sk-title"></span>${skRows(10)}</div>`;
+  };
   // Sans réseau : la musique gardée sur l'appareil reste écoutable ; session expirée : lien pour se reconnecter
   // (?connexion : la page est alors demandée au serveur, jamais reprise de l'appareil)
   /** Filtre « Disponibles hors ligne » de Bibliothèque › Titres (propre à l'appareil). Sans réseau, la recherche et Titres
@@ -1441,7 +2569,7 @@
   const deviceOnly = () => store.get('offline-only', false) === true;
   /** Réglage partagé « Afficher ce qui manque » (albums grisés d'un artiste, morceaux manquants d'un album). */
   const showMissing = () => store.get('show-missing', true) !== false;
-  const offlineToggleHtml = () => `<label class="off-only"><input type="checkbox" id="off-only"${deviceOnly() ? ' checked' : ''}> <i class="fa-solid fa-circle-down"></i> Disponibles hors ligne</label>`;
+  const offlineToggleHtml = () => `<label class="off-only"><input type="checkbox" id="off-only"${deviceOnly() ? ' checked' : ''}> <i class="fa-solid fa-circle-down"></i> ${I18N.t('player.available_offline')}</label>`;
   function bindOfflineToggle(onChange) {
     const cb = $('#off-only'); if (!cb) return;
     cb.addEventListener('change', () => { store.set('offline-only', cb.checked); onChange(); });
@@ -1459,9 +2587,9 @@
     return sort === 'title-desc' ? out.reverse() : out;
   };
   const errorHtml = (err) => (err && err.offline
-    ? `<div class="off-warn"><i class="fa-solid fa-plane"></i><div><b>Pas de connexion</b><p>Cette page a besoin du serveur. La musique gardée sur l'appareil reste écoutable : <a href="/player/hors-ligne" data-go>Sur l'appareil</a>, ou <a href="/player/bibliotheque?onglet=titres" data-go>ses titres</a> (recherche comprise).</p></div></div>`
+    ? `<div class="off-warn"><i class="fa-solid fa-plane"></i><div><b>${I18N.t('player.no_connection')}</b><p>${I18N.t('player.this_page_needs_the_server_music')} <a href="/player/offline" data-go>${I18N.t('player.on_this_device_2')}</a>, ${I18N.t('player.or')} <a href="/player/library?tab=titres" data-go>${I18N.t('player.its_tracks')}</a> ${I18N.t('player.search_included')}</p></div></div>`
     : err && err.auth
-      ? `<div class="off-warn"><i class="fa-solid fa-key"></i><div><b>Session expirée</b><p><a href="/login?next=%2Fplayer">Se reconnecter</a></p></div></div>`
+      ? `<div class="off-warn"><i class="fa-solid fa-key"></i><div><b>${I18N.t('player.session_expired')}</b><p><a href="/login?next=%2Fplayer">${I18N.t('player.sign_in_again')}</a></p></div></div>`
       : `<p class="error"><i class="fa-solid fa-triangle-exclamation"></i> ${esc(err.message || err)}</p>`);
 
   function setTitle(text) { $('#topbar-title').textContent = text || ''; }
@@ -1471,14 +2599,14 @@
   function libChipsHtml() {
     if (Lib.list.length < 2) return '';
     const cur = Lib.effective();
-    return `<div class="lib-chips" role="tablist" aria-label="Bibliothèque écoutée sur cet appareil">${Lib.list.map((p) => `<button type="button" class="chip${p.id === cur ? ' is-on' : ''}" role="tab" aria-selected="${p.id === cur}" data-lib="${esc(p.id)}" title="${esc(`${p.server}${p.section ? ` · ${p.section}` : ''}`)}">${esc(p.name)}</button>`).join('')}</div>`;
+    return `<div class="lib-chips" role="tablist" aria-label="${I18N.ta('player.library_played_on_this_device')}">${Lib.list.map((p) => `<button type="button" class="chip${p.id === cur ? ' is-on' : ''}" role="tab" aria-selected="${p.id === cur}" data-lib="${esc(p.id)}" title="${esc(`${p.server}${p.section ? ` · ${p.section}` : ''}`)}">${esc(p.name)}</button>`).join('')}</div>`;
   }
   function switchLibrary(id) {
     if (id === Lib.effective()) return;
     Lib.choose(id === Lib.active ? null : id); // le profil actif du site : on le suit (il pourra changer)
     homeData = null;
     const p = Lib.current();
-    toast(`Bibliothèque « ${p ? p.name : ''} » sur cet appareil. La file en cours continue.`);
+    toast(`${I18N.t('player.library_x_on_this_device_the', p ? p.name : '')}`);
     go('/player', { replace: location.pathname === '/player' });
     api('/api/player/home').then((d) => { homeData = d; renderSidePlaylists(d.playlists); }).catch(() => renderSidePlaylists([]));
   }
@@ -1487,21 +2615,374 @@
   async function viewHome(seq) {
     await libReady;
     view.classList.add('no-hero'); setTitle(''); // la page commence déjà par sa salutation : pas de titre en haut
-    view.innerHTML = loading();
+    view.innerHTML = loading('home');
     const d = homeData = await api('/api/player/home');
     if (seq !== renderSeq) return;
     if (d.server !== SERVER) { SERVER = d.server; store.set('server', SERVER); }
     renderSidePlaylists(d.playlists);
     const h = new Date().getHours();
-    const hello = h < 5 ? 'Bonne nuit' : h < 18 ? 'Bonjour' : 'Bonsoir';
+    const hello = h < 5 ? I18N.t('player.good_night') : h < 18 ? I18N.t('player.hello') : I18N.t('player.good_evening');
     const nothing = !d.recent.length && !d.played.length && !d.random.length;
-    view.innerHTML = `<h1 class="greeting">${hello}</h1>${libChipsHtml()}
-      ${nothing ? `<p class="empty">Aucun album trouvé dans ta bibliothèque ${esc(d.label)}.</p>` : ''}
-      ${shelfHtml('Écoutés récemment', d.played.map(cardHtml.album).join(''), '/player/bibliotheque?onglet=albums&tri=played')}
-      ${shelfHtml('Tes playlists', d.playlists.slice(0, 20).map(cardHtml.playlist).join(''), '/player/bibliotheque?onglet=playlists')}
-      ${shelfHtml('Ajoutés récemment', d.recent.map(cardHtml.album).join(''), '/player/bibliotheque?onglet=albums&tri=recent')}
-      ${shelfHtml('À redécouvrir', d.random.map(cardHtml.album).join(''), '/player/bibliotheque?onglet=albums&tri=random')}`;
+    pageTracks = []; pageSource = { label: I18N.t('common.home'), href: '/player' };
+    const rows = {
+      played: () => shelfHtml(I18N.t('player.recently_played'), d.played.map(cardHtml.album).join(''), '/player/library?tab=albums&sort=played', 'played'),
+      playlists: () => shelfHtml(I18N.t('common.your_playlists'), d.playlists.slice(0, 20).map(cardHtml.playlist).join(''), '/player/library?tab=playlists', 'playlists'),
+      recent: () => shelfHtml(I18N.t('player.recently_added'), d.recent.map(cardHtml.album).join(''), '/player/library?tab=albums&sort=recent', 'recent'),
+      random: () => shelfHtml(I18N.t('player.rediscover'), d.random.map(cardHtml.album).join(''), '/player/library?tab=albums&sort=random', 'random'),
+      reco: () => '<div id="home-reco"></div>', news: () => '<div id="home-news"></div>', yearago: () => '<div id="home-yearago"></div>',
+      mixstyle: () => '<div id="home-mixstyle"></div>', mixenergy: () => '<div id="home-mixenergy"></div>'
+    };
+    const shown = homeRows().filter(([id]) => rowShown(id));
+    // Récap de l'année : bannière du 1er décembre au 15 janvier, qu'on peut fermer (on le retrouve dans les statistiques)
+    const rs = recapSeason(); const nowD = new Date();
+    const recapBanner = rs && !(nowD.getMonth() === 0 && nowD.getDate() > 15) && !store.get(`recap-closed-${rs}`, false)
+      ? `<div class="recap-banner"><a class="recap-link" data-go href="/player/recap/${rs}"><i class="fa-solid fa-gift"></i><span><b>${I18N.t('player.your_x_recap_is_ready', rs)}</b><small>${I18N.t('player.your_year_in_music_in_a')}</small></span><i class="fa-solid fa-chevron-right"></i></a><button type="button" class="recap-close" data-recap-close="${rs}" aria-label="${I18N.ta('player.close_the_recap_stays_in_your')}" title="${I18N.ta('player.close_the_recap_stays_in_your_2')}"><i class="fa-solid fa-xmark"></i></button></div>` : '';
+    view.innerHTML = `<h1 class="greeting">${hello}</h1>${recapBanner}${libChipsHtml()}
+      ${nothing ? `<p class="empty">${I18N.t('player.no_album_found_in_your_x', esc(d.label))}</p>` : ''}
+      ${shown.map(([id]) => rows[id]()).join('')}
+      ${!shown.length ? `<p class="empty home-empty">${I18N.t('player.minimal_home_all_rows_are_hidden')} <button type="button" class="chip" data-home-all>${I18N.t('player.show_all')}</button></p>` : ''}`;
     renderPlayState();
+    homeExtras(seq);
+    // Tutoriel du lecteur (js/tutorial.js) : ouvert tout seul à la première ouverture, ou demandé (?visite)
+    if (new URLSearchParams(location.search).has('visite')) { history.replaceState(null, '', '/player'); setTimeout(() => window.Tutorial?.start('player'), 500); }
+    else window.dispatchEvent(new CustomEvent('page-loaded', { detail: { path: '/player' } }));
+  }
+
+  const fmtRelease = (d) => { const t = Date.parse(d || ''); return t ? new Date(t).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : ''; };
+
+  /**
+   * Rangées de l'accueil, chacune masquable (⚙ › Accueil, ou « … » à côté de son titre). Réglage partagé entre appareils.
+   * Les trois dernières partent du journal des écoutes et sont chargées après le reste de la page.
+   */
+  const HOME_ROWS = [['played', I18N.t('player.recently_played')], ['reco', I18N.t('player.recommended_for_you')], ['playlists', I18N.t('common.your_playlists')], ['news', I18N.t('player.new_from_your_artists')],
+    ['recent', I18N.t('player.recently_added')], ['mixstyle', I18N.t('player.your_mixes')], ['mixenergy', I18N.t('player.by_energy')], ['yearago', I18N.t('player.a_year_ago_you_were_listening')], ['random', I18N.t('player.rediscover')]];
+  const homeHidden = () => store.get('home-hidden', []);
+  /** Rangées dans l'ordre choisi (⚙ › Accueil, on les fait glisser) ; une rangée nouvelle se place à sa place par défaut. */
+  function homeRows() {
+    const order = store.get('home-order', []);
+    const known = HOME_ROWS.filter(([id]) => order.includes(id)).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+    return [...known, ...HOME_ROWS.filter(([id]) => !order.includes(id))];
+  }
+  function setHomeOrder(ids) {
+    Prefs.set('homeOrder', ids); store.set('home-order', ids);
+    if (location.pathname === '/player' || location.pathname === '/player/') render(false);
+  }
+  const rowShown = (id) => !homeHidden().includes(id);
+  function setHomeHidden(list) {
+    Prefs.set('homeHidden', list); store.set('home-hidden', list);
+    if (location.pathname === '/player' || location.pathname === '/player/') render(false);
+    if (!$('#settings').hidden) paintHomeRows();
+  }
+  function paintHomeRows() {
+    const box = $('#set-home'); if (!box) return;
+    box.innerHTML = homeRows().map(([id, label], i) => `<div class="set-row home-row" data-home-i="${i}"><button type="button" class="q-drag home-drag" data-home-drag="${i}" aria-label="${I18N.ta('player.move_x', esc(label))}" title="${I18N.ta('player.drag_to_move')}"><i class="fa-solid fa-grip-lines"></i></button><div class="home-row-label"><b>${esc(label)}</b></div>
+      <label class="switch"><input type="checkbox" role="switch" data-home-row="${id}" ${rowShown(id) ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>`).join('')
+      + `<div class="set-home-actions"><button type="button" class="chip" data-home-minimal><i class="fa-solid fa-minimize"></i> ${I18N.t('player.minimal_home')}</button><button type="button" class="chip" data-home-all><i class="fa-solid fa-maximize"></i> ${I18N.t('player.show_all')}</button></div>`;
+  }
+  // Réordonner les rangées : on fait glisser la poignée (souris ou doigt), comme dans la file d'attente
+  document.addEventListener('pointerdown', (e) => {
+    const handle = e.target.closest('[data-home-drag]');
+    if (!handle) return;
+    e.preventDefault();
+    const row = handle.closest('.home-row'); const rows = $$('#set-home .home-row'); const from = Number(handle.dataset.homeDrag);
+    const h = row.offsetHeight; const startY = e.clientY; let to = from;
+    row.classList.add('is-dragging'); handle.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const dy = ev.clientY - startY; row.style.transform = `translateY(${dy}px)`;
+      to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
+      rows.forEach((r, q) => { if (r === row) return; r.style.transform = (from < q && q <= to) ? `translateY(${-h}px)` : (to <= q && q < from) ? `translateY(${h}px)` : ''; });
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up);
+      const ids = homeRows().map(([id]) => id);
+      if (to !== from) { const [x] = ids.splice(from, 1); ids.splice(to, 0, x); setHomeOrder(ids); }
+      paintHomeRows();
+    };
+    handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
+  });
+  document.addEventListener('change', (e) => {
+    const r = e.target.closest('[data-home-row]'); if (!r) return;
+    const set = new Set(homeHidden()); if (r.checked) set.delete(r.dataset.homeRow); else set.add(r.dataset.homeRow);
+    setHomeHidden([...set]);
+  });
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-home-minimal]')) { setHomeHidden(HOME_ROWS.map(([id]) => id).filter((id) => id !== 'playlists')); toast(I18N.t('player.minimal_home_only_your_playlists_remain')); return; }
+    if (e.target.closest('[data-home-all]')) { setHomeHidden([]); return; }
+    const b = e.target.closest('[data-row-more]'); if (!b) return;
+    e.stopPropagation();
+    const id = b.dataset.rowMore; const label = (HOME_ROWS.find(([k]) => k === id) || [])[1] || '';
+    setTimeout(() => openMenu(b, [ // après les autres gestionnaires du clic (l'un d'eux referme les menus)
+      ...((id === 'mixstyle' || id === 'mixenergy') ? [{ icon: 'fa-plus', label: I18N.t('player.new_mix_2'), href: '/player/custom?mix=new' }] : []),
+      ...((id === 'mixstyle' || id === 'mixenergy') && mixHiddenCount ? [{ icon: 'fa-eye', label: `${I18N.t('player.show_hidden_mixes_x', mixHiddenCount)}`, run: async () => { try { await post(withProfile('/api/player/mixes/hidden'), { id: '*', hidden: false }); render(false); } catch (err) { toast(err.message); } } }] : []),
+      { icon: 'fa-eye-slash', label: I18N.t('player.hide_this_row'), run: () => { setHomeHidden([...homeHidden(), id]); toast(tx('player.x_hidden_home_to_bring_it', tx(label))); } },
+      { icon: 'fa-sliders', label: I18N.t('player.choose_rows'), run: () => openSettings('home') }
+    ]), 0);
+  });
+  async function homeExtras(seq) {
+    const fill = async (row, url, build) => {
+      const box = $(`#home-${row}`); if (!box || !rowShown(row)) return;
+      let d; try { d = await api(url); } catch (e) { return; }
+      if (seq !== renderSeq || !box.isConnected) return;
+      box.outerHTML = build(d) || '';
+    };
+    const tracksRow = (row, title, more = '') => (d) => {
+      if (!d.tracks || !d.tracks.length) return '';
+      const start = pageTracks.length; pageTracks = pageTracks.concat(d.tracks);
+      return shelfHtml(title, d.tracks.map((t, k) => cardHtml.track(t, start + k)).join(''), more, row);
+    };
+    await Promise.all([
+      fill('reco', withProfile(`/api/player/home/recommended?mode=${recoMode()}`), tracksRow('reco', I18N.t('player.recommended_for_you'), '/player/recommended')),
+      fill('yearago', '/api/player/home/year-ago', tracksRow('yearago', I18N.t('player.a_year_ago_you_were_listening'))),
+      (rowShown('mixstyle') || rowShown('mixenergy')) && api(withProfile('/api/player/home/mixes')).then((d) => {
+        if (seq !== renderSeq) return;
+        const put = (row, title, list, extra = '', more = '') => { const box = $(`#home-${row}`); if (box && box.isConnected) box.outerHTML = (list && list.length) || extra ? shelfHtml(title, list.map(cardHtml.mix).join('') + extra, more, row) : ''; };
+        mixHiddenCount = d.hiddenCount || 0;
+        // Tes mixes : les tiens d'abord, puis ceux par style, et « Nouveau mix » au bout
+        if (rowShown('mixstyle')) put('mixstyle', I18N.t('player.your_mixes'), [...(d.custom || []), ...(d.styles || [])], cardHtml.newMix(), '/player/mixes');
+        if (rowShown('mixenergy')) put('mixenergy', I18N.t('player.by_energy'), d.energies, '', '/player/mixes');
+      }).catch(() => {}),
+      fill('news', '/api/player/home/new-releases', (d) => (d.albums && d.albums.length ? shelfHtml(I18N.t('player.new_from_your_artists'), d.albums.map(cardHtml.release).join(''), '/player/new-releases', 'news') : ''))
+    ]);
+    renderPlayState();
+  }
+
+  /**
+   * « Nouveautés de tes artistes », tout afficher : 6 mois de sorties pour davantage d'artistes, avec des filtres
+   * (texte, type, style, artiste, période, seulement celles qu'on n'a pas). Filtres appliqués sur la page, sans recharger.
+   */
+  /**
+   * Liste déroulante avec champ de recherche, comme le mode électro et la recherche avancée du site : le <select> reste
+   * la source des valeurs (masqué) ; un bouton ouvre un panneau « recherche + liste » (groupes <optgroup> gardés).
+   * refresh() après avoir changé les options du <select>.
+   */
+  function nfCombo(select) {
+    const fold = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const MAX_SHOWN = 200;
+    select.hidden = true; select.tabIndex = -1;
+    const box = document.createElement('div'); box.className = 'nf-combo-box';
+    box.innerHTML = `<div class="nf-combo-row"><button type="button" class="nf-combo" aria-haspopup="listbox" aria-expanded="false"><span></span><i class="fa-solid fa-chevron-down"></i></button>
+      <button type="button" class="nf-combo-clear" aria-label="${I18N.ta('common.reset_this_filter')}" title="${I18N.ta('common.reset')}" hidden><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="nf-combo-panel" hidden><input type="search" autocomplete="off" placeholder="${I18N.ta('player.search_2')}" aria-label="${I18N.ta('common.search_the_list')}"><ul role="listbox"></ul></div>`;
+    select.after(box);
+    const btn = box.querySelector('.nf-combo'); const clear = box.querySelector('.nf-combo-clear');
+    const panel = box.querySelector('.nf-combo-panel'); const search = panel.querySelector('input'); const ul = panel.querySelector('ul');
+    let shown = []; let active = 0;
+    const refresh = () => {
+      btn.firstElementChild.textContent = (select.selectedOptions[0] || select.options[0] || {}).text || '';
+      clear.hidden = !select.value;
+    };
+    const render = () => {
+      const want = fold(search.value.trim());
+      shown = []; let html = ''; let more = 0;
+      const add = (o) => { if (want && !fold(o.text).includes(want)) return ''; if (shown.length >= MAX_SHOWN) { more++; return ''; } shown.push(o); return `<li role="option" data-i="${shown.length - 1}" class="lvl-${o.dataset.lvl || (o.parentElement.tagName === 'OPTGROUP' ? 1 : 0)}${o.value === select.value ? ' is-sel' : ''}">${esc(o.text)}</li>`; };
+      for (const el of select.children) {
+        if (el.tagName === 'OPTGROUP') { const inner = [...el.children].map(add).join(''); if (inner) html += `<li class="nf-combo-group" role="presentation">${esc(el.label)}</li>${inner}`; }
+        else html += add(el);
+      }
+      ul.innerHTML = html || `<li class="nf-combo-empty">${I18N.t('common.no_results')}</li>`;
+      if (more) ul.insertAdjacentHTML('beforeend', `<li class="nf-combo-empty">${I18N.t('common.x_more_refine_your_search', more)}</li>`);
+      active = want ? 0 : Math.max(0, shown.findIndex((o) => o.value === select.value)); light();
+    };
+    const light = () => ul.querySelectorAll('[data-i]').forEach((li) => { const on = Number(li.dataset.i) === active; li.classList.toggle('is-on', on); if (on) li.scrollIntoView({ block: 'nearest' }); });
+    const close = () => { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+    const open = () => { document.querySelectorAll('.nf-combo-panel:not([hidden])').forEach((p) => { p.hidden = true; }); search.value = ''; render(); panel.hidden = false; btn.setAttribute('aria-expanded', 'true'); search.focus(); };
+    const choose = (i) => { const o = shown[i]; if (!o) return; close(); if (select.value !== o.value) { select.value = o.value; select.dispatchEvent(new Event('change', { bubbles: true })); } refresh(); btn.focus(); };
+    btn.addEventListener('click', () => (panel.hidden ? open() : close()));
+    clear.addEventListener('click', () => { select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); refresh(); });
+    search.addEventListener('input', render);
+    search.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, shown.length - 1); light(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); light(); }
+      else if (e.key === 'Enter') { e.preventDefault(); choose(active); }
+      else if (e.key === 'Escape') { close(); btn.focus(); }
+    });
+    ul.addEventListener('mousedown', (e) => e.preventDefault()); // garder le focus dans le champ
+    ul.addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) choose(Number(li.dataset.i)); });
+    const outside = (e) => { if (!box.isConnected) { document.removeEventListener('click', outside); return; } if (!box.contains(e.target)) close(); };
+    document.addEventListener('click', outside);
+    refresh();
+    return { refresh };
+  }
+
+  // Mêmes classes que les boutons de l'accueil du site (public/views/home.html) : les thèmes et le style Apple les
+  // reconnaissent (.filter-btn, .source-btn, bg-slate-8…, border-teal-5…) ; l'apparence de base est dans player.css (.nf-btn)
+  const HOME_BTN = {
+    filterOn: 'nf-btn is-full filter-btn bg-teal-600 text-onacc',
+    filterOff: 'nf-btn is-off filter-btn bg-slate-800 text-slate-400 border border-slate-700/60',
+    srcOn: 'nf-btn is-tint source-btn bg-teal-600/20 text-teal-300 border-teal-500/60',
+    srcOff: 'nf-btn is-off is-dim source-btn bg-slate-800 text-slate-500 border-slate-700/60',
+    allOn: 'nf-btn is-full source-btn bg-teal-600 text-onacc border-teal-600',
+    allOff: 'nf-btn is-off source-btn bg-slate-800 text-slate-300 border-slate-600'
+  };
+
+  async function viewNews(seq) {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.new_from_your_artists'));
+    view.innerHTML = loading('grid');
+    let d = await api('/api/player/home/new-releases?full=1');
+    if (seq !== renderSeq) return;
+    let albums = d.albums || []; let genres = d.genres || {};
+    const artistsOf = () => [...new Set(albums.map((a) => a.artist))].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+    // Styles : larges (Deezer, et la famille des sorties Beatport) puis précis (Beatport), en deux groupes
+    const genreIdsOf = () => [...new Set(albums.flatMap((a) => a.styles || []).filter((g) => genres[g]))].sort((a, b) => genres[a].localeCompare(genres[b], 'fr'));
+    // Plusieurs styles possibles (OU), comme le mode électro : styles larges, puis chaque genre Beatport avec ses sous-genres
+    const genreOptions = () => {
+      const ids = genreIdsOf().filter((g) => !f.genres.includes(g));
+      const opt = (g, label, lvl = 1) => `<option value="${esc(g)}" data-lvl="${lvl}">${esc(label)}</option>`;
+      const wide = ids.filter((g) => !g.startsWith('bp')).map((g) => opt(g, genres[g])).join('');
+      const bpGenres = [...new Set(genreIdsOf().filter((g) => g.startsWith('bp')).map((g) => (g.startsWith('bpsub:') ? g.slice(6).split('|')[0] : g.slice(3))))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const groups = bpGenres.map((name) => {
+        const inner = [ids.includes(`bp:${name}`) ? opt(`bp:${name}`, `${I18N.t('player.x_all', name)}`) : '', ...ids.filter((g) => g.startsWith(`bpsub:${name}|`)).map((g) => opt(g, genres[g], 2))].join('');
+        return inner ? `<optgroup label="${esc(name)}">${inner}</optgroup>` : '';
+      }).join('');
+      return `<option value="">${f.genres.length ? I18N.t('player.add_a_style_2') : I18N.t('player.all_styles')}</option>${groups ? `<optgroup label="${I18N.ta('player.styles')}">${wide}</optgroup>${groups}` : wide}`;
+    };
+    let genreCombo = null; let artistCombo = null;
+    const paintGenreChips = () => {
+      $('#news-genre-chips').innerHTML = f.genres.map((g) => `<button type="button" class="${HOME_BTN.srcOn}" data-rm-genre="${esc(g)}" title="${I18N.ta('player.remove_this_style')}">${esc(g.startsWith('bpsub:') ? `${g.slice(6).split('|')[0]} › ${genres[g]}` : genres[g] || g)} <i class="fa-solid fa-xmark"></i></button>`).join('');
+      const sel = $('#news-genre'); sel.innerHTML = genreOptions(); sel.value = '';
+      if (genreCombo) genreCombo.refresh();
+    };
+    const artistOptions = () => `<option value="">${I18N.t('player.all_artists')}</option>${artistsOf().map((a) => `<option>${esc(a)}</option>`).join('')}`;
+    const SOURCES = [['deezer', I18N.t('common.deezer')], ['beatport', I18N.t('common.beatport')]];
+    const DEFAULTS = () => ({ q: '', type: '', genres: [], artist: '', months: 6, since: '', missing: false, sources: SOURCES.map(([k]) => k), bpmMin: 0, bpmMax: 0, bpmStrict: true, sort: 'date' });
+    const f = DEFAULTS();
+    const PERIODS = [[1, I18N.t('player.last_month')], [3, I18N.t('player.last_x_months', 3)], [6, I18N.t('player.last_x_months', 6)], [12, I18N.t('player.last_year')], [24, I18N.t('player.last_2_years')], [0, I18N.t('player.since')]];
+    const TYPES = [['', I18N.t('player.all')], ['album', I18N.t('common.albums')], ['ep', I18N.t('common.ep')], ['single', I18N.t('player.singles')]];
+    view.innerHTML = `<h1 class="greeting">${I18N.t('player.new_from_your_artists')}</h1>
+      <div class="searchbox news-sb"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="news-q" placeholder="${I18N.ta('player.title_or_artist')}" autocomplete="off" aria-label="${I18N.ta('player.filter_by_title_or_artist')}"></div>
+      <details class="news-panel" id="news-panel"${isPhone() ? '' : ' open'}>
+        <summary><i class="fa-solid fa-sliders"></i> ${I18N.t('player.filters_and_sorting')} <span class="news-active" id="news-active"></span></summary>
+        <div class="news-grid-f">
+          ${d.beatport ? `<div class="nf nf-wide"><span class="nf-label">${I18N.t('player.sources')}</span><div class="nf-btns" id="news-sources" role="group" aria-label="${I18N.ta('player.sources')}">
+            <button type="button" class="${HOME_BTN.allOn}" data-src="all" aria-pressed="true"><i class="fa-solid fa-layer-group"></i><span>${I18N.t('common.all_2')}</span></button><span class="nf-sep" aria-hidden="true"></span>
+            ${SOURCES.map(([k, l]) => `<button type="button" class="${HOME_BTN.srcOn}" data-src="${k}" aria-pressed="true"><i class="fa-solid fa-check"></i><span>${l}</span></button>`).join('')}</div></div>` : ''}
+          <div class="nf nf-wide"><span class="nf-label">${I18N.t('common.type')}</span>
+            <div class="nf-btns" id="news-type">${TYPES.map(([k, l]) => `<button type="button" class="${k ? HOME_BTN.filterOff : HOME_BTN.filterOn}" data-type="${k}">${l}</button>`).join('')}</div></div>
+          <div class="nf"><span class="nf-label">${I18N.t('common.style')} <span class="nf-hint">· ${I18N.t('common.several_possible_or')}</span></span><select id="news-genre" aria-label="${I18N.ta('player.add_a_style')}">${genreOptions()}</select><div class="nf-btns nf-chips" id="news-genre-chips"></div></div>
+          <div class="nf"><span class="nf-label">${I18N.t('common.artist')}</span><select id="news-artist" aria-label="${I18N.ta('common.artist')}">${artistOptions()}</select></div>
+          <div class="nf"><span class="nf-label">${I18N.t('common.bpm')} <span class="nf-hint" id="news-bpm-hint"></span></span>
+            <div class="nf-range"><input type="number" id="news-bpm-min" min="40" max="250" inputmode="numeric" placeholder="${I18N.ta('common.from')}" aria-label="${I18N.ta('common.minimum_bpm')}"><span>–</span><input type="number" id="news-bpm-max" min="40" max="250" inputmode="numeric" placeholder="${I18N.ta('common.to_upper')}" aria-label="${I18N.ta('common.maximum_bpm')}"></div></div>
+          <div class="nf"><span class="nf-label">${I18N.t('player.period')}</span>
+            <div class="nf-range"><select id="news-months" aria-label="${I18N.ta('player.period')}">${PERIODS.map(([m, l]) => `<option value="${m}"${m === 6 ? ' selected' : ''}>${l}</option>`).join('')}</select><input type="date" id="news-since" aria-label="${I18N.ta('player.releases_since')}" hidden></div></div>
+          <label class="nf"><span class="nf-label">${I18N.t('common.sort_by')}</span><select id="news-sort"><option value="date">${I18N.t('player.date_newest_first')}</option><option value="bpm-asc">${I18N.t('common.bpm_slowest_first')}</option><option value="bpm-desc">${I18N.t('common.bpm_fastest_first')}</option><option value="artist">${I18N.t('common.artist_a_z')}</option></select></label>
+          <label class="nf-check nf-wide"><input type="checkbox" id="news-bpm-strict" checked><span><b>${I18N.t('player.hide_releases_with_an_unknown_bpm')}</b></span></label>
+          <label class="nf-check nf-wide"><input type="checkbox" id="news-missing"><span><b>${I18N.t('player.not_in_my_library')}</b></span></label>
+          <div class="nf-wide nf-foot"><button type="button" class="${HOME_BTN.filterOff} nf-reset" id="news-reset" hidden><i class="fa-solid fa-rotate-left"></i> ${I18N.t('player.reset_filters')}</button></div>
+        </div>
+      </details>
+      <p class="muted news-count" id="news-count"></p>
+      <div class="grid" id="news-grid"></div>
+      <div id="news-more" class="news-more" aria-hidden="true"></div>
+      <p class="muted stats-note" id="news-note"></p>`;
+    genreCombo = nfCombo($('#news-genre')); artistCombo = nfCombo($('#news-artist'));
+    const note = () => {
+      $('#news-note').textContent = d.scanning
+        ? `${I18N.t('player.checking_x_of_x_artists_the', d.checked, d.artists)}`
+        : `${I18N.t('player.releases_from_the_last_2_years', d.beatport ? I18N.t('player.deezer_and_beatport_no_duplicates_a') : I18N.t('player.the_catalog_deezer'), d.artists)}`;
+    };
+    const bpmHint = () => {
+      const nb = albums.filter((a) => a.bpmMin).length;
+      if (nb) return `· ${I18N.n('player.count_releases_with_bpm', nb)}`;
+      if (!d.beatport) return `· ${I18N.t('player.beatport_is_not_set_up_site')}`;
+      if ((d.bpChecked || 0) < d.artists) return `· ${I18N.t('player.checking_beatport_x_of_x_artists', d.bpChecked || 0, d.artists)}`;
+      return `· ${I18N.t('player.none_of_these_releases_are_on')}`;
+    };
+    const fold = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    // Chargement au fil du défilement : 40 cartes, puis 40 de plus quand on approche du bas
+    const PAGE = 40; let list = []; let shown = 0;
+    const more = () => {
+      if (shown >= list.length) return;
+      $('#news-grid').insertAdjacentHTML('beforeend', list.slice(shown, shown + PAGE).map(cardHtml.release).join(''));
+      shown = Math.min(shown + PAGE, list.length);
+      // Grand écran : tant que le bas est encore proche, on continue (l'observateur ne se redéclenche pas tout seul)
+      requestAnimationFrame(() => { const m = $('#news-more'); if (seq === renderSeq && m && m.getBoundingClientRect().top < innerHeight + 800) more(); });
+    };
+    const io = new IntersectionObserver((es) => { if (seq === renderSeq && es.some((e) => e.isIntersecting)) more(); }, { rootMargin: '800px 0px' });
+    io.observe($('#news-more'));
+    const isDefault = () => { const z = DEFAULTS(); return !f.q && Object.keys(z).every((k) => (Array.isArray(z[k]) ? z[k].join() === f[k].join() : z[k] === f[k])); };
+    const paint = () => {
+      const since = f.months ? Date.now() - f.months * 30.44 * 24 * 3600 * 1000 : (Date.parse(f.since) || 0);
+      const allSrc = !d.beatport || f.sources.length === SOURCES.length;
+      list = albums.filter((a) => (!f.q || fold(`${a.title} ${a.artist}`).includes(fold(f.q)))
+        && (!f.type || (f.type === 'album' ? !['ep', 'single'].includes(a.type) : a.type === f.type))
+        && (!f.genres.length || f.genres.some((g) => (a.styles || []).includes(g))) && (!f.artist || a.artist === f.artist)
+        && (!(f.bpmMin || f.bpmMax) || (a.bpmMin ? (!f.bpmMin || a.bpmMax >= f.bpmMin) && (!f.bpmMax || a.bpmMin <= f.bpmMax) : !f.bpmStrict))
+        && Date.parse(a.date) >= since && (!f.missing || !a.libId) && (allSrc || (a.sources || ['deezer']).some((s) => f.sources.includes(s))));
+      const bpmOf = (a) => (a.bpmMin ? (a.bpmMin + a.bpmMax) / 2 : null);
+      if (f.sort === 'artist') list.sort((a, b) => a.artist.localeCompare(b.artist, 'fr', { sensitivity: 'base' }) || (a.date < b.date ? 1 : -1));
+      else if (f.sort.startsWith('bpm')) list.sort((a, b) => (bpmOf(a) == null) - (bpmOf(b) == null) || (f.sort === 'bpm-asc' ? bpmOf(a) - bpmOf(b) : bpmOf(b) - bpmOf(a))); // sans BPM : à la fin
+      $('#news-grid').innerHTML = ''; shown = 0; more();
+      $('#news-bpm-hint').textContent = bpmHint();
+      const active = [f.type, f.genres.length, f.artist, f.bpmMin || f.bpmMax, f.months !== 6, f.missing, f.sort !== 'date', !f.bpmStrict].filter(Boolean).length;
+      $('#news-active').textContent = active ? `· ${I18N.n('player.count_active', active)}` : '';
+      $('#news-reset').hidden = isDefault();
+      $('#news-count').textContent = list.length ? I18N.n('player.count_releases', list.length) : (albums.length ? I18N.t('player.no_releases_with_these_filters') : d.scanning ? I18N.t('player.checking_your_artists') : I18N.t('player.no_recent_releases_found_for_your'));
+    };
+    // Frappe (recherche, BPM) : on attend une courte pause avant de refaire la liste
+    let typing = null; const paintSoon = () => { clearTimeout(typing); typing = setTimeout(paint, 180); };
+    const syncInputs = () => {
+      $('#news-q').value = f.q; $('#news-bpm-min').value = f.bpmMin || ''; $('#news-bpm-max').value = f.bpmMax || '';
+      $$('#news-type [data-type]').forEach((x) => { x.className = x.dataset.type === f.type ? HOME_BTN.filterOn : HOME_BTN.filterOff; });
+      $('#news-artist').value = f.artist; artistCombo.refresh(); paintGenreChips();
+      $('#news-months').value = String(f.months); $('#news-since').value = f.since; $('#news-since').hidden = f.months !== 0;
+      $('#news-sort').value = f.sort; $('#news-bpm-strict').checked = f.bpmStrict; $('#news-missing').checked = f.missing;
+      const all = f.sources.length === SOURCES.length;
+      $$('#news-sources [data-src]').forEach((b) => {
+        const on = b.dataset.src === 'all' ? all : f.sources.includes(b.dataset.src);
+        b.className = b.dataset.src === 'all' ? (on ? HOME_BTN.allOn : HOME_BTN.allOff) : (on ? HOME_BTN.srcOn : HOME_BTN.srcOff);
+        b.setAttribute('aria-pressed', on);
+      });
+    };
+    $('#news-reset').addEventListener('click', () => { Object.assign(f, DEFAULTS()); syncInputs(); paint(); });
+    if ($('#news-sources')) $('#news-sources').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-src]'); if (!b) return;
+      const k = b.dataset.src;
+      if (k === 'all') f.sources = SOURCES.map(([x]) => x);
+      else if (f.sources.includes(k)) { if (f.sources.length === 1) return; f.sources = f.sources.filter((s) => s !== k); } else f.sources = [...f.sources, k]; // au moins une source
+      syncInputs(); paint();
+    });
+    $('#news-q').addEventListener('input', (e) => { f.q = e.target.value.trim(); paintSoon(); });
+    $('#news-type').addEventListener('click', (e) => { const b = e.target.closest('[data-type]'); if (!b) return; f.type = b.dataset.type; syncInputs(); paint(); });
+    $('#news-genre').addEventListener('change', (e) => { if (e.target.value && !f.genres.includes(e.target.value)) f.genres.push(e.target.value); paintGenreChips(); paint(); });
+    $('#news-genre-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-rm-genre]'); if (!b) return; f.genres = f.genres.filter((g) => g !== b.dataset.rmGenre); paintGenreChips(); paint(); });
+    $('#news-bpm-strict').addEventListener('change', (e) => { f.bpmStrict = e.target.checked; paint(); });
+    $('#news-artist').addEventListener('change', (e) => { f.artist = e.target.value; paint(); });
+    $('#news-months').addEventListener('change', (e) => {
+      f.months = Number(e.target.value); $('#news-since').hidden = f.months !== 0;
+      if (!f.months && !f.since) { const d0 = new Date(Date.now() - 365 * 24 * 3600 * 1000); f.since = d0.toISOString().slice(0, 10); $('#news-since').value = f.since; }
+      paint();
+    });
+    $('#news-since').addEventListener('change', (e) => { f.since = e.target.value; paint(); });
+    $('#news-sort').addEventListener('change', (e) => { f.sort = e.target.value; paint(); });
+    $('#news-bpm-min').addEventListener('input', (e) => { f.bpmMin = Number(e.target.value) || 0; paintSoon(); });
+    $('#news-bpm-max').addEventListener('input', (e) => { f.bpmMax = Number(e.target.value) || 0; paintSoon(); });
+    // Vérification en cours : la liste se complète (toutes les 15 s, filtres gardés)
+    const refresh = async () => {
+      if (seq !== renderSeq || !d.scanning) return;
+      await new Promise((res) => setTimeout(res, 15000));
+      if (seq !== renderSeq) return;
+      try { d = await api('/api/player/home/new-releases?full=1'); } catch (e) { return; }
+      if (seq !== renderSeq) return;
+      const scrolled = shown;
+      albums = d.albums || []; genres = d.genres || {};
+      paintGenreChips();
+      const ar = $('#news-artist'); ar.innerHTML = artistOptions(); ar.value = f.artist; artistCombo.refresh();
+      note(); paint(); while (shown < scrolled && shown < list.length) more(); // garder les cartes déjà chargées
+      refresh();
+    };
+    note(); refresh();
+    $('#news-missing').addEventListener('change', (e) => { f.missing = e.target.checked; paint(); });
+    // Retour arrière (après avoir ouvert une sortie) : mêmes filtres, même recherche, mêmes cartes chargées.
+    // Gardés dans l'entrée d'historique de la page : une nouvelle visite (lien, menu) repart des filtres par défaut.
+    const saved = history.state && history.state.news;
+    if (saved && saved.f) { Object.assign(f, DEFAULTS(), saved.f); syncInputs(); $('#news-panel').open = Boolean(saved.open); }
+    paint();
+    if (saved && saved.shown) while (shown < saved.shown && shown < list.length) more();
+    const keep = () => { if (seq === renderSeq) history.replaceState({ ...(history.state || {}), news: { f: { ...f, genres: [...f.genres], sources: [...f.sources] }, shown, open: $('#news-panel').open } }, '', location.href); };
+    // Enregistré au clic, AVANT la navigation (après, l'historique pointe déjà sur la page suivante)
+    document.addEventListener('click', keep, { capture: true });
+    window.addEventListener('pagehide', keep);
+    cleanup = () => { document.removeEventListener('click', keep, { capture: true }); window.removeEventListener('pagehide', keep); };
   }
 
   // --- Rechercher ---
@@ -1513,20 +2994,20 @@
    */
   const Online = (() => {
     // Mêmes trois qualités que la page de recherche du site (Lossless, 320k, < 320k), à droite de chaque ligne
-    const QUALITIES = [['flac', 'fa-gem', 'Lossless', 'Lossless (sans perte)'], ['320', 'fa-download', '320k', 'MP3 320 kbps'], ['mp3', 'fa-bolt', '< 320k', 'MP3 moins de 320 kbps']];
+    const QUALITIES = [['flac', 'fa-gem', I18N.t('common.lossless'), I18N.t('common.lossless_2')], ['320', 'fa-download', '320k', I18N.t('common.mp3_320_kbps')], ['mp3', 'fa-bolt', '< 320k', I18N.t('player.mp3_under_320_kbps')]];
     const STATUS = {
-      queued: ['En file', 'fa-hourglass-half', ''], searching: ['Recherche…', 'fa-magnifying-glass', ''], downloading: ['Téléchargement…', 'fa-arrow-down', ''],
-      done: ['Ajouté', 'fa-check', 'is-ok'], waiting: ['Pas de source : nouvel essai plus tard', 'fa-clock', 'is-warn'],
-      failed: ['Échec', 'fa-triangle-exclamation', 'is-err'], cancelled: ['Annulé', 'fa-ban', 'is-err']
+      queued: [I18N.t('common.queued'), 'fa-hourglass-half', ''], searching: [I18N.t('common.searching'), 'fa-magnifying-glass', ''], downloading: [I18N.t('player.downloading_2'), 'fa-arrow-down', ''],
+      done: [I18N.t('common.added'), 'fa-check', 'is-ok'], waiting: [I18N.t('player.no_source_will_try_again_later'), 'fa-clock', 'is-warn'],
+      failed: [I18N.t('common.failed'), 'fa-triangle-exclamation', 'is-err'], cancelled: [I18N.t('common.cancelled'), 'fa-ban', 'is-err']
     };
-    const FILTERS = [['all', 'Tous'], ['album', 'Albums'], ['track', 'Titres']];
+    const FILTERS = [['all', I18N.t('common.all')], ['album', I18N.t('common.albums')], ['track', I18N.t('common.tracks_2')]];
     const norm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
     const reqs = store.get('online-requests', {}); // résultat → id de la demande (suivi après rechargement)
     let poll = null; let filter = 'all';
-    const sectionHtml = (q) => `<section class="section online" id="online"><div class="section-head"><h2>Trouver en ligne</h2>
-        <a href="/?q=${enc(q)}" class="muted on-more" title="Ouvrir la recherche complète de MusicAmp (sources, recherche avancée, liens)">Recherche avancée <i class="fa-solid fa-arrow-up-right-from-square"></i></a></div>
-      <p class="muted online-hint">Pas dans ta bibliothèque ? Cherche « ${esc(q)} » dans les catalogues et ajoute-le : il sera téléchargé puis rangé.</p>
-      <button type="button" class="chip" id="online-go"><i class="fa-solid fa-globe"></i> Chercher en ligne</button><div id="online-results" data-on-list></div></section>`;
+    const sectionHtml = (q) => `<section class="section online" id="online"><div class="section-head"><h2>${I18N.t('player.find_online')}</h2>
+        <a href="/?q=${enc(q)}" class="muted on-more" title="${I18N.ta('player.open_musicamp_s_full_search_sources')}">${I18N.t('common.advanced_search')} <i class="fa-solid fa-arrow-up-right-from-square"></i></a></div>
+      <p class="muted online-hint">${I18N.t('player.not_in_your_library_search_for', esc(q))}</p>
+      <button type="button" class="chip" id="online-go"><i class="fa-solid fa-globe"></i> ${I18N.t('player.search_online')}</button><div id="online-results" data-on-list></div></section>`;
     function statusHtml(r) {
       const [label, icon, cls] = STATUS[r.status] || [r.status, 'fa-circle-info', ''];
       const got = r.status === 'done' && r.obtainedQuality ? ` · ${esc(r.obtainedQuality)}` : '';
@@ -1536,11 +3017,12 @@
     function rowHtml(x, inLib) {
       const rid = reqs[x.key];
       const isAlbum = x.type === 'album';
-      return `<div class="on-row" data-on="${esc(x.key)}" data-type="${isAlbum ? 'album' : 'track'}">
-        <div class="on-art">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : x.cover ? `<img src="/api/cover?url=${enc(x.cover)}" alt="" loading="lazy">` : `<i class="fa-solid ${isAlbum ? 'fa-compact-disc' : 'fa-music'}"></i>`}</div>
-        <div class="on-meta"><div class="on-line"><span class="on-badge${isAlbum ? ' is-album' : ''}">${isAlbum ? esc(x.release || 'Album') : 'Titre'}</span><span class="on-title">${esc(x.title)}</span></div>
+      const pv = !isAlbum && !inLib && Boolean(Preview.pick(x));
+      return `<div class="on-row${pv ? ' has-pv' : ''}" data-on="${esc(x.key)}" data-type="${isAlbum ? 'album' : 'track'}"${pv ? ` title="${I18N.ta('common.play_a_preview')}"` : ''}>
+        <div class="on-art">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : x.cover ? `<img src="/api/cover?url=${enc(x.cover)}" alt="" loading="lazy">` : `<i class="fa-solid ${isAlbum ? 'fa-compact-disc' : 'fa-music'}"></i>`}${!isAlbum && !inLib && Preview.pick(x) ? `<button type="button" class="pv" data-on-pv title="${I18N.ta('common.play_a_preview')}" aria-label="${I18N.ta('common.play_a_preview_of_x', esc(x.title))}"><i class="fa-solid fa-play"></i></button>` : ''}</div>
+        <div class="on-meta"><div class="on-line"><span class="on-badge${isAlbum ? ' is-album' : ''}">${isAlbum ? esc(x.release || I18N.t('common.album')) : I18N.t('common.track_kind')}</span><span class="on-title">${esc(x.title)}</span></div>
           <div class="on-sub">${esc([x.artist, isAlbum ? '' : x.album, x.year].filter(Boolean).join(' • '))}</div>
-          ${inLib ? '<span class="on-lib"><i class="fa-solid fa-circle-check"></i> Déjà dans ta bibliothèque</span>' : ''}</div>
+          ${inLib ? `<span class="on-lib"><i class="fa-solid fa-circle-check"></i> ${I18N.t('player.already_in_your_library')}</span>` : ''}</div>
         <div class="on-act" data-on-act>${rid ? '<span class="on-status"><i class="fa-solid fa-spinner fa-spin"></i></span>' : buttonsHtml()}</div></div>`;
     }
     async function refresh() {
@@ -1570,6 +3052,11 @@
       if (box.dataset.onBound) return;
       box.dataset.onBound = '1';
       box.addEventListener('click', async (e) => {
+        const pv = e.target.closest('[data-on-pv]');
+        // Extrait : bouton sur la pochette, ou un clic n'importe où sur la ligne d'un morceau (comme les titres grisés
+        // d'un album), sauf sur les boutons de qualité ; barre de progression sous la ligne
+        const pvRow = pv ? pv.closest('[data-on]') : (!e.target.closest('[data-on-act], a, button') && e.target.closest('.on-row.has-pv'));
+        if (pvRow) { const x = (box._onItems || []).find((i) => i.key === pvRow.dataset.on); if (x) Preview.toggle(pvRow, Preview.pick(x)); return; }
         const add = e.target.closest('[data-on-add]');
         if (!add) return;
         const row = add.closest('[data-on]'); const x = (box._onItems || []).find((i) => i.key === row.dataset.on);
@@ -1601,12 +3088,12 @@
           const res = (await api(`/api/player/online/search?q=${enc(q)}&type=all&limit=40`)).results || [];
           if (lastQuery !== q) return;
           go.remove();
-          if (!res.length) { box.innerHTML = '<p class="empty">Rien trouvé en ligne non plus.</p>'; return; }
+          if (!res.length) { box.innerHTML = `<p class="empty">${I18N.t('player.nothing_found_online_either')}</p>`; return; }
           const items = res.map((x) => ({ ...x, key: `${x.type}:${x.source}:${x.id || norm(x.artist + ' ' + x.title)}` }));
           box.innerHTML = `<div class="on-filters" role="tablist">${FILTERS.map(([id, l]) => `<button type="button" class="chip" role="tab" data-on-f="${id}">${l}</button>`).join('')}</div>`;
           box._onItems = items;
           mountRows(box, items, (x) => x.type !== 'album' && inLib.has(`${norm(x.artist)}|${norm(x.title)}`));
-          box.insertAdjacentHTML('beforeend', '<p class="empty on-empty" hidden>Aucun résultat de ce type.</p>');
+          box.insertAdjacentHTML('beforeend', `<p class="empty on-empty" hidden>${I18N.t('player.no_results_of_this_type')}</p>`);
           applyFilter(box);
           // Colonne de droite qui défile (ordinateur) : on amène les résultats en vue, sans bouger le reste de la page
           const side = box.closest('.top-side');
@@ -1621,12 +3108,12 @@
      * place chronologique. Les sorties qu'on n'a pas sont grisées, avec les trois qualités pour les télécharger — comme les
      * morceaux manquants d'une page album. Chargée après la page, sans la retarder ; sans catalogue, la grille reste telle quelle.
      */
-    const RELEASE = { album: 'Album', ep: 'EP', single: 'Single', compile: 'Compilation' };
+    const RELEASE = { album: I18N.t('common.album'), ep: I18N.t('common.ep'), single: I18N.t('common.single'), compile: I18N.t('common.compilation') };
     function missingCardHtml(x) {
       const rid = reqs[x.key];
-      return `<div class="card is-missing" data-on="${esc(x.key)}" data-type="album" data-catalog="/player/catalogue/${enc(x.id)}?type=${enc(x.release || 'Album')}" role="link" tabindex="0" title="Voir l'album et ses morceaux">
+      return `<div class="card is-missing" data-on="${esc(x.key)}" data-type="album" data-catalog="/player/catalog/${enc(x.id)}?type=${enc(x.release || I18N.t('common.album'))}" role="link" tabindex="0" title="${I18N.ta('player.view_the_album_and_its_tracks')}">
         <div class="card-cover">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : phHtml(x.title, 'fa-compact-disc')}</div>
-        <div class="card-title" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub">${esc([x.release, x.year].filter(Boolean).join(' · '))}</div>
+        <div class="card-title" translate="no" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub">${esc([x.release, x.year].filter(Boolean).join(' · '))}</div>
         <div class="card-dl" data-on-act>${rid ? '<span class="on-status"><i class="fa-solid fa-spinner fa-spin"></i></span>' : buttonsHtml()}</div></div>`;
     }
     async function artistDiscography(seq, artist, libAlbums) {
@@ -1645,7 +3132,7 @@
       if (seq !== renderSeq || !grid.isConnected) return;
       const name = prof.artist && prof.artist.name ? prof.artist.name : artist.name;
       const missing = (prof.albums || []).filter((a) => a.title && !libAlbums.some((own) => Match.album(own.title, a.title))).map((a) => ({
-        key: `album:deezer:${a.id}`, id: String(a.id), type: 'album', release: RELEASE[a.type] || 'Album', source: 'deezer', artist: name, title: a.title,
+        key: `album:deezer:${a.id}`, id: String(a.id), type: 'album', release: RELEASE[a.type] || I18N.t('common.album'), source: 'deezer', artist: name, title: a.title,
         year: a.release_date ? Number(String(a.release_date).slice(0, 4)) || null : null, coverLocal: a.cover || '' }));
       if (!missing.length && libAlbums.length === shown) return; // rien de plus que la fiche de l'artiste
       // D'abord ce qu'on a (en entier ou en partie), puis ce qui manque, grisé ; chaque groupe du plus récent au plus ancien
@@ -1655,25 +3142,27 @@
       grid.setAttribute('data-on-list', '');
       attach(grid, missing);
       const meta = $('#artist-disco-meta');
-      if (meta) meta.textContent = `${libAlbums.length} dans ta bibliothèque · ${missing.length} à télécharger`;
+      if (meta) meta.textContent = `${I18N.t('player.x_in_your_library_x_to', libAlbums.length, missing.length)}`;
       refresh(); if (!poll) poll = setInterval(refresh, 4000);
     }
     return { sectionHtml, bind, artistDiscography };
   })();
 
   function viewSearch(seq) {
-    view.classList.add('no-hero'); setTitle('Rechercher');
+    view.classList.add('no-hero'); setTitle(I18N.t('player.search'));
     const q = new URLSearchParams(location.search).get('q') || '';
     view.innerHTML = `<div class="searchbox"><i class="fa-solid fa-magnifying-glass"></i>
-      <input type="search" id="q" placeholder="Artistes, albums ou titres" value="${esc(q)}" autocomplete="off" enterkeyhint="search" aria-label="Rechercher dans ta bibliothèque">
-      <button type="button" class="clear" id="q-clear" aria-label="Effacer"${q ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
+      <input type="search" id="q" placeholder="${I18N.ta('player.artists_albums_or_tracks')}" value="${esc(q)}" autocomplete="off" enterkeyhint="search" aria-label="${I18N.ta('player.search_your_library')}">
+      <button type="button" class="clear" id="q-clear" aria-label="${I18N.ta('common.clear')}"${q ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
+      ${Offline.supported() ? `<div class="search-filters">${offlineToggleHtml()}</div>` : ''}
       <div id="results"></div>`;
     const input = $('#q');
+    bindOfflineToggle(() => { lastQuery = null; runSearch(input.value.trim(), seq); });
     input.addEventListener('input', () => {
       $('#q-clear').hidden = !input.value;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
-        const url = input.value.trim() ? `/player/recherche?q=${enc(input.value.trim())}` : '/player/recherche';
+        const url = input.value.trim() ? `/player/search?q=${enc(input.value.trim())}` : '/player/search';
         history.replaceState(history.state, '', url);
         runSearch(input.value.trim(), seq);
       }, 300);
@@ -1699,12 +3188,12 @@
   async function searchDevice(box, q, seq, noNetwork) {
     const found = matchDevice(await Offline.tracksOnDevice().catch(() => []), q);
     if (seq !== renderSeq || lastQuery !== q) return;
-    const note = noNetwork ? '<p class="muted off-note"><i class="fa-solid fa-plane"></i> Pas de connexion : résultats parmi les morceaux gardés sur l\'appareil.</p>'
-      : '<p class="muted off-note"><i class="fa-solid fa-circle-down"></i> Seulement les morceaux disponibles hors ligne.</p>';
-    if (!found.length) { box.innerHTML = `${note}<p class="empty">Aucun morceau gardé sur l'appareil ne correspond à « ${esc(q)} ».</p>`; return; }
+    const note = noNetwork ? `<p class="muted off-note"><i class="fa-solid fa-plane"></i> ${I18N.t('player.no_connection_results_from_the_tracks')}</p>`
+      : `<p class="muted off-note"><i class="fa-solid fa-circle-down"></i> ${I18N.t('player.only_tracks_available_offline')}</p>`;
+    if (!found.length) { box.innerHTML = `${note}<p class="empty">${I18N.t('player.no_track_kept_on_this_device', esc(q))}</p>`; return; }
     saveRecent(q);
-    pageTracks = found; pageSource = { label: `Recherche « ${q} »`, href: `/player/recherche?q=${enc(q)}` };
-    box.innerHTML = `${note}<section class="section"><div class="section-head"><h2>Titres</h2><span class="muted">${found.length}</span></div>${trackRowsHtml(found)}</section>`;
+    pageTracks = found; pageSource = { label: `${I18N.t('player.search_x', q)}`, href: `/player/search?q=${enc(q)}` };
+    box.innerHTML = `${note}<section class="section"><div class="section-head"><h2>${I18N.t('common.tracks_2')}</h2><span class="muted">${found.length}</span></div>${trackRowsHtml(found)}</section>`;
     markCurrent(); renderPlayState();
   }
   async function runSearch(q, seq) {
@@ -1713,12 +3202,15 @@
     lastQuery = q;
     if (q.length < 2) {
       const recent = store.get('recent-searches', []);
-      box.innerHTML = recent.length ? `<section class="section recent-searches"><div class="section-head"><h2>Recherches récentes</h2><a href="#" data-rs-clear>Effacer</a></div>
+      box.innerHTML = recent.length ? `<section class="section recent-searches"><div class="section-head"><h2>${I18N.t('player.recent_searches')}</h2><a href="#" data-rs-clear>${I18N.t('common.clear')}</a></div>
         ${recent.map((r) => `<div class="rs" data-rs="${esc(r)}"><i class="fa-solid fa-clock-rotate-left"></i><span>${esc(r)}</span></div>`).join('')}</section>`
-        : '<p class="empty">Cherche un artiste, un album ou un titre de ta bibliothèque.</p>';
+        : `<p class="empty">${I18N.t('player.search_for_an_artist_an_album')}</p>`;
       return;
     }
-    box.innerHTML = loading();
+    // Filtre « Morceaux disponibles hors ligne », ou serveur injoignable : recherche parmi les morceaux de l'appareil
+    if (deviceOnly()) return searchDevice(box, q, seq, false);
+    if (!Net.reachable()) return searchDevice(box, q, seq, true);
+    box.innerHTML = loading('small');
     let r;
     try { r = await api(`/api/playlists/search?q=${enc(q)}`); } catch (err) {
       if (seq !== renderSeq || lastQuery !== q) return;
@@ -1729,22 +3221,22 @@
     saveRecent(q);
     const tracks = (r.tracks || []).map((t) => ({ ...t, art: t.art || t.albumId }));
     const albums = r.albums || []; const artists = r.artists || [];
-    if (!tracks.length && !albums.length && !artists.length) { box.innerHTML = `<p class="empty">Rien trouvé pour « ${esc(q)} » dans ta bibliothèque.</p>${Online.sectionHtml(q)}`; Online.bind(q, []); return; }
-    pageTracks = tracks; pageSource = { label: `Recherche « ${q} »`, href: `/player/recherche?q=${enc(q)}` };
-    const best = artists[0] ? { kind: 'Artiste', round: true, title: artists[0].name, art: artists[0].art, href: `/player/artiste/${enc(artists[0].id)}`, play: `data-play-artist="${esc(artists[0].id)}"` }
-      : albums[0] ? { kind: 'Album', title: albums[0].title, art: albums[0].art, href: `/player/album/${enc(albums[0].id)}`, play: `data-play-album="${esc(albums[0].id)}"` }
-        : { kind: 'Titre', title: tracks[0].title, art: tracks[0].art, href: tracks[0].albumId ? `/player/album/${enc(tracks[0].albumId)}` : '', play: 'data-play-track="0"' };
+    if (!tracks.length && !albums.length && !artists.length) { box.innerHTML = `<p class="empty">${I18N.t('player.nothing_found_for_x_in_your', esc(q))}</p>${Online.sectionHtml(q)}`; Online.bind(q, []); return; }
+    pageTracks = tracks; pageSource = { label: `${I18N.t('player.search_x', q)}`, href: `/player/search?q=${enc(q)}` };
+    const best = artists[0] ? { kind: I18N.t('common.artist'), round: true, title: artists[0].name, art: artists[0].art, href: `/player/artist/${enc(artists[0].id)}`, play: `data-play-artist="${esc(artists[0].id)}"` }
+      : albums[0] ? { kind: I18N.t('common.album'), title: albums[0].title, art: albums[0].art, href: `/player/album/${enc(albums[0].id)}`, play: `data-play-album="${esc(albums[0].id)}"` }
+        : { kind: I18N.t('common.track_kind'), title: tracks[0].title, art: tracks[0].art, href: tracks[0].albumId ? `/player/album/${enc(tracks[0].albumId)}` : '', play: 'data-play-track="0"' };
     const shown = Math.min(tracks.length, 50);
-    const bestHtml = `<section class="section"><div class="section-head"><h2>Meilleur résultat</h2></div>
+    const bestHtml = `<section class="section"><div class="section-head"><h2>${I18N.t('player.top_result')}</h2></div>
           <div class="best card${best.round ? ' is-round' : ''}" data-href="${esc(best.href)}" data-play-href="${esc(best.href)}" ${best.play}>
             <div class="best-art">${imgHtml(best.art, best.title, best.round ? null : 'fa-compact-disc')}</div>
             <div class="best-title">${esc(best.title)}</div><span class="best-kind">${best.kind}</span>
-            <button type="button" class="card-play" aria-label="Lire"><i class="fa-solid fa-play"></i></button></div></section>`;
-    const titlesHtml = tracks.length ? `<section class="section"><div class="section-head"><h2>Titres</h2></div>${trackRowsHtml(tracks.slice(0, 4), { showAlbum: false })}</section>` : '';
-    const restHtml = `${shelfHtml('Artistes', artists.map(cardHtml.artist).join(''))}
-      ${shelfHtml('Albums', albums.map(cardHtml.album).join(''))}
-      ${tracks.length > 4 ? `<section class="section"><div class="section-head"><h2>Tous les titres</h2><span class="muted">${tracks.length}${r.more ? '+' : ''}</span></div><div id="all-tracks">${trackRowsHtml(tracks.slice(0, shown))}</div>
-        ${tracks.length > shown ? '<button type="button" class="chip" id="more-tracks">Afficher plus</button>' : ''}</section>` : ''}`;
+            <button type="button" class="card-play" aria-label="${I18N.ta('player.play_3')}"><i class="fa-solid fa-play"></i></button></div></section>`;
+    const titlesHtml = tracks.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('common.tracks_2')}</h2></div>${trackRowsHtml(tracks.slice(0, 4), { showAlbum: false })}</section>` : '';
+    const restHtml = `${shelfHtml(I18N.t('player.artists'), artists.map(cardHtml.artist).join(''))}
+      ${shelfHtml(I18N.t('common.albums'), albums.map(cardHtml.album).join(''))}
+      ${tracks.length > 4 ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.all_tracks')}</h2><span class="muted">${tracks.length}${r.more ? '+' : ''}</span></div><div id="all-tracks">${trackRowsHtml(tracks.slice(0, shown))}</div>
+        ${tracks.length > shown ? `<button type="button" class="chip" id="more-tracks">${I18N.t('player.show_more')}</button>` : ''}</section>` : ''}`;
     // Ordinateur : deux colonnes sur toute la hauteur, chacune défile seule (à gauche : meilleur résultat, artistes, albums,
     // tous les titres ; à droite : titres et « Trouver en ligne »). Téléphone : une colonne, « Trouver en ligne » en bas.
     box.innerHTML = isPhone()
@@ -1760,39 +3252,43 @@
   // --- Bibliothèque ---
   // Tris de la bibliothèque, par onglet. Navidrome (API Subsonic) ne sait pas trier les albums de Z à A, ni les titres.
   const LIB_SORTS = {
-    albums: [['recent', 'Ajoutés récemment'], ['played', 'Écoutés récemment'], ['name', 'Nom (A → Z)'], ['name-desc', 'Nom (Z → A)'], ['year', 'Année de sortie'], ['random', 'Au hasard']],
-    artistes: [['name', 'Nom (A → Z)'], ['name-desc', 'Nom (Z → A)']],
-    titres: [['title', 'Titre (A → Z)'], ['title-desc', 'Titre (Z → A)'], ['artist', 'Artiste (A → Z)'], ['album', 'Album (A → Z)'], ['recent', 'Ajoutés récemment']],
-    playlists: [['updated', 'Dernière mise à jour'], ['name', 'Nom (A → Z)'], ['name-desc', 'Nom (Z → A)']]
+    albums: [['recent', I18N.t('player.recently_added')], ['played', I18N.t('player.recently_played')], ['name', I18N.t('player.name_a_z')], ['name-desc', I18N.t('player.name_z_a')], ['year', I18N.t('player.release_year')], ['random', I18N.t('player.random')]],
+    artists: [['name', I18N.t('player.name_a_z')], ['name-desc', I18N.t('player.name_z_a')]],
+    tracks: [['title', I18N.t('common.title_a_z')], ['title-desc', I18N.t('player.title_z_a')], ['artist', I18N.t('common.artist_a_z')], ['album', I18N.t('player.album_a_z')], ['recent', I18N.t('player.recently_added')]],
+    playlists: [['updated', I18N.t('common.last_update')], ['name', I18N.t('player.name_a_z')], ['name-desc', I18N.t('player.name_z_a')]]
   };
-  const LIB_DEFAULT = { albums: 'recent', artistes: 'name', titres: 'title', playlists: 'updated' };
-  const sortsFor = (tab) => LIB_SORTS[tab].filter(([k]) => SERVER !== 'navidrome' || !((tab === 'albums' && k === 'name-desc') || tab === 'titres'));
+  const LIB_DEFAULT = { albums: 'recent', artists: 'name', tracks: 'title', playlists: 'updated' };
+  const sortsFor = (tab) => LIB_SORTS[tab].filter(([k]) => SERVER !== 'navidrome' || !((tab === 'albums' && k === 'name-desc') || tab === 'tracks'));
 
   async function viewLibrary(seq) {
-    view.classList.add('no-hero'); setTitle('Bibliothèque');
+    view.classList.add('no-hero'); setTitle(I18N.t('common.library'));
     const params = new URLSearchParams(location.search);
-    const tab = LIB_SORTS[params.get('onglet')] ? params.get('onglet') : store.get('lib-tab', 'albums');
+    // Onglet et tri retenus : noms anglais depuis la 2.1 (« titres », « artistes » relus sous leur nouveau nom)
+    const OLD_TAB = { titres: 'tracks', artistes: 'artists' };
+    const kept = store.get('lib-tab', 'albums');
+    const tab = LIB_SORTS[params.get('tab')] ? params.get('tab') : (LIB_SORTS[OLD_TAB[kept] || kept] ? (OLD_TAB[kept] || kept) : 'albums');
     const sorts = sortsFor(tab);
-    const saved = store.get(`lib-sort-${tab}`, LIB_DEFAULT[tab]);
-    const sort = sorts.some(([k]) => k === params.get('tri')) ? params.get('tri') : (sorts.some(([k]) => k === saved) ? saved : (sorts[0] || [''])[0]);
+    const oldName = Object.keys(OLD_TAB).find((k) => OLD_TAB[k] === tab);
+    const saved = store.get(`lib-sort-${tab}`, oldName ? store.get(`lib-sort-${oldName}`, LIB_DEFAULT[tab]) : LIB_DEFAULT[tab]);
+    const sort = sorts.some(([k]) => k === params.get('sort')) ? params.get('sort') : (sorts.some(([k]) => k === saved) ? saved : (sorts[0] || [''])[0]);
     const q = (params.get('q') || '').slice(0, 100);
     store.set('lib-tab', tab); if (sort) store.set(`lib-sort-${tab}`, sort);
-    const urlOf = (o) => { const u = new URLSearchParams({ onglet: tab, ...(sort ? { tri: sort } : {}), ...(q ? { q } : {}), ...o }); [...u.keys()].forEach((k) => { if (!u.get(k)) u.delete(k); }); return `/player/bibliotheque?${u}`; };
-    const chip = (k, label) => `<a class="chip${tab === k ? ' is-on' : ''}" data-go data-replace href="/player/bibliotheque?onglet=${k}">${label}</a>`;
-    const what = { albums: 'les albums', artistes: 'les artistes', titres: 'les titres', playlists: 'les playlists' }[tab];
-    view.innerHTML = `<h1 class="page">Bibliothèque</h1>
-      <div class="chips">${chip('albums', 'Albums')}${chip('artistes', 'Artistes')}${chip('titres', 'Titres')}${chip('playlists', 'Playlists')}<a class="chip chip-offline" data-go href="/player/hors-ligne"><i class="fa-solid fa-circle-down"></i> Sur l'appareil</a>
-        ${tab === 'playlists' ? '<button type="button" class="chip" data-new-playlist style="margin-left:auto"><i class="fa-solid fa-plus"></i> Nouvelle playlist</button>' : ''}</div>
+    const urlOf = (o) => { const u = new URLSearchParams({ tab, ...(sort ? { sort } : {}), ...(q ? { q } : {}), ...o }); [...u.keys()].forEach((k) => { if (!u.get(k)) u.delete(k); }); return `/player/library?${u}`; };
+    const chip = (k, label) => `<a class="chip${tab === k ? ' is-on' : ''}" data-go data-replace href="/player/library?tab=${k}">${label}</a>`;
+    const what = { albums: 'albums', artists: 'artists', tracks: 'tracks', playlists: 'playlists' }[tab]; // clés player.filter_* / player.sort_*
+    view.innerHTML = `<h1 class="page">${I18N.t('common.library')}</h1>
+      <div class="chips">${chip('albums', I18N.t('common.albums'))}${chip('artists', I18N.t('player.artists'))}${chip('tracks', I18N.t('common.tracks_2'))}${chip('playlists', I18N.t('common.playlists'))}<a class="chip lib-pod-chip" data-go href="/player/podcasts"><i class="fa-solid fa-podcast"></i> ${I18N.t('player.podcasts')}</a>
+        <span class="lib-actions">${tab === 'playlists' ? `<button type="button" class="chip" data-new-playlist><i class="fa-solid fa-plus"></i> ${I18N.t('common.new_playlist')}</button>` : ''}<a class="chip" data-go href="/player/custom"><i class="fa-solid fa-wand-magic-sparkles"></i> ${I18N.t('player.custom_playlist')}</a><a class="chip" data-go href="/player/offline"><i class="fa-solid fa-circle-down"></i> ${I18N.t('player.on_this_device_2')}</a></span></div>
       <div class="lib-tools">
         <div class="lib-filter"><i class="fa-solid fa-filter"></i>
-          <input type="search" id="lib-q" value="${esc(q)}" placeholder="Filtrer ${what}" autocomplete="off" enterkeyhint="search" aria-label="Filtrer ${what}">
-          <button type="button" class="clear" id="lib-q-clear" aria-label="Vider le filtre"${q ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
-        ${sorts.length > 1 ? `<select class="select" id="lib-sort" aria-label="Trier ${what}">${sorts.map(([k, l]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
-        ${tab === 'titres' ? offlineToggleHtml() : ''}
+          <input type="search" id="lib-q" value="${esc(q)}" placeholder="${I18N.ta(`player.filter_${what}`)}" autocomplete="off" enterkeyhint="search" aria-label="${I18N.ta(`player.filter_${what}`)}">
+          <button type="button" class="clear" id="lib-q-clear" aria-label="${I18N.ta('common.clear_the_filter')}"${q ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
+        ${sorts.length > 1 ? `<select class="select" id="lib-sort" aria-label="${I18N.ta(`player.sort_${what}`)}">${sorts.map(([k, l]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
+        ${tab === 'tracks' ? offlineToggleHtml() : ''}
       </div>
       <div class="grid" id="lib-grid"></div><div class="sentinel" id="lib-more"></div><div id="lib-status">${loading()}</div>`;
     const sel = $('#lib-sort');
-    if (sel) sel.addEventListener('change', () => go(urlOf({ tri: sel.value }), { replace: true }));
+    if (sel) sel.addEventListener('change', () => go(urlOf({ sort: sel.value }), { replace: true }));
     // Filtre : la liste est relue au serveur (elle n'est chargée qu'en partie), sauf pour les playlists
     const input = $('#lib-q'); let timer = null;
     const apply = () => { const v = input.value.trim(); if (v === q) return; go(urlOf({ q: v }), { replace: true, keepFocus: true }); };
@@ -1807,18 +3303,18 @@
         if (seq !== renderSeq) return;
         lists = lists.slice();
         if (sort === 'name' || sort === 'name-desc') lists.sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }) * (sort === 'name-desc' ? -1 : 1));
-        grid.innerHTML = DRAFTS.map((d) => `<div class="card is-draft" data-name="${esc(fold(d))}" title="Vide : ajoute-lui un titre avec « … » › Ajouter à une playlist">
-            <div class="card-cover">${phHtml(d, 'fa-list')}<button type="button" class="card-more" data-draft-rm="${esc(d)}" aria-label="Abandonner ${esc(d)}" title="Abandonner"><i class="fa-solid fa-xmark"></i></button></div>
-            <div class="card-title">${esc(d)}</div><div class="card-sub">Vide · créée au premier titre ajouté</div></div>`).join('')
+        grid.innerHTML = DRAFTS.map((d) => `<div class="card is-draft" data-name="${esc(fold(d))}" title="${I18N.ta('player.empty_add_a_track_to_it')}">
+            <div class="card-cover">${phHtml(d, 'fa-list')}<button type="button" class="card-more" data-draft-rm="${esc(d)}" aria-label="${I18N.ta('common.give_up_x', esc(d))}" title="${I18N.ta('common.give_up')}"><i class="fa-solid fa-xmark"></i></button></div>
+            <div class="card-title" translate="no">${esc(d)}</div><div class="card-sub">${I18N.t('player.empty_created_when_the_first_track')}</div></div>`).join('')
           + lists.map((p) => cardHtml.playlist(p).replace('<div class="card"', `<div class="card" data-name="${esc(fold(p.title))}"`)).join('');
-        status.innerHTML = lists.length || DRAFTS.length ? '' : '<p class="empty">Aucune playlist. Crée-en une avec « Nouvelle playlist », puis ajoute-lui des titres avec « … » › Ajouter à une playlist.</p>';
+        status.innerHTML = lists.length || DRAFTS.length ? '' : `<p class="empty">${I18N.t('player.no_playlists_create_one_with_new')}</p>`;
         filterPlaylists();
       } catch (err) { status.innerHTML = errorHtml(err); }
       renderPlayState(); return;
     }
-    if (tab === 'titres') {
+    if (tab === 'tracks') {
       bindOfflineToggle(() => go(urlOf({}), { replace: true }));
-      if (deviceOnly() || navigator.onLine === false) return libraryTracksDevice(seq, sort, q, urlOf({}), !deviceOnly());
+      if (deviceOnly() || !Net.reachable() || navigator.onLine === false) return libraryTracksDevice(seq, sort, q, urlOf({}), !deviceOnly());
       return libraryTracks(seq, sort, q, urlOf({}));
     }
 
@@ -1833,8 +3329,8 @@
         if (serverChanged(r)) return;
         grid.insertAdjacentHTML('beforeend', r.items.map(tab === 'albums' ? cardHtml.album : cardHtml.artist).join(''));
         start += r.items.length; done = !r.more || !r.items.length;
-        status.innerHTML = done && !start ? `<p class="empty">${q ? `Rien ne correspond à « ${esc(q)} ».` : tab === 'albums' ? (sort === 'played' ? 'Aucun album écouté pour l\'instant.' : 'Aucun album.') : 'Aucun artiste.'}</p>`
-          : done ? (q && r.sorted === false ? '<p class="muted lib-note">Filtré par le serveur : dans l\'ordre de sa recherche.</p>' : '') : loading();
+        status.innerHTML = done && !start ? `<p class="empty">${q ? `${I18N.t('player.nothing_matches_x', esc(q))}` : tab === 'albums' ? (sort === 'played' ? I18N.t('player.no_album_played_yet') : I18N.t('player.no_albums')) : I18N.t('player.no_artists')}</p>`
+          : done ? (q && r.sorted === false ? `<p class="muted lib-note">${I18N.t('player.filtered_by_the_server_in_its')}</p>` : '') : loading();
         renderPlayState();
       } catch (err) { busy = false; return loadFailed(status, err, more); }
       busy = false;
@@ -1876,13 +3372,13 @@
     const f = fold($('#lib-q') ? $('#lib-q').value : ''); let any = false;
     $$('#lib-grid .card').forEach((c) => { const ok = !f || (c.dataset.name || '').includes(f); c.style.display = ok ? '' : 'none'; any = any || ok; });
     const st = $('#lib-status');
-    if (st && f && !any) st.innerHTML = '<p class="empty">Aucune playlist ne correspond.</p>';
+    if (st && f && !any) st.innerHTML = `<p class="empty">${I18N.t('common.no_playlist_matches')}</p>`;
     else if (st && st.querySelector('.empty') && f) st.innerHTML = '';
   }
 
   /** Une page n'a pas pu être chargée (serveur occupé, trop de requêtes…) : on s'arrête et on propose de réessayer. */
   function loadFailed(status, err, retry) {
-    status.innerHTML = `${errorHtml(err)}<button type="button" class="chip" data-retry>Réessayer</button>`;
+    status.innerHTML = `${errorHtml(err)}<button type="button" class="chip" data-retry>${I18N.t('common.try_again')}</button>`;
     $('[data-retry]', status).addEventListener('click', () => { status.innerHTML = loading(); retry(); });
   }
   /** Chargement au fil du défilement : la suite quand on approche du bas. */
@@ -1902,26 +3398,26 @@
   async function libraryTracksDevice(seq, sort, q, href, noNetwork) {
     const list = sortDevice(matchDevice(await Offline.tracksOnDevice().catch(() => []), q), sort);
     if (seq !== renderSeq) return;
-    pageTracks = list; pageSource = { label: q ? `Titres « ${q} » (sur l'appareil)` : 'Titres sur l\'appareil', href };
-    $('#lib-grid').outerHTML = `${noNetwork ? '<p class="muted off-note"><i class="fa-solid fa-plane"></i> Pas de connexion : seulement les morceaux gardés sur l\'appareil.</p>' : ''}
+    pageTracks = list; pageSource = { label: q ? `${I18N.t('player.x_tracks_on_this_device', q)}` : I18N.t('player.tracks_on_this_device'), href };
+    $('#lib-grid').outerHTML = `${noNetwork ? `<p class="muted off-note"><i class="fa-solid fa-plane"></i> ${I18N.t('player.no_connection_only_the_tracks_kept')}</p>` : ''}
       <div class="actions" style="padding-top:0">
-        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="Lire les titres"${list.length ? '' : ' disabled'}><i class="fa-solid fa-play"></i></button>
-        <button type="button" class="btn-icon" data-page-shuffle aria-label="Lecture aléatoire" title="Lecture aléatoire"${list.length ? '' : ' disabled'}><i class="fa-solid fa-shuffle"></i></button>
-        <span class="muted" id="lib-count">${plural(list.length, 'titre', 'titres')} sur l'appareil</span></div>
+        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_the_tracks')}"${list.length ? '' : ' disabled'}><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"${list.length ? '' : ' disabled'}><i class="fa-solid fa-shuffle"></i></button>
+        <span class="muted" id="lib-count">${I18N.t('player.x_on_this_device', I18N.n('common.count_titles', list.length))}</span></div>
       <div class="tracks" id="lib-tracks">${list.length ? trackRowsHtml(list) : ''}</div>`;
-    $('#lib-status').innerHTML = list.length ? '' : `<p class="empty">${q ? `Aucun morceau gardé sur l'appareil ne correspond à « ${esc(q)} ».` : 'Aucun morceau sur l\'appareil. Active « Garder sur l\'appareil » sur une playlist pour l\'écouter sans réseau.'}</p>`;
+    $('#lib-status').innerHTML = list.length ? '' : `<p class="empty">${q ? `${I18N.t('player.no_track_kept_on_this_device', esc(q))}` : I18N.t('player.no_tracks_on_this_device_turn')}</p>`;
     markCurrent(); renderPlayState();
   }
   function libraryTracks(seq, sort, q, href) {
     const PAGE = 500;
-    pageTracks = []; pageSource = { label: q ? `Titres « ${q} »` : 'Tous les titres', href };
+    pageTracks = []; pageSource = { label: q ? `${I18N.t('player.x_tracks', q)}` : I18N.t('player.all_tracks'), href };
     $('#lib-grid').outerHTML = `<div class="actions" style="padding-top:0">
-        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="Lire les titres"><i class="fa-solid fa-play"></i></button>
-        <button type="button" class="btn-icon" data-page-shuffle aria-label="Lecture aléatoire" title="Lecture aléatoire"><i class="fa-solid fa-shuffle"></i></button>
+        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_the_tracks')}"><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"><i class="fa-solid fa-shuffle"></i></button>
         <span class="muted" id="lib-count"></span></div>
       <div id="lib-prev"></div>
-      <div class="tracks" id="lib-tracks"><div class="tracks-head"><span style="text-align:right">#</span><span>Titre</span><span>Album</span><span style="text-align:right"><i class="fa-regular fa-clock"></i></span><span></span></div></div>
-      <nav class="az" id="lib-az" hidden aria-label="Aller à la lettre"></nav>`;
+      <div class="tracks" id="lib-tracks"><div class="tracks-head"><span style="text-align:right">#</span><span>${I18N.t('common.title')}</span><span>${I18N.t('common.album')}</span><span style="text-align:right"><i class="fa-regular fa-clock"></i></span><span></span></div></div>
+      <nav class="az" id="lib-az" hidden aria-label="${I18N.ta('player.go_to_letter')}"></nav>`;
     const list = $('#lib-tracks'); const status = $('#lib-status');
     const win = { start: 0, busy: false, done: false, total: null, gen: 0 }; // gen : change à chaque saut (réponses d'avant ignorées)
     const rowsHtml = (items, from) => items.map((t, k) => trackRowHtml(t, from + k, { pos: win.start + from + k + 1 })).join('');
@@ -1929,7 +3425,7 @@
     const url = (start, size) => `/api/player/tracks?sort=${sort}&start=${start}&size=${size}${q ? `&q=${enc(q)}` : ''}`;
     // Après un saut à une lettre : en remontant, les titres d'avant se chargent tout seuls (zone en haut de la liste)
     const prevBtn = () => {
-      $('#lib-prev').innerHTML = win.start > 0 ? `<div class="lib-prev"><span class="spinner"></span> ${plural(win.start, 'titre', 'titres')} avant</div>` : '';
+      $('#lib-prev').innerHTML = win.start > 0 ? `<div class="lib-prev"><span class="spinner"></span> ${I18N.n('common.count_titles', win.start)} avant</div>` : '';
     };
 
     const more = async () => {
@@ -1945,8 +3441,8 @@
         list.insertAdjacentHTML('beforeend', rowsHtml(r.items, from));
         win.done = !r.more || !r.items.length;
         if (r.total) win.total = r.total;
-        $('#lib-count').textContent = win.total ? plural(win.total, 'titre', 'titres') : (win.done ? plural(win.start + pageTracks.length, 'titre', 'titres') : '');
-        status.innerHTML = win.done && !pageTracks.length && !win.start ? `<p class="empty">${q ? `Aucun titre ne correspond à « ${esc(q)} ».` : 'Aucun titre.'}</p>` : win.done ? '' : loading();
+        $('#lib-count').textContent = win.total ? I18N.n('common.count_titles', win.total) : (win.done ? I18N.n('common.count_titles', win.start + pageTracks.length) : '');
+        status.innerHTML = win.done && !pageTracks.length && !win.start ? `<p class="empty">${q ? `${I18N.t('player.no_track_matches_x', esc(q))}` : I18N.t('common.no_tracks')}</p>` : win.done ? '' : loading();
         markCurrent(); renderPlayState();
       } catch (err) { win.busy = false; return loadFailed(status, err, more); }
       win.busy = false;
@@ -2006,7 +3502,7 @@
     api(`/api/player/tracks/index?sort=${sort}${q ? `&q=${enc(q)}` : ''}`).then((r) => {
       if (seq !== renderSeq || !r.letters) return;
       const az = $('#lib-az');
-      az.innerHTML = r.letters.map((l) => `<button type="button" data-az="${l.offset}"${l.count ? '' : ' disabled'} title="${l.count ? `${l.letter} : ${plural(l.count, 'titre', 'titres')}` : `Aucun titre en ${l.letter}`}">${l.letter}</button>`).join('');
+      az.innerHTML = r.letters.map((l) => `<button type="button" data-az="${l.offset}"${l.count ? '' : ' disabled'} title="${l.count ? `${l.letter} : ${I18N.n('common.count_titles', l.count)}` : `${I18N.t('player.no_tracks_in_x', l.letter)}`}">${l.letter}</button>`).join('');
       az.hidden = false; placeAz();
       // Toucher et glisser le long de la barre (téléphone) : la liste suit le doigt, lettre par lettre (comme les
       // contacts de l'iPhone), avec la lettre en grand à côté. Seule la hauteur compte : le doigt peut déborder de la barre.
@@ -2042,7 +3538,7 @@
 
   // --- Album ---
   async function viewAlbum(seq, id) {
-    view.classList.remove('no-hero'); view.innerHTML = loading();
+    view.classList.remove('no-hero'); view.innerHTML = loading('hero');
     const d = await api(`/api/player/album?id=${enc(id)}`);
     if (seq !== renderSeq) return;
     const a = d.album; const tracks = d.tracks.map((t) => ({ ...t, album: t.album || a.title, albumId: t.albumId || a.id, art: t.art || a.art }));
@@ -2052,15 +3548,15 @@
     const total = tracks.reduce((s, t) => s + (t.duration || 0), 0);
     view.innerHTML = `<div class="hero" style="--hero:hsl(${hue(a.title)} 45% 35%)">
         <div class="hero-art">${imgHtml(a.art, a.title, 'fa-compact-disc', 'big')}</div>
-        <div class="hero-text"><div class="hero-kind">Album</div><h1 class="hero-title">${esc(a.title)}</h1>
-          <div class="hero-meta">${a.artistId ? `<a data-go href="/player/artiste/${enc(a.artistId)}">${esc(a.artist)}</a>` : `<b>${esc(a.artist)}</b>`}${a.year ? ` · ${a.year}` : ''} · ${plural(tracks.length, 'titre', 'titres')}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
+        <div class="hero-text"><div class="hero-kind">${I18N.t('common.album')}</div><h1 class="hero-title" translate="no">${esc(a.title)}</h1>
+          <div class="hero-meta">${a.artistId ? `<a data-go href="/player/artist/${enc(a.artistId)}">${esc(a.artist)}</a>` : `<b>${esc(a.artist)}</b>`}${a.year ? ` · ${a.year}` : ''} · ${I18N.n('common.count_titles', tracks.length)}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
       <div class="actions">
-        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="Lire l'album"><i class="fa-solid fa-play"></i></button>
-        <button type="button" class="btn-icon" data-page-shuffle aria-label="Lecture aléatoire" title="Lecture aléatoire"><i class="fa-solid fa-shuffle"></i></button>
-        <button type="button" class="btn-icon" data-page-more aria-label="Plus d'options" title="Plus d'options"><i class="fa-solid fa-ellipsis"></i></button>
+        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_the_album')}"><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"><i class="fa-solid fa-shuffle"></i></button>
+        <button type="button" class="btn-icon" data-page-more aria-label="${I18N.ta('player.more_options')}" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button>
       </div>
       <div id="album-dl"></div>
-      <div id="album-tracks">${tracks.length ? trackRowsHtml(tracks, { numbered: true, showArt: false, showAlbum: false, discs: true }) : '<p class="empty">Aucun titre dans cet album.</p>'}</div>
+      <div id="album-tracks">${tracks.length ? trackRowsHtml(tracks, { numbered: true, showArt: false, showAlbum: false, discs: true }) : `<p class="empty">${I18N.t('player.no_tracks_in_this_album')}</p>`}</div>
       <div id="more-albums"></div>`;
     markCurrent(); renderPlayState();
     if (showMissing()) albumMissing(seq, a); // morceaux manquants (liste officielle), en arrière-plan
@@ -2069,7 +3565,7 @@
       api(`/api/player/artist?id=${enc(a.artistId)}`).then((r) => {
         if (seq !== renderSeq) return;
         const others = r.albums.filter((x) => x.id !== a.id);
-        if (others.length) { $('#more-albums').innerHTML = shelfHtml(`Plus de ${r.artist.name}`, others.map(cardHtml.album).join(''), `/player/artiste/${enc(a.artistId)}`); renderPlayState(); }
+        if (others.length) { $('#more-albums').innerHTML = shelfHtml(`${I18N.t('player.more_from_x', r.artist.name)}`, others.map(cardHtml.album).join(''), `/player/artist/${enc(a.artistId)}`); renderPlayState(); }
       }).catch(() => {});
     }
   }
@@ -2078,26 +3574,133 @@
   // Les morceaux de la liste officielle (Deezer) qu'on n'a pas sont ajoutés à leur place, grisés, avec les 3 boutons de
   // téléchargement ; « Compléter l'album » les demande tous. Ils passent par l'Import par lot (recherche Soulseek puis
   // téléchargement) ; l'état de chacun est relu toutes les 3 s, et l'album l'est aussi quand un morceau vient d'arriver.
-  const QUALITIES = [['greater', 'Lossless', 'fa-gem', 'Lossless (sans perte : FLAC, ALAC…)'], ['exact', '320k', 'fa-download', 'MP3 320 kbps'], ['lower', '< 320k', 'fa-bolt', 'MP3 moins de 320 kbps']];
+  const QUALITIES = [['greater', I18N.t('common.lossless'), 'fa-gem', I18N.t('player.lossless_flac_alac')], ['exact', '320k', 'fa-download', I18N.t('common.mp3_320_kbps')], ['lower', '< 320k', 'fa-bolt', I18N.t('player.mp3_under_320_kbps')]];
   const ACTIVE = ['pending', 'working', 'started'];
+  /**
+   * Extraits (30 s) des morceaux qu'on n'a pas : mêmes sources que le site (extrait Deezer, Beatport ou SoundCloud
+   * fourni par le catalogue, servi par /api/proxy/preview). Lus à côté de la file d'attente, sans y entrer : la lecture
+   * en cours se met en pause pendant l'extrait et reprend à la fin. Rien n'est téléchargé.
+   */
+  const Preview = (() => {
+    const pa = new Audio(); pa.preload = 'none';
+    let row = null; let resume = false;
+    const isHls = (u) => /\.m3u8|hls/.test(u || '');
+    /** Même choix que le site (preview-player.js) ; sans hls.js ici, un flux HLS n'est gardé que si le navigateur le lit seul. */
+    const pick = (x) => {
+      const c = [x.soundcloud_preview, x.preview_soundcloud, x.deezer_preview, x.preview_deezer, x.preview, x.preview_url, x.previewFallback].filter((u) => typeof u === 'string' && u.trim());
+      const u = c.find((v) => !isHls(v)) || (pa.canPlayType('application/vnd.apple.mpegurl') ? c[0] : '');
+      return u && !u.startsWith('/api/') ? `/api/proxy/preview?url=${enc(u)}` : (u || '');
+    };
+    const paint = () => {
+      if (!row) return;
+      row.classList.toggle('is-previewing', true);
+      row.style.setProperty('--pv', `${pa.duration ? Math.min(100, (pa.currentTime / pa.duration) * 100) : 0}%`);
+      const i = row.querySelector('.pv i'); if (i) i.className = `fa-solid ${pa.paused ? 'fa-play' : 'fa-pause'}`;
+    };
+    function stop(back = true) {
+      pa.pause(); pa.removeAttribute('src');
+      if (row) { row.classList.remove('is-previewing'); row.style.removeProperty('--pv'); const i = row.querySelector('.pv i'); if (i) i.className = 'fa-solid fa-play'; }
+      row = null;
+      if (back && resume) play('preview_end'); // la lecture en cours reprend
+      resume = false;
+    }
+    /** el : la ligne ; get : l'adresse de l'extrait, ou une fonction (async) qui la donne. */
+    async function toggle(el, get) {
+      if (row === el) { if (pa.paused) pa.play().catch(() => {}); else stop(); return; }
+      const wasResume = resume || (!audio.paused && Boolean(current()));
+      stop(false); resume = wasResume;
+      row = el; el.classList.add('is-previewing', 'is-pv-wait');
+      let url = '';
+      try { url = typeof get === 'function' ? await get() : get; } catch (e) { url = ''; }
+      if (row !== el) return; // autre clic entre-temps
+      el.classList.remove('is-pv-wait');
+      if (!url) { stop(); toast(I18N.t('player.no_preview_available_for_this_track')); return; }
+      quietPause(); // la lecture en cours reprendra à la fin de l'extrait
+      pa.src = url; pa.volume = audio.volume;
+      pa.play().catch(() => { if (row === el) { stop(); toast(I18N.t('player.preview_can_t_be_played')); } });
+    }
+    pa.addEventListener('timeupdate', paint); pa.addEventListener('play', paint); pa.addEventListener('pause', paint);
+    pa.addEventListener('ended', () => stop());
+    pa.addEventListener('error', () => { if (row && pa.getAttribute('src')) { stop(); toast(I18N.t('player.preview_can_t_be_played')); } });
+    audio.addEventListener('play', () => { if (row) { resume = false; stop(false); } }); // la lecture normale reprend la main
+    return { toggle, stop, pick, active: () => Boolean(row) };
+  })();
+  let missingPreview = null; // (n° de ligne manquante) => adresse de l'extrait, pour la page affichée
+
   function missingRowHtml(t, k, st) {
     const state = st ? st.status : '';
     let right;
-    if (state === 'pending') right = '<span class="dl-state is-wait"><i class="fa-regular fa-clock"></i><span>En file d\'attente</span></span>';
-    else if (state === 'working') right = '<span class="dl-state is-search"><i class="fa-solid fa-circle-notch fa-spin"></i><span>Recherche…</span></span>';
-    else if (state === 'started') right = '<span class="dl-state is-dl"><span class="dl-bar"><b></b></span><span>Téléchargement…</span></span>';
-    else if (state === 'done') right = '<span class="dl-state is-done"><i class="fa-solid fa-check"></i><span>Téléchargé · arrive dans la bibliothèque…</span></span>';
+    if (state === 'pending') right = `<span class="dl-state is-wait"><i class="fa-regular fa-clock"></i><span>${I18N.t('player.queued_2')}</span></span>`;
+    else if (state === 'working') right = `<span class="dl-state is-search"><i class="fa-solid fa-circle-notch fa-spin"></i><span>${I18N.t('common.searching')}</span></span>`;
+    else if (state === 'started') right = `<span class="dl-state is-dl"><span class="dl-bar"><b></b></span><span>${I18N.t('player.downloading_2')}</span></span>`;
+    else if (state === 'done') right = `<span class="dl-state is-done"><i class="fa-solid fa-check"></i><span>${I18N.t('player.downloaded_arriving_in_the_library')}</span></span>`;
     else {
       const failed = state === 'failed' || state === 'error';
-      const why = (st && st.message) || 'Le téléchargement n\'a pas abouti.';
-      right = `${failed ? `<button type="button" class="dl-state is-fail" data-fail="${k}" data-tip="${esc(why)}" aria-label="Échec : ${esc(why)}"><i class="fa-solid fa-triangle-exclamation"></i><span>Échec</span></button>` : ''}
-        <span class="dl-btns">${QUALITIES.map(([q, label, icon, title]) => `<button type="button" class="dl-btn is-${q}" data-dl="${k}" data-q="${q}" title="Télécharger : ${esc(title)}" aria-label="Télécharger ${esc(t.title)} en ${esc(title)}"><i class="fa-solid ${icon}"></i><span>${esc(label)}</span></button>`).join('')}</span>`;
+      const why = (st && st.message) || I18N.t('player.the_download_didn_t_succeed');
+      right = `${failed ? `<button type="button" class="dl-state is-fail" data-fail="${k}" data-tip="${esc(why)}" aria-label="${I18N.ta('player.failed_x', esc(why))}"><i class="fa-solid fa-triangle-exclamation"></i><span>${I18N.t('common.failed')}</span></button>` : ''}
+        <span class="dl-btns">${QUALITIES.map(([q, label, icon, title]) => `<button type="button" class="dl-btn is-${q}" data-dl="${k}" data-q="${q}" title="${I18N.ta('player.download_x', esc(title))}" aria-label="${I18N.ta('player.download_x_in_x', esc(t.title), esc(title))}"><i class="fa-solid ${icon}"></i><span>${esc(label)}</span></button>`).join('')}</span>`;
     }
     return `<div class="trow is-missing${state ? ` is-${state}` : ''}" data-miss="${k}">
-      <div class="trow-no"><span class="n">${t.pos}</span></div>
-      <div class="trow-main"><div class="trow-text"><div class="trow-title">${esc(t.title)}</div><div class="trow-artist">${t.featuring ? `${/^feat/i.test(t.featuring) ? '' : 'feat. '}${esc(t.featuring)} · ` : ''}Pas dans ta bibliothèque</div></div></div>
+      <div class="trow-no"><span class="n">${t.pos}</span><button type="button" class="pv" data-pv="${k}" title="${I18N.ta('common.play_a_preview')}" aria-label="${I18N.ta('common.play_a_preview_of_x', esc(t.title))}"><i class="fa-solid fa-play"></i></button></div>
+      <div class="trow-main"><div class="trow-text"><div class="trow-title" translate="no">${esc(t.title)}</div><div class="trow-artist" translate="no">${I18N.t('player.x_not_in_your_library_2', t.featuring ? `${/^feat/i.test(t.featuring) ? '' : `${I18N.t('player.feat')} `}${esc(t.featuring)} · ` : '')}</div></div></div>
       <div class="trow-dur">${t.duration ? fmt(t.duration) : ''}</div>
       <div class="dl-cell">${right}</div></div>`;
+  }
+
+  /**
+   * Titres populaires de la page artiste (comme la page artiste du site : top 10 Deezer). Ceux qu'on a se lisent
+   * normalement ; les autres sont grisés, avec leur extrait et les mêmes boutons de téléchargement que les albums.
+   */
+  async function artistTop(seq, a, fresh) {
+    let d;
+    try { d = await api(`/api/player/artist/top?id=${enc(a.id)}${fresh ? '&fresh=1' : ''}`); } catch (e) { return; }
+    topSection(seq, d.artist || a.name, d.tracks || [], () => artistTop(seq, a, true));
+  }
+  /** Rendu des titres populaires (page artiste de la bibliothèque ou du catalogue) ; again : relire après un téléchargement. */
+  function topSection(seq, name, list, again) {
+    const box = $('#artist-top');
+    if (seq !== renderSeq || !box || !list.length) return;
+    const tracks = list.map((t, n) => ({ ...t, pos: n + 1, missing: !t.lib }));
+    const missing = tracks.filter((t) => t.missing);
+    const owned = tracks.filter((t) => !t.missing).map((t) => t.lib);
+    if (!showMissing() && !owned.length) return;
+    pageTracks = owned; // un clic sur un titre qu'on a : lecture des titres populaires qu'on a, à partir de lui
+    let statuses = {};
+    const keyOf = (t) => `${name} – ${t.title}`;
+    missingPreview = async (k) => (missing[k] ? Preview.pick(missing[k]) : '');
+    const paint = () => {
+      let i = 0;
+      // « numbered » : la colonne du n° reste sur téléphone (sinon le titre tombe dans cette colonne étroite)
+      box.innerHTML = `<div class="tracks no-album numbered has-missing">${tracks.map((t) => (t.missing
+        ? (showMissing() ? missingRowHtml(t, missing.indexOf(t), statuses[keyOf(t)]) : '')
+        : trackRowHtml({ ...owned[i], no: t.pos }, i++, { numbered: true, showArt: false, showAlbum: false }))).join('')}</div>`;
+      $('#artist-top-sec').hidden = false;
+      markCurrent(); renderPlayState();
+    };
+    paint();
+    let timer = null;
+    const poll = async () => {
+      if (seq !== renderSeq || !missing.length) return;
+      try { statuses = (await post('/api/player/downloads/status', { tracks: missing.map((t) => ({ artist: name, title: t.title })) })).statuses || {}; } catch (e) { /* plus tard */ }
+      if (seq !== renderSeq) return;
+      if (!Preview.active()) paint();
+      const busy = Object.values(statuses).some((x) => ACTIVE.includes(x.status));
+      const arrived = Object.values(statuses).some((x) => x.status === 'done');
+      if (arrived && !busy && again) { timer = setTimeout(() => { if (seq === renderSeq) again(); }, 30000); return; } // arrivé : on relit la liste après le scan
+      if (busy) timer = setTimeout(poll, 3000);
+    };
+    box.onclick = async (e) => {
+      const f = e.target.closest('[data-fail]');
+      if (f) { toast(f.dataset.tip); return; }
+      const b = e.target.closest('[data-dl]'); if (!b) return;
+      const t = missing[Number(b.dataset.dl)]; if (!t) return;
+      try {
+        const r = await post('/api/batch/import', { mode: 'track', qualityMode: b.dataset.q, items: [{ artist: name, title: t.title, album: t.album || '', mode: 'track', qualityMode: b.dataset.q }] });
+        toast(r.added ? I18N.t('player.track_sent_to_download') : I18N.t('player.already_in_the_queue'));
+        statuses[keyOf(t)] = { status: 'pending', message: '' }; paint(); clearTimeout(timer); poll();
+      } catch (err) { toast(err.message); }
+    };
+    poll();
   }
 
   async function albumMissing(seq, a, given) {
@@ -2111,6 +3714,19 @@
     pageTracks = owned; // lecture : seulement les morceaux qu'on a
     let statuses = {};
     const keyOf = (t) => `${a.artist} – ${t.title}`;
+    // Extraits : fournis avec la liste (page du catalogue), sinon demandés à l'album Deezer d'où vient la liste,
+    // au premier clic (les adresses d'extrait expirent : on ne les garde pas d'une visite à l'autre)
+    let ref = null;
+    Preview.stop(false);
+    missingPreview = async (k) => {
+      const t = missing[k]; if (!t) return '';
+      if (t.preview) return Preview.pick(t);
+      if (!m.source || !m.source.id || catalog) return '';
+      ref = ref || api(`/api/album/${enc(m.source.id)}`).catch(() => null);
+      const d = await ref; const list = (d && d.tracks) || [];
+      const x = list[t.pos - 1] && String(list[t.pos - 1].title).toLowerCase() === String(t.title).toLowerCase() ? list[t.pos - 1] : list.find((y) => String(y.title).toLowerCase() === String(t.title).toLowerCase()) || list[t.pos - 1];
+      return x ? Preview.pick(x) : '';
+    };
     // Page du catalogue : demande « Télécharger l'album » (l'album entier, une seule recherche). Son état s'affiche sur
     // chaque ligne : la recherche porte sur l'album, pas morceau par morceau.
     let albumReq = null;
@@ -2124,11 +3740,11 @@
       const active = albumActive() ? 0 : missing.filter((t) => statuses[keyOf(t)] && ACTIVE.includes(statuses[keyOf(t)].status)).length;
       const left = missing.filter((t) => !rowState(t) || ['failed', 'error', 'cancelled'].includes(rowState(t).status)).length;
       $('#album-dl').innerHTML = `<div class="album-dl">
-          <div class="album-dl-text"><i class="fa-solid fa-circle-half-stroke"></i> ${catalog ? `<b>Pas dans ta bibliothèque</b> · ${plural(m.missing, 'titre', 'titres')} à télécharger` : `<b>${plural(m.missing, 'titre manque', 'titres manquent')}</b> à cet album`}${active ? ` · ${plural(active, 'en cours', 'en cours')}` : ''}
-            <button type="button" class="src-info" data-src-info="${esc(m.source.name || 'Deezer')}" aria-label="D'où vient la liste des morceaux ?" title="D'où vient la liste des morceaux ?"><i class="fa-solid fa-info"></i></button></div>
-          ${albumReq && albumReq.status !== 'cancelled' && albumReq.status !== 'failed' ? `<span class="album-req">Album entier : ${esc({ queued: 'en file d\'attente', waiting: 'pas de source pour l\'instant, nouvel essai plus tard', searching: 'recherche…', downloading: 'téléchargement…', done: 'téléchargé, arrive dans la bibliothèque…' }[albumReq.status] || albumReq.status)}</span>`
-    : catalog ? '<button type="button" class="btn-accent" data-whole><i class="fa-solid fa-compact-disc"></i> Télécharger l\'album</button>' : ''}
-          ${left ? `<button type="button" class="${catalog ? 'chip' : 'btn-accent'}" data-complete><i class="fa-solid fa-download"></i> ${catalog ? 'Titre par titre' : 'Compléter l\'album'}</button>` : ''}
+          <div class="album-dl-text"><i class="fa-solid fa-circle-half-stroke"></i> ${catalog ? `<b>${I18N.t('player.not_in_your_library')}</b> · ${I18N.t('player.x_to_download', I18N.n('common.count_titles', m.missing))}` : `<b>${I18N.n('player.count_missing', m.missing)}</b> ${I18N.t('player.to_this_album')}`}${active ? ` · ${I18N.n('common.count_in_progress', active)}` : ''}
+            <button type="button" class="src-info" data-src-info="${esc(m.source.name || I18N.t('common.deezer'))}" aria-label="${I18N.ta('player.where_does_the_track_list_come')}" title="${I18N.ta('player.where_does_the_track_list_come')}"><i class="fa-solid fa-info"></i></button></div>
+          ${albumReq && albumReq.status !== 'cancelled' && albumReq.status !== 'failed' ? `<span class="album-req">${I18N.t('player.whole_album_x', esc({ queued: I18N.t('player.queued'), waiting: I18N.t('player.no_source_for_now_will_try'), searching: I18N.t('player.searching'), downloading: I18N.t('player.downloading'), done: I18N.t('player.downloaded_arriving_in_the_library_2') }[albumReq.status] || albumReq.status))}</span>`
+    : catalog ? `<button type="button" class="btn-accent" data-whole><i class="fa-solid fa-compact-disc"></i> ${I18N.t('player.download_the_album')}</button>` : ''}
+          ${left ? `<button type="button" class="${catalog ? 'chip' : 'btn-accent'}" data-complete><i class="fa-solid fa-download"></i> ${catalog ? I18N.t('player.track_by_track') : I18N.t('player.complete_the_album')}</button>` : ''}
           <div id="album-dl-note"></div></div>`;
       markCurrent(); renderPlayState();
     };
@@ -2146,7 +3762,7 @@
         if (seq !== renderSeq) return;
         paint();
         if (note && r.paused && waiting) {
-          $('#album-dl-note').innerHTML = '<span class="paused"><i class="fa-solid fa-pause"></i> La file de l\'Import par lot est en pause : rien ne part tant qu\'elle n\'est pas reprise. <button type="button" class="chip" data-batch-resume>Reprendre la file</button></span>';
+          $('#album-dl-note').innerHTML = `<span class="paused"><i class="fa-solid fa-pause"></i> ${I18N.t('common.the_batch_import_queue_is_paused')} <button type="button" class="chip" data-batch-resume>${I18N.t('common.resume_the_queue')}</button></span>`;
         }
       } catch (e) { /* on réessaie au prochain tour */ }
       if (albumReq && catalog) {
@@ -2208,7 +3824,7 @@
         const r = await post('/api/batch/import', { mode: 'track', qualityMode: quality, items: list.map((t) => ({ artist: a.artist, title: t.title, album: a.title, mode: 'track', qualityMode: quality,
           // Tags de CET album imposés au fichier trouvé (sinon il garde ceux de sa compilation et se range ailleurs)
           albumSlot: { album: a.title, albumArtist: a.artist, year: Number(a.year) || null, track: Number(t.pos) || null, trackCount: (m.tracks || []).length || null } })) });
-        toast(r.added > 1 ? `${r.added} titres envoyés au téléchargement` : r.added ? 'Titre envoyé au téléchargement' : 'Déjà en file d\'attente');
+        toast(r.added > 1 ? `${I18N.t('player.x_tracks_sent_to_download', r.added)}` : r.added ? I18N.t('player.track_sent_to_download') : I18N.t('player.already_in_the_queue'));
         list.forEach((t) => { statuses[keyOf(t)] = { status: 'pending', message: '' }; });
         paint(); start();
       } catch (err) { toast(err.message); }
@@ -2220,15 +3836,15 @@
       if (b) enqueue([missing[Number(b.dataset.dl)]], b.dataset.q);
     });
     $('#album-dl').addEventListener('click', async (e) => {
-      if (e.target.closest('[data-batch-resume]')) { try { await post('/api/batch/resume', {}); toast('File reprise'); } catch (err) { toast(err.message); } start(); return; }
+      if (e.target.closest('[data-batch-resume]')) { try { await post('/api/batch/resume', {}); toast(I18N.t('player.queue_resumed')); } catch (err) { toast(err.message); } start(); return; }
       const w = e.target.closest('[data-whole]');
       if (w) { // l'album entier, comme sur la page Album du site (un dossier Soulseek complet)
-        openMenu(w, QUALITIES.map(([q, , icon, title]) => ({ icon, label: `L'album en ${title}`, run: async () => {
+        openMenu(w, QUALITIES.map(([q, , icon, title]) => ({ icon, label: `${I18N.t('player.the_album_in_x', title)}`, run: async () => {
           try {
             const qual = { greater: 'flac', exact: '320', lower: 'mp3' }[q];
             const r = await api('/api/player/online/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'album', id: m.source.id, artist: a.artist, title: a.title, year: Number(a.year) || undefined, quality: qual }) });
             albumReq = r.request || null;
-            toast('Album envoyé au téléchargement');
+            toast(I18N.t('player.album_sent_to_download'));
             paint(); start();
           } catch (err) { toast(err.message); }
         } })));
@@ -2237,7 +3853,7 @@
       const c = e.target.closest('[data-complete]');
       if (!c) return;
       const todo = missing.filter((t) => !statuses[keyOf(t)] || ['failed', 'error', 'cancelled'].includes(statuses[keyOf(t)].status));
-      openMenu(c, QUALITIES.map(([q, , icon, title]) => ({ icon, label: `${plural(todo.length, 'titre', 'titres')} en ${title}`, run: () => enqueue(todo, q) })));
+      openMenu(c, QUALITIES.map(([q, , icon, title]) => ({ icon, label: `${I18N.n('common.count_titles', todo.length)} en ${title}`, run: () => enqueue(todo, q) })));
     });
     start();
   }
@@ -2247,51 +3863,1469 @@
    * page album, tous les morceaux « manquants » : trois qualités par morceau, « Télécharger l'album »
    * (l'album entier, comme sur le site) ou « Titre par titre ». Quand il arrive dans la bibliothèque, il a sa vraie page.
    */
-  async function viewCatalogAlbum(seq, id) {
-    view.classList.remove('no-hero'); view.innerHTML = loading();
-    const d = await api(`/api/album/${enc(id)}`);
+  /**
+   * Page d'un artiste qui n'est pas dans la bibliothèque (/player/catalog/artist?id=<Deezer> ou ?q=<nom>), comme la
+   * page artiste du site : photo, titres populaires (extraits, téléchargement) et discographie grisée. S'il est en fait
+   * dans la bibliothèque, on passe sur sa vraie page.
+   */
+  async function viewCatalogArtist(seq) {
+    view.classList.remove('no-hero'); view.innerHTML = loading('hero');
+    const qs = new URLSearchParams(location.search);
+    const id = qs.get('id'); const q = qs.get('q') || '';
+    let prof;
+    try { prof = await api(id ? `/api/artist/${enc(id)}` : `/api/artist/search?q=${enc(q)}`); } catch (e) {
+      if (seq === renderSeq) view.innerHTML = `<p class="empty">${I18N.t('player.artist_not_found_in_the_catalog', q ? ` : « ${esc(q)} »` : '')}</p>`;
+      return;
+    }
     if (seq !== renderSeq) return;
-    const kind = new URLSearchParams(location.search).get('type') || 'Album';
+    const ar = prof.artist || {}; const name = ar.name || q;
+    try {
+      const r = await api(`/api/player/artists?sort=name&start=0&size=50&q=${enc(name)}`);
+      const hit = (r.items || []).find((x) => Match.artist(x.name, name));
+      if (hit && seq === renderSeq) { go(`/player/artist/${enc(hit.id)}`, { replace: true }); return; }
+    } catch (e) { /* bibliothèque injoignable : page du catalogue */ }
+    if (seq !== renderSeq) return;
+    pageTracks = []; pageSource = null; setTitle(name);
+    const pic = ar.picture && !/placeholder/.test(ar.picture) ? ar.picture : '';
+    view.innerHTML = `<div class="hero is-artist is-catalog" style="--hero:hsl(${hue(name)} 25% 35%)">
+        <div class="hero-art">${pic ? `<img src="${esc(pic)}" alt="">` : phHtml(name, 'fa-user')}</div>
+        <div class="hero-text"><div class="hero-kind">${I18N.t('player.artist_not_in_your_library')}</div><h1 class="hero-title" translate="no">${esc(name)}</h1>
+          <div class="hero-meta">${[ar.nb_album ? I18N.n('common.count_albums', ar.nb_album) : '', ar.nb_fan ? `${I18N.t('player.x_fans_on_deezer', Number(ar.nb_fan).toLocaleString(LOCALE))}` : ''].filter(Boolean).join(' · ')}</div></div></div>
+      <section class="section" id="artist-top-sec" hidden><div class="section-head"><h2>${I18N.t('common.popular_tracks')}</h2></div><div id="artist-top"></div></section>
+      <section class="section"><div class="section-head"><h2>${I18N.t('common.discography')}</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
+        <div class="grid" id="artist-disco"></div></section>`;
+    topSection(seq, name, (prof.topTracks || []).slice(0, 10).map((t) => ({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, preview: t.preview || '', album: t.albumTitle || '', lib: null })), null);
+    Online.artistDiscography(seq, { name }, []);
+  }
+
+  async function viewCatalogAlbum(seq, id) {
+    view.classList.remove('no-hero'); view.innerHTML = loading('hero');
+    const fromBeatport = /^bp-\d+$/.test(id); // sortie trouvée sur Beatport (Nouveautés de tes artistes)
+    const d = await api(fromBeatport ? `/api/player/beatport-release/${enc(id)}` : `/api/album/${enc(id)}`);
+    if (seq !== renderSeq) return;
+    const kind = [new URLSearchParams(location.search).get('type') || I18N.t('common.album'), d.label].filter(Boolean).join(' · ');
     const a = { id: `catalogue-${d.id}`, title: d.title, artist: d.artist, year: d.year && d.year !== 'N/A' ? d.year : '' };
     pageTracks = []; pageSource = null;
     setTitle(d.title);
     const total = (d.tracks || []).reduce((n, t) => n + (t.duration || 0), 0);
     view.innerHTML = `<div class="hero is-catalog" style="--hero:hsl(${hue(d.title)} 25% 35%)">
         <div class="hero-art">${d.cover ? `<img src="${esc(d.cover)}" alt="">` : phHtml(d.title, 'fa-compact-disc')}</div>
-        <div class="hero-text"><div class="hero-kind">${esc(kind)} · pas dans ta bibliothèque</div><h1 class="hero-title">${esc(d.title)}</h1>
-          <div class="hero-meta"><b>${esc(d.artist)}</b>${a.year ? ` · ${a.year}` : ''} · ${plural((d.tracks || []).length, 'titre', 'titres')}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
+        <div class="hero-text"><div class="hero-kind">${I18N.t('player.x_not_in_your_library', esc(kind))}</div><h1 class="hero-title" translate="no">${esc(d.title)}</h1>
+          <div class="hero-meta"><b><a id="cat-artist" class="hero-artist-link" data-go href="/player/catalog/artist?${d.artistId ? `id=${enc(d.artistId)}` : `q=${enc(d.artist || '')}`}" title="${I18N.ta('player.view_the_artist')}">${esc(d.artist)}</a></b>${a.year ? ` · ${a.year}` : ''} · ${plural((d.tracks || []).length, 'titre', 'titres')}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
       <div id="album-dl"></div>
       <div id="album-tracks"></div>`;
-    const tracks = (d.tracks || []).map((t, i) => ({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, pos: t.index || i + 1, missing: true }));
-    if (!tracks.length) { $('#album-tracks').innerHTML = '<p class="empty">Le catalogue ne donne pas la liste des morceaux de cet album.</p>'; return; }
-    albumMissing(seq, a, { missing: tracks.length, tracks, source: { id: d.id, name: 'Deezer' } });
+    const tracks = (d.tracks || []).map((t, i) => ({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, pos: t.index || i + 1, missing: true, preview: t.preview || '', previewFallback: t.previewFallback || '' }));
+    if (!tracks.length) { $('#album-tracks').innerHTML = `<p class="empty">${I18N.t('player.the_catalog_doesn_t_provide_this')}</p>`; return; }
+    albumMissing(seq, a, { missing: tracks.length, tracks, source: { id: fromBeatport ? undefined : d.id, name: fromBeatport ? I18N.t('common.beatport') : I18N.t('common.deezer') } });
+  }
+
+  /**
+   * « Tes statistiques » : écoutes faites dans ce lecteur (journal de MusicAmp, src/listens.js) sur une période :
+   * nombre d'écoutes, temps d'écoute, écoutes par jour, titres, artistes et albums les plus écoutés.
+   */
+  const STATS_PERIODS = [['week', I18N.t('player.this_week')], ['month', I18N.t('player.this_month')], ['year', I18N.t('player.this_year')], ['all', I18N.t('player.since_the_beginning')]];
+  /**
+   * Graphique des écoutes : une barre par jour (par semaine au-delà de 2 mois), jours sans écoute compris, avec un
+   * titre, la valeur la plus haute et les dates de début et de fin, pour qu'on comprenne ce que montrent les barres.
+   */
+  function statsChart(days) {
+    if (!days || !days.length) return '';
+    const DAY = 24 * 3600 * 1000;
+    const dayOf = (x) => { const t = new Date(x); t.setHours(0, 0, 0, 0); return t.getTime(); };
+    const counts = new Map(days.map((x) => [dayOf(x.date), x.count]));
+    const start = Math.min(...counts.keys()); const end = dayOf(Date.now());
+    const total = Math.round((end - start) / DAY) + 1;
+    const step = total > 62 ? 7 : 1; // au-delà de 2 mois : par semaine
+    const bars = [];
+    for (let t = start; t <= end; t += step * DAY) {
+      let n = 0; for (let k = 0; k < step; k++) n += counts.get(t + k * DAY) || 0;
+      bars.push({ t, n });
+    }
+    if (bars.length < 2) return '';
+    const max = Math.max(1, ...bars.map((b) => b.n));
+    const fmt = (t) => new Date(t).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+    const unit = step === 1 ? 'jour' : 'semaine';
+    return `<section class="stats-chart"><div class="stats-chart-head"><h2>${I18N.t('player.plays_by_x', unit)}</h2><span class="muted">${I18N.t('player.maximum_x_x', max, max > 1 ? I18N.t('player.plays') : I18N.t('player.play'))}</span></div>
+      <div class="stats-days" role="img" aria-label="${I18N.ta('player.number_of_plays_by_x', unit)}">${bars.map((b) => `<span class="${b.n ? '' : 'is-zero'}" style="height:${b.n ? Math.max(4, Math.round(b.n / max * 100)) : 2}%" data-tip-n="${b.n ? `${b.n} ${b.n > 1 ? I18N.t('player.plays') : I18N.t('player.play')}` : I18N.t('player.no_plays')}" data-tip-d="${step === 1 ? fmt(b.t) : `${I18N.t('player.week_of_x', fmt(b.t))}`}"></span>`).join('')}</div>
+      <div class="stats-axis muted"><span>${fmt(start)}</span><span>${I18N.t('common.today')}</span></div><div class="stats-tip" hidden></div></section>`;
+  }
+
+  // Bulle des barres du graphique : au survol, ou à l'appui sur téléphone
+  const statsTip = (bar) => {
+    const box = bar && bar.closest('.stats-chart'); if (!box) return;
+    const tip = box.querySelector('.stats-tip');
+    box.querySelectorAll('.stats-days span.is-tip').forEach((x) => x.classList.remove('is-tip'));
+    bar.classList.add('is-tip');
+    tip.innerHTML = `<b>${esc(bar.dataset.tipN)}</b><span>${esc(bar.dataset.tipD)}</span>`; tip.hidden = false;
+    const r = bar.getBoundingClientRect(); const br = box.getBoundingClientRect();
+    const x = Math.min(Math.max(r.left + r.width / 2 - br.left, tip.offsetWidth / 2), br.width - tip.offsetWidth / 2);
+    tip.style.left = `${x}px`; tip.style.top = `${r.top - br.top - tip.offsetHeight - 8}px`;
+  };
+  const statsTipHide = (box) => { if (!box) return; const tip = box.querySelector('.stats-tip'); if (tip) tip.hidden = true; box.querySelectorAll('.is-tip').forEach((x) => x.classList.remove('is-tip')); };
+  document.addEventListener('pointerover', (e) => { const b = e.target.closest && e.target.closest('.stats-days span'); if (b) statsTip(b); });
+  document.addEventListener('pointerout', (e) => { const d = e.target.closest && e.target.closest('.stats-days'); if (d && !d.contains(e.relatedTarget)) statsTipHide(d.closest('.stats-chart')); });
+  document.addEventListener('click', (e) => { const b = e.target.closest('.stats-days span'); if (b) statsTip(b); else statsTipHide(document.querySelector('.stats-chart')); });
+
+  /** Saison du récap : en décembre, celui de l'année ; en janvier, celui de l'année qui vient de finir ; sinon null. */
+  function recapSeason(now = new Date()) { return now.getMonth() === 11 ? now.getFullYear() : now.getMonth() === 0 ? now.getFullYear() - 1 : null; }
+
+  /** « Tes habitudes » (statistiques, période choisie) : styles, tempo, série de jours, moment de la journée, découvertes. */
+  function statsHabits(d) {
+    const items = [
+      (d.styles || []).length && `<div class="habit habit-wide"><span class="habit-k">${I18N.t('player.your_styles')}</span><div class="habit-chips">${d.styles.map((x, i) => `<span class="${i ? '' : 'is-first'}">${esc(x.name)}</span>`).join('')}</div></div>`,
+      d.bpm && `<div class="habit"><span class="habit-k">${I18N.t('player.average_tempo')}</span><b>${I18N.t('common.x_bpm', d.bpm)}</b></div>`,
+      d.streak > 1 && `<div class="habit"><span class="habit-k">${I18N.t('player.longest_streak')}</span><b>${I18N.t('stored.x_days', d.streak)}</b></div>`,
+      d.moment && `<div class="habit"><span class="habit-k">${I18N.t('player.you_mostly_listen_to')}</span><b>${esc(slotText(d.moment))}</b></div>`,
+      d.discovered && `<div class="habit"><span class="habit-k">${I18N.t('player.artists_discovered')}</span><b>${d.discovered}</b></div>`
+    ].filter(Boolean);
+    return items.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.your_habits')}</h2></div><div class="habits">${items.join('')}</div></section>` : '';
+  }
+
+  async function viewStats(seq) {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.your_stats'));
+    const period = STATS_PERIODS.some(([k]) => k === new URLSearchParams(location.search).get('periode')) ? new URLSearchParams(location.search).get('periode') : 'month';
+    view.innerHTML = loading();
+    const d = await api(`/api/player/stats?period=${period}`);
+    if (seq !== renderSeq) return;
+    const hours = Math.floor(d.seconds / 3600); const mins = Math.round((d.seconds % 3600) / 60);
+    const time = hours ? `${hours} h ${String(mins).padStart(2, '0')}` : `${mins} min`;
+    pageTracks = d.tracks; pageSource = { label: I18N.t('player.your_stats'), href: '/player/stats' };
+    const max = Math.max(1, ...d.days.map((x) => x.count));
+    const chips = STATS_PERIODS.map(([k, l]) => `<a class="chip${k === period ? ' is-active' : ''}" data-go href="/player/stats${k === 'month' ? '' : `?periode=${k}`}">${l}</a>`).join('');
+    const since = d.first ? new Date(d.first).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    // Récap : en saison (décembre, janvier), la bannière ; le reste de l'année, un lien vers celui de l'an passé s'il existe
+    const season = recapSeason(); const lastYear = new Date().getFullYear() - 1;
+    const recapHtml = season
+      ? `<a class="recap-link" data-go href="/player/recap/${season}"><i class="fa-solid fa-gift"></i><span><b>${I18N.t('player.your_x_recap', season)}</b><small>${I18N.t('player.your_year_in_music_in_a')}</small></span><i class="fa-solid fa-chevron-right"></i></a>`
+      : d.first && new Date(d.first).getFullYear() <= lastYear ? `<a class="recap-small" data-go href="/player/recap/${lastYear}"><i class="fa-solid fa-gift"></i> ${I18N.t('player.see_your_x_recap_again', lastYear)}</a>` : '';
+    view.innerHTML = `<h1 class="greeting">${I18N.t('player.your_stats')}</h1><div class="chips stats-periods">${chips}</div>
+      ${recapHtml}
+      ${!d.count ? `<p class="empty">${d.first ? I18N.t('player.no_plays_in_this_period') : I18N.t('player.no_plays_yet_a_play_is')}</p>` : `
+      <div class="stats-big">
+        <div class="stat"><b>${d.count.toLocaleString(LOCALE)}</b><span>${d.count > 1 ? I18N.t('player.plays') : I18N.t('player.play')}</span></div>
+        <div class="stat"><b>${time}</b><span>${I18N.t('player.of_listening')}</span></div>
+        <div class="stat"><b>${d.artistCount}</b><span>${d.artistCount > 1 ? 'artistes' : 'artiste'}</span></div>
+      </div>
+      ${statsChart(d.days)}
+      ${statsHabits(d)}
+      <section class="section"><div class="section-head"><h2>${I18N.t('player.most_played_tracks')}</h2></div>
+        <div class="tracks">${d.tracks.map((t, i) => trackRowHtml(t, i, { pos: i + 1 }).replace('<div class="trow-artist" translate="no">', `<div class="trow-artist" translate="no">${t.count} × · `)).join('')}</div></section>
+      ${shelfHtml(I18N.t('player.most_played_albums'), d.albums.filter((a) => a.id).map((a) => cardHtml.album({ ...a, year: `${a.count} ×` })).join(''), '')}
+      <section class="section"><div class="section-head"><h2>${I18N.t('player.most_played_artists')}</h2></div>
+        <ol class="stats-artists">${d.artists.map((a) => `<li><a data-go href="${a.artistId ? `/player/artist/${enc(a.artistId)}` : `/player/catalog/artist?q=${enc(a.name)}`}">${esc(a.name)}</a><span>${a.count} ×</span></li>`).join('')}</ol></section>`}
+      <section class="section stats-shuffle" id="stats-shuffle" hidden></section>
+      <p class="muted stats-note">${I18N.t('player.plays_made_in_this_player_x_2', since ? I18N.t('player.since_date', since) : '')}</p>`;
+    renderPlayState();
+    // Analyse pour le mélange : ce qu'elle a lu de la bibliothèque, et à quoi elle sert
+    api(withProfile('/api/player/features-status')).then((f) => {
+      const el = $('#stats-shuffle'); if (seq !== renderSeq || !el || !f || !f.tracks) return;
+      const when = f.last ? new Date(f.last.at).toLocaleString(LOCALE, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+      el.innerHTML = `<div class="section-head"><h2>${I18N.t('player.similarity_shuffle')}</h2></div>
+        <div class="stats-big"><div class="stat"><b>${f.tracks.toLocaleString(LOCALE)}</b><span>${I18N.t('player.tracks_analyzed')}</span></div>
+          <div class="stat"><b>${Math.round(f.withInfo / f.tracks * 100)} %</b><span>${I18N.t('player.with_genre_bpm_or_year')}</span></div>
+          <div class="stat"><b>${f.albums.toLocaleString(LOCALE)}</b><span>albums parcourus</span></div></div>
+        <p class="muted stats-note">${I18N.t('player.in_shuffle_the_player_arranges_tracks', f.running ? ` <b>${I18N.t('player.analysis_in_progress')}</b>` : when ? ` ${I18N.t('player.last_full_pass_x', esc(when))}` : '')}</p>`;
+      el.hidden = false;
+    }).catch(() => {});
+  }
+
+  /**
+   * Récap de l'année (/player/recap/<année>) : ton année en musique en quelques écrans, à faire défiler (flèches,
+   * glisser, points) : temps d'écoute, artistes, titres, styles, moments. Écoutes faites dans ce lecteur.
+   */
+  async function viewRecap(seq, yearIn) {
+    view.classList.add('no-hero');
+    const year = Number(yearIn) || new Date().getFullYear();
+    setTitle(`${I18N.t('player.your_x_recap', year)}`);
+    view.innerHTML = loading();
+    const d = await api(withProfile(`/api/player/recap?year=${year}`));
+    if (seq !== renderSeq) return;
+    const hours = Math.floor(d.seconds / 3600); const mins = Math.round((d.seconds % 3600) / 60);
+    const time = hours ? `${hours} h ${String(mins).padStart(2, '0')}` : `${mins} min`;
+    const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(LOCALE, { month: 'long' })); // dans la langue de l'interface
+    const since = d.first && new Date(d.first).getFullYear() === year && new Date(d.first).getMonth() > 0 ? new Date(d.first).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long' }) : '';
+    if (!d.count) {
+      view.innerHTML = `<h1 class="greeting">${I18N.t('player.your_x_recap', year)}</h1><p class="empty">${I18N.t('player.no_plays_in_x_in_this', year)}</p>`;
+      return;
+    }
+    pageTracks = d.tracks; pageSource = { label: `${I18N.t('player.your_x_recap', year)}`, href: `/player/recap/${year}` };
+    const artistLink = (a) => (a.artistId ? `/player/artist/${enc(a.artistId)}` : `/player/catalog/artist?q=${enc(a.name)}`);
+    const top1 = d.artists[0];
+    const slides = [
+      { hue: 265, html: `<p class="rc-kicker">${since ? `${I18N.t('player.since_x', esc(since))}` : `${I18N.t('player.in_x', year)}`}</p><h2 class="rc-huge">${I18N.t('player.your_x_in_music', year)}</h2><p class="rc-sub">${I18N.t(matchMedia('(pointer: coarse)').matches ? 'player.swipe_to_discover_it' : 'player.scroll_to_discover_it')}</p>` },
+      { hue: 200, html: `<p class="rc-kicker">${I18N.t('player.you_listened_to')}</p><h2 class="rc-huge">${esc(time)}</h2><p class="rc-sub">${I18N.t('player.of_music_x_plays_out_of', d.count.toLocaleString(LOCALE), I18N.n('common.count_days', d.days), d.streak > 1 ? ` ${I18N.t('player.your_longest_streak_x_days_in', d.streak)}` : '')}</p>` },
+      top1 && { hue: 330, html: `<p class="rc-kicker">${I18N.t('player.your_artist_of_the_year')}</p>
+        <a class="rc-artist" data-go href="${artistLink(top1)}">${top1.art ? `<span class="rc-art">${imgHtml(top1.art, top1.name, 'fa-user', 'big')}</span>` : ''}<span class="rc-big">${esc(top1.name)}</span></a>
+        <p class="rc-sub">${plural(top1.count, I18N.t('player.play'), I18N.t('player.plays'))}</p>
+        ${d.artists.length > 1 ? `<ol class="rc-list" start="2">${d.artists.slice(1).map((a) => `<li><a data-go href="${artistLink(a)}">${esc(a.name)}</a><span>${a.count}</span></li>`).join('')}</ol>` : ''}` },
+      d.tracks.length && { hue: 25, html: `<p class="rc-kicker">${I18N.t('player.your_tracks_of_the_year')}</p>
+        <ol class="rc-list rc-tracks">${d.tracks.map((t, i) => `<li><button type="button" class="rc-play" data-recap-play="${i}" aria-label="${I18N.ta('player.play_x_3', esc(t.title))}"><i class="fa-solid fa-play"></i></button><span><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span><span>${t.count}</span></li>`).join('')}</ol>
+        <button type="button" class="rc-cta" data-recap-play="0"><i class="fa-solid fa-play"></i> ${I18N.t('player.listen_to_them')}</button>` },
+      (d.styles || []).length && { hue: 150, html: `<p class="rc-kicker">${I18N.t('player.your_styles')}</p><h2 class="rc-big">${esc(d.styles[0].name)}</h2>
+        <div class="rc-chips">${d.styles.slice(1).map((x) => `<span>${esc(x.name)}</span>`).join('')}</div>
+        ${d.bpm ? `<p class="rc-sub">${I18N.t('player.your_average_tempo')} <b>${I18N.t('common.x_bpm', d.bpm)}</b>${d.bpm >= 120 ? `, ${I18N.t('player.lively')}` : d.bpm < 100 ? `, ${I18N.t('player.rather_mellow')}` : '.'}</p>` : ''}` },
+      { hue: 45, html: `<p class="rc-kicker">${I18N.t('player.your_habits')}</p>
+        ${d.month ? `<p class="rc-line">${I18N.t('player.your_most_musical_month')} <b>${MONTHS[d.month.index]}</b></p>` : ''}
+        ${d.moment ? `<p class="rc-line">${I18N.t('player.you_mostly_listen_to')} <b>${esc(slotText(d.moment))}</b></p>` : ''}
+        <p class="rc-line">${d.discovered ? I18N.t('player.x_artists_played_y_discovered', `<b>${d.artistCount}</b>`, `<b>${d.discovered}</b>`) : I18N.t('player.x_artists_played', `<b>${d.artistCount}</b>`)}</p>` },
+      { hue: 290, html: `<p class="rc-kicker">${I18N.t('player.it_was_x', year)}</p><h2 class="rc-huge">${I18N.t('player.thanks_for_listening')}</h2><p class="rc-sub">${I18N.t('player.your_recap_fills_in_throughout_the')}</p>
+        <a class="rc-cta" data-go href="/player/stats"><i class="fa-solid fa-chart-simple"></i> ${I18N.t('player.your_stats')}</a>` }
+    ].filter(Boolean);
+    view.innerHTML = `<h1 class="greeting">${I18N.t('player.your_x_recap', year)}</h1>
+      <div class="recap" id="recap"><div class="rc-track" id="rc-track">${slides.map((x, i) => `<section class="rc-slide" style="--h:${x.hue}" aria-label="${I18N.ta('player.screen_x_of_x', i + 1, slides.length)}">${x.html}</section>`).join('')}</div>
+        <button type="button" class="rc-nav rc-prev" data-rc="-1" aria-label="${I18N.ta('player.previous_screen')}"><i class="fa-solid fa-chevron-left"></i></button>
+        <button type="button" class="rc-nav rc-next" data-rc="1" aria-label="${I18N.ta('player.next_screen')}"><i class="fa-solid fa-chevron-right"></i></button>
+        <div class="rc-dots">${slides.map((_, i) => `<button type="button" data-rc-go="${i}" aria-label="${I18N.ta('player.screen_x', i + 1)}"></button>`).join('')}</div></div>
+      <p class="muted stats-note">${I18N.t('player.plays_made_in_this_player_x', since ? I18N.t('player.since_date', esc(since)) : '')}</p>`;
+    const track = $('#rc-track');
+    const at = () => Math.round(track.scrollLeft / track.clientWidth);
+    const goTo = (i) => track.scrollTo({ left: Math.max(0, Math.min(slides.length - 1, i)) * track.clientWidth, behavior: 'smooth' });
+    const paint = () => { const i = at(); $$('.rc-dots button').forEach((b, k) => b.classList.toggle('is-on', k === i)); $('.rc-prev').disabled = i === 0; $('.rc-next').disabled = i === slides.length - 1; };
+    track.addEventListener('scroll', () => requestAnimationFrame(paint), { passive: true });
+    // Molette : un cran vers le bas passe à l'écran suivant. Au premier et au dernier écran, la page défile normalement.
+    let wheelLock = 0;
+    track.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.ctrlKey) return;
+      const i = at(), dir = e.deltaY > 0 ? 1 : -1;
+      if ((dir > 0 && i >= slides.length - 1) || (dir < 0 && i <= 0)) return;
+      e.preventDefault();
+      if (Date.now() < wheelLock || Math.abs(e.deltaY) < 4) return;
+      wheelLock = Date.now() + 650; goTo(i + dir);
+    }, { passive: false });
+    $('#recap').addEventListener('click', (e) => {
+      const n = e.target.closest('[data-rc]'); if (n) { goTo(at() + Number(n.dataset.rc)); return; }
+      const g = e.target.closest('[data-rc-go]'); if (g) { goTo(Number(g.dataset.rcGo)); return; }
+      const p = e.target.closest('[data-recap-play]'); if (p) playList(d.tracks, Number(p.dataset.recapPlay), { source: pageSource });
+    });
+    paint(); renderPlayState();
+  }
+
+  /**
+   * Dictée sans service en ligne : reconnaissance vocale Vosk (open source) dans le navigateur, en WebAssembly. Le
+   * serveur fournit la bibliothèque et le modèle de la langue (~40 Mo, préparé une fois sur le serveur, puis gardé par
+   * le navigateur). Langue : celle du site (changer de langue recharge la page : le modèle de la nouvelle langue est
+   * préparé à la dictée suivante, Whisper et l'analyse de la phrase suivent aussi).
+   */
+  /** Moment de la journée (night, morning, afternoon, evening) → texte ; un ancien texte déjà rédigé passe tel quel. */
+  const slotText = (m) => { const k = `player.slot_${m}`; const v = I18N.t(k); return v === k ? String(m || '') : v; };
+
+  const Voice = (() => {
+    const lang = () => String(I18N.lang || 'en').slice(0, 2);
+    let model = null; let ctx = null; let stream = null; let node = null; let rec = null; let on = false; let ends = null; let quiet = null; let maxT = null;
+    let chunks = []; let rate = 48000; let textBase = ''; // enregistrement de la dictée (repassé par Whisper si l'assistant local est installé)
+    const supported = () => Boolean(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext) && window.WebAssembly);
+    const loadLib = () => new Promise((res, rej) => {
+      if (window.Vosk) { res(); return; }
+      const sc = document.createElement('script'); sc.src = '/api/voice/vosk.js';
+      sc.onload = () => res(); sc.onerror = () => rej(new Error(I18N.t('player.dictation_library_not_found_on_the')));
+      document.head.appendChild(sc);
+    });
+    async function ensureModel(status) {
+      if (model) return model;
+      let st = await api(`/api/voice/status?lang=${lang()}`);
+      if (st.supported === false) throw new Error(I18N.t('player.dictation_not_available_in_this_language'));
+      if (!st.ready) {
+        st = await post('/api/voice/prepare', { lang: lang() });
+        while (!st.ready) {
+          if (st.error) throw new Error(`${I18N.t('player.the_server_couldn_t_fetch_the', st.error)}`);
+          status(`${I18N.t('player.first_use_the_server_is_fetching', Math.round((st.progress || 0) * 100))}`);
+          await new Promise((r) => setTimeout(r, 1500));
+          st = await api(`/api/voice/status?lang=${lang()}`);
+        }
+      }
+      status(I18N.t('player.loading_the_dictation_model_on_this'));
+      await loadLib();
+      model = await new Promise((resolve, reject) => {
+        const mdl = new window.Vosk.Model(`${location.origin}/api/voice/model/${lang()}.tar.gz`);
+        const fail = (why, stopIt) => { clearTimeout(t); if (stopIt) { try { mdl.terminate(); } catch (e) { /* rien */ } } reject(new Error(why)); };
+        const t = setTimeout(() => fail(I18N.t('player.the_dictation_model_is_taking_too'), true), 120000);
+        mdl.on('load', (msg) => { clearTimeout(t); if (msg && msg.result === false) fail(I18N.t('player.the_dictation_model_can_t_be')); else resolve(mdl); });
+        mdl.on('error', (msg) => fail(`${I18N.t('player.dictation_model_can_t_be_read', (msg && msg.error) || I18N.t('player.unknown_error_lower'))}`));
+      });
+      return model;
+    }
+    async function start(textarea, cb) {
+      if (on) return;
+      const m = await ensureModel(cb.status);
+      stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }).catch(() => { throw new Error(I18N.t('player.microphone_denied_or_not_found_allow')); });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      rec = new m.KaldiRecognizer(ctx.sampleRate);
+      const base = textarea.value.trim() ? `${textarea.value.trim()}, ` : '';
+      let said = '';
+      const show = (partial) => { textarea.value = `${base}${said}${partial ? `${said ? ' ' : ''}${partial}` : ''}`; };
+      const idle = () => { clearTimeout(quiet); quiet = setTimeout(() => stop(), 2500); }; // 2,5 s de silence après une phrase : fin
+      rec.on('partialresult', (msg) => { const p = msg.result && msg.result.partial; if (p) { clearTimeout(quiet); show(p); } });
+      rec.on('result', (msg) => { const t = msg.result && msg.result.text; if (t) { said = `${said}${said ? ' ' : ''}${t}`; show(''); idle(); } });
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      chunks = []; let kept = 0; const maxKeep = ctx.sampleRate * 31;
+      node.onaudioprocess = (ev) => {
+        if (kept < maxKeep) { const d = ev.inputBuffer.getChannelData(0); chunks.push(new Float32Array(d)); kept += d.length; } // copie pour Whisper
+        try { rec.acceptWaveform(ev.inputBuffer); } catch (e) { /* tampon ignoré */ }
+      };
+      rate = ctx.sampleRate; textBase = base;
+      ctx.createMediaStreamSource(stream).connect(node); node.connect(ctx.destination);
+      on = true; ends = cb.ended; cb.started();
+      maxT = setTimeout(() => stop(), 30000); // 30 s au plus
+    }
+    // Enregistrement → PCM 16 bits mono 16 kHz (ce qu'attend Whisper)
+    function pcm16k() {
+      const n = chunks.reduce((a, c) => a + c.length, 0); if (!n) return null;
+      const all = new Float32Array(n); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+      const ratio = rate / 16000; const out = new Int16Array(Math.floor(n / ratio));
+      for (let i = 0; i < out.length; i++) { // moyenne des échantillons couverts : évite le repliement
+        const a = Math.floor(i * ratio); const b = Math.min(n, Math.floor((i + 1) * ratio)); let sum = 0; for (let j = a; j < b; j++) sum += all[j];
+        const v = sum / Math.max(1, b - a); out[i] = Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+      }
+      return out;
+    }
+    function stop(silent) {
+      if (!on) return;
+      on = false; clearTimeout(quiet); clearTimeout(maxT);
+      try { node.disconnect(); } catch (e) { /* rien */ }
+      try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* rien */ }
+      try { ctx.close(); } catch (e) { /* rien */ }
+      try { rec.remove(); } catch (e) { /* rien */ }
+      const audio = silent ? null : pcm16k(); chunks = [];
+      const cb = ends; ends = null; if (cb) cb(silent ? null : { audio, base: textBase });
+    }
+    return { supported, start, stop, listening: () => on, lang };
+  })();
+
+  // ===========================================================================
+  // DIAGNOSTIC (/player/diagnostics) : vérification des morceaux gardés hors ligne, journal de lecture
+  // ===========================================================================
+  // Rien ici ne modifie la lecture ni le stockage : on mesure et on affiche, avec un rapport à copier.
+  const JR_ORIGIN = {
+    list: () => I18N.t('player.jo_list'), button: () => I18N.t('player.jo_button'), key_space: () => I18N.t('player.jo_key_space'),
+    page_button: () => I18N.t('player.jo_page_button'), next: () => I18N.t('player.jo_next'), next_auto: () => I18N.t('player.jo_next_auto'),
+    prev: () => I18N.t('player.jo_prev'), queue_pick: () => I18N.t('player.jo_queue_pick'), autoplay_more: () => I18N.t('player.jo_autoplay_more'),
+    repeat_one: () => I18N.t('player.jo_repeat_one'), converted: () => I18N.t('player.jo_converted'), retry_429: () => I18N.t('player.jo_retry_429'),
+    system: () => I18N.t('player.jo_system'), preview_end: () => I18N.t('player.jo_preview_end'),
+    skip_offline: () => I18N.t('player.jo_skip_offline'), recover: () => I18N.t('player.jo_recover'), offline_bad: () => I18N.t('player.jo_offline_bad'),
+    pause: () => I18N.t('player.jo_pause'), queue_end: () => I18N.t('player.jo_queue_end')
+  };
+  // Ce qui a fait changer l'état de la connexion
+  const JR_WHY = { api: () => I18N.t('player.jw_api'), ping: () => I18N.t('player.jw_ping'), offline: () => I18N.t('player.jw_offline'), playback: () => I18N.t('player.jw_playback') };
+  const JR_SRC = { original: () => I18N.t('player.js_original'), offline: () => I18N.t('player.js_offline'), hls: () => I18N.t('player.js_hls'), mp3: () => I18N.t('player.js_mp3'), direct: () => I18N.t('player.js_direct') };
+  const JR_STATE = {
+    online: () => I18N.t('player.jn_online'), offline: () => I18N.t('player.jn_offline'), hidden: () => I18N.t('player.jv_hidden'), visible: () => I18N.t('player.jv_visible'),
+    pageshow: () => I18N.t('player.jv_pageshow'), freeze: () => I18N.t('player.jv_freeze'), resume: () => I18N.t('player.jv_resume'),
+    paused: () => I18N.t('player.je_paused'), playing: () => I18N.t('player.je_playing'), track: () => I18N.t('player.jt_track'), pause: () => I18N.t('player.jt_pause'),
+    reachable: () => I18N.t('player.jn_reachable'), unreachable: () => I18N.t('player.jn_unreachable'),
+    short: () => I18N.t('player.jb_short'), early_end: () => I18N.t('player.jb_early_end'), error: () => I18N.t('player.jb_error')
+  };
+  const jl = (map, v) => (map[v] ? map[v]() : v);
+  const JR_TEXT = {
+    ask: (a) => I18N.t('player.jr_ask', jl(JR_ORIGIN, a[0])),
+    refused: (a) => I18N.t('player.jr_refused', a[0], jl(JR_ORIGIN, a[1])),
+    pause_by: (a) => I18N.t('player.jr_pause_by', jl(JR_ORIGIN, a[0])),
+    src: (a) => I18N.t('player.jr_src', jl(JR_SRC, a[0]), a[1]),
+    ev: (a) => I18N.t('player.jr_ev', a[0], a[1]),
+    err: (a) => I18N.t('player.jr_err', a[0], jl(JR_STATE, a[1]), a[2]),
+    probe: (a) => I18N.t('player.jr_probe', a[0] === '0' ? '—' : a[0]),
+    retry: (a) => I18N.t('player.jr_retry', a[0]),
+    dur: (a) => I18N.t('player.jr_dur', a[0], a[1], a[2]),
+    net: (a) => I18N.t('player.jr_net', `${jl(JR_STATE, a[0])}${a[1] ? ` (${jl(JR_WHY, a[1])})` : ''}`),
+    off_reject: (a) => I18N.t('player.jr_off_reject', a[0], a[1]),
+    off_repaired: (a) => I18N.t('player.jr_off_repaired', a[0]),
+    off_bad: (a) => I18N.t('player.jr_off_bad', jl(JR_STATE, a[0]), a[1]),
+    want_off: (a) => I18N.t('player.jr_want_off', jl(JR_ORIGIN, a[0])),
+    skip_auto: (a) => I18N.t('player.jr_skip_auto', jl(JR_ORIGIN, a[0])),
+    reload: (a) => I18N.t('player.jr_reload', a[0]),
+    skip_offline: (a) => I18N.t('player.jr_skip_offline', a[0]),
+    recover_net: (a) => I18N.t('player.jr_recover_net', a[0]),
+    stall: (a) => I18N.t('player.jr_stall', a[0]),
+    ep_tidy: (a) => I18N.t('player.jr_ep_tidy', a[0]),
+    vis: (a) => I18N.t('player.jr_vis', jl(JR_STATE, a[0])),
+    sys: (a) => I18N.t('player.jr_sys', a[0]),
+    tab: (a) => I18N.t('player.jr_tab', jl(JR_STATE, a[0]), a[1] || ''),
+    sw: () => I18N.t('player.jr_sw'),
+    fade: () => I18N.t('player.jr_fade'),
+    restore: (a) => I18N.t('player.jr_restore', a[0]),
+    open: (a) => I18N.t('player.jr_open', a[0], jl(JR_STATE, a[1]))
+  };
+  const jrStamp = (t) => new Date(t).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const jrLine = (e) => `${jrStamp(e.t)} · ${(JR_TEXT[e.k] ? JR_TEXT[e.k](e.a || []) : `${e.k} ${(e.a || []).join(' ')}`).trim()}`;
+
+  /** Copie un texte ; sinon le montre sélectionné dans `box` pour une copie à la main. */
+  async function copyText(text, box) {
+    try { await navigator.clipboard.writeText(text); toast(I18N.t('player.diag_copied')); return; } catch (e) { /* refusé : copie à la main */ }
+    box.innerHTML = `<p class="set-note">${I18N.t('player.diag_copy_failed')}</p><textarea class="diag-text" readonly></textarea>`;
+    const ta = box.querySelector('textarea'); ta.value = text; ta.focus(); ta.select();
+  }
+
+  const Diag = (() => {
+    const FMT = { 'audio/flac': 'FLAC', 'audio/mpeg': 'MP3', 'audio/mp4': 'M4A', 'audio/ogg': 'OGG', 'audio/wav': 'WAV', 'audio/aac': 'AAC' };
+    const fmtName = (m) => FMT[m] || m || '?';
+    const size = (n) => (n ? fmtBytes(n) : '?');
+    const dur = (s) => (Number.isFinite(s) && s > 0 ? fmt(s) : s === Infinity ? '∞' : '?');
+    let run = null; // vérification en cours : { stop }
+    let last = null; // dernier résultat : { rows, total, server, sw, q }
+
+    /** Durée que le navigateur lit dans un fichier (métadonnées seulement) : nombre, NaN (illisible) ou null (délai). */
+    function measure(src) {
+      return new Promise((resolve) => {
+        const a = new Audio(); let done = false;
+        const end = (v) => { if (done) return; done = true; clearTimeout(timer); a.removeAttribute('src'); try { a.load(); } catch (e) { /* rien */ } resolve(v); };
+        const timer = setTimeout(() => end(null), 10000);
+        a.preload = 'metadata'; a.muted = true;
+        a.addEventListener('loadedmetadata', () => end(a.duration), { once: true });
+        a.addEventListener('error', () => end(NaN), { once: true });
+        a.src = src;
+      });
+    }
+    /**
+     * Le fichier tel que le serveur l'envoie : taille complète et vrai format (16 premiers octets seulement).
+     * Adresse avec « / » final : le service worker ne l'intercepte pas (il ne sert que /api/playlists/stream exact),
+     * la réponse vient donc bien du serveur et pas de l'appareil. Express accepte les deux formes.
+     */
+    async function server(id, profile) {
+      const url = withProfile(`/api/playlists/stream/?id=${enc(id)}`, profile || Lib.effective());
+      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const r = await fetch(url, { headers: { Range: 'bytes=0-15' }, cache: 'no-store', signal: ctrl.signal });
+        if (r.status === 429) return { status: 429, retry: Number(r.headers.get('Retry-After')) || 10 };
+        if (!r.ok || !r.body) return { status: r.status };
+        const total = Number((/\/(\d+)\s*$/.exec(r.headers.get('content-range') || '') || [])[1]) || (r.status === 200 ? Number(r.headers.get('content-length')) || 0 : 0);
+        const { value } = await r.body.getReader().read();
+        return { status: r.status, size: total, fmt: value ? await Offline.sniff(new Blob([value])) : '', url };
+      } catch (e) { return { status: 0 }; } finally { clearTimeout(timer); ctrl.abort(); }
+    }
+    /** Infos des morceaux (titre, artiste, durée de la bibliothèque), tirées des playlists gardées. */
+    async function infos() {
+      const m = new Map(); const recs = Offline.all();
+      for (const pid of Object.keys(recs)) {
+        const d = await Offline.saved(pid).catch(() => null);
+        for (const t of (d && d.tracks) || []) if (!m.has(String(t.id))) m.set(String(t.id), { ...t, profile: t.profile || recs[pid].profile || '' });
+      }
+      return m;
+    }
+    /** Vérifie un morceau gardé : ce qu'il y a sur l'appareil, ce que lit le navigateur, ce qu'a le serveur. */
+    async function checkOne(c, req, id, info, withServer, sw) {
+      const r = { id, title: info ? info.title : '', artist: info ? info.artist : '', lib: info ? Number(info.duration) || 0 : 0, flags: [] };
+      const hit = await c.match(req).catch(() => null);
+      if (!hit) { r.flags.push('gone'); return r; }
+      const blob = await hit.blob();
+      r.size = blob.size; r.header = Number(hit.headers.get('content-length')) || 0; r.type = hit.headers.get('content-type') || '';
+      r.fmt = await Offline.sniff(blob);
+      // Durée lue comme pendant l'écoute : par le service worker (même chemin), sinon directement dans le stockage
+      if (sw) r.read = await measure(withProfile(`/api/playlists/stream?id=${enc(id)}`, (info && info.profile) || Lib.effective()));
+      else { const u = URL.createObjectURL(blob); r.read = await measure(u); URL.revokeObjectURL(u); }
+      if (withServer) {
+        let s = await server(id, info && info.profile);
+        if (s.status === 429) { await new Promise((res) => setTimeout(res, s.retry * 1000 + 300)); s = await server(id, info && info.profile); }
+        r.srv = s;
+      }
+      if (Number.isNaN(r.read)) r.flags.push('unreadable');
+      if (r.lib > 30 && Number.isFinite(r.read) && r.read > 0 && r.read < r.lib * 0.9 && r.lib - r.read > 5) r.flags.push('short');
+      if (r.header && r.header > r.size) r.flags.push('cut_stream');
+      const s = r.srv;
+      if (s && s.size && s.fmt && r.fmt) {
+        if (s.fmt !== r.fmt) r.flags.push('converted');
+        else if (r.size < s.size) r.flags.push('smaller');
+        else if (r.size > s.size) r.flags.push('differs');
+      }
+      return r;
+    }
+    const SUSPECT = ['unreadable', 'short', 'cut_stream', 'smaller', 'differs'];
+    const isSuspect = (r) => r.flags.some((f) => SUSPECT.includes(f));
+    const flagText = (r, f) => ({
+      short: () => I18N.t('player.diag_v_short'), cut_stream: () => I18N.t('player.diag_v_cut_stream'), smaller: () => I18N.t('player.diag_v_smaller'),
+      differs: () => I18N.t('player.diag_v_differs'), unreadable: () => I18N.t('player.diag_v_unreadable'), gone: () => I18N.t('player.diag_v_gone'),
+      converted: () => I18N.t('player.diag_v_converted', fmtName(r.srv && r.srv.fmt))
+    }[f] || (() => f))();
+    const lineOf = (r) => {
+      const parts = [I18N.t('player.diag_line', dur(r.lib), dur(r.read), fmtName(r.fmt), size(r.size))];
+      if (r.header && r.header !== r.size) parts.push(I18N.t('player.diag_line_header', size(r.header)));
+      if (r.srv && r.srv.size) parts.push(I18N.t('player.diag_line_server', fmtName(r.srv.fmt), size(r.srv.size)));
+      else if (r.srv) parts.push(I18N.t('player.diag_line_server_status', r.srv.status || '—'));
+      if (r.srvRead !== undefined) parts.push(I18N.t('player.diag_line_server_play', dur(r.srvRead)));
+      return parts.join(' · ');
+    };
+    function report() {
+      if (!last) return '';
+      const L = last; const sus = L.rows.filter(isSuspect);
+      const fm = {}; L.rows.forEach((r) => { const k = fmtName(r.fmt); fm[k] = (fm[k] || 0) + 1; });
+      const out = [`${I18N.t('player.diag_title')} — ${new Date().toLocaleString(LOCALE)}`,
+        `${I18N.t('player.player_version_x_x', PLAYER_VERSION, IOS ? ` · ${I18N.t('player.iphone_ipad')}` : '')} · ${navigator.userAgent}`,
+        `${I18N.t('player.diag_done', L.rows.length, sus.length)}${L.q ? ` (« ${L.q} »)` : ''}`,
+        I18N.t('player.diag_formats', Object.entries(fm).map(([k, n]) => `${k} ${n}`).join(', ')),
+        I18N.t('player.diag_converted_count', L.rows.filter((r) => r.flags.includes('converted')).length)];
+      if (!L.sw) out.push(I18N.t('player.diag_no_sw'));
+      if (!L.server) out.push(I18N.t('player.diag_server_unreachable'));
+      out.push('');
+      for (const r of sus) {
+        out.push(`${r.title || I18N.t('player.diag_unknown_track')} — ${r.artist} (${r.id})`);
+        out.push(`  ${lineOf(r)}`);
+        out.push(`  → ${r.flags.map((f) => flagText(r, f)).join(' ; ')}`);
+      }
+      // Quelques morceaux sains, pour comparer
+      const ok = L.rows.filter((r) => !isSuspect(r)).slice(0, 3);
+      if (ok.length) { out.push('', I18N.t('player.diag_ok_samples')); for (const r of ok) out.push(`${r.title} — ${r.artist} (${r.id}) : ${lineOf(r)}${r.flags.length ? ` → ${r.flags.map((f) => flagText(r, f)).join(' ; ')}` : ''}`); }
+      return out.join('\n');
+    }
+    function paint(box) {
+      if (!last || !last.rows.length) { box.innerHTML = ''; return; }
+      const sus = last.rows.filter(isSuspect);
+      const conv = last.rows.filter((r) => r.flags.includes('converted')).length;
+      box.innerHTML = `${last.server ? '' : `<p class="set-note"><i class="fa-solid fa-plane"></i> ${I18N.t('player.diag_server_unreachable')}</p>`}
+        ${last.sw ? '' : `<p class="set-note">${I18N.t('player.diag_no_sw')}</p>`}
+        <p class="diag-sum"><b>${run ? '' : I18N.t('player.diag_done', last.rows.length, sus.length)}</b>${conv ? ` ${I18N.t('player.diag_converted_count', conv)}` : ''}</p>
+        ${sus.length ? `<ul class="diag-list">${sus.map((r) => `<li><b>${esc(r.title || I18N.t('player.diag_unknown_track'))}</b> <span class="muted">${esc(r.artist)}</span>
+          <div class="set-note">${esc(lineOf(r))}</div><div class="diag-flags">${r.flags.map((f) => esc(flagText(r, f))).join(' · ')}</div></li>`).join('')}</ul>`
+          : run ? '' : `<p class="empty">${I18N.t('player.diag_all_ok')}</p>`}
+        ${run || !last.rows.length ? '' : `<div class="diag-actions"><button type="button" class="chip" id="diag-copy"><i class="fa-regular fa-copy"></i> ${I18N.t('player.diag_copy')}</button>
+          ${sus.length ? `<button type="button" class="chip" id="diag-repair"><i class="fa-solid fa-rotate"></i> ${I18N.t('player.diag_repair_x', sus.length)}</button>` : ''}</div>
+          <p class="set-note" id="diag-repair-msg" aria-live="polite">${sus.length ? I18N.t('player.diag_repair_note') : ''}</p><div id="diag-copy-box"></div>`}`;
+      const cp = $('#diag-copy', box);
+      if (cp) cp.addEventListener('click', () => copyText(report(), $('#diag-copy-box', box)));
+      const rp = $('#diag-repair', box);
+      if (rp) {
+        rp.addEventListener('click', async () => {
+          rp.disabled = true; const msg = $('#diag-repair-msg', box);
+          const onStep = (e) => { msg.textContent = I18N.t('player.diag_repair_progress', e.detail.done, e.detail.failed, e.detail.left); };
+          document.addEventListener('offline-repair', onStep);
+          msg.textContent = '…';
+          const r = await Offline.repair(sus.map((x) => x.id)).catch(() => null);
+          document.removeEventListener('offline-repair', onStep);
+          msg.textContent = r ? I18N.t('player.diag_repair_done', r.done, r.failed, r.left) : I18N.t('player.server_unreachable_try_again_in_a');
+          rp.disabled = false;
+        });
+      }
+    }
+    async function start({ q, withServer }, ui) {
+      if (run) return;
+      const me = { stop: false }; run = me;
+      try {
+        const c = await caches.open(Offline.CACHE);
+        const reqs = (await c.keys()).map((req) => { const m = /\/player\/hors-ligne\/([^/]+)$/.exec(new URL(req.url).pathname); return m ? [decodeURIComponent(m[1]), req] : null; }).filter(Boolean);
+        const info = await infos();
+        const words = foldTxt(q).split(/\s+/).filter(Boolean);
+        const todo = reqs.filter(([id]) => { if (!words.length) return true; const t = info.get(id); const hay = foldTxt(t ? `${t.title} ${t.artist} ${t.album}` : id); return words.every((w) => hay.includes(w)); });
+        const sw = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
+        // Serveur joignable ? (un morceau, sinon la comparaison est sautée)
+        let srvOk = false;
+        if (withServer && todo.length) { const s = await server(todo[0][0], (info.get(todo[0][0]) || {}).profile); srvOk = s.status === 206 || s.status === 200 || s.status === 429; }
+        last = { rows: [], total: todo.length, server: !withServer || srvOk, sw, q };
+        if (!reqs.length) { ui.status(I18N.t('player.diag_none_kept')); return; }
+        if (!todo.length) { ui.status(I18N.t('player.diag_no_match', esc(q))); return; }
+        let next = 0;
+        const worker = async () => {
+          while (next < todo.length && !me.stop) {
+            const [id, req] = todo[next++];
+            const r = await checkOne(c, req, id, info.get(id), withServer && srvOk, sw).catch(() => ({ id, flags: ['unreadable'], title: (info.get(id) || {}).title || '', artist: (info.get(id) || {}).artist || '' }));
+            last.rows.push(r);
+            ui.progress(last.rows.length, todo.length, last.rows.filter(isSuspect).length);
+          }
+        };
+        await Promise.all([worker(), worker()]);
+        // Suspects : durée lue en passant par le serveur (« source habituelle »), pour comparer (30 au plus)
+        if (withServer && srvOk && !me.stop) {
+          for (const r of last.rows.filter(isSuspect).slice(0, 30)) { if (me.stop) break; if (r.srv && r.srv.url) r.srvRead = await measure(r.srv.url); }
+        }
+      } finally { run = null; ui.done(); }
+    }
+    return { start, stop: () => { if (run) run.stop = true; }, running: () => Boolean(run), paint, report, get last() { return last; } };
+  })();
+
+  function viewDiagnostic(seq) {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.diag_title'));
+    const list = Journal.all().reverse();
+    view.innerHTML = `<div class="diag">
+      <h1 class="page">${I18N.t('player.diag_title')}</h1>
+      <p class="muted">${I18N.t('player.diag_intro')}</p>
+      <section class="section" id="diag-check"><div class="section-head"><h2><i class="fa-solid fa-stethoscope"></i> ${I18N.t('player.diag_check_title')}</h2></div>
+        <p class="set-note">${I18N.t('player.diag_check_note')}</p>
+        <div class="lib-filter diag-filter"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="diag-q" placeholder="${I18N.ta('player.diag_filter')}" aria-label="${I18N.ta('player.diag_filter')}" autocomplete="off"></div>
+        <label class="off-only"><input type="checkbox" id="diag-srv"${navigator.onLine ? ' checked' : ''}> ${I18N.t('player.diag_compare_server')}</label>
+        <div class="diag-actions"><button type="button" class="chip" id="diag-go"><i class="fa-solid fa-play"></i> ${I18N.t('player.diag_start')}</button>
+          <span class="muted" id="diag-progress" aria-live="polite"></span></div>
+        ${Offline.toRepair() ? `<p class="set-note"><i class="fa-solid fa-rotate"></i> ${I18N.t('player.diag_repair_pending', Offline.toRepair())}</p>` : ''}
+        <div id="diag-out"></div>
+      </section>
+      <section class="section" id="diag-server"><div class="section-head"><h2><i class="fa-solid fa-server"></i> ${I18N.t('player.diag_server_title')}</h2></div>
+        <p class="set-note">${I18N.t('player.diag_server_note')}</p>
+        <div class="diag-actions"><button type="button" class="chip" id="srv-go"><i class="fa-solid fa-gauge-high"></i> ${I18N.t('player.diag_server_go')}</button></div>
+        <div id="srv-out"></div>
+      </section>
+      <section class="section" id="diag-reco"><div class="section-head"><h2><i class="fa-solid fa-wand-magic-sparkles"></i> ${I18N.t('player.reco_measure_title')}</h2></div>
+        <p class="set-note">${I18N.t('player.reco_measure_note')}</p>
+        <div class="diag-actions"><button type="button" class="chip" id="reco-go"><i class="fa-solid fa-scale-balanced"></i> ${I18N.t('player.reco_measure_go')}</button></div>
+        <div id="reco-out"></div>
+      </section>
+      <section class="section" id="journal"><div class="section-head"><h2><i class="fa-solid fa-list"></i> ${I18N.t('player.diag_journal_title')}</h2></div>
+        <p class="set-note">${I18N.t('player.diag_journal_note')}</p>
+        <div class="diag-actions"><button type="button" class="chip" id="jr-copy"${list.length ? '' : ' disabled'}><i class="fa-regular fa-copy"></i> ${I18N.t('player.diag_journal_copy')}</button>
+          <button type="button" class="chip" id="jr-clear"${list.length ? '' : ' disabled'}><i class="fa-solid fa-trash-can"></i> ${I18N.t('player.diag_journal_clear')}</button></div>
+        <div id="jr-copy-box"></div>
+        ${list.length ? `<ol class="diag-journal">${list.slice(0, 300).map((e) => `<li>${esc(jrLine(e))}</li>`).join('')}</ol>` : `<p class="empty">${I18N.t('player.diag_journal_empty')}</p>`}
+      </section></div>`;
+    const go = $('#diag-go'); const prog = $('#diag-progress'); const out = $('#diag-out');
+    const ui = {
+      status: (html) => { if (seq === renderSeq) prog.innerHTML = html; },
+      progress: (n, total, sus) => { if (seq === renderSeq) prog.textContent = I18N.t('player.diag_progress', n, total, sus); },
+      done: () => { if (seq !== renderSeq) return; go.innerHTML = `<i class="fa-solid fa-play"></i> ${I18N.t('player.diag_start')}`; if (Diag.last && Diag.last.rows.length) prog.textContent = ''; Diag.paint(out); }
+    };
+    if (Diag.last && !Diag.running()) Diag.paint(out); // résultat précédent gardé le temps de la visite
+    go.addEventListener('click', () => {
+      if (Diag.running()) { Diag.stop(); return; }
+      if (!Offline.supported()) { prog.textContent = I18N.t('player.this_device_can_t_keep_music'); return; }
+      go.innerHTML = `<i class="fa-solid fa-stop"></i> ${I18N.t('player.diag_stop')}`; out.innerHTML = ''; prog.textContent = '…';
+      Diag.start({ q: $('#diag-q').value.trim(), withServer: $('#diag-srv').checked }, ui);
+    });
+    $('#jr-copy').addEventListener('click', () => copyText(Journal.all().map(jrLine).join('\n'), $('#jr-copy-box')));
+    // Recommandations : deux tirages de chaque calcul, comparés
+    $('#reco-go').addEventListener('click', async () => {
+      const box = $('#reco-out'); const btn = $('#reco-go'); btn.disabled = true; box.innerHTML = loading('small');
+      let d;
+      try { d = await api(withProfile('/api/player/home/recommended/measure')); } catch (err) { box.innerHTML = errorHtml(err); btn.disabled = false; return; }
+      btn.disabled = false;
+      if (seq !== renderSeq) return;
+      const avg = (rows, k) => (rows.length ? (rows.reduce((a, r) => a + r[k], 0) / rows.length).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) : '—');
+      const line = (mode, label) => `<tr><th scope="row">${label}</th><td>${avg(d[mode], 'count')}</td><td>${avg(d[mode], 'albums')}</td><td>${avg(d[mode], 'artists')}</td><td>${avg(d[mode], 'topAlbum')}</td><td>${avg(d[mode], 'heard')}</td></tr>`;
+      const text = [I18N.t('player.reco_measure_title'), ...['classic', 'varied'].map((m) => `${m === 'classic' ? I18N.t('player.reco_classic') : I18N.t('player.reco_varied')} : ${['count', 'albums', 'artists', 'topAlbum', 'heard'].map((k) => `${k} ${avg(d[m], k)}`).join(' · ')}`)].join('\n');
+      box.innerHTML = `<div class="diag-table-wrap"><table class="diag-table"><thead><tr><th></th><th>${I18N.t('player.reco_m_tracks')}</th><th>${I18N.t('player.reco_m_albums')}</th><th>${I18N.t('player.reco_m_artists')}</th><th>${I18N.t('player.reco_m_top')}</th><th>${I18N.t('player.reco_m_heard')}</th></tr></thead>
+        <tbody>${line('classic', I18N.t('player.reco_classic'))}${line('varied', I18N.t('player.reco_varied'))}</tbody></table></div>
+        <p class="set-note">${I18N.t('player.reco_measure_avg')}</p>
+        <div class="diag-actions"><button type="button" class="chip" id="reco-copy"><i class="fa-regular fa-copy"></i> ${I18N.t('player.diag_copy')}</button></div><div id="reco-copy-box"></div>`;
+      $('#reco-copy').addEventListener('click', () => copyText(text, $('#reco-copy-box')));
+    });
+    // Serveur : blocages (le relais de la musique s'arrête aussi pendant ce temps) et routes les plus lentes
+    $('#srv-go').addEventListener('click', async () => {
+      const box = $('#srv-out'); box.innerHTML = loading('small');
+      let d;
+      try { d = await api('/api/diagnostics/perf'); } catch (err) { box.innerHTML = errorHtml(err); return; }
+      if (seq !== renderSeq) return;
+      const hm = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const blocks = (d.blocks || []).slice().reverse();
+      const slow = (d.routes || []).filter((r) => r.maxMs >= 1500).sort((a, b) => b.maxMs - a.maxMs).slice(0, 8);
+      const lines = [I18N.t('player.diag_server_since', d.uptimeMinutes, d.memoryMB),
+        I18N.t('player.diag_server_blocks', blocks.length), ...blocks.slice(0, 20).map((b) => `  ${hm(b.at)} · ${b.ms} ms · ${(b.routes || []).join(', ') || '—'}`),
+        I18N.t('player.diag_server_slow'), ...slow.map((r) => `  ${r.route} · max ${r.maxMs} ms · ${I18N.t('player.diag_server_avg', r.averageMs, r.requests, r.slow)}`)];
+      box.innerHTML = `<pre class="diag-pre">${esc(lines.join('\n'))}</pre>
+        <div class="diag-actions"><button type="button" class="chip" id="srv-copy"><i class="fa-regular fa-copy"></i> ${I18N.t('player.diag_copy')}</button></div><div id="srv-copy-box"></div>`;
+      $('#srv-copy').addEventListener('click', () => copyText(lines.join('\n'), $('#srv-copy-box')));
+    });
+    $('#jr-clear').addEventListener('click', async () => { if (await askConfirm(I18N.t('player.diag_journal_clear_confirm'), I18N.t('player.diag_journal_clear'))) { Journal.clear(); render(false); } });
+    if (location.hash === '#journal') setTimeout(() => { const j = $('#journal'); if (j) j.scrollIntoView(); }, 0);
+  }
+
+  // ===========================================================================
+  // PODCASTS (/player/podcasts) : abonnements par flux RSS, épisodes, reprise, hors ligne
+  // ===========================================================================
+  // À part de la musique : un épisode n'entre ni dans Titres, ni dans les playlists, les statistiques ou les
+  // recommandations. Les pages marchent aussi sans serveur multimédia. Serveur : src/podcasts.js.
+  const POD_PID = 'podcasts'; // « playlist » des épisodes gardés sur cet appareil (page « Sur l'appareil »)
+  const Episodes = (() => {
+    const SPEEDS = [0.8, 1, 1.25, 1.5, 1.75, 2];
+    const speed = () => { const v = Number(store.get('ep-speed', 1)); return SPEEDS.includes(v) ? v : 1; };
+    // Position gardée aussi sur l'appareil : la reprise marche sans réseau, le serveur la reçoit quand il répond
+    const local = () => store.get('ep-progress', {});
+    /** Où reprendre un épisode : position la plus récente (appareil ou serveur), 0 s'il est fini. */
+    function resumeAt(t) {
+      const l = local()[t.epId];
+      const p = l && l.at >= (t.posAt || 0) ? l : { pos: t.pos, done: t.done };
+      return p && !p.done && p.pos > 5 ? p.pos : 0;
+    }
+    let last = 0;
+    function save(ended) {
+      const t = current(); if (!t || t.kind !== 'episode') return;
+      const d = audio.duration; const pos = audio.currentTime || 0;
+      const done = ended || (Number.isFinite(d) && d > 60 && d - pos < 30); // les 30 dernières secondes : écouté
+      if (!done && pos < 5) return;
+      const v = local(); v[t.epId] = { pos: Math.round(pos), done, at: Date.now() };
+      const keys = Object.keys(v); if (keys.length > 500) keys.sort((a, b) => v[a].at - v[b].at).slice(0, keys.length - 500).forEach((k) => delete v[k]);
+      store.set('ep-progress', v); last = Date.now();
+      fetch('/api/podcasts/progress', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.epId, pos: Math.round(pos), done }) }).catch(() => { /* hors connexion : gardée ici */ });
+    }
+    const tick = () => { if (!audio.paused && Date.now() - last > 15000) save(false); };
+    function skip(sec) { if (!canSeek()) return; audio.currentTime = Math.max(0, Math.min(audio.duration - 1, audio.currentTime + sec)); }
+    function paintSpeed() { const v = speed(); $$('[data-act="speed"]').forEach((b) => { b.textContent = `${v.toLocaleString(LOCALE)}×`; }); }
+    function cycleSpeed() {
+      const v = SPEEDS[(SPEEDS.indexOf(speed()) + 1) % SPEEDS.length];
+      store.set('ep-speed', v);
+      if (current() && current().kind === 'episode') { audio.defaultPlaybackRate = v; audio.playbackRate = v; }
+      paintSpeed(); toast(I18N.t('player.ep_speed_x', v.toLocaleString(LOCALE)));
+    }
+    /** Épisode → élément de la file d'attente (identifiant « ep:… », lu par /api/playlists/stream comme la musique). */
+    const toTrack = (pod, e) => ({ id: `ep:${e.id}`, kind: 'episode', epId: e.id, podcastId: pod.id, title: e.title, artist: pod.title, album: pod.title, art: pod.hasImage ? `pod:${pod.id}` : '', duration: e.duration || 0, pos: e.pos || 0, done: !!e.done, posAt: Date.now() - 1 });
+    /** Garder (ou retirer) un épisode sur cet appareil : la playlist « Épisodes de podcasts » de la page « Sur l'appareil ». */
+    async function keep(track, on) {
+      const cur = (await Offline.saved(POD_PID).catch(() => null)) || { tracks: [] };
+      const tracks = (cur.tracks || []).filter((x) => x.id !== track.id);
+      if (on) tracks.unshift(track);
+      const data = { playlist: { title: I18N.t('player.podcast_offline_title') }, tracks };
+      if (!Offline.all()[POD_PID]) { if (on) await Offline.enable(POD_PID, data); return; }
+      if (!tracks.length) { await Offline.disable(POD_PID); return; }
+      await Offline.refresh(POD_PID, data);
+    }
+    const keptIds = () => new Set(((Offline.all()[POD_PID] || {}).ids) || []);
+    /** Ménage : épisodes écoutés, gardés depuis plus de 7 jours, retirés de l'appareil. */
+    async function tidy() {
+      const rec = Offline.all()[POD_PID]; if (!rec) return 0;
+      const data = await Offline.saved(POD_PID).catch(() => null); if (!data) return 0;
+      const prog = local(); const old = Date.now() - 7 * 864e5;
+      const keepList = (data.tracks || []).filter((t) => { const p = prog[t.epId]; const m = Offline.meta(t.id); return !(p && p.done && (m ? m.at : rec.at) < old); });
+      const n = (data.tracks || []).length - keepList.length;
+      if (!n) return 0;
+      if (!keepList.length) await Offline.disable(POD_PID); else await Offline.refresh(POD_PID, { ...data, tracks: keepList });
+      Journal.add('ep_tidy', n);
+      return n;
+    }
+    setTimeout(() => { tidy().catch(() => {}); }, 30000);
+    /** Épisodes dont le fichier est vraiment sur l'appareil (lecture directe du stockage : juste dès l'ouverture de la page). */
+    async function onDevice(ids) {
+      const out = new Set(); if (!ids.length || !Offline.supported()) return out;
+      try { const c = await caches.open(Offline.CACHE); await Promise.all(ids.map(async (id) => { if (Offline.keptNow(id) || await c.match(Offline.trackKey(id))) out.add(id); })); } catch (e) { /* stockage indisponible */ }
+      return out;
+    }
+    return { speed, resumeAt, save, tick, skip, cycleSpeed, paintSpeed, toTrack, keep, keptIds, tidy, local, onDevice };
+  })();
+
+  // Catégories d'Apple Podcasts (identifiant de genre → icône, couleur) ; noms dans lang/ (player.pg_<id>)
+  const POD_GENRE_ORDER = [1324, 1489, 1487, 1488, 1303, 1533, 1301, 1310, 1321, 1304, 1545, 1309, 1318, 1512, 1502, 1305, 1483, 1314, 1511]; // ordre d'affichage
+  const POD_GENRES = { 1324: ['fa-people-group', '#b4572e'], 1489: ['fa-newspaper', '#1f5fa8'], 1487: ['fa-landmark', '#7a5a2f'], 1488: ['fa-user-secret', '#3b3b4f'],
+    1303: ['fa-face-laugh-beam', '#d08b16'], 1533: ['fa-flask', '#2f7d6b'], 1301: ['fa-palette', '#a33b6e'], 1310: ['fa-music', '#c2410c'], 1321: ['fa-briefcase', '#3f5f7a'],
+    1304: ['fa-graduation-cap', '#4f46a5'], 1545: ['fa-futbol', '#2f7d32'], 1309: ['fa-film', '#7c2d92'], 1318: ['fa-microchip', '#0f6f8f'], 1512: ['fa-heart-pulse', '#b91c4b'],
+    1502: ['fa-person-hiking', '#5c7f1f'], 1305: ['fa-children', '#d9631e'], 1483: ['fa-book-open', '#6b4f9b'], 1314: ['fa-hands-praying', '#8a6d1d'], 1511: ['fa-building-columns', '#44546a'] };
+  const podCountry = () => (String(navigator.language || '').split('-')[1] || (LOCALE.startsWith('fr') ? 'fr' : 'us')).toLowerCase();
+  const POD_TABS = ['mine', 'discover', 'downloads'];
+  /** Pourquoi le téléchargement d'épisodes n'est pas possible ici (vide s'il l'est). */
+  const podNoDownloadText = () => (window.isSecureContext ? I18N.t('player.podcast_no_download_private') : I18N.t('player.podcast_no_download_http_x', location.host));
+  const podNoDownload = () => (Offline.supported() ? '' : `<p class="pod-nodl"><i class="fa-solid fa-circle-info"></i> ${esc(podNoDownloadText())}</p>`);
+
+  async function viewPodcasts(seq) {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.podcasts'));
+    const params = new URLSearchParams(location.search);
+    const tab = POD_TABS.includes(params.get('tab')) ? params.get('tab') : 'mine';
+    const genre = tab === 'discover' && POD_GENRES[params.get('genre')] ? params.get('genre') : '';
+    const chip = (k, icon, label) => `<a class="chip${tab === k ? ' is-on' : ''}" data-go data-replace href="/player/podcasts${k === 'mine' ? '' : `?tab=${k}`}"><i class="fa-solid ${icon}"></i> ${label}</a>`;
+    const q0 = sessionStorage.getItem('player-pod-q') || '';
+    view.innerHTML = `<h1 class="page">${I18N.t('player.podcasts')}</h1>
+      <form class="pod-add" id="pod-add" autocomplete="off">
+        <div class="lib-filter"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="pod-url" enterkeyhint="search" value="${esc(q0)}" placeholder="${I18N.ta('player.podcast_search_placeholder')}" aria-label="${I18N.ta('player.podcast_search_placeholder')}">
+          <button type="button" class="lib-clear" id="pod-clear" aria-label="${I18N.ta('common.clear_the_search')}" title="${I18N.ta('common.clear_the_search')}"${q0 ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
+      </form>
+      <div id="pod-found" hidden></div>
+      <div id="pod-tabs"><div class="chips pod-tabs">${chip('mine', 'fa-podcast', I18N.t('player.podcast_tab_mine'))}${chip('discover', 'fa-compass', I18N.t('player.podcast_tab_discover'))}${chip('downloads', 'fa-circle-down', I18N.t('player.podcast_tab_downloads'))}</div>
+      <div id="pod-body">${loading('small')}</div></div>`;
+    const found = $('#pod-found'); const tabs = $('#pod-tabs'); const input = $('#pod-url');
+    const subscribe = async (url, site) => {
+      const p = await api('/api/podcasts', { method: 'POST', body: JSON.stringify({ url, ...(site ? { site } : {}) }), headers: { 'Content-Type': 'application/json' } });
+      toast(I18N.t('player.podcast_added_x', p.title));
+      return p;
+    };
+    // Liste de podcasts à suivre (résultats de recherche, classement d'une catégorie) : bouton « S'abonner » sur place
+    const resultsHtml = (list) => `<ul class="pod-results">${list.map((r, i) => `<li class="pod-result" data-i="${i}">
+        <div class="pod-result-art">${r.art ? `<img src="${esc(r.art)}" alt="" loading="lazy">` : phHtml(r.title, 'fa-podcast')}</div>
+        <div class="pod-result-main"><div class="pod-ep-title">${esc(r.title)}</div><div class="pod-ep-meta">${esc([r.author, r.genre, r.count ? I18N.t('player.podcast_episodes_x', r.count) : ''].filter(Boolean).join(' · '))}${r.via === 'episode' ? ` <span class="pod-via">${I18N.t('player.podcast_found_via_episode')}</span>` : ''}</div></div>
+        ${r.subscribed ? `<span class="pod-done"><i class="fa-solid fa-check"></i> ${I18N.t('player.podcast_subscribed')}</span>`
+          : r.noFeed ? `<span class="pod-nofeed" title="${I18N.ta('player.podcast_no_public_feed_hint')}"><i class="fa-solid fa-lock"></i> ${I18N.t('player.podcast_no_public_feed')}</span>`
+            : `<button type="button" class="chip" data-sub><i class="fa-solid fa-plus"></i> ${I18N.t('player.podcast_add')}</button>`}
+      </li>`).join('')}</ul>`;
+    const wireResults = (root, list, after) => {
+      // Image introuvable : la vignette par défaut à la place de l'icône d'image cassée
+      root.querySelectorAll('.pod-result-art img').forEach((img) => img.addEventListener('error', () => {
+        const r = list[Number(img.closest('.pod-result').dataset.i)];
+        img.outerHTML = phHtml(r ? r.title : '', 'fa-podcast');
+      }, { once: true }));
+      root.onclick = async (ev) => {
+        const b = ev.target.closest('[data-sub]'); if (!b) return;
+        const r = list[Number(b.closest('.pod-result').dataset.i)];
+        b.disabled = true; b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        try { await subscribe(r.feedUrl, r.site); r.subscribed = true; b.outerHTML = `<span class="pod-done"><i class="fa-solid fa-check"></i> ${I18N.t('player.podcast_subscribed')}</span>`; if (after) after(); } catch (err) { toast(err.message); b.disabled = false; b.innerHTML = `<i class="fa-solid fa-plus"></i> ${I18N.t('player.podcast_add')}`; }
+      };
+    };
+
+    // --- Onglets ---
+    const body = $('#pod-body');
+    async function paintMine() {
+      let d;
+      try { d = await api('/api/podcasts'); } catch (err) {
+        if (seq !== renderSeq) return;
+        const kept = await Offline.saved(POD_PID).catch(() => null);
+        body.innerHTML = `${errorHtml(err)}${kept && kept.tracks.length ? `<p><a class="chip" data-go href="/player/podcasts?tab=downloads"><i class="fa-solid fa-circle-down"></i> ${I18N.t('player.podcast_kept_x', kept.tracks.length)}</a></p>` : ''}`;
+        return;
+      }
+      if (seq !== renderSeq || tab !== 'mine') return;
+      body.innerHTML = `${d.podcasts.length ? `<div class="grid">${d.podcasts.map((p) => `<div class="card" data-href="/player/podcasts/${enc(p.id)}">
+          <div class="card-cover">${p.hasImage ? imgHtml(`pod:${p.id}`, p.title, 'fa-podcast') : phHtml(p.title, 'fa-podcast')}${p.newCount ? `<span class="pod-badge">${p.newCount}</span>` : ''}</div>
+          <div class="card-title">${esc(p.title)}</div><div class="card-sub">${esc(p.author || '')}${p.error ? ` · <i class="fa-solid fa-triangle-exclamation" title="${esc(p.error)}"></i>` : ''}</div></div>`).join('')}</div>`
+        : `<p class="empty">${I18N.t('player.podcast_none')}</p>`}
+        <div class="pod-mine-tools"><label class="chip pod-opml"><i class="fa-solid fa-file-import"></i> ${I18N.t('player.podcast_import_opml')}<input type="file" accept=".opml,.xml,text/xml,application/xml" hidden></label></div>
+        <p class="set-note">${I18N.t('player.podcast_add_note')}</p>`;
+      $('.pod-opml input', body).addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0]; if (!f) return;
+        toast(I18N.t('player.podcast_importing'));
+        try { const r = await api('/api/podcasts/opml', { method: 'POST', body: JSON.stringify({ opml: await f.text() }), headers: { 'Content-Type': 'application/json' } }); toast(I18N.t('player.podcast_imported_x', r.added, r.failed.length)); paintMine(); } catch (err) { toast(err.message); }
+      });
+    }
+    async function paintDiscover() {
+      if (!genre) {
+        body.innerHTML = `<div class="pod-genres">${POD_GENRE_ORDER.map((id) => [id, ...POD_GENRES[id]]).map(([id, icon, color]) => `<a class="pod-genre" data-go href="/player/podcasts?tab=discover&genre=${id}" style="--g:${color}"><span>${I18N.t(`player.pg_${id}`)}</span><i class="fa-solid ${icon}"></i></a>`).join('')}</div>`;
+        return;
+      }
+      let d;
+      try { d = await api(`/api/podcasts/top?genre=${enc(genre)}&country=${enc(podCountry())}`); } catch (err) { if (seq === renderSeq) body.innerHTML = errorHtml(err); return; }
+      if (seq !== renderSeq) return;
+      const [icon, color] = POD_GENRES[genre];
+      body.innerHTML = `<div class="pod-genre-head" style="--g:${color}"><a class="btn-icon" data-go data-replace href="/player/podcasts?tab=discover" aria-label="${I18N.ta('player.podcast_all_categories')}" title="${I18N.ta('player.podcast_all_categories')}"><i class="fa-solid fa-chevron-left"></i></a>
+          <i class="fa-solid ${icon}"></i><h2>${I18N.t(`player.pg_${genre}`)}</h2></div>
+        <p class="set-note">${I18N.t('player.podcast_top_note')}</p>
+        ${d.results.length ? resultsHtml(d.results) : `<p class="empty">${I18N.t('player.podcast_no_results')}</p>`}`;
+      wireResults(body, d.results);
+    }
+    async function paintDownloads() {
+      const data = await Offline.saved(POD_PID).catch(() => null);
+      if (seq !== renderSeq || tab !== 'downloads') return;
+      const tracks = (data && data.tracks) || [];
+      const prog = Episodes.local();
+      if (!tracks.length) { body.innerHTML = `${podNoDownload()}<p class="empty">${I18N.t('player.podcast_no_downloads')}</p>${Offline.supported() ? `<p class="set-note">${I18N.t('player.podcast_downloads_note')}</p>` : ''}`; return; }
+      const sizes = Offline.sizesNow();
+      const onDev = await Episodes.onDevice(tracks.map((t) => t.id));
+      if (seq !== renderSeq || tab !== 'downloads') return;
+      pageTracks = tracks; pageSource = { label: I18N.t('player.podcast_tab_downloads'), href: '/player/podcasts?tab=downloads' };
+      // Regroupés par podcast (podcasts dans l'ordre de leur dernier épisode téléchargé ; épisodes du plus récent au plus ancien)
+      const groups = new Map();
+      tracks.forEach((t, i) => { const k = t.podcastId || t.album || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
+      const epHtml = (t, i) => { const p = prog[t.epId] || {}; const ok = onDev.has(t.id); return `<li class="pod-ep${p.done ? ' is-done' : ''}" data-i="${i}">
+          <button type="button" class="btn-icon" data-ep-play aria-label="${I18N.ta('player.play_x_2', esc(t.title))}"><i class="fa-solid fa-play"></i></button>
+          <div class="pod-ep-main"><div class="pod-ep-title">${esc(t.title)}</div>
+            <div class="pod-ep-meta">${esc([t.duration ? fmtLong(t.duration) : '', ok && sizes.get(String(t.id)) ? fmtBytes(sizes.get(String(t.id))) : ''].filter(Boolean).join(' · '))}
+              ${ok ? `<span class="pod-dl is-ok"><i class="fa-solid fa-circle-down"></i> ${I18N.t('player.podcast_downloaded')}</span>` : `<span class="pod-dl"><i class="fa-solid fa-spinner fa-spin"></i> ${I18N.t('player.podcast_downloading')}</span>`}
+              ${p.done ? `<span class="pod-done"><i class="fa-solid fa-check"></i> ${I18N.t('player.podcast_listened')}</span>` : ''}</div></div>
+          <button type="button" class="btn-icon" data-ep-unkeep aria-label="${I18N.ta('player.podcast_remove_from_device')}" title="${I18N.ta('player.podcast_remove_from_device')}"><i class="fa-solid fa-trash-can"></i></button>
+        </li>`; };
+      body.innerHTML = `${[...groups.values()].map((idx) => { const t0 = tracks[idx[0]];
+          return `<section class="pod-dl-group"><a class="pod-dl-head" data-go href="/player/podcasts/${enc(t0.podcastId)}">${t0.art ? imgHtml(t0.art, t0.album, 'fa-podcast') : phHtml(t0.album || '', 'fa-podcast')}<span>${esc(t0.album || '')}</span><em>${I18N.n('player.podcast_x_episodes', idx.length)}</em></a>
+            <ol class="pod-eps">${idx.map((i) => epHtml(tracks[i], i)).join('')}</ol></section>`; }).join('')}
+        <p class="set-note">${I18N.t('player.podcast_downloads_note')}</p>`;
+      body.onclick = async (ev) => {
+        const li = ev.target.closest('.pod-ep'); if (!li) return;
+        const t = tracks[Number(li.dataset.i)];
+        if (ev.target.closest('[data-ep-play]')) { playList(pageTracks, Number(li.dataset.i), { source: pageSource }); return; }
+        if (ev.target.closest('[data-ep-unkeep]')) { try { await Episodes.keep(t, false); toast(I18N.t('player.podcast_removed_from_device')); paintDownloads(); } catch (err) { toast(err.message); } }
+      };
+    }
+    const paintTab = () => (tab === 'discover' ? paintDiscover() : tab === 'downloads' ? paintDownloads() : paintMine());
+    // Avancement des téléchargements : l'onglet « Téléchargés » se met à jour sur place
+    const onProg = (e) => { if (seq !== renderSeq) { document.removeEventListener('offline-progress', onProg); return; } if (e.detail.pid === POD_PID && tab === 'downloads') paintDownloads(); };
+    document.addEventListener('offline-progress', onProg);
+
+    // --- Recherche pendant la frappe (comme la recherche de l'accueil) ; une adresse s'abonne avec Entrée ---
+    const isUrl = (v) => /^(https?:\/\/|www\.)\S+$/i.test(v);
+    let timer = 0; let asked = 0;
+    async function runSearch(v) {
+      const n = ++asked;
+      found.hidden = false; tabs.hidden = true;
+      if (!found.querySelector('.pod-results')) found.innerHTML = loading('small');
+      found.classList.add('is-busy');
+      let d;
+      try { d = await api(`/api/podcasts/search?q=${enc(v)}&country=${enc(podCountry())}`); } catch (err) {
+        if (n === asked && seq === renderSeq) { found.classList.remove('is-busy'); found.innerHTML = errorHtml(err); }
+        return;
+      }
+      if (n !== asked || seq !== renderSeq) return; // une frappe plus récente a pris le relais
+      found.classList.remove('is-busy');
+      found.innerHTML = `<h2 class="pod-found-title">${I18N.t('player.podcast_results_x', esc(v))}</h2>
+        ${d.results.length ? resultsHtml(d.results) : `<p class="empty">${I18N.t('player.podcast_no_results')}</p>`}
+        ${d.failed && d.failed.length ? `<p class="set-note"><i class="fa-solid fa-triangle-exclamation"></i> ${I18N.t('player.podcast_source_failed_x', esc(d.failed.map((f) => `${f.source} (${f.error})`).join(', ')))}</p>` : ''}
+        <p class="set-note">${I18N.t('player.podcast_search_note')}</p>`;
+      wireResults(found, d.results, () => { if (tab === 'mine') paintMine(); });
+    }
+    function onType() {
+      const v = input.value.trim();
+      $('#pod-clear').hidden = !input.value;
+      try { sessionStorage.setItem('player-pod-q', v); } catch (e) { /* rien */ }
+      clearTimeout(timer);
+      if (v.length < 2 || isUrl(v)) { asked++; found.hidden = true; found.innerHTML = ''; tabs.hidden = false; return; }
+      timer = setTimeout(() => runSearch(v), 400);
+    }
+    input.addEventListener('input', onType);
+    $('#pod-clear').addEventListener('click', () => { input.value = ''; onType(); input.focus(); });
+    $('#pod-add').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = input.value.trim(); if (!v) return;
+      if (!isUrl(v)) { clearTimeout(timer); runSearch(v); input.blur(); return; }
+      input.disabled = true;
+      try { await subscribe(/^www\./i.test(v) ? `https://${v}` : v); input.value = ''; onType(); paintMine(); } catch (err) { toast(err.message); } finally { input.disabled = false; }
+    });
+    if (q0.length >= 2 && !isUrl(q0)) runSearch(q0);
+    await paintTab();
+  }
+
+  async function viewPodcast(seq, id) {
+    view.classList.add('no-hero');
+    // Épisodes par pages de 50, chargées en faisant défiler (un podcast peut en avoir des milliers)
+    const PAGE = 50;
+    const d = await api(`/api/podcasts/${enc(id)}?limit=${PAGE}`);
+    if (seq !== renderSeq) return;
+    setTitle(d.title);
+    const withLocal = (list) => { const prog = Episodes.local(); return list.map((e) => { const l = prog[e.id]; return l && l.at > 0 ? { ...e, pos: l.pos, done: l.done || e.done } : e; }); };
+    const eps = withLocal(d.episodes);
+    // Téléchargement sur l'appareil : rien / en cours / téléchargé (texte dans la ligne, bouton coloré)
+    let onDev = await Episodes.onDevice(d.episodes.map((e) => `ep:${e.id}`).filter((x) => Episodes.keptIds().has(x)));
+    if (seq !== renderSeq) return;
+    const dlState = (tid) => (!Episodes.keptIds().has(tid) ? ''
+      : onDev.has(tid) || Offline.keptNow(tid) ? `<span class="pod-dl is-ok"><i class="fa-solid fa-circle-down"></i> ${I18N.t('player.podcast_downloaded')}</span>`
+        : `<span class="pod-dl"><i class="fa-solid fa-spinner fa-spin"></i> ${I18N.t('player.podcast_downloading')}</span>`);
+    const keepBtn = (tid) => { const on = Episodes.keptIds().has(tid); const label = on ? I18N.ta('player.podcast_remove_from_device') : I18N.ta('player.podcast_keep');
+      // Pas gardé : ⬇ (télécharger) ; en cours : roue ; téléchargé : corbeille (le toucher le retire de l'appareil)
+      const icon = !on ? 'fa-circle-down' : (onDev.has(tid) || Offline.keptNow(tid)) ? 'fa-trash-can' : 'fa-spinner fa-spin';
+      return `<button type="button" class="btn-icon${on ? ' is-on' : ''}" data-ep-keep aria-pressed="${on}" aria-label="${label}" title="${label}"><i class="fa-solid ${icon}"></i></button>`; };
+    const paintDl = async () => { onDev = await Episodes.onDevice(pageTracks.map((t) => t.id).filter((x) => Episodes.keptIds().has(x))); paintDlNow(); };
+    const paintDlNow = () => $$('.pod-ep', view).forEach((li) => { const tid = pageTracks[Number(li.dataset.i)].id; const slot = $('.pod-dl-slot', li); if (slot) slot.innerHTML = dlState(tid); const b = $('[data-ep-keep]', li); if (b) b.outerHTML = keepBtn(tid); });
+    const onProg = (ev) => { if (seq !== renderSeq) { document.removeEventListener('offline-progress', onProg); return; } if (ev.detail.pid === POD_PID) paintDl(); };
+    document.addEventListener('offline-progress', onProg);
+    const date = (x) => (x ? new Date(x).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+    const state = (e) => (e.done ? `<span class="pod-done"><i class="fa-solid fa-check"></i> ${I18N.t('player.podcast_listened')}</span>`
+      : e.pos > 5 && e.duration ? `<span class="pod-left">${I18N.t('player.podcast_left_x', fmtLong(Math.max(0, e.duration - e.pos)))}</span>`
+        : e.isNew ? `<span class="pod-new">${I18N.t('player.podcast_new')}</span>` : '');
+    pageTracks = eps.map((e) => Episodes.toTrack(d, e)); pageSource = { label: d.title, href: `/player/podcasts/${enc(d.id)}` };
+    const rowHtml = (e, i) => `<li class="pod-ep${e.done ? ' is-done' : ''}" data-i="${i}">
+          <button type="button" class="btn-icon" data-ep-play aria-label="${I18N.ta('player.play_x_2', esc(e.title))}"><i class="fa-solid fa-play"></i></button>
+          <div class="pod-ep-main"><div class="pod-ep-title">${esc(e.title)}</div>
+            <div class="pod-ep-meta">${date(e.date)}${e.duration ? ` · ${fmtLong(e.duration)}` : ''} ${state(e)}<span class="pod-dl-slot">${dlState(`ep:${e.id}`)}</span></div>
+            ${e.description ? `<details class="pod-ep-desc"><summary>${I18N.t('player.podcast_details')}</summary><p>${esc(e.description)}</p></details>` : ''}</div>
+          ${Offline.supported() ? keepBtn(`ep:${e.id}`) : `<button type="button" class="btn-icon is-unavailable" data-ep-nodl aria-disabled="true" aria-label="${esc(podNoDownloadText())}" title="${esc(podNoDownloadText())}"><i class="fa-solid fa-circle-down"></i></button>`}
+          <button type="button" class="btn-icon" data-ep-done aria-label="${e.done ? I18N.ta('player.podcast_mark_unlistened') : I18N.ta('player.podcast_mark_listened')}" title="${e.done ? I18N.ta('player.podcast_mark_unlistened') : I18N.ta('player.podcast_mark_listened')}"><i class="fa-solid ${e.done ? 'fa-rotate-left' : 'fa-check'}"></i></button>
+        </li>`;
+    view.innerHTML = `<div class="pod-head">
+        <div class="pod-cover">${d.hasImage ? `<img src="${artUrl(`pod:${d.id}`)}" alt="">` : phHtml(d.title, 'fa-podcast')}</div>
+        <div><h1 class="page">${esc(d.title)}</h1><div class="muted">${esc(d.author || '')}</div>
+          ${d.description ? `<p class="pod-desc">${esc(d.description)}</p>` : ''}
+          <div class="diag-actions"><button type="button" class="chip" id="pod-refresh"><i class="fa-solid fa-rotate"></i> ${I18N.t('player.podcast_refresh')}</button>
+            <button type="button" class="chip" id="pod-remove"><i class="fa-solid fa-trash-can"></i> ${I18N.t('player.podcast_unsubscribe')}</button></div></div>
+      </div>
+      ${eps.length ? `<ol class="pod-eps">${eps.map((e, i) => rowHtml(e, i)).join('')}</ol>
+        <div class="pod-more"${eps.length >= d.total ? ' hidden' : ''}>${loading('small')}</div>
+        <p class="pod-count muted">${I18N.n('player.podcast_x_episodes', d.total)}</p>` : `<p class="empty">${I18N.t('player.podcast_no_episodes')}</p>`}`;
+    // Page suivante quand le bas de la liste approche
+    const more = $('.pod-more', view);
+    let loadingMore = false;
+    const loadMore = async () => {
+      if (loadingMore || eps.length >= d.total || seq !== renderSeq) return;
+      loadingMore = true;
+      try {
+        const next = await api(`/api/podcasts/${enc(d.id)}?offset=${eps.length}&limit=${PAGE}`);
+        if (seq !== renderSeq) return;
+        const add = withLocal(next.episodes); const start = eps.length;
+        eps.push(...add); pageTracks.push(...add.map((e) => Episodes.toTrack(d, e)));
+        onDev = await Episodes.onDevice(pageTracks.map((t) => t.id).filter((x) => Episodes.keptIds().has(x)));
+        $('.pod-eps', view).insertAdjacentHTML('beforeend', add.map((e, k) => rowHtml(e, start + k)).join(''));
+        d.total = next.total;
+        if (eps.length >= d.total || !add.length) { more.hidden = true; io.disconnect(); }
+      } catch (err) { toast(err.message); } finally { loadingMore = false; }
+      if (!more.hidden && more.getBoundingClientRect().top < innerHeight + 600) loadMore(); // écran encore pas rempli
+    };
+    const io = new IntersectionObserver((en) => { if (en.some((x) => x.isIntersecting)) loadMore(); }, { rootMargin: '600px 0px' });
+    if (more && !more.hidden) io.observe(more);
+    $('#pod-refresh').addEventListener('click', async () => {
+      try { const r = await api(`/api/podcasts/${enc(d.id)}/refresh`, { method: 'POST' }); toast(I18N.t('player.podcast_refreshed_x', r.fresh)); if (r.fresh) render(false); } catch (err) { toast(err.message); }
+    });
+    $('#pod-remove').addEventListener('click', async () => {
+      if (!(await askConfirm(I18N.t('player.podcast_unsubscribe_confirm', d.title), I18N.t('player.podcast_unsubscribe')))) return;
+      try { await api(`/api/podcasts/${enc(d.id)}`, { method: 'DELETE' }); go('/player/podcasts', { replace: true }); } catch (err) { toast(err.message); }
+    });
+    view.querySelector('.pod-eps') && view.querySelector('.pod-eps').addEventListener('click', async (ev) => {
+      const li = ev.target.closest('.pod-ep'); if (!li) return;
+      const i = Number(li.dataset.i); const e = eps[i]; const t = pageTracks[i];
+      if (ev.target.closest('[data-ep-play]')) { playList(pageTracks, i, { source: pageSource }); return; }
+      if (ev.target.closest('[data-ep-nodl]')) { toast(podNoDownloadText()); return; } // téléphone : pas de survol, l'explication au toucher
+      if (ev.target.closest('[data-ep-keep]')) {
+        const on = !Episodes.keptIds().has(t.id);
+        try { await Episodes.keep(t, on); toast(on ? I18N.t('player.podcast_keeping') : I18N.t('player.podcast_removed_from_device')); paintDl(); } catch (err) { toast(err.message); }
+        return;
+      }
+      if (ev.target.closest('[data-ep-done]')) {
+        const done = !e.done;
+        const v = Episodes.local(); v[e.id] = { pos: done ? (e.duration || 0) : 0, done, at: Date.now() }; store.set('ep-progress', v);
+        fetch('/api/podcasts/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: e.id, pos: v[e.id].pos, done }) }).catch(() => {});
+        eps[i] = { ...e, done, pos: v[e.id].pos, isNew: false };
+        li.outerHTML = rowHtml(eps[i], i);
+      }
+    });
+  }
+
+  /**
+   * MusicAmp sans serveur multimédia (Plex, Jellyfin, Navidrome) : le lecteur, ses pages et ses playlists en ont besoin.
+   * L'état est redemandé à chaque ouverture du lecteur : brancher un serveur dans les Réglages suffit (sans réinstaller).
+   * Serveur de MusicAmp injoignable : on ne bloque rien (les pages gèrent elles-mêmes l'absence de réseau).
+   */
+  const LibStatus = (() => {
+    let p = null;
+    const ready = () => {
+      if (!p) {
+        p = Promise.race([
+          fetch('/api/library-status', { cache: 'no-store', headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : { hasServer: true })),
+          new Promise((resolve) => setTimeout(() => resolve({ hasServer: true }), 4000))
+        ]).catch(() => ({ hasServer: true }));
+        p.then((st) => document.body.classList.toggle('no-library', !st.hasServer));
+      }
+      return p;
+    };
+    return { ready };
+  })();
+  function viewNoLibrary() {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.nolib_title'));
+    view.innerHTML = `<div class="nolib">
+      <i class="fa-solid fa-server nolib-icon" aria-hidden="true"></i>
+      <h1 class="page">${I18N.t('player.nolib_title')}</h1>
+      <p>${I18N.t('player.nolib_intro')}</p>
+      <ul class="nolib-list">
+        <li><i class="fa-solid fa-check"></i> ${I18N.t('player.nolib_works')}</li>
+        <li><i class="fa-solid fa-xmark"></i> ${I18N.t('player.nolib_needs')}</li>
+      </ul>
+      <p class="set-note">${I18N.t('player.nolib_later')}</p>
+      <div class="diag-actions"><a class="chip" href="/settings?tab=library"><i class="fa-solid fa-gear"></i> ${I18N.t('player.nolib_settings')}</a>
+        <a class="chip" href="/"><i class="fa-solid fa-magnifying-glass"></i> ${I18N.t('player.nolib_search')}</a>
+        ${Object.keys(Offline.all()).length ? `<a class="chip" data-go href="/player/offline"><i class="fa-solid fa-circle-down"></i> ${I18N.t('player.on_this_device_2')}</a>` : ''}</div>
+    </div>`;
+  }
+
+  /**
+   * Playlist sur mesure (/player/custom) : une phrase, comprise par mots-clés (sans IA) en critères que l'on voit et
+   * corrige (× sur une pastille), puis une playlist tirée de la bibliothèque, à lire ou à enregistrer.
+   */
+  /** « Tes mixes », tout afficher : les tiens, tous les styles (jusqu'à 40), par énergie, et les mix masqués. */
+  async function viewMixes(seq) {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.your_mixes'));
+    view.innerHTML = loading('grid');
+    let d; try { d = await api(withProfile('/api/player/home/mixes?all=1')); } catch (e) { view.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (seq !== renderSeq) return;
+    const grid = (list, extra = '') => `<div class="grid">${list.map(cardHtml.mix).join('')}${extra}</div>`;
+    view.innerHTML = `<h1 class="greeting">${I18N.t('player.your_mixes')}</h1>
+      <p class="muted cm-intro">${I18N.t('player.tap_a_mix_to_start_it')}</p>
+      <section class="section"><div class="section-head"><h2>${I18N.t('player.yours')}</h2></div>${grid(d.custom || [], cardHtml.newMix())}</section>
+      ${(d.styles || []).length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.by_style')}</h2></div>${grid(d.styles)}</section>` : ''}
+      ${(d.energies || []).length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.by_energy')}</h2></div>${grid(d.energies)}</section>` : ''}
+      ${(d.hidden || []).length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.hidden')}</h2></div><div class="mix-hidden">${d.hidden.map((m) => `<span class="mix-hidden-item">${esc(m.title)} <small>${esc(m.sub || '')}</small><button type="button" class="${HOME_BTN.filterOff}" data-mix-unhide="${esc(m.id)}"><i class="fa-solid fa-eye"></i> ${I18N.t('player.show_again')}</button></span>`).join('')}</div></section>` : ''}`;
+    view.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-mix-unhide]'); if (!b || seq !== renderSeq) return;
+      try { await post(withProfile('/api/player/mixes/hidden'), { id: b.dataset.mixUnhide, hidden: false }); render(false); } catch (err) { toast(err.message); }
+    });
+    renderPlayState();
+  }
+
+  /** « Recommandés pour toi », tout afficher : jusqu'à 60 titres proches de tes préférés (renouvelés toutes les 30 min). */
+  async function viewReco(seq) {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.recommended_for_you'));
+    view.innerHTML = loading();
+    let d; try { d = await api(withProfile(`/api/player/home/recommended?all=1&mode=${recoMode()}`)); } catch (e) { view.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (seq !== renderSeq) return;
+    const list = d.tracks || [];
+    pageTracks = list; pageSource = { label: I18N.t('player.recommended_for_you'), href: '/player/recommended' };
+    view.innerHTML = `<h1 class="greeting">${I18N.t('player.recommended_for_you')}</h1>
+      <p class="muted cm-intro">${I18N.t('player.tracks_from_your_library_close_to')}</p>
+      ${list.length ? `<div class="actions"><button type="button" class="btn-play" data-reco-play aria-label="${I18N.ta('player.play_3')}"><i class="fa-solid fa-play"></i></button><button type="button" class="${HOME_BTN.filterOff}" data-reco-shuffle><i class="fa-solid fa-shuffle"></i> ${I18N.t('player.shuffle')}</button></div>
+      <div class="tracks">${list.map((t, i) => trackRowHtml(t, i, { pos: i + 1 })).join('')}</div>` : `<p class="empty">${I18N.t('player.not_enough_plays_yet_to_recommend')}</p>`}`;
+    view.addEventListener('click', (e) => {
+      if (seq !== renderSeq) return;
+      if (e.target.closest('[data-reco-play]')) playList(list, 0, { source: pageSource });
+      else if (e.target.closest('[data-reco-shuffle]')) playList(trackFeaturesShuffle(list), 0, { source: pageSource });
+    });
+    renderPlayState(); markCurrent();
+  }
+  const trackFeaturesShuffle = (a) => { const x = a.slice(); for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
+
+  async function viewCustom(seq) {
+    // Mode « mix » (?mix=new, ?mix=custom:…, ?mix=style:house) : les mêmes critères, enregistrés comme un mix de l'accueil,
+    // recalculé à chaque lecture
+    const qs = new URLSearchParams(location.search); const mixParam = qs.get('mix');
+    const mixMode = mixParam !== null; let mixMeta = { id: null, replaces: null, name: '' };
+    view.classList.add('no-hero'); setTitle(mixMode ? (mixParam === 'new' ? I18N.t('player.new_mix') : I18N.t('player.edit_the_mix')) : I18N.t('player.custom_playlist'));
+    const EXAMPLES = [I18N.t('player.90s_french_rap_2000s_american_rap'), I18N.t('player.70s_soul_and_funk'), I18N.t('player.calm_jazz_for_working_30_tracks'), I18N.t('player.energetic_house_and_techno_2_hours'), I18N.t('stored.english_rock_between_1965_and_1975')];
+    const saved = (history.state && history.state.custom) || {};
+    let ai = null; let aiTimer = null; // assistant local (Whisper + sens des mots), optionnel
+    let parsed = null; let result = null; let edited = false; // edited : critères modifiés à la main (ne viennent plus de la phrase)
+    view.innerHTML = `<h1 class="greeting">${mixMode ? (mixParam === 'new' ? I18N.t('player.new_mix') : I18N.t('player.edit_the_mix')) : I18N.t('player.custom_playlist')}</h1>
+      <p class="muted cm-intro">${mixMode ? I18N.t('player.choose_the_mix_criteria_a_sentence') : I18N.t('player.describe_your_playlist_in_one_sentence')}</p>
+      <div class="cm-box"><textarea id="cm-text" rows="2" placeholder="${I18N.ta('player.for_example_x', esc(EXAMPLES[0]))}" aria-label="${I18N.ta('player.describe_your_playlist')}">${esc(saved.text || '')}</textarea>
+        <div class="cm-tools"><button type="button" class="cm-clear" id="cm-clear" aria-label="${I18N.ta('player.clear_all')}" title="${I18N.ta('player.clear_everything_and_start_from_a')}"${saved.text ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button>
+        ${Voice.supported() || !window.isSecureContext ? `<button type="button" class="cm-mic${Voice.supported() ? '' : ' is-off'}" id="cm-mic" aria-label="${I18N.ta('player.dictate')}" title="${I18N.ta('player.dictate_speech_recognition_on_your_device')}"><i class="fa-solid fa-microphone"></i></button>` : ''}</div></div>
+      <p class="cm-voice muted" id="cm-voice" hidden></p>
+      <p class="cm-note cm-alt" id="cm-alt" hidden></p>
+      <div class="cm-examples"${mixMode ? ' hidden' : ''}>${EXAMPLES.map((x) => `<button type="button" class="${HOME_BTN.filterOff}" data-cm-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+      <div id="cm-ai" class="cm-ai" hidden></div>
+      <div id="cm-criteria"></div>
+      ${mixMode ? `<div class="cm-mixbar"><label class="cm-mixname"><span>${I18N.t('player.mix_name')}</span><input type="text" id="cm-mix-name" maxlength="60" placeholder="${I18N.ta('player.my_mix')}"></label>
+        <button type="button" class="${HOME_BTN.filterOn}" data-cm-savemix><i class="fa-solid fa-floppy-disk"></i> ${I18N.t('player.save_the_mix')}</button>
+        <button type="button" class="${HOME_BTN.filterOff}" data-cm-delmix hidden><i class="fa-solid fa-trash-can"></i> ${I18N.t('common.delete')}</button></div>` : ''}
+      <div id="cm-result"></div>
+      <details class="cm-learned" id="cm-learned" hidden><summary>${I18N.t('player.saved_dictation_corrections')}</summary><ul id="cm-learned-list"></ul>
+        <p class="muted">${I18N.t('player.these_corrections_are_applied_before_reading')}</p></details>`;
+    const input = $('#cm-text');
+    const keep = () => { if (seq === renderSeq) history.replaceState({ ...(history.state || {}), custom: { text: input.value, criteria: edited && parsed ? parsed.criteria : null } }, '', location.href); };
+    const guessOf = (c) => parsed && (parsed.guesses || []).find((x) => x.k === c.k && JSON.stringify(x.v) === JSON.stringify(c.v));
+    const chip = (c, where) => { const data = esc(JSON.stringify({ where, k: c.k, v: c.v })); const gs = where !== 'ex' && guessOf(c); return `<span class="cm-chip cm-${c.k}${gs ? ' is-guess' : ''}">${gs ? `<i class="fa-solid fa-wand-magic-sparkles cm-guess" title="${I18N.ta('player.guessed_by_the_local_assistant_from', esc(gs.from), gs.score)}" aria-label="${I18N.ta('player.guessed_from_x', esc(gs.from))}"></i>` : ''}<button type="button" class="cm-chip-t" data-cm-edit='${data}' title="${I18N.ta('common.edit')}">${esc(c.t)}</button><button type="button" data-cm-rm='${data}' aria-label="${I18N.ta('common.remove_x', esc(c.t))}"><i class="fa-solid fa-xmark"></i></button></span>`; };
+    const addField = (where, value = '', replace = null) => `<span class="cm-addwrap${replace ? ' cm-editing' : ''}"><input type="text" class="cm-add" data-cm-add="${where}"${replace ? ` data-cm-replace='${esc(JSON.stringify(replace))}'` : ''} value="${esc(value)}" placeholder="${replace ? '' : where === 'ex' ? I18N.t('player.add_to_avoid') : I18N.t('player.add')}" autocomplete="off" spellcheck="false" aria-label="${replace ? I18N.t('player.edit_the_tag') : where === 'ex' ? I18N.t('player.add_an_artist_or_a_genre') : I18N.t('player.add_a_criterion')}" role="combobox" aria-autocomplete="list" aria-expanded="false"><span class="cm-sugg" role="listbox" hidden></span></span>`;
+    // Longueur : en titres ou en durée ; la valeur demandée dans la phrase est ajoutée à la liste si besoin
+    const hm = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}` : `${m} min`);
+    const sizeOptions = (c) => {
+      const counts = [20, 30, 50, 75, 100, 150, 200]; const mins = [30, 60, 90, 120, 180, 240];
+      if (c.count && !counts.includes(c.count)) counts.push(c.count);
+      if (c.minutes && !mins.includes(c.minutes)) mins.push(c.minutes);
+      const cur = c.count ? `c:${c.count}` : c.minutes ? `m:${c.minutes}` : 'c:50';
+      return `<optgroup label="${I18N.ta('player.by_number_of_tracks')}">${counts.sort((a, b) => a - b).map((n) => `<option value="c:${n}"${cur === `c:${n}` ? ' selected' : ''}>${I18N.t('stored.x_tracks', n)}</option>`).join('')}</optgroup>
+        <optgroup label="${I18N.ta('player.by_duration')}">${mins.sort((a, b) => a - b).map((n) => `<option value="m:${n}"${cur === `m:${n}` ? ' selected' : ''}>${hm(n)}</option>`).join('')}</optgroup>`;
+    };
+    // Mots non compris qui se suivent dans la phrase : proposés ensemble à la correction (« dame tempo »)
+    const unknownRuns = (unknown) => {
+      const set = new Set(unknown); const fold = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const words = fold(input.value).split(/[^a-z0-9&']+/).filter(Boolean);
+      const runs = []; let cur = [];
+      for (const w of words) { if (set.has(w)) cur.push(w); else { if (cur.length) runs.push(cur.join(' ')); cur = []; } }
+      if (cur.length) runs.push(cur.join(' '));
+      return [...new Set(runs.length ? runs : unknown)];
+    };
+    const paintCriteria = () => {
+      const box = $('#cm-criteria'); if (!box) return;
+      const addGroupBtn = `<button type="button" class="cm-addgroup" data-cm-addgroup><i class="fa-solid fa-plus"></i> ${I18N.t('player.add_a_block')}</button>`;
+      if (!parsed || (!input.value.trim() && !edited)) { box.innerHTML = `<div class="cm-groups">${addGroupBtn}</div>`; return; }
+      const v = parsed.view; const c = parsed.criteria;
+      const usesCountry = c.groups.some((g) => g.countries.length);
+      box.innerHTML = `<div class="cm-groups">${v.groups.map((g, i) => `<div class="cm-group"><span class="cm-label">${v.groups.length > 1 ? `${I18N.t('player.block_x', i + 1)}` : I18N.t('player.criteria')}</span><div class="cm-chips">${g.map((x) => chip(x, i)).join('')}${addField(i)}</div></div>`).join('')}
+          ${!v.groups.length ? `<p class="muted">${I18N.t('player.no_style_era_country_or_artist')}</p>` : ''}
+          ${addGroupBtn}
+          <div class="cm-group cm-ex"><span class="cm-label">${I18N.t('player.to_avoid')}</span><div class="cm-chips">${v.exclude.map((x) => chip(x, 'ex')).join('')}${addField('ex')}</div></div></div>
+        ${parsed.changes && parsed.changes.length ? `<p class="cm-note"><i class="fa-solid fa-spell-check"></i> ${I18N.t('player.fixed_x', parsed.changes.map(([h, m]) => `« ${esc(h)} » → « ${esc(m)} »`).join(', '))}</p>` : ''}
+        ${c.unknown && c.unknown.length ? `<div class="cm-note cm-unknown"><i class="fa-solid fa-circle-question"></i><span>${I18N.t('player.not_understood_ignored_x', unknownRuns(c.unknown).map((r) => `<b>${esc(r)}</b> <button type="button" class="cm-fix" data-cm-fix="${esc(r)}">${I18N.t('player.fix')}</button>`).join(' · '))}</span></div>
+          <div class="cm-fixform" id="cm-fixform" hidden><span>${I18N.t('player.i_heard')}</span><input type="text" id="cm-heard" aria-label="${I18N.ta('player.what_was_heard')}"><span>${I18N.t('player.i_meant')}</span><input type="text" id="cm-meant" placeholder="${I18N.ta('player.for_example_downtempo')}" aria-label="${I18N.ta('player.what_you_meant')}"><button type="button" class="${HOME_BTN.filterOn}" data-cm-learn><i class="fa-solid fa-graduation-cap"></i> ${I18N.t('player.remember')}</button></div>` : ''}
+        ${usesCountry ? `<p class="cm-note"><i class="fa-solid fa-earth-europe"></i> ${I18N.t('player.country_known_for_x_of_the', parsed.countryCoverage, parsed.countryArtists || '', parsed.countryPending ? ` ${I18N.t('player.searching_for_the_other_x_about', parsed.countryPending, parsed.countryEtaMin)}` : parsed.countryCoverage < 100 ? ` ${I18N.t('player.the_others_are_left_out_country')}` : '')}</p>` : ''}
+        <div class="cm-actions"><label class="cm-size"><span>${I18N.t('player.length')}</span><select id="cm-size" aria-label="${I18N.ta('player.playlist_length')}">${sizeOptions(c)}</select>${v.groups.length > 1 ? `<span class="muted">${I18N.t('player.spread_across_the_x_blocks', v.groups.length)}</span>` : ''}</label><button type="button" class="${mixMode ? HOME_BTN.filterOff : HOME_BTN.filterOn} cm-go" data-cm-go><i class="fa-solid fa-wand-magic-sparkles"></i> ${mixMode ? I18N.t('player.preview') : I18N.t('player.create_the_playlist')}</button></div>`;
+    };
+    let timer = null; let countryTimer = null;
+    const analyse = async () => {
+      const text = input.value.trim(); edited = false; keep();
+      if (!text) { parsed = null; paintCriteria(); return; }
+      try { parsed = await post(withProfile('/api/player/prompt/parse'), { text }); } catch (e) { toast(e.message); return; }
+      if (seq !== renderSeq || input.value.trim() !== text) return;
+      // Corrigé (« dame tempo » → « downtempo ») : remis dans le champ, sauf pendant la frappe (pour ne pas gêner)
+      if (parsed.corrected && document.activeElement !== input) { input.value = parsed.corrected; keep(); }
+      $('#cm-clear').hidden = !input.value.trim();
+      paintCriteria();
+      // Pays en cours de recherche : nouvelle lecture toutes les 20 s (le pourcentage monte), tant que la page est ouverte
+      clearTimeout(countryTimer);
+      if (parsed.countryPending) countryTimer = setTimeout(() => { if (seq === renderSeq && document.activeElement !== input) (edited ? refresh() : analyse()); }, 20000);
+    };
+    // Assistant local : proposé une fois installé nulle part, avancement pendant l'installation, puis une simple ligne
+    const aiProg = (a) => (a.step === 'moteur' ? '' : a.progress >= 100 ? ` ${I18N.t('player.loading_into_memory_the_server_may')}` : a.totalMb ? ` ${I18N.t('player.x_x_x_mb_2', a.progress, a.loadedMb, a.totalMb)}` : a.progress ? ` (${a.progress} %)` : '');
+    const AI_STEP = { moteur: I18N.t('player.installing_the_engine_a_few_minutes'), sens: I18N.t('player.downloading_the_word_meaning_model'), whisper: I18N.t('player.downloading_whisper') };
+    const setLink = `<button type="button" class="cm-ai-link" data-ai-settings>${I18N.t('player.player_settings')}</button>`;
+    const paintAi = () => {
+      const box = $('#cm-ai'); if (!box || !ai) return;
+      let later = false; try { later = localStorage.getItem('cm-ai-later') === '1'; } catch (e) { /* rien */ }
+      const w = ai.whisper || {}; const em = ai.embed || {};
+      let html = '';
+      if (ai.installing) html = `<i class="fa-solid fa-spinner fa-spin"></i><span>${I18N.t('player.local_assistant_x_x_also_shown', esc(AI_STEP[ai.step] || I18N.t('player.preparing')), esc(aiProg(ai)), setLink)}</span>`;
+      else if (w.broken || em.broken) html = `<i class="fa-solid fa-triangle-exclamation"></i><span>${I18N.t('player.local_assistant_installed_but_x_x', w.broken && em.broken ? I18N.t('player.its_models_aren_t_ready') : w.broken ? I18N.t('player.whisper_isn_t_ready') : I18N.t('player.the_meaning_model_isn_t_ready'), ai.error ? ` : ${esc(ai.error)}` : '', setLink)}</span><button type="button" class="${HOME_BTN.filterOn} cm-ai-btn" data-ai-install="${w.broken && em.broken ? '' : w.broken ? 'whisper' : 'embed'}">${I18N.t('common.try_again')}</button>`;
+      else if (w.enabled || em.enabled) html = `<i class="fa-solid fa-wand-magic-sparkles"></i><span>${I18N.t('player.local_assistant_active_x_each_part', [w.enabled && I18N.t('player.dictation_checked_by_whisper'), em.enabled && I18N.t('player.moods_included_a_dinner_with_friends')].filter(Boolean).join(', '), setLink)}</span>`;
+      else if (ai.installed) html = `<i class="fa-solid fa-wand-magic-sparkles"></i><span>${I18N.t('player.local_assistant_turned_off_files_kept', setLink)}</span>`;
+      else if (!later) html = `<i class="fa-solid fa-wand-magic-sparkles"></i><span><b>${I18N.t('player.local_assistant')}</b>, ${I18N.t('player.in_two_parts_that_each_install', setLink)}</span><span class="cm-ai-acts"><button type="button" class="${HOME_BTN.filterOn} cm-ai-btn" data-ai-install="">${I18N.t('player.install_both')}</button><button type="button" class="cm-ai-link" data-ai-later>${I18N.t('player.later')}</button></span>`;
+      box.hidden = !html; box.innerHTML = html;
+    };
+    const loadAi = async () => {
+      clearTimeout(aiTimer);
+      try { ai = await api('/api/ai/status'); } catch (e) { return; }
+      if (seq !== renderSeq) return;
+      paintAi();
+      if (ai.installing) aiTimer = setTimeout(loadAi, 3000);
+    };
+    // Critères modifiés à la main : relus par le serveur (affichage, pays connus), sans repasser par la phrase
+    const refresh = async (focusWhere) => {
+      if (!parsed) return;
+      edited = true; keep();
+      const sent = parsed.criteria;
+      let r; try { r = await post(withProfile('/api/player/prompt/parse'), { criteria: sent }); } catch (e) { toast(e.message); return; }
+      if (seq !== renderSeq || parsed.criteria !== sent) return;
+      parsed = { ...r, changes: [] }; keep();
+      paintCriteria();
+      if (focusWhere !== undefined) { const f = view.querySelector(`.cm-add[data-cm-add="${focusWhere}"]:not([data-cm-replace])`); if (f) f.focus(); }
+      clearTimeout(countryTimer);
+      if (parsed.countryPending) countryTimer = setTimeout(() => { if (seq === renderSeq && !(document.activeElement && document.activeElement.classList.contains('cm-add'))) refresh(); }, 20000);
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const emptyGroup = () => ({ genres: [], years: [], countries: [], energy: null, artists: [], moods: [] });
+    // Retire une étiquette des critères (keepEmpty : bloc gardé même vide, pour une modification)
+    const removeCrit = (where, k, v, keepEmpty = false) => {
+      const c = parsed.criteria; const vw = parsed.view; const isIt = (x) => x.k === k && same(x.v, v);
+      if (where === 'ex') { c.exclude[k] = c.exclude[k].filter((x) => !same(x, v)); vw.exclude = vw.exclude.filter((x) => !isIt(x)); return; }
+      const g = c.groups[where]; if (!g) return;
+      if (k === 'energy') g.energy = null;
+      else if (k === 'countries') g.countries = g.countries.filter((x) => !v.includes(x));
+      else g[k] = (g[k] || []).filter((x) => !same(x, v));
+      vw.groups[where] = vw.groups[where].filter((x) => !isIt(x));
+      if (!keepEmpty && !vw.groups[where].length) { c.groups.splice(where, 1); vw.groups.splice(where, 1); } // bloc vide : retiré
+    };
+    // Ajoute une suggestion choisie ({ k, v }) à un bloc ou aux exclusions
+    const addCrit = (where, it) => {
+      const c = parsed.criteria;
+      if (where === 'ex') { if (!['artists', 'genres'].includes(it.k)) return false; if (!c.exclude[it.k].some((x) => same(x, it.v))) c.exclude[it.k].push(it.v); return true; }
+      const g = c.groups[where] || (c.groups[where] = emptyGroup());
+      if (it.k === 'energy') g.energy = it.v;
+      else if (it.k === 'countries') { for (const x of it.v) if (!g.countries.includes(x)) g.countries.push(x); }
+      else { g[it.k] = g[it.k] || []; if (!g[it.k].some((x) => same(x, it.v))) g[it.k].push(it.v); }
+      return true;
+    };
+    // Autocomplétion des champs « Ajouter » / modification d'une étiquette
+    let sugg = { input: null, items: [], sel: 0, pending: null }; let suggTimer = null;
+    const whereOf = (inp) => (inp.dataset.cmAdd === 'ex' ? 'ex' : Number(inp.dataset.cmAdd));
+    const paintSugg = () => {
+      const inp = sugg.input; if (!inp || !inp.isConnected) return;
+      const list = inp.parentElement.querySelector('.cm-sugg');
+      const show = sugg.items.length > 0 && inp.value.trim() !== '';
+      list.hidden = !show; inp.setAttribute('aria-expanded', show ? 'true' : 'false');
+      list.innerHTML = sugg.items.map((x, i) => `<button type="button" role="option" class="cm-sugg-item${i === sugg.sel ? ' is-sel' : ''}" data-cm-pick="${i}" aria-selected="${i === sugg.sel}"><span>${esc(x.t)}</span><small>${esc(x.sub || '')}</small></button>`).join('');
+    };
+    const fetchSugg = (inp) => {
+      const text = inp.value.trim(); sugg.input = inp;
+      if (!text) { sugg.items = []; sugg.pending = null; paintSugg(); return Promise.resolve(); }
+      const p = post(withProfile('/api/player/prompt/suggest'), { text, exclude: inp.dataset.cmAdd === 'ex' }).then((r) => {
+        if (sugg.pending !== p || seq !== renderSeq) return;
+        sugg.items = r.items || []; sugg.sel = 0; sugg.pending = null; paintSugg();
+      }).catch(() => { if (sugg.pending === p) sugg.pending = null; });
+      sugg.pending = p; return p;
+    };
+    const pick = (inp, it) => {
+      if (!parsed || !it) return;
+      const where = whereOf(inp); const rep0 = inp.dataset.cmReplace ? JSON.parse(inp.dataset.cmReplace) : null;
+      if (rep0) removeCrit(rep0.where, rep0.k, rep0.v, true);
+      if (!addCrit(where, it)) { toast(I18N.t('player.only_an_artist_or_a_genre')); return; }
+      sugg = { input: null, items: [], sel: 0, pending: null };
+      refresh(where);
+    };
+    view.addEventListener('input', (e) => {
+      const inp = e.target.closest && e.target.closest('.cm-add'); if (!inp || seq !== renderSeq) return;
+      clearTimeout(suggTimer); sugg.input = inp; suggTimer = setTimeout(() => fetchSugg(inp), 120);
+    });
+    view.addEventListener('keydown', async (e) => {
+      const inp = e.target.closest && e.target.closest('.cm-add'); if (!inp || seq !== renderSeq) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!sugg.items.length) return; e.preventDefault();
+        sugg.sel = (sugg.sel + (e.key === 'ArrowDown' ? 1 : -1) + sugg.items.length) % sugg.items.length; paintSugg(); return;
+      }
+      if (e.key === 'Escape') { e.preventDefault(); if (inp.dataset.cmReplace) paintCriteria(); else { inp.value = ''; sugg.items = []; paintSugg(); } return; }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!inp.value.trim()) { if (inp.dataset.cmReplace) paintCriteria(); return; }
+        clearTimeout(suggTimer);
+        if (sugg.input !== inp || sugg.pending || !sugg.items.length) await fetchSugg(inp); // Entrée avant la fin de la recherche
+        if (seq !== renderSeq) return;
+        const it = sugg.items[sugg.sel] || sugg.items[0];
+        if (!it) { toast(`${I18N.t('player.not_recognized_x', inp.value.trim())}`); return; }
+        pick(inp, it);
+      }
+    });
+    view.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-cm-pick]'); if (b) e.preventDefault(); }); // garder le focus dans le champ
+    view.addEventListener('focusout', (e) => {
+      const inp = e.target.closest && e.target.closest('.cm-add'); if (!inp) return;
+      setTimeout(() => {
+        if (seq !== renderSeq || !inp.isConnected || document.activeElement === inp) return;
+        if (inp.dataset.cmReplace) paintCriteria(); // modification abandonnée : étiquette d'origine
+        else { const l = inp.parentElement.querySelector('.cm-sugg'); if (l) l.hidden = true; inp.setAttribute('aria-expanded', 'false'); }
+      }, 150);
+    });
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(analyse, 350); $('#cm-clear').hidden = !input.value.trim(); });
+    input.addEventListener('blur', () => { if (parsed && parsed.corrected && input.value.trim() !== parsed.corrected) analyse(); }); // fin de frappe : correction affichée
+    // Corrections retenues : liste, suppression
+    const loadLearned = async () => {
+      let d; try { d = await api('/api/voice/corrections'); } catch (e) { return; }
+      const box = $('#cm-learned'); if (!box || seq !== renderSeq) return;
+      box.hidden = !d.items.length;
+      $('#cm-learned-list').innerHTML = d.items.map((x) => `<li><span>« ${esc(x.heard)} » → <b>${esc(x.meant)}</b></span><button type="button" data-cm-unlearn="${esc(x.heard)}" aria-label="${I18N.ta('player.forget_this_correction')}"><i class="fa-solid fa-xmark"></i></button></li>`).join('');
+      box.querySelector('summary').textContent = `${I18N.t('player.saved_dictation_corrections_x', d.items.length)}`;
+    };
+    loadLearned();
+    view.addEventListener('change', (e) => {
+      if (seq !== renderSeq || e.target.id !== 'cm-size' || !parsed) return;
+      const [k, n] = e.target.value.split(':'); parsed.criteria.count = k === 'c' ? Number(n) : null; parsed.criteria.minutes = k === 'm' ? Number(n) : null;
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); clearTimeout(timer); analyse().then(() => { if (parsed) generate(); }); } });
+    const generate = async () => {
+      if (!parsed) return;
+      const box = $('#cm-result'); box.innerHTML = loading('small');
+      try { result = await post(withProfile('/api/player/prompt/generate'), { criteria: parsed.criteria }); } catch (e) { box.innerHTML = ''; toast(e.message); return; }
+      if (seq !== renderSeq) return;
+      if (!result.tracks.length) {
+        box.innerHTML = `<p class="empty">${I18N.t('player.no_track_in_your_library_matches', result.noCountry ? ` ${I18N.t('player.some_tracks_were_left_out_because')}` : '')}</p>`;
+        return;
+      }
+      pageTracks = result.tracks; pageSource = { label: I18N.t('player.custom_playlist'), href: '/player/custom' };
+      const short = result.perGroup.filter((g) => g.found < Math.ceil(result.want / result.perGroup.length));
+      const name = (edited || !input.value.trim() ? parsed.view.groups.map((g) => g.map((x) => x.t).join(' ')).filter(Boolean).join(', ') || input.value.trim() || I18N.t('player.custom_playlist') : input.value.trim()).replace(/\s+/g, ' ').slice(0, 60);
+      const total = Math.round(result.tracks.reduce((n, t) => n + (Number(t.duration) || 0), 0) / 60);
+      box.innerHTML = `<section class="section"><div class="section-head"><h2>${I18N.n('common.count_titles', result.tracks.length)} · ${hm(total)}</h2></div>
+        ${result.perGroup.length === 1 && result.tracks.length < result.want ? `<p class="cm-note"><i class="fa-solid fa-circle-info"></i> ${esc(I18N.t('player.only_x_of_x_match', result.tracks.length, result.want, result.analysed || 0))}</p>` : ''}
+        ${short.length && result.perGroup.length > 1 ? `<p class="cm-note"><i class="fa-solid fa-circle-info"></i> ${I18N.t('player.x_the_other_blocks_fill_in', short.map((g) => `${I18N.t('player.block_x_only_x', g.index + 1, plural(g.found, I18N.t('player.track_found'), I18N.t('player.tracks_found')))}`).join(' · '))}</p>` : ''}
+        <div class="actions cm-res-actions"><button type="button" class="btn-play" data-cm-play aria-label="${I18N.ta('player.play_3')}"><i class="fa-solid fa-play"></i></button>
+          <button type="button" class="${HOME_BTN.filterOff}" data-cm-again><i class="fa-solid fa-rotate"></i> ${I18N.t('player.another_selection')}</button>
+          <span class="cm-save"><input type="text" id="cm-name" value="${esc(name)}" aria-label="${I18N.ta('player.playlist_name')}" maxlength="100"><button type="button" class="${HOME_BTN.filterOn}" data-cm-save><i class="fa-solid fa-floppy-disk"></i> ${I18N.t('common.save')}</button></span></div>
+        <div class="tracks">${result.tracks.map((t, i) => trackRowHtml(t, i, { pos: i + 1 })).join('')}</div></section>`;
+      renderPlayState(); markCurrent();
+    };
+    // Dictée : le texte s'écrit au fur et à mesure ; à la fin, les critères sont recalculés
+    const mic = $('#cm-mic'); const vmsg = $('#cm-voice');
+    const say = (m) => { if (!vmsg) return; vmsg.textContent = m || ''; vmsg.hidden = !m; };
+    if (mic) mic.addEventListener('click', async () => {
+      // Page en http:// : le navigateur refuse le micro. Le bouton reste visible pour expliquer pourquoi
+      if (!window.isSecureContext) { say(I18N.t('player.dictation_needs_https')); return; }
+      if (Voice.listening()) { Voice.stop(); return; }
+      mic.classList.add('is-busy');
+      try {
+        await Voice.start(input, {
+          status: say,
+          started: () => { mic.classList.remove('is-busy'); mic.classList.add('is-on'); mic.querySelector('i').className = 'fa-solid fa-stop'; say(I18N.t('player.listening_tap_to_stop')); },
+          ended: async (rec) => {
+            mic.classList.remove('is-on'); say(''); clearTimeout(timer); const alt0 = $('#cm-alt'); if (alt0) alt0.hidden = true;
+            if (rec && rec.audio && rec.audio.length > 16000 * 0.4 && ai && ai.whisper && ai.whisper.enabled) { // assistant local : Whisper repasse sur l'enregistrement
+              mic.classList.add('is-busy'); mic.querySelector('i').className = 'fa-solid fa-spinner fa-spin'; say(I18N.t('player.whisper_is_checking_what_you_said'));
+              try {
+                const vosk = input.value.slice(rec.base.length).trim();
+                const r = await api(withProfile(`/api/voice/whisper?lang=${Voice.lang()}&vosk=${enc(vosk)}`), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: rec.audio.buffer });
+                if (seq === renderSeq && r && r.text) {
+                  input.value = `${rec.base}${r.text}`;
+                  // L'autre transcription, à reprendre d'un clic
+                  const alt = $('#cm-alt');
+                  if (alt && r.other && r.other.trim().toLowerCase() !== r.text.trim().toLowerCase()) {
+                    alt.innerHTML = `<i class="fa-solid fa-right-left"></i><span>${I18N.t('player.x_heard_x', r.pick === 'vosk' ? I18N.t('player.whisper') : I18N.t('player.live_recognition'), esc(r.other))}</span><button type="button" class="cm-fix" data-cm-alt>${I18N.t('player.use')}</button>`;
+                    alt.dataset.base = rec.base; alt.dataset.text = r.other; alt.dataset.mine = r.text; alt.hidden = false;
+                  }
+                }
+                say('');
+              } catch (err) { say(`${I18N.t('player.whisper_couldn_t_reread_the_dictation', err.message)}`); }
+            }
+            mic.classList.remove('is-busy'); mic.querySelector('i').className = 'fa-solid fa-microphone';
+            if (seq === renderSeq) analyse();
+          }
+        });
+      } catch (err) { mic.classList.remove('is-on', 'is-busy'); mic.querySelector('i').className = 'fa-solid fa-microphone'; say(err.message); }
+    });
+    const onAiChanged = () => { if (seq === renderSeq) loadAi(); };
+    window.addEventListener('ai-changed', onAiChanged);
+    cleanup = () => { if (Voice.listening()) Voice.stop(true); clearTimeout(aiTimer); window.removeEventListener('ai-changed', onAiChanged); };
+    view.addEventListener('click', async (e) => {
+      if (seq !== renderSeq) return;
+      const ex = e.target.closest('[data-cm-ex]'); if (ex) { input.value = ex.dataset.cmEx; analyse(); return; }
+      if (e.target.closest('#cm-clear')) { // tout effacer : page vide pour une nouvelle demande
+        if (Voice.listening()) Voice.stop(true);
+        input.value = ''; parsed = null; result = null; edited = false; clearTimeout(timer);
+        paintCriteria(); $('#cm-result').innerHTML = ''; say(''); $('#cm-clear').hidden = true;
+        keep(); pageTracks = []; input.focus(); return;
+      }
+      const fix = e.target.closest('[data-cm-fix]');
+      if (fix) { const f = $('#cm-fixform'); f.hidden = false; $('#cm-heard').value = fix.dataset.cmFix; $('#cm-meant').value = ''; $('#cm-meant').focus(); return; }
+      if (e.target.closest('[data-cm-learn]')) {
+        const heard = $('#cm-heard').value.trim(); const meant = $('#cm-meant').value.trim();
+        if (!heard || !meant) { toast(I18N.t('player.say_what_was_heard_and_what')); return; }
+        try { await post('/api/voice/corrections', { heard, meant }); } catch (err) { toast(err.message); return; }
+        toast(`${I18N.t('player.remembered_x_x', heard, meant)}`);
+        input.blur(); await analyse(); loadLearned(); // phrase corrigée et relue : les blocs se mettent à jour
+        return;
+      }
+      const un = e.target.closest('[data-cm-unlearn]');
+      if (un) { try { await api(`/api/voice/corrections?heard=${enc(un.dataset.cmUnlearn)}`, { method: 'DELETE' }); } catch (err) { toast(err.message); return; } loadLearned(); analyse(); return; }
+      const inst = e.target.closest('[data-ai-install]');
+      if (inst) { try { ai = await post('/api/ai/install', inst.dataset.aiInstall ? { feature: inst.dataset.aiInstall } : {}); } catch (err) { toast(err.message); } paintAi(); aiTimer = setTimeout(loadAi, 1500); return; }
+      const tg = e.target.closest('[data-ai-toggle]');
+      if (tg) { try { ai = await post('/api/ai/enabled', { enabled: tg.dataset.aiToggle === '1' }); } catch (err) { toast(err.message); } paintAi(); if (input.value.trim()) analyse(); return; }
+      if (e.target.closest('[data-ai-settings]')) { openSettings('ai'); return; }
+      const sw = e.target.closest('[data-cm-alt]');
+      if (sw) { // échange avec l'autre transcription (et inversement)
+        const alt = $('#cm-alt'); const { base = '', text = '', mine = '' } = alt.dataset;
+        input.value = `${base}${text}`; alt.dataset.text = mine; alt.dataset.mine = text;
+        alt.querySelector('span').textContent = `${I18N.t('player.other_version_x', mine)}`;
+        analyse(); return;
+      }
+      if (e.target.closest('[data-ai-later]')) { try { localStorage.setItem('cm-ai-later', '1'); } catch (err) { /* rien */ } paintAi(); return; }
+      const pk = e.target.closest('[data-cm-pick]');
+      if (pk) { const inp = pk.closest('.cm-addwrap').querySelector('.cm-add'); pick(inp, sugg.items[Number(pk.dataset.cmPick)]); return; }
+      const ed = e.target.closest('[data-cm-edit]');
+      if (ed && parsed) { // étiquette → champ prérempli ; Entrée remplace, Échap ou clic ailleurs annule
+        const d = JSON.parse(ed.dataset.cmEdit); const chipEl = ed.closest('.cm-chip');
+        chipEl.outerHTML = addField(d.where, ed.textContent, d);
+        const inp = view.querySelector('.cm-add[data-cm-replace]'); if (inp) { inp.focus(); inp.select(); fetchSugg(inp); }
+        return;
+      }
+      if (e.target.closest('[data-cm-addgroup]')) {
+        if (!parsed) parsed = { criteria: { groups: [], exclude: { artists: [], genres: [] }, count: null, minutes: null, unknown: [] }, view: { groups: [], exclude: [] }, changes: [] };
+        parsed.criteria.groups.push(emptyGroup()); parsed.view.groups.push([]); edited = true; keep();
+        paintCriteria();
+        const f = view.querySelector(`.cm-add[data-cm-add="${parsed.view.groups.length - 1}"]`); if (f) f.focus();
+        return;
+      }
+      const rm = e.target.closest('[data-cm-rm]');
+      if (rm && parsed) {
+        const { where, k, v } = JSON.parse(rm.dataset.cmRm);
+        removeCrit(where, k, v); edited = true;
+        paintCriteria(); refresh(); return;
+      }
+      if (e.target.closest('[data-cm-savemix]')) {
+        const c = parsed && parsed.criteria;
+        if (!c || !c.groups.some((g) => g.genres.length || g.years.length || g.countries.length || g.energy || g.artists.length || (g.moods || []).length)) { toast(I18N.t('player.add_at_least_one_criterion_style')); return; }
+        const name = ($('#cm-mix-name').value || '').trim() || parsed.view.groups.map((g) => g.map((x) => x.t).join(' ')).filter(Boolean).join(', ').slice(0, 60) || I18N.t('player.my_mix');
+        try { await post(withProfile('/api/player/mixes'), { id: mixMeta.id, name, criteria: c, replaces: mixMeta.replaces }); toast(`${I18N.t('player.mix_x_saved_it_s_on', name)}`); go('/player'); } catch (err) { toast(err.message); }
+        return;
+      }
+      if (e.target.closest('[data-cm-delmix]') && mixMeta.id) {
+        if (!await askConfirm(`${I18N.t('player.delete_the_mix_x', esc(mixMeta.name))}<br><span class="muted">${I18N.t('player.only_its_criteria_are_deleted_no')}</span>`, I18N.t('common.delete'))) return;
+        try { await api(withProfile(`/api/player/mixes/${enc(mixMeta.id)}`), { method: 'DELETE' }); toast(I18N.t('player.mix_deleted')); go('/player'); } catch (err) { toast(err.message); }
+        return;
+      }
+      if (e.target.closest('[data-cm-go]') || e.target.closest('[data-cm-again]')) { generate(); return; }
+      if (e.target.closest('[data-cm-play]') && result) { playList(result.tracks, 0, { source: { label: $('#cm-name') ? $('#cm-name').value : I18N.t('player.custom_playlist'), href: null } }); return; }
+      if (e.target.closest('[data-cm-save]') && result) {
+        const title = ($('#cm-name').value || '').trim() || I18N.t('player.custom_playlist');
+        try {
+          const r = await post('/api/playlists/set', { title, tracks: result.tracks.map((t) => t.id), on: true });
+          toast(`${I18N.t('player.playlist_x_saved_x', title, I18N.n('common.count_titles', r.added || result.tracks.length))}`);
+          refreshPlaylists(); // colonne de gauche à jour tout de suite
+        } catch (err) { toast(err.message); }
+      }
+    });
+    loadAi();
+    if (mixMode && mixParam !== 'new' && !saved.criteria) { // mix existant (ou automatique à personnaliser) : ses critères
+      try {
+        const d = await api(withProfile(`/api/player/mixes/edit?id=${enc(mixParam)}&title=${enc(qs.get('title') || '')}`));
+        if (seq !== renderSeq) return;
+        mixMeta = { id: d.id, replaces: d.replaces, name: d.name || '' };
+        $('#cm-mix-name').value = d.name || ''; $('[data-cm-delmix]').hidden = !d.id;
+        parsed = { criteria: d.criteria, view: { groups: [], exclude: [] }, changes: [] }; edited = true; refresh();
+      } catch (err) { toast(err.message); }
+    } else if (saved.criteria) { parsed = { criteria: saved.criteria, view: { groups: [], exclude: [] }, changes: [] }; refresh(); } // retour arrière : critères modifiés à la main
+    else if (input.value.trim()) analyse();
+    else paintCriteria();
+    renderPlayState();
   }
 
   // --- Artiste ---
   async function viewArtist(seq, id) {
-    view.classList.remove('no-hero'); view.innerHTML = loading();
+    view.classList.remove('no-hero'); view.innerHTML = loading('hero');
     const d = await api(`/api/player/artist?id=${enc(id)}`);
     if (seq !== renderSeq) return;
-    const a = d.artist; const href = `/player/artiste/${enc(a.id)}`;
+    const a = d.artist; const href = `/player/artist/${enc(a.id)}`;
     pageTracks = []; pageSource = { label: a.name, href };
     setTitle(a.name);
     view.innerHTML = `<div class="hero is-artist" style="--hero:hsl(${hue(a.name)} 45% 35%)">
         <div class="hero-art">${imgHtml(a.art || (d.albums[0] && d.albums[0].art), a.name, null, 'big')}</div>
-        <div class="hero-text"><div class="hero-kind">Artiste</div><h1 class="hero-title">${esc(a.name)}</h1>
-          <div class="hero-meta">${plural(d.albums.length, 'album', 'albums')}</div></div></div>
+        <div class="hero-text"><div class="hero-kind">${I18N.t('common.artist')}</div><h1 class="hero-title" translate="no">${esc(a.name)}</h1>
+          <div class="hero-meta">${I18N.n('common.count_albums', d.albums.length)}</div></div></div>
       <div class="actions">
-        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="Lire"><i class="fa-solid fa-play"></i></button>
-        <button type="button" class="btn-icon" data-page-shuffle aria-label="Lecture aléatoire" title="Lecture aléatoire"><i class="fa-solid fa-shuffle"></i></button>
+        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_3')}"><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"><i class="fa-solid fa-shuffle"></i></button>
+        <button type="button" class="btn-icon" data-artist-radio="${esc(a.id)}" data-artist-name="${esc(a.name)}" aria-label="${I18N.ta('player.start_a_radio')}" title="${I18N.ta('player.start_a_radio_the_artist_and')}"><i class="fa-solid fa-tower-broadcast"></i></button>
       </div>
-      <section class="section"><div class="section-head"><h2>Discographie</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
+      <section class="section" id="artist-top-sec" hidden><div class="section-head"><h2>${I18N.t('common.popular_tracks')}</h2></div><div id="artist-top"></div></section>
+      <section class="section"><div class="section-head"><h2>${I18N.t('common.discography')}</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
         <div class="grid" id="artist-disco">${d.albums.map(cardHtml.album).join('')}</div></section>`;
     renderPlayState();
+    artistTop(seq, a);
     if (showMissing()) Online.artistDiscography(seq, a, d.albums);
   }
 
   // --- Playlist ---
   async function viewPlaylist(seq, id) {
-    view.classList.remove('no-hero'); view.innerHTML = loading();
+    view.classList.remove('no-hero'); view.innerHTML = loading('hero');
     let d; let fromDevice = false;
     try { d = await api(`/api/player/playlist?id=${enc(id)}`); } catch (err) {
       d = await Offline.saved(id).catch(() => null); // sans réseau : la playlist gardée sur l'appareil
@@ -2309,32 +5343,48 @@
     const total = tracks.reduce((s, t) => s + (t.duration || 0), 0);
     view.innerHTML = `<div class="hero" style="--hero:hsl(${hue(p.title)} 45% 35%)">
         <div class="hero-art">${cover}</div>
-        <div class="hero-text"><div class="hero-kind">Playlist</div><h1 class="hero-title">${esc(p.title)}</h1>
-          <div class="hero-meta">${plural(tracks.length, 'titre', 'titres')}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
+        <div class="hero-text"><div class="hero-kind">${I18N.t('common.playlist')}</div><h1 class="hero-title" translate="no">${esc(p.title)}</h1>
+          <div class="hero-meta">${I18N.n('common.count_titles', tracks.length)}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
       <div class="actions">
-        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="Lire la playlist"${tracks.length ? '' : ' disabled'}><i class="fa-solid fa-play"></i></button>
-        <button type="button" class="btn-icon" data-page-shuffle aria-label="Lecture aléatoire" title="Lecture aléatoire"><i class="fa-solid fa-shuffle"></i></button>
-        <button type="button" class="btn-icon" data-page-more aria-label="Plus d'options" title="Plus d'options"><i class="fa-solid fa-ellipsis"></i></button>
-        <label class="switch" title="Garder les morceaux de cette playlist sur l'appareil, pour les écouter sans connexion">
+        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_the_playlist')}"${tracks.length ? '' : ' disabled'}><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"><i class="fa-solid fa-shuffle"></i></button>
+        <button type="button" class="btn-icon" data-page-more aria-label="${I18N.ta('player.more_options')}" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button>
+        <label class="switch" title="${I18N.ta('player.keep_this_playlist_s_tracks_on')}">
           <input type="checkbox" role="switch" data-offline="${esc(p.id)}" ${Offline.all()[p.id] ? 'checked' : ''}${tracks.length ? '' : ' disabled'}><span class="switch-track"><span class="switch-knob"></span></span>
-          <span class="switch-label">Hors ligne</span></label>
-        <span class="offline-status" id="offline-status" aria-live="polite">${fromDevice ? 'Sans réseau : playlist gardée sur l\'appareil' : ''}</span>
+          <span class="switch-label">${I18N.t('player.offline_2')}</span></label>
+        <button type="button" class="chip off-pause-chip" id="offline-pause" data-off-pause-pl="${esc(p.id)}" hidden></button>
+        <span class="offline-status" id="offline-status" aria-live="polite">${fromDevice ? I18N.t('player.offline_playlist_kept_on_this_device') : ''}</span>
       </div>
-      ${tracks.length ? trackRowsHtml(tracks) : '<p class="empty">Cette playlist est vide. Ajoute-lui des titres avec « … » › Ajouter à une playlist, sur un titre ou un album.</p>'}`;
+      ${tracks.length ? trackRowsHtml(tracks) : `<p class="empty">${I18N.t('player.this_playlist_is_empty_add_tracks')}</p>`}`;
     markCurrent(); renderPlayState();
     if (Offline.all()[p.id]) paintOffline(p.id);
   }
   /** État hors ligne de la playlist affichée : avancement du téléchargement, ou nombre de titres gardés. */
   async function paintOffline(pid) {
-    const el = $('#offline-status'); const sw = $(`[data-offline="${CSS.escape(pid)}"]`);
+    const el = $('#offline-status'); const sw = $(`[data-offline="${CSS.escape(pid)}"]`); const pb = $('#offline-pause');
     if (!el || !sw) return;
-    if (!Offline.all()[pid]) { el.textContent = ''; return; }
-    const pr = Offline.progress[pid];
-    if (pr && pr.running) { el.textContent = `Téléchargement… ${pr.done} / ${pr.total}`; return; }
+    const setPause = (show, isPaused) => {
+      if (!pb) return;
+      pb.hidden = !show; if (!show) return;
+      pb.dataset.paused = isPaused ? '1' : '';
+      pb.innerHTML = `<i class="fa-solid ${isPaused ? 'fa-download' : 'fa-pause'}"></i> ${isPaused ? I18N.t('player.resume_short') : I18N.t('player.pause_short')}`;
+      pb.title = isPaused ? I18N.t('player.resume_download') : I18N.t('player.pause_download');
+    };
+    if (!Offline.all()[pid]) { el.textContent = ''; setPause(false); return; }
+    const pr = Offline.progress[pid]; const isPaused = Offline.paused(pid);
+    if (pr && pr.running && !isPaused) { el.textContent = `${I18N.t('player.downloading_x_x', pr.done, pr.total)}${Offline.speedText(pid)}`; setPause(true, false); return; }
     const rec = Offline.all()[pid]; let n = 0;
     for (const id of rec.ids) if (await Offline.has(id)) n++;
-    el.textContent = n === rec.ids.length ? `${plural(n, 'titre', 'titres')} sur l'appareil` : `${n} / ${rec.ids.length} titres sur l'appareil${pr && pr.failed ? ` · ${pr.failed} en échec` : ''}`;
+    setPause(n < rec.ids.length && (isPaused || !!(pr && pr.running)), isPaused);
+    el.textContent = n === rec.ids.length ? `${I18N.t('player.x_on_this_device', I18N.n('common.count_titles', n))}` : `${I18N.t('player.x_of_y_tracks_on_device', n, rec.ids.length)}${isPaused ? ` · ${I18N.t('player.paused_download')}` : ''}${pr && pr.failed ? ` · ${I18N.t('player.x_failed', pr.failed)}` : ''}`;
   }
+  // Pause / reprise du téléchargement depuis la page de la playlist
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-off-pause-pl]'); if (!b) return;
+    const pid = b.dataset.offPausePl;
+    if (Offline.paused(pid)) { Offline.resume(pid); toast(I18N.t('player.download_resumed')); } else { Offline.pause(pid); toast(I18N.t('player.download_paused')); }
+    paintOffline(pid);
+  });
   // Interrupteur « Hors ligne » d'une playlist
   document.addEventListener('change', async (e) => {
     const sw = e.target.closest('[data-offline]'); if (!sw) return;
@@ -2344,13 +5394,13 @@
       if (sw.checked) {
         const d = await api(`/api/player/playlist?id=${enc(pid)}`);
         await Offline.enable(pid, d);
-        toast(`« ${d.playlist.title} » : ${plural(d.tracks.length, 'titre', 'titres')} téléchargés sur l'appareil, un à la fois`);
+        toast(`${I18N.t('player.x_x_downloaded_to_this_device', d.playlist.title, I18N.n('common.count_titles', d.tracks.length))}`);
       } else {
         const rec = Offline.all()[pid];
-        const ok = await askConfirm(`Retirer <b>${esc(rec ? rec.title : 'cette playlist')}</b> de l'appareil ?<br><span class="muted">Ses morceaux ne seront plus écoutables sans connexion. Ceux qui sont aussi dans une autre playlist hors ligne restent.</span>`, 'Retirer');
+        const ok = await askConfirm(`${I18N.t('common.remove')} <b>${esc(rec ? rec.title : 'cette playlist')}</b> ${I18N.t('player.from_this_device')}<br><span class="muted">${I18N.t('player.its_tracks_will_no_longer_be')}</span>`, I18N.t('common.remove'));
         if (!ok) { sw.checked = true; return; }
         await Offline.disable(pid);
-        toast('Playlist retirée de l\'appareil');
+        toast(I18N.t('player.playlist_removed_from_this_device'));
       }
     } catch (err) { sw.checked = !sw.checked; toast(err.message); } finally { sw.disabled = false; paintOffline(pid); }
   });
@@ -2360,20 +5410,24 @@
 
   // --- Page « Sur l'appareil » : la musique gardée pour l'écoute hors ligne, playlist par playlist --------------
   const offOpen = new Set(); // playlists dépliées
-  async function viewOffline(seq) {
-    view.classList.add('no-hero'); view.innerHTML = loading();
+  let offEst = { value: null, at: 0, busy: false }; const offTried = new Set(); // une seule lecture de chaque
+  async function viewOffline(seq, quiet = false) {
+    // quiet : mise à jour pendant un téléchargement, les chiffres changent sur place (sans squelette de chargement)
+    view.classList.add('no-hero');
     if (!Offline.supported()) {
-      view.innerHTML = `<h1 class="page">Sur l'appareil</h1>
-        <div class="off-warn"><i class="fa-solid fa-lock-open"></i><div><b>Pas disponible avec cette adresse</b>
-        <p>Pour garder de la musique, le navigateur exige une connexion sécurisée : une adresse en <code>https://</code>. Ici, le lecteur est ouvert en <code>${esc(location.origin)}</code>, sans chiffrement : le navigateur bloque le stockage hors ligne, comme l'installation en application.</p>
-        <p>Avec une adresse https (par exemple un nom de domaine derrière Caddy : SECURITE.md, partie 3), l'interrupteur « Hors ligne » des playlists et cette page fonctionnent.</p></div></div>`;
+      view.innerHTML = `<h1 class="page">${I18N.t('player.on_this_device_2')}</h1>
+        <div class="off-warn"><i class="fa-solid fa-lock-open"></i><div><b>${I18N.t('player.not_available_with_this_address')}</b>
+        <p>${I18N.t('player.to_keep_music_the_browser_requires')} <code>https://</code>. ${I18N.t('player.here_the_player_is_open_at')} <code>${esc(location.origin)}</code>, ${I18N.t('player.without_encryption_the_browser_blocks_offline')}</p>
+        <p>${I18N.t('player.with_an_https_address_for_example')}</p></div></div>`;
       return;
     }
+    // Affichage immédiat avec ce que le lecteur sait déjà ; ce qui demande le stockage (occupé pendant un
+    // téléchargement) est lu ensuite, et la page se complète sur place
     const lists = Object.entries(Offline.all());
-    const [sizes, est] = await Promise.all([Offline.sizes(), navigator.storage && navigator.storage.estimate ? navigator.storage.estimate().catch(() => null) : null]);
-    const datas = await Promise.all(lists.map(([pid]) => Offline.saved(pid).catch(() => null)));
+    const sizes = Offline.sizesNow(); const est = offEst.value;
+    const datas = lists.map(([pid]) => Offline.savedNow(pid) || null);
     if (seq !== renderSeq) return;
-    let total = 0; for (const v of sizes.values()) total += v;
+    let total = 0; for (const v of sizes.values()) total += v || 0;
     const free = est && est.quota ? Math.max(0, est.quota - (est.usage || 0)) : null;
     const rows = lists.sort((a, b) => a[1].title.localeCompare(b[1].title, 'fr', { sensitivity: 'base' })).map(([pid, rec]) => {
       const d = datas[lists.findIndex(([x]) => x === pid)];
@@ -2383,47 +5437,68 @@
       const pr = Offline.progress[pid];
       const arts = [...new Set(rec.ids.map((id) => (byId.get(id) || {}).art).filter(Boolean))].slice(0, 4);
       const cover = arts.length >= 4 ? `<div class="mosaic">${arts.map((x) => `<img src="${esc(artUrl(x, false))}" alt="">`).join('')}</div>` : arts.length ? imgHtml(arts[0], rec.title, 'fa-list', false) : phHtml(rec.title, 'fa-list');
-      const state = pr && pr.running ? `Téléchargement… ${pr.done} / ${pr.total}` : kept.length === rec.ids.length ? 'Tout est sur l\'appareil' : `${rec.ids.length - kept.length} en attente${pr && pr.failed ? ` · ${pr.failed} en échec` : ''}`;
+      const isPaused = !!rec.paused && kept.length < rec.ids.length;
+      const state = pr && pr.running && !isPaused ? `${I18N.t('player.downloading_x_x', pr.done, pr.total)}${Offline.speedText(pid)}` : kept.length === rec.ids.length ? I18N.t('player.everything_is_on_this_device') : `${isPaused ? `${I18N.t('player.paused_download')} · ` : ''}${I18N.t('player.x_waiting', rec.ids.length - kept.length)}${pr && pr.failed ? ` · ${I18N.t('player.x_failed', pr.failed)}` : ''}`;
+      const pauseBtn = kept.length < rec.ids.length && (isPaused || (pr && pr.running))
+        ? `<button type="button" class="btn-icon" data-off-pause aria-label="${I18N.ta(isPaused ? 'player.resume_download' : 'player.pause_download')}" title="${I18N.ta(isPaused ? 'player.resume_download' : 'player.pause_download')}"><i class="fa-solid ${isPaused ? 'fa-download' : 'fa-pause'}"></i></button>` : '';
       const pct = rec.ids.length ? Math.round((kept.length / rec.ids.length) * 100) : 100;
       const tracks = rec.ids.map((id) => {
-        const t = byId.get(id) || { title: 'Titre', artist: '' }; const sz = sizes.get(id);
+        const t = byId.get(id) || { title: I18N.t('common.title'), artist: '' }; const sz = sizes.get(id); const here = sizes.has(id);
         return `<li class="off-track"><span class="off-t-main"><span class="off-t-title">${esc(t.title)}</span><span class="off-t-sub">${esc(t.artist || '')}</span></span>
           <span class="off-t-size">${sz != null ? fmtBytes(sz) : ''}</span>
-          <i class="fa-solid ${sz != null ? 'fa-circle-check is-ok' : 'fa-clock'}" title="${sz != null ? 'Sur l\'appareil' : 'Pas encore téléchargé'}"></i></li>`;
+          <i class="fa-solid ${here ? 'fa-circle-check is-ok' : 'fa-clock'}" title="${here ? I18N.t('player.on_this_device_2') : I18N.t('player.not_downloaded_yet')}"></i></li>`;
       }).join('');
       return `<section class="off-pl${offOpen.has(pid) ? ' is-open' : ''}" data-off-pl="${esc(pid)}">
         <div class="off-head">
-          <a class="off-cover" data-go href="/player/playlist/${enc(pid)}">${cover}</a>
+          <a class="off-cover" data-go href="${pid === POD_PID ? '/player/podcasts' : `/player/playlist/${enc(pid)}`}">${cover}</a>
           <button type="button" class="off-info" data-off-toggle aria-expanded="${offOpen.has(pid)}">
             <span class="off-title">${esc(rec.title)}</span>
-            <span class="off-sub">${plural(kept.length, 'titre', 'titres')}${kept.length !== rec.ids.length ? ` sur ${rec.ids.length}` : ''} · ${fmtBytes(bytes)}${Lib.list.length > 1 && rec.profileName ? ` · ${esc(rec.profileName)}` : ''}</span>
+            <span class="off-sub">${I18N.n('common.count_titles', kept.length)}${kept.length !== rec.ids.length ? I18N.t('common.out_of_x', rec.ids.length) : ''} · ${sizes.partial ? "…" : fmtBytes(bytes)}${Lib.list.length > 1 && rec.profileName ? ` · ${esc(rec.profileName)}` : ''}</span>
             <span class="off-state">${esc(state)}</span>
             ${pct < 100 ? `<span class="off-bar"><span style="width:${pct}%"></span></span>` : ''}
           </button>
-          <button type="button" class="btn-icon" data-off-play aria-label="Lire « ${esc(rec.title)} »" title="Lire"${kept.length ? '' : ' disabled'}><i class="fa-solid fa-play"></i></button>
-          <button type="button" class="btn-icon" data-off-remove aria-label="Retirer « ${esc(rec.title)} » de l'appareil" title="Retirer de l'appareil"><i class="fa-solid fa-trash-can"></i></button>
-          <button type="button" class="btn-icon off-chev" data-off-toggle aria-label="Voir les titres" title="Voir les titres"><i class="fa-solid fa-chevron-down"></i></button>
+          ${pauseBtn}<button type="button" class="btn-icon" data-off-play aria-label="${I18N.ta('player.play_x_2', esc(rec.title))}" title="${I18N.ta('player.play_3')}"${kept.length ? '' : ' disabled'}><i class="fa-solid fa-play"></i></button>
+          <button type="button" class="btn-icon" data-off-remove aria-label="${I18N.ta('player.remove_x_from_this_device', esc(rec.title))}" title="${I18N.ta('player.remove_from_this_device')}"><i class="fa-solid fa-trash-can"></i></button>
+          <button type="button" class="btn-icon off-chev" data-off-toggle aria-label="${I18N.ta('player.view_the_tracks')}" title="${I18N.ta('player.view_the_tracks')}"><i class="fa-solid fa-chevron-down"></i></button>
         </div>
         <ol class="off-tracks">${tracks}</ol>
       </section>`;
     }).join('');
-    view.innerHTML = `<h1 class="page">Sur l'appareil</h1>
+    view.innerHTML = `<h1 class="page">${I18N.t('player.on_this_device_2')}</h1>
       <div class="off-total">
-        <div><b>${fmtBytes(total)}</b><span>${plural(lists.length, 'playlist', 'playlists')} · ${plural(sizes.size, 'titre', 'titres')}</span></div>
-        ${free != null ? `<div><b>${fmtBytes(free)}</b><span>encore disponibles pour le navigateur</span></div>` : ''}
-        ${lists.length ? '<button type="button" class="chip" data-off-clear><i class="fa-solid fa-trash-can"></i> Tout retirer</button>' : ''}
+        <div><b>${sizes.partial ? "…" : fmtBytes(total)}</b><span>${I18N.n('common.count_playlists', lists.length)} · ${I18N.n('common.count_titles', sizes.size)}</span></div>
+        ${free != null ? `<div><b>${fmtBytes(free)}</b><span>${I18N.t('player.still_available_to_the_browser')}</span></div>` : ''}
+        ${lists.length ? `<button type="button" class="chip" data-off-clear><i class="fa-solid fa-trash-can"></i> ${I18N.t('player.remove_all')}</button>` : ''}
       </div>
-      ${lists.length ? `${rows}<p class="set-note off-note">Un titre présent dans plusieurs playlists n'est gardé qu'une fois : le total peut être plus petit que la somme des playlists.</p>`
-        : '<p class="empty">Aucune musique sur l\'appareil. Sur la page d\'une playlist, l\'interrupteur « Hors ligne » la garde ici pour l\'écouter sans connexion.</p>'}`;
+      ${lists.length ? `${rows}<p class="set-note off-note">${I18N.t('player.a_track_in_several_playlists_is')}</p>`
+        : `<p class="empty">${I18N.t('player.no_music_on_this_device_on')}</p>`}`;
+    if (!offEst.busy && Date.now() - offEst.at > 30000) { // place libre : relue au plus toutes les 30 s
+      offEst.busy = true;
+      Promise.resolve(navigator.storage && navigator.storage.estimate ? navigator.storage.estimate().catch(() => null) : null).then((e) => {
+        const first = offEst.value == null; offEst = { value: e, at: Date.now(), busy: false };
+        if (first && e && location.pathname === '/player/offline') offRefresh();
+      });
+    }
+    const jobs = [];
+    const once = (k, job) => { if (!offTried.has(k)) { offTried.add(k); jobs.push(job()); } };
+    // Premier relevé sur cet appareil : la liste des morceaux d'abord (une seule lecture), puis leurs tailles
+    if (sizes.partial) { once('quick', () => Offline.sizes({ quick: true }).then(() => { if (location.pathname === '/player/offline') offRefresh(); })); once('sizes', () => Offline.sizes()); }
+    lists.forEach(([pid], k) => { if (!datas[k]) once(`pl:${pid}`, () => Offline.saved(pid)); });
+    if (jobs.length) Promise.all(jobs.map((j) => j.catch(() => null))).then(() => { if (location.pathname === '/player/offline') offRefresh(); });
   }
   view.addEventListener('click', async (e) => {
     const sec = e.target.closest('[data-off-pl]');
     if (e.target.closest('[data-off-clear]')) {
-      if (!await askConfirm('Retirer toute la musique hors ligne de cet appareil ?<br><span class="muted">Les playlists restent sur le serveur.</span>', 'Tout retirer')) return;
-      await Offline.clear().catch(() => {}); toast('Musique hors ligne retirée de l\'appareil'); render(false); return;
+      if (!await askConfirm(`${I18N.t('player.remove_all_offline_music_from_this')}<br><span class="muted">${I18N.t('player.the_playlists_stay_on_the_server')}</span>`, I18N.t('player.remove_all'))) return;
+      await Offline.clear().catch(() => {}); toast(I18N.t('player.offline_music_removed_from_this_device')); render(false); return;
     }
     if (!sec) return;
     const pid = sec.dataset.offPl;
+    if (e.target.closest('[data-off-pause]')) {
+      if (Offline.paused(pid)) { Offline.resume(pid); toast(I18N.t('player.download_resumed')); } else { Offline.pause(pid); toast(I18N.t('player.download_paused')); }
+      viewOffline(renderSeq, true).catch(() => {});
+      return;
+    }
     if (e.target.closest('[data-off-toggle]')) {
       const open = !sec.classList.contains('is-open');
       sec.classList.toggle('is-open', open); if (open) offOpen.add(pid); else offOpen.delete(pid);
@@ -2439,16 +5514,23 @@
     }
     if (e.target.closest('[data-off-remove]')) {
       const rec = Offline.all()[pid];
-      if (!await askConfirm(`Retirer <b>${esc(rec ? rec.title : 'cette playlist')}</b> de l'appareil ?<br><span class="muted">Ses morceaux ne seront plus écoutables sans connexion. Ceux qui sont aussi dans une autre playlist hors ligne restent.</span>`, 'Retirer')) return;
-      await Offline.disable(pid); toast('Playlist retirée de l\'appareil'); render(false);
+      if (!await askConfirm(`${I18N.t('common.remove')} <b>${esc(rec ? rec.title : 'cette playlist')}</b> ${I18N.t('player.from_this_device')}<br><span class="muted">${I18N.t('player.its_tracks_will_no_longer_be')}</span>`, I18N.t('common.remove'))) return;
+      await Offline.disable(pid); toast(I18N.t('player.playlist_removed_from_this_device')); render(false);
     }
   });
-  // Avancement d'un téléchargement : la page se met à jour (au plus une fois par seconde)
-  let offPaint = 0;
-  document.addEventListener('offline-progress', () => {
-    if (location.pathname !== '/player/hors-ligne' || offPaint) return;
-    offPaint = setTimeout(() => { offPaint = 0; if (location.pathname === '/player/hors-ligne') render(true); }, 1000);
-  });
+  // Avancement d'un téléchargement : les chiffres de la page se mettent à jour sur place, au plus une fois par seconde
+  // et jamais deux mises à jour à la fois (une mise à jour qui en annulait une autre laissait la page bloquée sur le
+  // squelette de chargement). La position dans la page et les playlists dépliées sont gardées.
+  let offPaint = 0; let offBusy = false; let offAgain = false;
+  const offRefresh = async () => {
+    if (offBusy) { offAgain = true; return; }
+    offBusy = true;
+    try { if (location.pathname === '/player/offline' && view.querySelector('.off-total')) await viewOffline(renderSeq, true); } catch { /* la prochaine fois */ }
+    offBusy = false;
+    if (offAgain) { offAgain = false; schedOff(); }
+  };
+  const schedOff = () => { if (!offPaint) offPaint = setTimeout(() => { offPaint = 0; offRefresh(); }, 1000); };
+  document.addEventListener('offline-progress', () => { if (location.pathname === '/player/offline') schedOff(); });
 
   // Colonne de gauche : « Playlists » réduit ou rouvre la liste
   function setSideOpen(open) {
@@ -2465,29 +5547,31 @@
   function paintSideSort() {
     const b = $('#side-pl-sort'); if (!b) return;
     const name = sideSort() === 'name';
-    const label = name ? 'Tri : de A à Z (cliquer pour : modifiées récemment)' : 'Tri : modifiées récemment (cliquer pour : de A à Z)';
+    const label = name ? I18N.t('player.sort_a_to_z_click_for') : I18N.t('player.sort_recently_changed_click_for_a');
     b.innerHTML = `<i class="fa-solid ${name ? 'fa-arrow-down-a-z' : 'fa-clock-rotate-left'}"></i>`;
     b.title = label; b.setAttribute('aria-label', label);
   }
   $('#side-pl-sort').addEventListener('click', () => {
     store.set('side-sort', sideSort() === 'name' ? 'recent' : 'name');
     renderSidePlaylists();
-    toast(sideSort() === 'name' ? 'Playlists triées de A à Z' : 'Playlists triées par modification récente');
+    toast(sideSort() === 'name' ? I18N.t('player.playlists_sorted_a_to_z') : I18N.t('player.playlists_sorted_by_recent_changes'));
   });
   /** Vignette d'une playlist dans la colonne de gauche : sa pochette (mosaïque du serveur), un cœur pour les titres aimés. */
-  const isLikedList = (p) => fold(p.title) === 'titres aimes';
+  // « Titres aimés » : son nom suit la langue (le serveur la renomme) ; reconnue sous son nom français ou traduit
+  const LIKED_NAMES = new Set(['titres aimes', fold(tx('player.liked_tracks'))]);
+  const isLikedList = (p) => LIKED_NAMES.has(fold(p.title));
   const sideThumb = (p) => (isLikedList(p) ? '<span class="side-thumb is-liked"><i class="fa-solid fa-heart"></i></span>'
     : `<span class="side-thumb">${p.art ? imgHtml(p.art, p.title, 'fa-list', false) : phHtml(p.title, 'fa-list')}</span>`);
   function renderSidePlaylists(lists) {
     if (lists) lastSideLists = lists;
-    const drafts = DRAFTS.map((d) => `<div class="side-draft" title="Vide : ajoute-lui un titre avec « … » › Ajouter à une playlist"><i class="fa-solid fa-list"></i><span>${esc(d)}</span><em>vide</em>
-      <button type="button" data-draft-rm="${esc(d)}" aria-label="Abandonner ${esc(d)}" title="Abandonner"><i class="fa-solid fa-xmark"></i></button></div>`).join('');
+    const drafts = DRAFTS.map((d) => `<div class="side-draft" title="${I18N.ta('player.empty_add_a_track_to_it')}"><i class="fa-solid fa-list"></i><span>${esc(d)}</span><em>vide</em>
+      <button type="button" data-draft-rm="${esc(d)}" aria-label="${I18N.ta('common.give_up_x', esc(d))}" title="${I18N.ta('common.give_up')}"><i class="fa-solid fa-xmark"></i></button></div>`).join('');
     paintSideSort();
     const byName = (a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'fr', { sensitivity: 'base', numeric: true });
     const order = sideSort() === 'name' ? byName : (a, b) => (b.touchedAt || 0) - (a.touchedAt || 0) || (b.updatedAt || 0) - (a.updatedAt || 0) || byName(a, b);
     const sorted = lastSideLists.slice().sort((a, b) => (isLikedList(b) - isLikedList(a)) || order(a, b)); // « Titres aimés » toujours en tête
     $('#side-playlists').innerHTML = drafts + sorted.map((p) => `<a data-go href="/player/playlist/${enc(p.id)}" title="${esc(p.title)}">${sideThumb(p)}<span>${esc(p.title)}</span></a>`).join('')
-      || '<p class="muted" style="padding:0 12px;font-size:13px">Aucune playlist.</p>';
+      || `<p class="muted" style="padding:0 12px;font-size:13px">${I18N.t('player.no_playlists')}</p>`;
     markCurrent();
   }
 
@@ -2499,10 +5583,10 @@
   const saveDrafts = () => { try { sessionStorage.setItem('player-drafts', JSON.stringify(DRAFTS)); } catch (e) { /* rien */ } };
   function askName() {
     const el = $('#confirm');
-    el.innerHTML = `<form data-name-form><p id="confirm-text" style="margin-bottom:12px"><b>Nouvelle playlist</b></p>
-      <input type="text" class="name-input" maxlength="120" placeholder="Nom de la playlist" autocomplete="off" aria-label="Nom de la playlist" required>
+    el.innerHTML = `<form data-name-form><p id="confirm-text" style="margin-bottom:12px"><b>${I18N.t('common.new_playlist')}</b></p>
+      <input type="text" class="name-input" maxlength="120" placeholder="${I18N.ta('player.playlist_name')}" autocomplete="off" aria-label="${I18N.ta('player.playlist_name')}" required>
       <p class="name-error" hidden></p>
-      <div class="confirm-actions"><button type="button" class="chip" data-confirm="0">Annuler</button><button type="submit" class="btn-accent">Créer</button></div></form>`;
+      <div class="confirm-actions"><button type="button" class="chip" data-confirm="0">${I18N.t('common.cancel')}</button><button type="submit" class="btn-accent">${I18N.t('common.create')}</button></div></form>`;
     el.hidden = false; $('#sheet-bg').hidden = false;
     const input = $('.name-input', el); input.focus();
     return new Promise((resolve) => {
@@ -2513,7 +5597,7 @@
         if (!name) return;
         const names = [...(PL.list || (homeData ? homeData.playlists : [])).map((p) => p.title), ...DRAFTS];
         const taken = names.find((x) => x.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'));
-        if (taken) { const er = $('.name-error', el); er.textContent = `Une playlist « ${taken} » existe déjà.`; er.hidden = false; input.focus(); return; }
+        if (taken) { const er = $('.name-error', el); er.textContent = `${I18N.t('common.a_playlist_x_already_exists', taken)}`; er.hidden = false; input.focus(); return; }
         closeConfirm(true);
       });
       input.addEventListener('input', () => { $('.name-error', el).hidden = true; });
@@ -2524,13 +5608,21 @@
     if (!name) return;
     DRAFTS.unshift(name); saveDrafts();
     setSideOpen(true); renderSidePlaylists();
-    if (location.pathname === '/player/bibliotheque' && /onglet=playlists/.test(location.search)) render(false);
-    toast(`« ${name} » est prête : ajoute-lui un titre avec « … » › Ajouter à une playlist`);
+    if (location.pathname === '/player/library' && /tab=playlists/.test(location.search)) render(false);
+    toast(`${I18N.t('player.x_is_ready_add_a_track', name)}`);
   }
   document.addEventListener('click', (e) => {
+    const add = e.target.closest('.side-add[data-new-playlist]');
+    if (add) { // « + » de la colonne de gauche : playlist vide, ou playlist sur mesure
+      setTimeout(() => openMenu(add, [
+        { icon: 'fa-plus', label: I18N.t('player.create_a_playlist'), run: newPlaylist },
+        { icon: 'fa-wand-magic-sparkles', label: I18N.t('player.custom_playlist'), href: '/player/custom' }
+      ]), 0);
+      return;
+    }
     if (e.target.closest('[data-new-playlist]')) { newPlaylist(); return; }
     const rm = e.target.closest('[data-draft-rm]');
-    if (rm) { const k = DRAFTS.indexOf(rm.dataset.draftRm); if (k >= 0) DRAFTS.splice(k, 1); saveDrafts(); renderSidePlaylists(); if (/onglet=playlists/.test(location.search)) render(false); }
+    if (rm) { const k = DRAFTS.indexOf(rm.dataset.draftRm); if (k >= 0) DRAFTS.splice(k, 1); saveDrafts(); renderSidePlaylists(); if (/tab=playlists/.test(location.search)) render(false); }
   });
 
   // --- Lancer un album, un artiste ou une playlist depuis une carte ---
@@ -2540,14 +5632,14 @@
     // Artiste : tous ses albums, du plus récent au plus ancien (15 albums au plus)
     const d = await api(`/api/player/artist?id=${enc(id)}`);
     const lists = await Promise.all(d.albums.slice(0, 15).map((al) => api(`/api/player/album?id=${enc(al.id)}`).then((x) => x.tracks.map((t) => ({ ...t, album: t.album || x.album.title, albumId: t.albumId || x.album.id, art: t.art || x.album.art }))).catch(() => [])));
-    return { tracks: lists.flat(), source: { label: d.artist.name, href: `/player/artiste/${enc(id)}` } };
+    return { tracks: lists.flat(), source: { label: d.artist.name, href: `/player/artist/${enc(id)}` } };
   }
   async function playCollection(kind, id, shuffle = null) {
-    const href = `/player/${kind === 'artist' ? 'artiste' : kind}/${enc(id)}`;
-    if (P.source && P.source.href === href && current() && shuffle === null) { toggle(); return; }
+    const href = `/player/${kind}/${enc(id)}`;
+    if (P.source && P.source.href === href && current() && shuffle === null) { toggle('page_button'); return; }
     try {
       const { tracks, source } = await tracksOf(kind, id);
-      if (!tracks.length) { toast('Rien à lire ici'); return; }
+      if (!tracks.length) { toast(I18N.t('player.nothing_to_play_here')); return; }
       playList(tracks, 0, { source, shuffle });
     } catch (err) { toast(err.message); }
   }
@@ -2556,18 +5648,63 @@
   function collectionMenu(btn, card) {
     const [kind, id] = card.dataset.playAlbum ? ['album', card.dataset.playAlbum] : card.dataset.playArtist ? ['artist', card.dataset.playArtist] : ['playlist', card.dataset.playPlaylist];
     const add = (fn) => async () => {
-      try { const { tracks } = await tracksOf(kind, id); if (tracks.length) fn(tracks); else toast('Rien à lire ici'); } catch (err) { toast(err.message); }
+      try { const { tracks } = await tracksOf(kind, id); if (tracks.length) fn(tracks); else toast(I18N.t('player.nothing_to_play_here')); } catch (err) { toast(err.message); }
     };
     btn.setAttribute('aria-expanded', 'true');
     const name = card.querySelector('.card-title') ? card.querySelector('.card-title').textContent : '';
     openMenu(btn, [
-      { icon: 'fa-forward', label: 'Lire après le titre en cours', run: add(playNext) },
-      { icon: 'fa-list-ul', label: 'Ajouter à la fin de la file d\'attente', run: add(addToQueue) },
-      { icon: 'fa-shuffle', label: 'Lecture aléatoire', run: () => playCollection(kind, id, true) },
-      { icon: 'fa-plus', label: 'Ajouter à une playlist', run: add((tracks) => openPlaylistPop(btn, tracks, name)) },
-      ...(kind === 'playlist' ? [{ icon: 'fa-trash-can', label: 'Supprimer la playlist', danger: true, run: () => deletePlaylist(id, name) }] : []),
-      ...(kind === 'album' ? [{ icon: 'fa-trash-can', label: 'Supprimer l\'album…', danger: true, run: () => deleteFromLibrary('album', id, name) }] : [])
+      { icon: 'fa-forward', label: I18N.t('player.play_after_the_current_track'), run: add(playNext) },
+      { icon: 'fa-list-ul', label: I18N.t('player.add_to_the_end_of_the'), run: add(addToQueue) },
+      { icon: 'fa-shuffle', label: I18N.t('player.shuffle'), run: () => playCollection(kind, id, true) },
+      ...(kind === 'artist' ? [{ icon: 'fa-tower-broadcast', label: I18N.t('player.start_a_radio'), run: () => artistRadio(id, name) }] : []),
+      { icon: 'fa-plus', label: I18N.t('player.add_to_a_playlist'), run: add((tracks) => openPlaylistPop(btn, tracks, name)) },
+      ...(kind === 'playlist' ? [{ icon: 'fa-trash-can', label: I18N.t('player.delete_the_playlist'), danger: true, run: () => deletePlaylist(id, name) }] : []),
+      ...(kind === 'album' ? [{ icon: 'fa-image', label: I18N.t('player.change_the_cover'), run: () => changeAlbumCover(id, name) },
+        { icon: 'fa-trash-can', label: I18N.t('player.delete_the_album'), danger: true, run: () => deleteFromLibrary('album', id, name) }] : [])
     ]);
+  }
+
+  /**
+   * « Changer la pochette » d'un album : image choisie (photo comprise), réduite à 1500 px en JPEG dans le navigateur,
+   * montrée avant l'envoi. Le serveur retrouve le dossier de l'album et la met dans ses fichiers et en cover.jpg
+   * (même action que l'outil « Pochettes » : journal et annulation dans les outils).
+   */
+  function changeAlbumCover(id, name, profile) {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*'; input.hidden = true;
+    document.body.appendChild(input);
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0]; input.remove();
+      if (!file) return;
+      let img;
+      try { img = await shrinkCover(file); } catch (err) { toast(err.message); return; }
+      const small = Math.min(img.w, img.h) < 300 ? `<br><span class="muted">${esc(I18N.t('tools.cover_small_x_x', img.w, img.h))}</span>` : '';
+      const ok = await askConfirm(`${esc(I18N.t('tools.cover_set_confirm_x', name || ''))}${small}<br><img src="${img.preview}" alt="" class="cover-preview">`, I18N.t('player.change_the_cover'));
+      if (!ok) return;
+      try {
+        const q = `id=${enc(id)}&profile=${enc(profile || Lib.effective() || '')}`;
+        const res = await fetch(`/api/player/album-cover?${q}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: img.blob, credentials: 'same-origin' });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json.success === false) throw new Error(json.error || json.message || I18N.t('common.error_x', res.status));
+        // Tout de suite sur la page ; le serveur de musique la relit dans les minutes qui viennent
+        $$('.hero-art img').forEach((el) => { el.src = img.preview; });
+        toast(I18N.t('player.cover_sent_soon'));
+      } catch (err) { toast(err.message); }
+    });
+    input.click();
+  }
+  async function shrinkCover(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const im = await new Promise((ok, ko) => { const x = new Image(); x.onload = () => ok(x); x.onerror = () => ko(new Error(I18N.t('tools.cover_image_unreadable'))); x.src = url; });
+      const k = Math.min(1, 1500 / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9));
+      if (!blob) throw new Error(I18N.t('tools.cover_image_unreadable'));
+      return { blob, w: c.width, h: c.height, preview: c.toDataURL('image/jpeg', 0.7) };
+    } finally { URL.revokeObjectURL(url); }
   }
 
   // Clics dans les vues
@@ -2579,6 +5716,13 @@
     if (more) { e.stopPropagation(); const t = pageTracksFor(more)[Number(more.dataset.more)]; if (t) trackMenu(more, t); return; }
     const playBtn = e.target.closest('.card-play');
     const card = e.target.closest('.card');
+    const rc = e.target.closest('[data-recap-close]');
+    if (rc) { store.set(`recap-closed-${rc.dataset.recapClose}`, true); rc.closest('.recap-banner').remove(); toast(I18N.t('player.your_recap_stays_available_in_your')); return; }
+    const radioBtn = e.target.closest('[data-artist-radio]');
+    if (radioBtn) { artistRadio(radioBtn.dataset.artistRadio, radioBtn.dataset.artistName); return; }
+    const mixMore = e.target.closest('[data-mix-more]');
+    if (mixMore && card) { e.stopPropagation(); mixMenu(mixMore, card.dataset.playMix, card.dataset.mixTitle, card.dataset.mixCustom === '1'); return; }
+    if (card && card.dataset.playMix) { e.stopPropagation(); playMix(card.dataset.playMix, card.dataset.mixTitle); return; }
     if (playBtn && card) {
       e.stopPropagation();
       if (card.dataset.playAlbum) playCollection('album', card.dataset.playAlbum);
@@ -2587,13 +5731,17 @@
       else if (card.dataset.playTrack !== undefined) playList(pageTracks, Number(card.dataset.playTrack), { source: pageSource });
       return;
     }
+    if (card && card.dataset.playTrack !== undefined && !e.target.closest('[data-more], a')) { playList(pageTracks, Number(card.dataset.playTrack), { source: pageSource }); return; }
     if (card && !e.target.closest('a') && card.dataset.href) { go(card.dataset.href); return; }
     const row = e.target.closest('.trow');
-    if (row && row.classList.contains('is-missing')) return; // morceau qu'on n'a pas : seulement ses boutons de téléchargement
+    if (row && row.classList.contains('is-missing')) { // morceau qu'on n'a pas : extrait (ses boutons gardent leur rôle)
+      if (!e.target.closest('.dl-cell, a') && missingPreview) { const k = Number(row.dataset.miss); const get = missingPreview; Preview.toggle(row, () => get(k)); }
+      return;
+    }
     if (row && !e.target.closest('a')) {
       const list = pageTracksFor(row); const i = Number(row.dataset.i);
       const t = list[i];
-      if (current() && t && current().id === t.id && P.source && pageSource && P.source.href === pageSource.href) { toggle(); return; }
+      if (current() && t && current().id === t.id && P.source && pageSource && P.source.href === pageSource.href) { toggle('page_button'); return; }
       // Le titre cliqué d'abord (l'aléatoire, s'il est actif, mélange seulement la suite) : ne pas passer shuffle: true,
       // qui tire le premier titre au hasard quand on clique sur le n° 1 (réservé au bouton « Lecture aléatoire »)
       playList(list, i, { source: pageSource });
@@ -2601,9 +5749,9 @@
     }
     const pageBtn = e.target.closest('[data-play-page]');
     if (pageBtn) {
-      if (P.source && P.source.href === pageBtn.dataset.playPage && current()) { toggle(); return; }
-      const m = pageBtn.dataset.playPage.match(/^\/player\/(album|artiste|playlist)\/(.+)$/);
-      if (m && m[1] === 'artiste') playCollection('artist', decodeURIComponent(m[2]));
+      if (P.source && P.source.href === pageBtn.dataset.playPage && current()) { toggle('page_button'); return; }
+      const m = pageBtn.dataset.playPage.match(/^\/player\/(album|artist|playlist)\/(.+)$/);
+      if (m && m[1] === 'artist') playCollection('artist', decodeURIComponent(m[2]));
       else playList(pageTracks, 0, { source: pageSource });
       return;
     }
@@ -2617,11 +5765,12 @@
     if (pm) {
       const pid = location.pathname.startsWith('/player/playlist/') ? decodeURIComponent(location.pathname.split('/').pop()) : null;
       openMenu(pm, [
-        ...(pageTracks.length ? [{ icon: 'fa-forward', label: 'Lire après le titre en cours', run: () => playNext(pageTracks) },
-          { icon: 'fa-list-ul', label: 'Ajouter à la fin de la file d\'attente', run: () => addToQueue(pageTracks) },
-          { icon: 'fa-plus', label: 'Ajouter à une playlist', run: () => openPlaylistPop(pm, pageTracks, pageSource ? pageSource.label : '') }] : []),
-        ...(pid ? [{ icon: 'fa-trash-can', label: 'Supprimer la playlist', danger: true, run: () => deletePlaylist(pid, pageSource ? pageSource.label : '') }] : []),
-        ...(/^\/player\/album\/[^/]+$/.test(location.pathname) ? [{ icon: 'fa-trash-can', label: 'Supprimer l\'album…', danger: true, run: () => deleteFromLibrary('album', decodeURIComponent(location.pathname.split('/').pop()), pageSource ? pageSource.label : '') }] : [])
+        ...(pageTracks.length ? [{ icon: 'fa-forward', label: I18N.t('player.play_after_the_current_track'), run: () => playNext(pageTracks) },
+          { icon: 'fa-list-ul', label: I18N.t('player.add_to_the_end_of_the'), run: () => addToQueue(pageTracks) },
+          { icon: 'fa-plus', label: I18N.t('player.add_to_a_playlist'), run: () => openPlaylistPop(pm, pageTracks, pageSource ? pageSource.label : '') }] : []),
+        ...(pid ? [{ icon: 'fa-trash-can', label: I18N.t('player.delete_the_playlist'), danger: true, run: () => deletePlaylist(pid, pageSource ? pageSource.label : '') }] : []),
+        ...(/^\/player\/album\/[^/]+$/.test(location.pathname) ? [{ icon: 'fa-image', label: I18N.t('player.change_the_cover'), run: () => changeAlbumCover(decodeURIComponent(location.pathname.split('/').pop()), pageSource ? pageSource.label : '') }] : []),
+        ...(/^\/player\/album\/[^/]+$/.test(location.pathname) ? [{ icon: 'fa-trash-can', label: I18N.t('player.delete_the_album'), danger: true, run: () => deleteFromLibrary('album', decodeURIComponent(location.pathname.split('/').pop()), pageSource ? pageSource.label : '') }] : [])
       ]);
       return;
     }
@@ -2661,27 +5810,71 @@
   window.addEventListener('popstate', () => render(true));
   $('#nav-back').addEventListener('click', () => { if (history.length > 1) history.back(); else go('/player'); });
 
+  /** Source retenue avant la 2.1 (file d'attente gardée) : son adresse française devient l'adresse anglaise. */
+  function upgradeSource(src) {
+    if (src && src.href) { const [pth, qs] = String(src.href).split('?'); const nu = legacyPlayerUrl(pth, qs ? `?${qs}` : ''); if (nu) return { ...src, href: nu }; }
+    return src;
+  }
+  /** « Recommandés pour toi » : calcul varié (depuis la 2.1) ou celui d'avant (réglage, pour comparer). */
+  const recoMode = () => (store.get('reco-mode', 'varied') === 'classic' ? 'classic' : 'varied');
+  /**
+   * Adresses du lecteur en anglais, quelle que soit la langue (depuis la 2.1). Les anciennes adresses françaises
+   * restent valables : le serveur les redirige, et le lecteur les remplace lui-même quand il s'ouvre sans réseau.
+   * Renvoie la nouvelle adresse, ou null si `pathname` + `search` est déjà à jour.
+   * Même table que src/legacyUrls.js (côté serveur).
+   */
+  const PLAYER_PATHS = { recherche: 'search', bibliotheque: 'library', 'hors-ligne': 'offline', artiste: 'artist', catalogue: 'catalog', statistiques: 'stats', nouveautes: 'new-releases', 'sur-mesure': 'custom', recommandes: 'recommended', diagnostic: 'diagnostics' };
+  const LIB_TABS = { titres: 'tracks', artistes: 'artists' };
+  function legacyPlayerUrl(pathname, search) {
+    const m = /^\/player\/([^/]+)(?:\/([^/]+))?\/?$/.exec(pathname);
+    let path = pathname;
+    if (m && PLAYER_PATHS[m[1]] && !(m[1] === 'hors-ligne' && m[2])) path = `/player/${PLAYER_PATHS[m[1]]}${m[2] ? `/${m[1] === 'catalogue' && m[2] === 'artiste' ? 'artist' : m[2]}` : ''}`;
+    const q = new URLSearchParams(search);
+    let changed = path !== pathname;
+    if (q.has('onglet')) { const v = q.get('onglet'); q.delete('onglet'); q.set('tab', LIB_TABS[v] || v); changed = true; }
+    if (q.has('tri')) { const v = q.get('tri'); q.delete('tri'); q.set('sort', v); changed = true; }
+    if (!changed) return null;
+    const qs = q.toString();
+    return `${path}${qs ? `?${qs}` : ''}`;
+  }
   async function render(restoreScroll) {
     if (cleanup) { cleanup(); cleanup = null; }
+    if (Preview.active()) Preview.stop(); // extrait de la page quittée : arrêté (la lecture en cours reprend)
+    missingPreview = null;
     const seq = ++renderSeq;
+    // Ancienne adresse française (favori, lien partagé, page ouverte sans réseau) : remplacée par l'adresse anglaise
+    const legacy = legacyPlayerUrl(location.pathname, location.search);
+    if (legacy) history.replaceState(history.state, '', legacy + location.hash);
     const path = location.pathname.replace(/\/+$/, '') || '/player';
-    const m = path.match(/^\/player(?:\/(recherche|bibliotheque|hors-ligne|album|artiste|playlist|catalogue)(?:\/([^/]+))?)?$/);
+    const m = path.match(/^\/player(?:\/(search|library|offline|album|artist|playlist|catalog|stats|new-releases|recap|custom|recommended|mixes|diagnostics|podcasts)(?:\/([^/]+))?)?$/);
     const page = m ? (m[1] || 'home') : 'home';
-    const nav = { home: 'home', recherche: 'search', bibliotheque: 'library', 'hors-ligne': 'offline' }[page] || null;
+    const nav = { mixes: 'home', recommended: 'home', home: 'home', search: 'search', library: 'library', offline: 'offline', stats: 'stats', recap: 'stats', custom: 'library', podcasts: 'podcasts' }[page] || null;
     $$('[data-nav]').forEach((a) => a.classList.toggle('is-active', a.dataset.nav === nav));
-    $('#nav-back').style.visibility = page === 'home' || page === 'recherche' || page === 'bibliotheque' || page === 'hors-ligne' ? 'hidden' : 'visible';
+    $('#nav-back').style.visibility = page === 'home' || page === 'search' || page === 'library' || page === 'offline' ? 'hidden' : 'visible';
     pageTracks = []; pageSource = null;
     $('#main').scrollTop = 0;
     try {
       const id = m && m[2] ? decodeURIComponent(m[2]) : '';
+      // Sans serveur multimédia : explication à la place des pages de la bibliothèque (restent : musique gardée sur
+      // l'appareil et Diagnostic)
+      if (page !== 'offline' && page !== 'diagnostics' && page !== 'podcasts' && !(await LibStatus.ready()).hasServer) { viewNoLibrary(); return; }
       if (page === 'home') await viewHome(seq);
-      else if (page === 'recherche') viewSearch(seq);
-      else if (page === 'bibliotheque') await viewLibrary(seq);
-      else if (page === 'hors-ligne') await viewOffline(seq);
+      else if (page === 'search') viewSearch(seq);
+      else if (page === 'library') await viewLibrary(seq);
+      else if (page === 'offline') await viewOffline(seq);
       else if (page === 'album') await viewAlbum(seq, id);
-      else if (page === 'artiste') await viewArtist(seq, id);
-      else if (page === 'catalogue') await viewCatalogAlbum(seq, id);
+      else if (page === 'artist') await viewArtist(seq, id);
+      else if (page === 'catalog' && id === 'artist') await viewCatalogArtist(seq);
+      else if (page === 'catalog') await viewCatalogAlbum(seq, id);
+      else if (page === 'stats') await viewStats(seq);
+      else if (page === 'recap') await viewRecap(seq, id);
+      else if (page === 'custom') await viewCustom(seq);
+      else if (page === 'recommended') await viewReco(seq);
+      else if (page === 'mixes') await viewMixes(seq);
+      else if (page === 'new-releases') await viewNews(seq);
       else if (page === 'playlist') await viewPlaylist(seq, id);
+      else if (page === 'diagnostics') viewDiagnostic(seq);
+      else if (page === 'podcasts') await (id ? viewPodcast(seq, id) : viewPodcasts(seq));
     } catch (err) {
       if (seq === renderSeq) { view.classList.add('no-hero'); view.innerHTML = errorHtml(err); }
     }
@@ -2696,12 +5889,12 @@
 
   // Thème clair / sombre : le même choix que le reste du site
   // Bouton du thème : Clair → Sombre → Auto → Clair ; le même réglage que ⚙ › Apparence (et que le site, cadenas fermé)
-  const THEME_LABEL = { light: ['fa-sun', 'Clair'], dark: ['fa-moon', 'Sombre'], auto: ['fa-clock', 'Auto (selon l\'heure)'] };
+  const THEME_LABEL = { light: ['fa-sun', I18N.t('common.light')], dark: ['fa-moon', I18N.t('common.dark')], auto: ['fa-clock', I18N.t('common.auto_by_time_of_day')] };
   const THEME_NEXT = { light: 'dark', dark: 'auto', auto: 'light' };
   const AUTO_ICON = '<span class="ico-auto" aria-hidden="true"><i class="fa-solid fa-palette"></i><i class="fa-solid fa-clock"></i></span>'; // palette + horloge (css/theme.css)
   function paintThemeBtn() {
     const c = ThemeMode.choice(); const b = $('#theme-btn');
-    const label = `Thème : ${THEME_LABEL[c][1]} — cliquer pour : ${THEME_LABEL[THEME_NEXT[c]][1]}`;
+    const label = `${I18N.t('common.theme_x_click_for_x', THEME_LABEL[c][1], THEME_LABEL[THEME_NEXT[c]][1])}`;
     b.innerHTML = c === 'auto' ? AUTO_ICON : `<i class="fa-solid ${THEME_LABEL[c][0]}"></i>`; b.title = label; b.setAttribute('aria-label', label);
   }
   $('#theme-btn').addEventListener('click', () => { ThemeMode.cycle(); updateThemeColor(); });
@@ -2715,19 +5908,164 @@
   }
 
   // Réglages du lecteur : pochettes gardées sur cet appareil (par le service worker)
-  const ART_CACHE = 'lecteur-pochettes';
+  const ART_CACHE = 'lecteur-pochettes-2'; // même nom que dans sw.js
   async function deviceArtCount() { try { return (await (await caches.open(ART_CACHE)).keys()).length; } catch (e) { return null; } }
   // --- Fenêtre « Réglages du lecteur » (⚙) --------------------------------------------------------------------
   // Apparence : le même thème que le site (enregistré sur le serveur, comme dans Réglages › Apparence : choisi ici ou
   // là-bas, c'est le même) et le mode clair / sombre de cet appareil. Cache : pochettes de la bibliothèque gardées sur
   // le serveur (préchargement) et sur cet appareil.
   let settingsTimer = null;
-  const fmtBytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : `${Math.round(n / 1e3)} Ko`);
-  function closeSettings() { clearTimeout(settingsTimer); $('#settings').hidden = true; if (!pop && !confirmResolve) $('#sheet-bg').hidden = true; }
-  async function openSettings() {
+  const fmtBytes = (n) => (n >= 1e9 ? `${I18N.t('common.x_gb', (n / 1e9).toFixed(1))}` : n >= 1e6 ? `${I18N.t('common.x_mb', (n / 1e6).toFixed(1))}` : `${I18N.t('common.x_kb', Math.round(n / 1e3))}`);
+  function closeSettings() { clearTimeout(settingsTimer); clearTimeout(aiSetTimer); $('#settings').hidden = true; if (!pop && !confirmResolve) $('#sheet-bg').hidden = true; }
+  // --- Menu des rubriques (haut de la fenêtre, collé en haut quand on défile) -----------------------------------------
+  function jumpTo(sec, smooth = true) {
+    const box = $('#settings'); const nav = $('#set-nav'); const head = $('.set-head', box);
+    const top = sec.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - (nav ? nav.offsetHeight : 0) - (head && getComputedStyle(head).position === 'sticky' ? head.offsetHeight : 0) - 4;
+    box.scrollTo({ top: Math.max(0, top), behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
+  }
+  function paintSetNav() {
+    const nav = $('#set-nav'); const box = $('#settings'); if (!nav) return;
+    const secs = $$('.set-sec[data-nav]', box);
+    nav.innerHTML = secs.map((s) => `<button type="button" class="set-nav-b" data-jump="${esc(s.id)}">${esc(s.dataset.nav)}</button>`).join('');
+    const mark = () => {
+      const limit = nav.getBoundingClientRect().bottom + 24;
+      let cur = secs[0];
+      for (const s of secs) if (s.getBoundingClientRect().top <= limit) cur = s;
+      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) cur = secs[secs.length - 1]; // tout en bas : la dernière
+      $$('.set-nav-b', nav).forEach((b) => b.classList.toggle('is-on', b.dataset.jump === cur.id));
+    };
+    box.onscroll = () => requestAnimationFrame(mark);
+    nav.onclick = (e) => { const b = e.target.closest('[data-jump]'); if (b) jumpTo(document.getElementById(b.dataset.jump)); };
+    mark();
+  }
+
+  // --- Égaliseur (⚙) : courbe et 10 poignées à faire glisser ----------------------------------------------------------
+  const fmtHz = (f) => (f >= 1000 ? `${f / 1000}k` : String(f));
+  function paintEq() {
+    const box = $('#set-eq'); if (!box) return;
+    if (!EQ.supported) { box.innerHTML = `<p class="set-note">${I18N.t('player.eq_not_available')}</p>`; return; }
+    const s = EQ.state; const isCustom = s.preset.startsWith('c:'); const mod = EQ.modified();
+    const opt = (id, name) => `<option value="${esc(id)}"${!mod && s.preset === id ? ' selected' : ''}>${esc(name)}</option>`;
+    box.innerHTML = `
+      <div class="set-row"><div><b>${I18N.t('player.eq_on')}</b><div class="set-note">${I18N.t('player.eq_note')}</div></div>
+        <label class="switch"><input type="checkbox" role="switch" id="eq-on" ${s.on ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
+      <div class="peq${s.on ? '' : ' is-off'}">
+        <div class="peq-bar">
+          <select class="set-select" id="eq-preset" aria-label="${I18N.ta('player.eq_preset')}">
+            ${mod ? `<option value="" selected>${esc(I18N.t('player.eq_modified_x', EQ.nameOf(s.preset)))}</option>` : ''}
+            <optgroup label="${I18N.ta('player.eq_presets')}">${Object.keys(EQ.BUILTIN).map((id) => opt(id, EQ.nameOf(id))).join('')}</optgroup>
+            ${EQ.custom.length ? `<optgroup label="${I18N.ta('player.eq_my_presets')}">${EQ.custom.map((c) => opt(`c:${c.id}`, c.name)).join('')}</optgroup>` : ''}
+          </select>
+          <span class="peq-acts">
+            ${isCustom && mod ? `<button type="button" class="chip" data-eq="update">${I18N.t('common.save')}</button>` : ''}
+            ${mod || isCustom ? `<button type="button" class="chip" data-eq="saveas">${I18N.t('player.eq_save_as')}</button>` : ''}
+            ${isCustom ? `<button type="button" class="round sm" data-eq="rename" title="${I18N.ta('player.eq_rename')}" aria-label="${I18N.ta('player.eq_rename')}"><i class="fa-solid fa-pen"></i></button>
+              <button type="button" class="round sm" data-eq="delete" title="${I18N.ta('player.eq_delete')}" aria-label="${I18N.ta('player.eq_delete')}"><i class="fa-solid fa-trash-can"></i></button>` : ''}
+          </span>
+        </div>
+        <form class="peq-form" id="eq-form" hidden><input type="text" id="eq-name" maxlength="40" autocomplete="off" placeholder="${I18N.ta('player.eq_name')}" aria-label="${I18N.ta('player.eq_name')}">
+          <button type="submit" class="chip is-on">${I18N.t('common.ok')}</button><button type="button" class="chip" data-eq="cancel">${I18N.t('common.cancel')}</button></form>
+        <div class="peq-graph" id="eq-graph"><canvas></canvas>
+          ${EQ.FREQS.map((f, i) => `<button type="button" class="peq-h" data-i="${i}" role="slider" aria-valuemin="${-EQ.MAX}" aria-valuemax="${EQ.MAX}" aria-label="${esc(fmtHz(f))} Hz"><span class="peq-v"></span></button>`).join('')}
+        </div>
+        <div class="peq-freqs">${EQ.FREQS.map((f) => `<span style="left:${(eqX(f) * 100).toFixed(2)}%">${fmtHz(f)}</span>`).join('')}</div>
+        <p class="set-note">${I18N.t('player.eq_help')}</p>
+      </div>`;
+    drawEq();
+  }
+  /** Position (0–1) d'une fréquence sur l'axe (échelle logarithmique, poignées aux bords à 4 % près). */
+  const eqX = (f) => 0.04 + 0.92 * (Math.log2(f / EQ.FREQS[0]) / Math.log2(EQ.FREQS[EQ.FREQS.length - 1] / EQ.FREQS[0]));
+  const RANGE = 15; // dB montrés en haut et en bas
+  function drawEq() {
+    const g = $('#eq-graph'); if (!g) return;
+    const cv = $('canvas', g); const w = g.clientWidth; const h = g.clientHeight; const dpr = window.devicePixelRatio || 1;
+    if (!w) return;
+    cv.width = w * dpr; cv.height = h * dpr; cv.style.width = `${w}px`; cv.style.height = `${h}px`;
+    const c = cv.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, w, h);
+    const cs = getComputedStyle(g); const acc = cs.color; const line = cs.borderTopColor;
+    const y = (db) => h / 2 - (Math.max(-RANGE, Math.min(RANGE, db)) / RANGE) * (h / 2 - 10);
+    c.strokeStyle = line; c.lineWidth = 1;
+    for (const db of [-12, -6, 0, 6, 12]) { c.globalAlpha = db === 0 ? 0.9 : 0.45; c.beginPath(); c.moveTo(0, Math.round(y(db)) + 0.5); c.lineTo(w, Math.round(y(db)) + 0.5); c.stroke(); }
+    c.globalAlpha = 1;
+    // Courbe : réponse réelle des filtres, de 20 Hz à 20 kHz
+    const N = 160; const freqs = Array.from({ length: N }, (_, k) => 20 * (1000 ** (k / (N - 1))));
+    const gains = EQ.state.gains; const resp = EQ.response(gains, freqs);
+    const xs = freqs.map((f) => Math.max(0, Math.min(1, eqX(f))) * w);
+    const grad = c.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, acc); grad.addColorStop(0.5, 'transparent'); grad.addColorStop(1, acc);
+    c.beginPath(); c.moveTo(xs[0], y(0)); resp.forEach((v, k) => c.lineTo(xs[k], y(v))); c.lineTo(xs[N - 1], y(0)); c.closePath();
+    c.globalAlpha = 0.22; c.fillStyle = grad; c.fill(); c.globalAlpha = 1;
+    c.beginPath(); resp.forEach((v, k) => (k ? c.lineTo(xs[k], y(v)) : c.moveTo(xs[k], y(v)))); c.strokeStyle = acc; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
+    // Poignées
+    $$('.peq-h', g).forEach((b) => {
+      const i = Number(b.dataset.i); const v = gains[i];
+      b.style.left = `${eqX(EQ.FREQS[i]) * 100}%`; b.style.top = `${y(v)}px`;
+      b.setAttribute('aria-valuenow', String(v)); b.setAttribute('aria-valuetext', `${v > 0 ? '+' : ''}${v} dB`);
+      $('.peq-v', b).textContent = `${v > 0 ? '+' : ''}${v}`;
+    });
+  }
+  function eqGainFromY(g, clientY) {
+    const r = g.getBoundingClientRect(); const h = r.height;
+    const db = ((h / 2 - (clientY - r.top)) / (h / 2 - 10)) * RANGE;
+    return Math.max(-EQ.MAX, Math.min(EQ.MAX, Math.round(db * 2) / 2));
+  }
+  let eqDrag = null;
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('.peq-h'); if (!b || !EQ.state.on) return;
+    e.preventDefault(); b.setPointerCapture(e.pointerId); b.focus();
+    eqDrag = { b, i: Number(b.dataset.i), was: EQ.modified() }; b.classList.add('is-drag');
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!eqDrag) return;
+    const g = $('#eq-graph'); if (!g) return;
+    const v = eqGainFromY(g, e.clientY);
+    if (v !== EQ.state.gains[eqDrag.i]) { EQ.setGain(eqDrag.i, v); drawEq(); }
+  });
+  const eqDragEnd = () => { if (!eqDrag) return; eqDrag.b.classList.remove('is-drag'); const changed = eqDrag.was !== EQ.modified(); const i = eqDrag.i; eqDrag = null; if (changed) { paintEq(); const nb = $(`.peq-h[data-i="${i}"]`); if (nb) nb.focus(); } };
+  document.addEventListener('pointerup', eqDragEnd); document.addEventListener('pointercancel', eqDragEnd);
+  document.addEventListener('dblclick', (e) => { const b = e.target.closest('.peq-h'); if (!b || !EQ.state.on) return; const was = EQ.modified(); EQ.setGain(Number(b.dataset.i), 0); if (was !== EQ.modified()) paintEq(); else drawEq(); });
+  document.addEventListener('keydown', (e) => {
+    const b = e.target.closest && e.target.closest('.peq-h'); if (!b || !EQ.state.on) return;
+    const i = Number(b.dataset.i); const v = EQ.state.gains[i];
+    const nv = { ArrowUp: v + 0.5, ArrowRight: v + 0.5, ArrowDown: v - 0.5, ArrowLeft: v - 0.5, PageUp: v + 3, PageDown: v - 3, Home: 0 }[e.key];
+    if (nv === undefined) return;
+    e.preventDefault(); e.stopPropagation();
+    const was = EQ.modified(); EQ.setGain(i, nv);
+    if (was !== EQ.modified()) { paintEq(); const nb = $(`.peq-h[data-i="${i}"]`); if (nb) nb.focus(); } else drawEq();
+  }, true);
+  window.addEventListener('resize', () => { if (!$('#settings').hidden) drawEq(); });
+  // Préréglages : choisir, enregistrer, renommer, supprimer
+  let eqFormMode = null;
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'eq-on') { EQ.setOn(e.target.checked); paintEq(); toast(e.target.checked ? I18N.t('player.eq_turned_on') : I18N.t('player.eq_turned_off')); }
+    if (e.target.id === 'eq-preset' && e.target.value) { EQ.choose(e.target.value); paintEq(); }
+  });
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-eq]'); if (!b) return;
+    const act = b.dataset.eq; const form = $('#eq-form'); const input = $('#eq-name');
+    if (act === 'saveas' || act === 'rename') {
+      eqFormMode = act; form.hidden = false;
+      input.value = act === 'rename' ? EQ.nameOf(EQ.state.preset) : ''; input.focus(); input.select();
+    } else if (act === 'cancel') { form.hidden = true; eqFormMode = null; }
+    else if (act === 'update') { EQ.update(); paintEq(); toast(I18N.t('player.eq_saved_x', EQ.nameOf(EQ.state.preset))); }
+    else if (act === 'delete') {
+      const name = EQ.nameOf(EQ.state.preset);
+      if (!await askConfirm(I18N.t('player.eq_delete_x', `<b>${esc(name)}</b>`), I18N.t('common.delete'))) return;
+      EQ.remove(); paintEq(); toast(I18N.t('player.eq_deleted_x', name));
+    }
+  });
+  document.addEventListener('submit', (e) => {
+    if (e.target.id !== 'eq-form') return;
+    e.preventDefault();
+    const name = $('#eq-name').value.trim(); if (!name) { $('#eq-name').focus(); return; }
+    if (eqFormMode === 'rename') EQ.rename(name); else EQ.saveAs(name);
+    eqFormMode = null; paintEq(); toast(I18N.t('player.eq_saved_x', name));
+  });
+
+  async function openSettings(section) {
     closeMenu();
     const el = $('#settings');
-    el.innerHTML = `<div class="set-head"><h2>Réglages du lecteur</h2><button type="button" class="round" data-set-close aria-label="Fermer"><i class="fa-solid fa-xmark"></i></button></div><div class="set-body">${loading()}</div><div class="set-foot"><button type="button" class="round" data-set-close aria-label="Fermer les réglages"><i class="fa-solid fa-xmark"></i></button></div>`;
+    el.innerHTML = `<div class="set-head"><h2>${I18N.t('player.player_settings_2')}</h2><button type="button" class="round" data-set-close aria-label="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div><div class="set-body">${loading()}</div><div class="set-foot"><button type="button" class="round" data-set-close aria-label="${I18N.ta('player.close_settings')}"><i class="fa-solid fa-xmark"></i></button></div>`;
     el.hidden = false; $('#sheet-bg').hidden = false;
     el.classList.toggle('is-sheet', isPhone());
     let st;
@@ -2735,39 +6073,76 @@
     if (el.hidden) return;
     LOOK.a = st.appearance || {};
     $('.set-body', el).innerHTML = `
-      <section class="set-sec"><h3><i class="fa-solid fa-palette"></i>Apparence</h3>
+      <nav class="set-nav" id="set-nav" aria-label="${I18N.ta('player.settings_sections')}"></nav>
+      <section class="set-sec" id="set-sec-look" data-nav="${I18N.ta('common.appearance')}"><h3><i class="fa-solid fa-palette"></i>${I18N.t('common.appearance')}</h3>
         <div id="set-look"></div>
         <p class="set-note" id="set-style-msg"></p>
       </section>
-      ${Lib.list.length > 1 ? `<section class="set-sec"><h3><i class="fa-solid fa-layer-group"></i>Bibliothèque</h3>
-        <div class="set-row"><div><b>Sur cet appareil</b><div class="set-note">Propre à cet appareil : le site et tes autres appareils gardent la leur. La file en cours continue de se lire.</div></div>
-          <select id="set-library" class="set-select" aria-label="Bibliothèque écoutée sur cet appareil">${Lib.list.map((p) => `<option value="${esc(p.id)}"${p.id === Lib.effective() ? ' selected' : ''}>${esc(p.name)} · ${esc(p.server)}${p.id === Lib.active ? ' (site)' : ''}</option>`).join('')}</select></div>
+      ${(window.I18N && (I18N.langs || []).length > 1) ? `<section class="set-sec" id="set-sec-lang" data-nav="${I18N.ta('common.language')}"><h3><i class="fa-solid fa-language"></i>${I18N.t('common.language')}</h3>
+        <div class="set-row"><div><b>${I18N.t('common.language')}</b><div class="set-note">${I18N.t('player.for_the_whole_app_and_all')}</div></div>
+          <select class="set-select" id="set-lang" translate="no">${I18N.langs.map((l) => `<option value="${esc(l.code)}"${l.code === I18N.lang ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>
       </section>` : ''}
-      <section class="set-sec"><h3><i class="fa-solid fa-hand"></i>Prise en main</h3>
-        <div class="set-row"><div><b>Mode gaucher</b><div class="set-note">Téléphone : les boutons du mini-lecteur passent à gauche, la pochette et le titre à droite.</div></div>
+      ${Lib.list.length > 1 ? `<section class="set-sec" id="set-sec-lib" data-nav="${I18N.ta('common.library')}"><h3><i class="fa-solid fa-layer-group"></i>${I18N.t('common.library')}</h3>
+        <div class="set-row"><div><b>${I18N.t('player.on_this_device')}</b><div class="set-note">${I18N.t('player.specific_to_this_device_the_site')}</div></div>
+          <select id="set-library" class="set-select" aria-label="${I18N.ta('player.library_played_on_this_device')}">${Lib.list.map((p) => `<option value="${esc(p.id)}"${p.id === Lib.effective() ? ' selected' : ''}>${esc(p.name)} · ${esc(p.server)}${p.id === Lib.active ? ` ${I18N.t('player.site')}` : ''}</option>`).join('')}</select></div>
+      </section>` : ''}
+      <section class="set-sec" id="set-sec-home" data-nav="${I18N.ta('common.home')}"><h3><i class="fa-solid fa-house"></i>${I18N.t('common.home')}</h3>
+        <p class="set-note">${I18N.t('player.home_rows_and_their_order_the')}</p>
+        <div id="set-home"></div>
+      </section>
+      <section class="set-sec" id="set-sec-play" data-nav="${I18N.ta('player.playback')}"><h3><i class="fa-solid fa-hand"></i>${I18N.t('player.getting_started')}</h3>
+        <div class="set-row"><div><b>${I18N.t('player.guided_tour')}</b><div class="set-note">${I18N.t('player.a_tour_of_the_player_s')}</div></div>
+          <button type="button" class="chip" id="set-tour">${I18N.t('player.see_again')}</button></div>
+        <div class="set-row"><div><b>${I18N.t('player.left_handed_mode')}</b><div class="set-note">${I18N.t('player.phone_the_mini_player_s_buttons')}</div></div>
           <label class="switch"><input type="checkbox" role="switch" id="set-lefty" ${store.get('lefty', false) ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
-        <div class="set-row"><div><b>Lecture automatique</b><div class="set-note">À la fin de la file, la musique continue : titres proches de ce que tu écoutais (selon ton serveur), du même artiste, puis au hasard dans ta bibliothèque.</div></div>
+        <div class="set-row"><div><b>${I18N.t('player.autoplay')}</b><div class="set-note">${I18N.t('player.at_the_end_of_the_queue')}</div></div>
           <label class="switch"><input type="checkbox" role="switch" id="set-autoplay" ${store.get('autoplay', true) ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
-        <div class="set-row"><div><b>Afficher ce qui manque</b><div class="set-note">Sur la page d'un artiste, ses albums que tu n'as pas (grisés, à télécharger) ; sur la page d'un album, ses morceaux manquants.</div></div>
+        <div class="set-row"><div><b>${I18N.t('player.crossfade')}</b><div class="set-note">${Fade.supported ? I18N.t('player.the_end_of_a_track_blends') : I18N.t('player.not_available_on_iphone_and_ipad')}</div></div>
+          <select class="set-select" id="set-crossfade" ${Fade.supported ? '' : 'disabled'}>${[[0, I18N.t('common.off')], [3, '3 s'], [6, '6 s'], [10, '10 s']].map(([v, l]) => `<option value="${v}"${Fade.secs() === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="set-row"><div><b>${I18N.t('player.reco_setting')}</b><div class="set-note">${I18N.t('player.reco_setting_note')}</div></div>
+          <select class="set-select" id="set-reco">${[['varied', I18N.t('player.reco_varied')], ['classic', I18N.t('player.reco_classic')]].map(([v, l]) => `<option value="${v}"${recoMode() === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="set-row"><div><b>${I18N.t('player.show_what_s_missing')}</b><div class="set-note">${I18N.t('player.on_an_artist_s_page_their')}</div></div>
           <label class="switch"><input type="checkbox" role="switch" id="set-missing" ${showMissing() ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
-        <p class="set-note">Ces réglages sont les mêmes sur tous tes appareils.</p>
+        <div class="set-row set-desktop"><div><b>${I18N.t('player.keyboard_shortcuts')}</b><div class="set-note">${I18N.t('player.on_a_computer_space_arrows_l')} <kbd>?</kbd>.</div></div>
+          <button type="button" class="${HOME_BTN.filterOff}" data-kbd-open>${I18N.t('common.view')}</button></div>
+        <p class="set-note">${I18N.t('player.these_settings_are_the_same_on')}</p>
       </section>
-      <section class="set-sec"><h3><i class="fa-solid fa-image"></i>Cache des pochettes</h3>
-        <div class="set-row"><div><b>Sur le serveur</b><div class="set-note" id="set-srv">…</div></div>
-          <button type="button" class="chip" id="set-preload"><i class="fa-solid fa-download"></i> Tout précharger</button></div>
+      <section class="set-sec" id="set-sec-eq" data-nav="${I18N.ta('player.equalizer')}"><h3><i class="fa-solid fa-sliders"></i>${I18N.t('player.equalizer')}</h3>
+        <div id="set-eq"></div>
+      </section>
+      <section class="set-sec" id="set-sec-covers" data-nav="${I18N.ta('player.covers')}"><h3><i class="fa-solid fa-image"></i>${I18N.t('player.cover_cache')}</h3>
+        <div class="set-row"><div><b>${I18N.t('player.on_the_server')}</b><div class="set-note" id="set-srv">…</div></div>
+          <button type="button" class="chip" id="set-preload"><i class="fa-solid fa-download"></i> ${I18N.t('player.preload_everything')}</button></div>
         <div class="set-note" id="set-preload-msg"></div>
-        <div class="set-row"><div><b>Sur cet appareil</b><div class="set-note" id="set-dev">…</div></div>
-          <button type="button" class="chip" id="set-dev-clear"><i class="fa-solid fa-trash-can"></i> Vider</button></div>
-        <p class="set-note">Les pochettes de la bibliothèque ne sont jamais supprimées par le nettoyage du cache des recherches (Réglages › Cache). Celles de cet appareil se vident ici.</p>
+        <div class="set-row"><div><b>${I18N.t('player.on_this_device')}</b><div class="set-note" id="set-dev">…</div></div>
+          <button type="button" class="chip" id="set-dev-clear"><i class="fa-solid fa-trash-can"></i> ${I18N.t('common.empty')}</button></div>
+        <p class="set-note">${I18N.t('player.library_covers_are_never_deleted_by')}</p>
       </section>
-      <section class="set-sec"><h3><i class="fa-solid fa-cloud-arrow-down"></i>Musique hors ligne</h3>
-        <div class="set-row"><div><b>Sur cet appareil</b><div class="set-note" id="set-off">…</div></div>
-          <button type="button" class="chip" id="set-off-clear"><i class="fa-solid fa-trash-can"></i> Tout retirer</button></div>
-        <p class="set-note">Pour garder une playlist : interrupteur « Hors ligne » sur sa page. Le détail, playlist par playlist : <a href="/player/hors-ligne" data-go data-close-settings>Sur l'appareil</a>.</p>
+      <section class="set-sec" id="set-sec-offline" data-nav="${I18N.ta('player.offline_short')}"><h3><i class="fa-solid fa-cloud-arrow-down"></i>${I18N.t('player.offline_music')}</h3>
+        <div class="set-row"><div><b>${I18N.t('player.on_this_device')}</b><div class="set-note" id="set-off">…</div></div>
+          <button type="button" class="chip" id="set-off-clear"><i class="fa-solid fa-trash-can"></i> ${I18N.t('player.remove_all')}</button></div>
+        <p class="set-note">${I18N.t('player.to_keep_a_playlist_offline_switch')} <a href="/player/offline" data-go data-close-settings>${I18N.t('player.on_this_device_2')}</a>.</p>
+        <div class="set-row"><div><b>${I18N.t('player.diag_settings_row')}</b><div class="set-note">${I18N.t('player.diag_settings_note')}</div></div>
+          <a class="chip" href="/player/diagnostics" data-go data-close-settings>${I18N.t('player.diag_open_btn')}</a></div>
       </section>
-      <p class="set-note set-version">Version du lecteur : ${esc(PLAYER_VERSION)}${IOS ? ' · iPhone / iPad' : ''}</p>`;
+      <section class="set-sec" id="set-sec-ai" data-nav="${I18N.ta('player.assistant_short')}"><h3><i class="fa-solid fa-wand-magic-sparkles"></i>${I18N.t('player.local_assistant')}</h3>
+        <p class="set-note">${I18N.t('player.for_the_custom_playlist_whisper_rereads')}</p>
+        <div class="set-row"><div><b>${I18N.t('player.dictation_checked_by_whisper_2')}</b><div class="set-note" id="set-ai-whisper-note">…</div>
+          <button type="button" class="set-ai-rm" data-ai-rm="whisper" hidden><i class="fa-solid fa-trash-can"></i> ${I18N.t('player.uninstall')}</button></div>
+          <label class="switch"><input type="checkbox" role="switch" id="set-ai-whisper" data-ai-feat="whisper" disabled><span class="switch-track"><span class="switch-knob"></span></span></label></div>
+        <label class="set-ai-size"><span>${I18N.t('player.whisper_model')}</span><select class="set-select" id="set-ai-wsize"><option value="base">${I18N.t('player.fast_base_75_mb')}</option><option value="small">${I18N.t('player.accurate_small_250_mb_3_to_2')}</option></select></label>
+        <div class="set-row"><div><b>${I18N.t('player.understanding_moods')}</b><div class="set-note" id="set-ai-embed-note">…</div><button type="button" class="set-ai-rm" data-ai-rm="embed" hidden><i class="fa-solid fa-trash-can"></i> ${I18N.t('player.uninstall')}</button></div>
+          <label class="switch"><input type="checkbox" role="switch" id="set-ai-embed" data-ai-feat="embed" disabled><span class="switch-track"><span class="switch-knob"></span></span></label></div>
+        <p class="set-note" id="set-ai"></p>
+      </section>
+      <p class="set-note set-version">${I18N.t('player.player_version_x_x', esc(PLAYER_VERSION), IOS ? ` · ${I18N.t('player.iphone_ipad')}` : '')}</p>`;
     paintLook();
+    paintHomeRows();
+    paintEq();
+    paintSetNav();
     loadCoverState();
+    loadAiState();
+    if (typeof section === 'string' && section) { const sec = $(`#set-sec-${section}`); if (sec) jumpTo(sec, false); }
   }
 
   // --- Apparence : thème du site et thème du lecteur, liés par un cadenas -----------------------------------
@@ -2779,8 +6154,8 @@
     const a = LOOK.a;
     const themes = (a.installedThemes && a.installedThemes.themes) || [];
     const builtIn = themes.find((t) => t.id === a.defaultUiStyle);
-    const styles = a.uiStyles && a.uiStyles.length ? a.uiStyles : [{ id: 'apple', label: 'Apple' }, { id: 'classic', label: 'Classique' }];
-    return { themes, groups: [['Styles intégrés', [...(builtIn ? [{ id: builtIn.id, label: `${builtIn.label} (par défaut)` }] : []), ...styles]], ['Thèmes installés', themes.filter((t) => t !== builtIn)]] };
+    const styles = a.uiStyles && a.uiStyles.length ? a.uiStyles : [{ id: 'apple', label: I18N.t('common.apple') }, { id: 'classic', label: I18N.t('common.classic') }];
+    return { themes, groups: [[I18N.t('common.built_in_styles'), [...(builtIn ? [{ id: builtIn.id, label: `${I18N.t('common.x_default', builtIn.label)}` }] : []), ...styles]], [I18N.t('common.installed_themes'), themes.filter((t) => t !== builtIn)]] };
   }
   /** Identifiant d'option du style gardé pour une portée (style intégré, ou thème installé d'après son dossier). */
   function lookId(scope) {
@@ -2793,24 +6168,24 @@
     const locked = !UiStyle.isFree();
     const { groups } = lookOptions();
     const siteId = LOOK.a.uiStyle || LOOK.a.defaultUiStyle || lookId('site');
-    const select = (scope, value) => `<select class="select set-select" data-look="${scope}" aria-label="Thème ${scope === 'site' ? 'du site' : 'du lecteur'}">${groups.filter(([, l]) => l.length).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((x) => `<option value="${esc(x.id)}"${x.id === value ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</optgroup>`).join('')}</select>`;
+    const select = (scope, value) => `<select class="select set-select" data-look="${scope}" aria-label="${I18N.ta(scope === 'site' ? 'player.site_theme' : 'player.player_theme')}">${groups.filter(([, l]) => l.length).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((x) => `<option value="${esc(x.id)}"${x.id === value ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</optgroup>`).join('')}</select>`;
     const mode = (scope) => {
       const m = ThemeMode.get(locked ? 'site' : scope); const cur = m.auto.on ? 'auto' : m.mode;
-      return `<div class="set-seg set-seg-3" role="radiogroup" aria-label="Mode ${scope === 'site' ? 'du site' : 'du lecteur'}">
-        ${[['light', 'fa-sun', 'Clair'], ['dark', 'fa-moon', 'Sombre'], ['auto', 'fa-clock', 'Auto']].map(([v, i, l]) => `<button type="button" role="radio" data-mode="${v}" data-scope="${scope}" aria-checked="${cur === v}">${v === 'auto' ? AUTO_ICON : `<i class="fa-solid ${i}"></i>`}${l}</button>`).join('')}
-      </div>${m.auto.on ? `<div class="set-auto"><span>Clair de</span><input type="time" data-auto="day" data-scope="${scope}" value="${m.auto.day}" aria-label="Début du mode clair"><span>à</span><input type="time" data-auto="night" data-scope="${scope}" value="${m.auto.night}" aria-label="Début du mode sombre"></div>` : ''}`;
+      return `<div class="set-seg set-seg-3" role="radiogroup" aria-label="${I18N.ta(scope === 'site' ? 'player.site_mode' : 'player.player_mode')}">
+        ${[['light', 'fa-sun', I18N.t('common.light')], ['dark', 'fa-moon', I18N.t('common.dark')], ['auto', 'fa-clock', I18N.t('common.auto')]].map(([v, i, l]) => `<button type="button" role="radio" data-mode="${v}" data-scope="${scope}" aria-checked="${cur === v}">${v === 'auto' ? AUTO_ICON : `<i class="fa-solid ${i}"></i>`}${l}</button>`).join('')}
+      </div>${m.auto.on ? `<div class="set-auto"><span>${I18N.t('common.light_from')}</span><input type="time" data-auto="day" data-scope="${scope}" value="${m.auto.day}" aria-label="${I18N.ta('common.light_mode_starts')}"><span>${I18N.t('common.to_lower')}</span><input type="time" data-auto="night" data-scope="${scope}" value="${m.auto.night}" aria-label="${I18N.ta('common.dark_mode_starts')}"></div>` : ''}`;
     };
     box.innerHTML = `<div class="set-look ${locked ? 'is-locked' : ''}">
-        <div class="set-look-col"><span class="set-label">Site</span>${select('site', siteId)}${mode('site')}</div>
-        <div class="set-look-link"><button type="button" class="set-lock" data-lock aria-pressed="${locked}" title="${locked ? 'Synchronisés : ouvrir le cadenas pour donner au lecteur son propre thème' : 'Indépendants : fermer le cadenas pour que le lecteur reprenne le thème du site'}" aria-label="${locked ? 'Ouvrir le cadenas (thèmes indépendants)' : 'Fermer le cadenas (thèmes synchronisés)'}"><i class="fa-solid fa-${locked ? 'lock' : 'lock-open'}"></i></button><span>${locked ? 'Synchronisés' : 'Indépendants'}</span></div>
-        <div class="set-look-col"><span class="set-label">Lecteur</span>${select('player', locked ? siteId : lookId('player'))}${mode('player')}</div>
+        <div class="set-look-col"><span class="set-label">${I18N.t('player.site_2')}</span>${select('site', siteId)}${mode('site')}</div>
+        <div class="set-look-link"><button type="button" class="set-lock" data-lock aria-pressed="${locked}" title="${locked ? I18N.t('player.synced_open_the_lock_to_give') : I18N.t('player.independent_close_the_lock_so_the')}" aria-label="${locked ? I18N.t('player.open_the_lock_independent_themes') : I18N.t('player.close_the_lock_synced_themes')}"><i class="fa-solid fa-${locked ? 'lock' : 'lock-open'}"></i></button><span>${locked ? I18N.t('player.synced') : I18N.t('player.independent')}</span></div>
+        <div class="set-look-col"><span class="set-label">${I18N.t('common.player')}</span>${select('player', locked ? siteId : lookId('player'))}${mode('player')}</div>
       </div>`;
     $('#set-style-msg').textContent = locked
-      ? `Cadenas fermé : le site et le lecteur ont le même thème ; changer l'un change l'autre (le style vaut sur tous tes appareils${LOOK.a.profile && !LOOK.a.profile.builtin ? `, profil « ${LOOK.a.profile.name} »` : ''}).`
-      : 'Cadenas ouvert : le lecteur a son propre thème et son propre mode, sur cet appareil. Le site garde les siens.';
+      ? `${I18N.t('player.lock_closed_the_site_and_the', LOOK.a.profile && !LOOK.a.profile.builtin ? `, ${I18N.t('player.x_profile', LOOK.a.profile.name)}` : '')}`
+      : I18N.t('player.lock_open_the_player_has_its');
   }
   async function setSiteLook(id) {
-    const msg = $('#set-style-msg'); msg.textContent = 'Enregistrement…';
+    const msg = $('#set-style-msg'); msg.textContent = I18N.t('common.saving');
     $$('[data-look]', $('#settings')).forEach((x) => { x.disabled = true; });
     try {
       const r = await post('/api/settings/appearance', { style: id });
@@ -2849,6 +6224,13 @@
     if (e.target.id === 'set-lefty') { Prefs.set('lefty', e.target.checked); document.documentElement.classList.toggle('lefty', e.target.checked); return; }
     if (e.target.id === 'set-library') { switchLibrary(e.target.value); return; }
     if (e.target.id === 'set-missing') { Prefs.set('showMissing', e.target.checked); store.set('show-missing', e.target.checked); render(false); return; }
+    if (e.target.id === 'set-lang') { // réglage commun (serveur), puis la page repart dans la nouvelle langue ; la musique reprend où elle en était
+      const sel = e.target; sel.disabled = true;
+      post('/api/settings/language', { language: sel.value }).then(() => location.reload()).catch((err) => { sel.disabled = false; toast(err.message || String(err)); });
+      return;
+    }
+    if (e.target.id === 'set-reco') { store.set('reco-mode', e.target.value === 'classic' ? 'classic' : 'varied'); toast(I18N.t('player.reco_changed')); }
+    if (e.target.id === 'set-crossfade') { store.set('crossfade', Number(e.target.value) || 0); toast(Number(e.target.value) ? `${I18N.t('player.x_s_crossfade', e.target.value)}` : I18N.t('player.crossfade_off')); return; }
     if (e.target.id === 'set-autoplay') { Prefs.set('autoplay', e.target.checked); if (e.target.checked) Autoplay.prepare(); return; }
     const sel = e.target.closest('[data-look]');
     if (sel) { if (sel.dataset.look === 'player' && UiStyle.isFree()) setPlayerLook(sel.value); else setSiteLook(sel.value); return; }
@@ -2856,6 +6238,59 @@
     if (tm && tm.value) { ThemeMode.setAuto({ [tm.dataset.auto]: tm.value }, UiStyle.isFree() ? tm.dataset.scope : 'site'); updateThemeColor(); }
   });
 
+  // Assistant local : état, place sur le disque, installation / activation / désinstallation
+  let aiSetTimer = null;
+  async function loadAiState() {
+    clearTimeout(aiSetTimer);
+    const note = $('#set-ai'); if (!note) return;
+    let a; try { a = await api('/api/ai/status'); } catch (e) { note.textContent = e.message; return; }
+    if (!$('#set-ai')) return;
+    const STEP = { moteur: I18N.t('player.installing_the_engine'), sens: I18N.t('player.downloading_the_meaning_model'), whisper: I18N.t('player.downloading_whisper') };
+    const SIZE = { whisper: (a.whisper || {}).size === 'small' ? I18N.t('player.250_mb') : I18N.t('player.75_mb'), embed: I18N.t('player.135_mb') };
+    const ws = $('#set-ai-wsize');
+    if (ws) {
+      ws.value = (a.whisper || {}).size || 'base'; ws.disabled = a.installing;
+      const o = ws.querySelector('option[value="small"]'); const m = a.mem || {};
+      o.disabled = !a.smallOk;
+      o.textContent = a.smallOk ? I18N.t('player.accurate_small_250_mb_3_to') : `${I18N.t('player.accurate_small_unavailable_3_gb_of', m.limitMb ? ` ${I18N.t('player.current_limit_x', fmtBytes(m.limitMb * 1e6))}` : '')}`;
+    }
+    const WHAT = { whisper: I18N.t('player.rereads_the_dictation_recording_more_accurate'), embed: I18N.t('player.matches_unknown_expressions_to_a_mood') };
+    for (const f of ['whisper', 'embed']) {
+      const x = a[f] || {}; const sw = $(`#set-ai-${f}`); const n = $(`#set-ai-${f}-note`);
+      n.textContent = `${WHAT[f]} ${a.installing && ((f === 'whisper' && a.step === 'whisper') || (f === 'embed' && a.step === 'sens')) ? (a.progress >= 100 ? I18N.t('player.loading_into_memory_the_server_may_2') : `${I18N.t('player.downloading_x', a.totalMb ? ` ${I18N.t('player.x_x_x_mb', a.progress, a.loadedMb, a.totalMb)}` : a.progress ? ` (${a.progress} %)` : '')}`)
+        : x.broken ? `${I18N.t('player.not_ready_x_turn_it_back', a.error ? ` : ${a.error}` : '')}`
+        : x.enabled ? I18N.t('player.active') : x.installed ? I18N.t('player.off_model_kept') : `${I18N.t('player.not_installed_turning_it_on_downloads', SIZE[f], a.installed ? '' : `, ${I18N.t('player.and_the_shared_engine_the_first')}`)}`}`;
+      sw.checked = Boolean(x.enabled); sw.disabled = a.installing;
+      const rm = $(`[data-ai-rm="${f}"]`); rm.hidden = !(f === 'whisper' ? x.any : x.installed) || a.installing; const other = a[f === 'whisper' ? 'embed' : 'whisper'] || {}; rm.dataset.last = (f === 'whisper' ? other.installed : other.any) ? '' : '1';
+    }
+    const m = a.mem || {};
+    const memLine = m.availMb ? ` ${I18N.t('player.memory_for_musicamp_x_x_available', m.limitMb ? `${I18N.t('player.its_service_limit_x', fmtBytes(m.limitMb * 1e6))}, ` : `${I18N.t('player.no_limit_of_its_own_the')}, `, fmtBytes(m.availMb * 1e6))}` : '';
+    note.textContent = (a.installing ? `${I18N.t('player.installing_x_x', STEP[a.step] || I18N.t('player.preparing'), a.step === 'moteur' ? ` ${I18N.t('player.a_few_minutes')}` : '')}`
+      : a.installed ? `${I18N.t('player.on_the_server_x_shared_engine', a.bytes ? fmtBytes(a.bytes) : I18N.t('player.calculating'))}`
+      : I18N.t('player.the_shared_engine_95_mb_is')) + memLine;
+    if (a.installing) aiSetTimer = setTimeout(loadAiState, 3000);
+  }
+  $('#settings').addEventListener('change', async (e) => {
+    if (e.target.id === 'set-ai-wsize') {
+      try { await post('/api/ai/whisper-size', { size: e.target.value }); } catch (err) { toast(err.message); }
+      loadAiState(); window.dispatchEvent(new Event('ai-changed')); return;
+    }
+    const f = e.target.dataset && e.target.dataset.aiFeat; if (!f) return;
+    const on = e.target.checked;
+    try {
+      const a = await api('/api/ai/status'); const x = a[f] || {};
+      if (on && (!x.installed || x.broken)) await post('/api/ai/install', { feature: f }); else await post('/api/ai/enabled', { feature: f, enabled: on });
+    } catch (err) { toast(err.message); }
+    loadAiState(); window.dispatchEvent(new Event('ai-changed')); // page « Playlist sur mesure » ouverte derrière : son encart suit
+  });
+  $('#settings').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ai-rm]'); if (!b) return;
+    const f = b.dataset.aiRm; const name = f === 'whisper' ? I18N.t('player.whisper_dictation_reread') : I18N.t('player.the_word_meaning_model_mood_understanding');
+    const last = b.dataset.last === '1';
+    if (!await askConfirm(`${I18N.t('player.uninstall_x', name)}<br><span class="muted">${I18N.t('player.x_nothing_else_is_touched_can', last ? I18N.t('player.this_is_the_last_installed_part') : I18N.t('player.its_model_is_deleted_from_the'))}</span>`, I18N.t('player.uninstall'))) return;
+    try { await post('/api/ai/uninstall', { feature: f }); toast(`${I18N.t('player.x_uninstalled', f === 'whisper' ? I18N.t('player.whisper') : I18N.t('player.meaning_model'))}`); } catch (err) { toast(err.message); }
+    loadAiState(); window.dispatchEvent(new Event('ai-changed'));
+  });
   async function loadCoverState() {
     clearTimeout(settingsTimer);
     const el = $('#settings'); if (el.hidden) return;
@@ -2863,21 +6298,21 @@
       const r = await api('/api/player/covers');
       const p = r.preload;
       // Compte tenu à jour par le serveur (réponse immédiate) ; juste après un démarrage, il est encore en cours
-      $('#set-srv').textContent = r.counting ? 'Calcul en cours…' : `${r.covers.toLocaleString('fr-FR')} pochettes · ${fmtBytes(r.bytes)}`;
+      $('#set-srv').textContent = r.counting ? I18N.t('player.calculating_2') : `${I18N.t('player.x_covers_x', r.covers.toLocaleString(LOCALE), fmtBytes(r.bytes))}`;
       const btn = $('#set-preload');
-      btn.innerHTML = p.running ? '<i class="fa-solid fa-stop"></i> Arrêter' : '<i class="fa-solid fa-download"></i> Tout précharger';
+      btn.innerHTML = p.running ? `<i class="fa-solid fa-stop"></i> ${I18N.t('common.stop')}` : `<i class="fa-solid fa-download"></i> ${I18N.t('player.preload_everything')}`;
       btn.dataset.running = p.running ? '1' : '';
-      $('#set-preload-msg').textContent = p.running ? `Préchargement : ${p.phase === 'artists' ? 'artistes' : 'albums'} ${p.done.toLocaleString('fr-FR')}${p.total ? ` / ${p.total.toLocaleString('fr-FR')}` : ''}…`
-        : p.finishedAt ? `Dernier préchargement : ${p.fetched.toLocaleString('fr-FR')} prêtes, ${p.missing.toLocaleString('fr-FR')} sans pochette.` : '';
+      $('#set-preload-msg').textContent = p.running ? `${I18N.t(p.phase === 'artists' ? 'player.preloading_artists_x_x' : 'player.preloading_albums_x_x', p.done.toLocaleString(LOCALE), p.total ? ` / ${p.total.toLocaleString(LOCALE)}` : '')}`
+        : p.finishedAt ? `${I18N.t('player.last_preload_x_ready_x_without', p.fetched.toLocaleString(LOCALE), p.missing.toLocaleString(LOCALE))}` : '';
       if (p.running || r.counting) settingsTimer = setTimeout(loadCoverState, 2000);
     } catch (err) { $('#set-srv').textContent = err.message; }
     Offline.size().then((o) => {
       const lists = Object.values(Offline.all());
-      if ($('#set-off')) $('#set-off').textContent = Offline.supported() ? `${plural(lists.length, 'playlist', 'playlists')} · ${plural(o.tracks, 'titre', 'titres')} · ${fmtBytes(o.bytes)}` : 'Impossible sur cet appareil (connexion non sécurisée)';
+      if ($('#set-off')) $('#set-off').textContent = Offline.supported() ? `${I18N.n('common.count_playlists', lists.length)} · ${I18N.n('common.count_titles', o.tracks)} · ${fmtBytes(o.bytes)}` : I18N.t('player.not_possible_on_this_device_insecure');
       if ($('#set-off-clear')) $('#set-off-clear').disabled = !o.tracks && !lists.length;
     }).catch(() => {});
     const n = 'caches' in window ? await deviceArtCount() : null;
-    $('#set-dev').textContent = n === null ? 'Pas de cache sur cet appareil (connexion non sécurisée)' : `${n.toLocaleString('fr-FR')} pochettes gardées`;
+    $('#set-dev').textContent = n === null ? I18N.t('player.no_cache_on_this_device_insecure') : `${I18N.t('player.x_covers_kept', n.toLocaleString(LOCALE))}`;
     $('#set-dev-clear').disabled = !n;
   }
   $('#settings').addEventListener('click', async (e) => {
@@ -2890,14 +6325,14 @@
     }
     if (e.target.closest('[data-close-settings]')) closeSettings();
     if (e.target.closest('#set-off-clear')) {
-      if (!await askConfirm('Retirer toute la musique hors ligne de cet appareil ?<br><span class="muted">Les playlists restent sur le serveur.</span>', 'Tout retirer')) return;
+      if (!await askConfirm(`${I18N.t('player.remove_all_offline_music_from_this')}<br><span class="muted">${I18N.t('player.the_playlists_stay_on_the_server')}</span>`, I18N.t('player.remove_all'))) return;
       await Offline.clear().catch(() => {});
       $$('[data-offline]').forEach((x) => { x.checked = false; });
-      toast('Musique hors ligne retirée de l\'appareil'); loadCoverState();
+      toast(I18N.t('player.offline_music_removed_from_this_device')); loadCoverState();
       return;
     }
     if (e.target.closest('#set-dev-clear')) {
-      try { await caches.delete(ART_CACHE); ART.ok.clear(); toast('Pochettes de cet appareil effacées'); } catch (err) { toast(err.message); }
+      try { await caches.delete(ART_CACHE); ART.ok.clear(); toast(I18N.t('player.covers_on_this_device_cleared')); } catch (err) { toast(err.message); }
       loadCoverState();
     }
   });
@@ -2905,6 +6340,13 @@
   $('#tab-settings').addEventListener('click', openSettings); // téléphone : onglet du bas
   // Thème changé dans les Réglages du site (autre onglet, autre appareil) : repris en revenant sur le lecteur
   document.addEventListener('visibilitychange', () => { if (!document.hidden && window.Accent) Accent.syncFromServer(); });
+  // Retour sur l'onglet du lecteur : playlists relues (une playlist créée ou complétée depuis le site, dans un autre onglet,
+  // apparaît dans la colonne de gauche sans recharger la page). Au plus toutes les 30 s, et seulement si le serveur répond.
+  let plReadAt = Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || Date.now() - plReadAt < 30000 || !Net.reachable() || document.body.classList.contains('no-library')) return;
+    plReadAt = Date.now(); refreshPlaylists();
+  });
 
   // Playlists de la colonne de gauche (ordinateur), même si on n'arrive pas par l'Accueil
   function loadSide() {
@@ -2936,10 +6378,13 @@
   fixStandaloneGap();
 
   // Écoutes faites sans réseau : mises de côté sur l'appareil, envoyées au serveur quand le réseau revient
-  function sendPlayed(id, profile) {
-    post('/api/player/played', { id, profile: profile || Lib.effective() || undefined }).catch((err) => {
+  // Le titre part avec l'écoute : MusicAmp la note dans son journal (statistiques, rangées de l'accueil)
+  const listenOf = (t) => ({ title: t.title, artist: t.artist, albumArtist: t.albumArtist || '', album: t.album, albumId: t.albumId || '', art: t.art || '', duration: t.duration || 0 });
+  function sendPlayed(t) {
+    const at = Date.now(); const profile = t.profile || Lib.effective() || undefined;
+    post('/api/player/played', { id: t.id, profile, at, track: listenOf(t) }).catch((err) => {
       if (!err.offline) return; // refus du serveur : pas la peine de réessayer
-      const q = store.get('played-later', []); q.push({ id, profile: profile || Lib.effective() || null }); store.set('played-later', q.slice(-500));
+      const q = store.get('played-later', []); q.push({ id: t.id, profile: profile || null, at, track: listenOf(t) }); store.set('played-later', q.slice(-500));
     });
   }
   async function flushPlayed() {
@@ -2947,18 +6392,19 @@
     store.set('played-later', []);
     for (let i = 0; i < q.length; i++) {
       const it = typeof q[i] === 'string' ? { id: q[i] } : q[i]; // anciennes écoutes en attente : identifiant seul
-      try { await post('/api/player/played', { id: it.id, profile: it.profile || undefined }); } catch (err) { if (err.offline) { store.set('played-later', [...q.slice(i), ...store.get('played-later', [])]); return; } }
+      try { await post('/api/player/played', { id: it.id, profile: it.profile || undefined, at: it.at, track: it.track }); } catch (err) { if (err.offline) { store.set('played-later', [...q.slice(i), ...store.get('played-later', [])]); return; } }
     }
   }
   window.addEventListener('online', () => setTimeout(flushPlayed, 2000));
   setTimeout(flushPlayed, 5000);
 
   // Hors connexion : un repère en haut, et l'ouverture sans réseau va droit à la musique gardée sur l'appareil
-  const paintOnline = () => document.body.classList.toggle('is-offline', !navigator.onLine);
+  const paintOnline = () => document.body.classList.toggle('is-offline', !navigator.onLine || !Net.reachable());
+  Net.onChange(paintOnline);
   window.addEventListener('online', () => { paintOnline(); loadSide(); });
   window.addEventListener('offline', paintOnline);
   paintOnline();
-  if (!navigator.onLine && (location.pathname === '/player' || location.pathname === '/player/') && Object.keys(Offline.all()).length) history.replaceState(null, '', '/player/hors-ligne');
+  if (!navigator.onLine && (location.pathname === '/player' || location.pathname === '/player/') && Object.keys(Offline.all()).length) history.replaceState(null, '', '/player/offline');
 
   updateThemeColor();
   restore();

@@ -12,6 +12,7 @@
  *   list(currentToken)          sessions ouvertes, pour la page Réglages
  *   revoke(id) / revokeOthers(currentToken) / revokeToken(token)
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -35,7 +36,7 @@ function load() {
     const parsed = JSON.parse(fs.readFileSync(FILE, 'utf8'));
     return Array.isArray(parsed) ? parsed.filter((s) => s && typeof s.hash === 'string') : [];
   } catch (e) {
-    if (e.code !== 'ENOENT') log(`⚠️ Sessions illisibles (${FILE}) : ${e.message}. Il faudra se reconnecter.`);
+    if (e.code !== 'ENOENT') log(`${i18n.t('log.sessions_can_t_be_read_x', FILE, e.message)}`);
     return [];
   }
 }
@@ -48,7 +49,7 @@ function saveSoon(now = false) {
       const tmp = `${FILE}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(sessions, null, 2), { mode: 0o600 });
       fs.renameSync(tmp, FILE);
-    } catch (err) { log(`⚠️ Sessions : enregistrement impossible (${err.message}).`); }
+    } catch (err) { log(`${i18n.t('log.sessions_can_t_save_x', err.message)}`); }
   };
   if (now) write(); else saveTimer = setTimeout(write, 2000);
 }

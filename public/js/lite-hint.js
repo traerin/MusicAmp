@@ -31,13 +31,13 @@
   /** Adresse de la page légère qui correspond à la page affichée. */
   function liteUrl() {
     const path = location.pathname; const params = new URLSearchParams(location.search);
-    if (path.startsWith('/download')) return '/lite/telechargements.html';
+    if (path.startsWith('/download')) return '/lite/downloads.html';
     if (path.startsWith('/import')) return '/lite/import.html';
-    if (path.startsWith('/settings')) return '/lite/reglages.html';
+    if (path.startsWith('/settings')) return '/lite/settings.html';
     if (path.startsWith('/log')) return '/lite/logs.html';
-    if (path.startsWith('/outils')) return '/lite/outils.html';
+    if (path.startsWith('/tools')) return '/lite/tools.html';
     if (path.startsWith('/album') && params.get('mbid')) return `/lite/album.html?mbid=${encodeURIComponent(params.get('mbid'))}`;
-    if (path.startsWith('/artist') && (params.get('id') || params.get('q'))) return `/lite/artiste.html?${params.get('id') ? `id=${encodeURIComponent(params.get('id'))}` : `q=${encodeURIComponent(params.get('q'))}`}`;
+    if (path.startsWith('/artist') && (params.get('id') || params.get('q'))) return `/lite/artist.html?${params.get('id') ? `id=${encodeURIComponent(params.get('id'))}` : `q=${encodeURIComponent(params.get('q'))}`}`;
     const input = document.getElementById('search-input');
     const q = input && input.value.trim();
     return q ? `/lite/?q=${encodeURIComponent(q)}` : '/lite/';
@@ -59,7 +59,7 @@
     box.id = 'lite-hint';
     box.setAttribute('role', 'status');
     box.title = reason;
-    box.innerHTML = '<span>Connexion lente ?</span> <a href="#">Version légère</a> <button type="button" aria-label="Ne plus proposer pendant 14 jours" title="Ne plus proposer pendant 14 jours"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
+    box.innerHTML = `<span>${I18N.t('site.slow_connection')}</span> <a href="#">${I18N.t('site.light_version')}</a> <button type="button" aria-label="${I18N.ta('site.don_t_suggest_for_14_days')}" title="${I18N.ta('site.don_t_suggest_for_14_days')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
     box.querySelector('a').addEventListener('click', (event) => { event.preventDefault(); location.href = liteUrl(); });
     box.querySelector('button').addEventListener('click', () => {
       const ls = store('localStorage');
@@ -95,7 +95,7 @@
 
   // 1. Ce que le navigateur sait de la connexion
   const conn = navigator.connection;
-  if (conn && (conn.saveData || /(^|-)[23]g$/.test(conn.effectiveType || ''))) show(conn.saveData ? 'Économie de données activée' : `Connexion ${conn.effectiveType}`);
+  if (conn && (conn.saveData || /(^|-)[23]g$/.test(conn.effectiveType || ''))) show(conn.saveData ? I18N.t('site.data_saver_on') : `${I18N.t('site.x_connection', conn.effectiveType)}`);
 
   // 2. Fichiers reçus lentement (vues, scripts, styles), y compris ceux chargés avant ce script
   let slow = 0;
@@ -110,7 +110,7 @@
     const late = STATIC_FILE.test(url.pathname) && ms > SLOW_FILE_MS;
     if (!bigAndSlow && !late) return;
     slow++;
-    if (slow >= SLOW_SAMPLES) show(bigAndSlow ? `${Math.round(entry.transferSize / download)} Ko/s mesurés` : `${(ms / 1000).toFixed(1)} s pour un fichier du site`);
+    if (slow >= SLOW_SAMPLES) show(bigAndSlow ? `${I18N.t('site.x_kb_s_measured', Math.round(entry.transferSize / download))}` : `${I18N.t('site.x_s_for_a_file_from', (ms / 1000).toFixed(1))}`);
   }
   try {
     performance.getEntriesByType('resource').forEach(check);
@@ -120,7 +120,7 @@
   // 3. Page complète trop longue à charger
   window.addEventListener('load', () => setTimeout(() => {
     const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-    if (nav && nav.loadEventEnd > SLOW_PAGE_MS) show(`Page chargée en ${(nav.loadEventEnd / 1000).toFixed(1).replace('.', ',')} s`);
+    if (nav && nav.loadEventEnd > SLOW_PAGE_MS) show(`${I18N.t('site.page_loaded_in_x_s', (nav.loadEventEnd / 1000).toFixed(1).replace('.', ','))}`);
   }, 0));
 
 })();

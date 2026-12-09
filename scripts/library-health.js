@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 'use strict';
 /**
  * Santé de la bibliothèque : six vérifications, chacune avec son analyse (ne modifie rien) et, quand c'est utile, sa réparation.
@@ -98,7 +99,7 @@ const pl = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 function report({ text, did = [], untouched = '', failed = [], next = '', nextAction = null }) {
   failed.forEach((f) => say(`  ✗ ${f}`));
   const level = failed.length ? (did.length ? 'warn' : 'error') : 'ok';
-  summary(level, failed.length ? `${text} · ${pl(failed.length, 'échec', 'échecs')}` : text, { report: { did, untouched, failed: failed.slice(0, 50), failedCount: failed.length, next, nextAction } });
+  summary(level, failed.length ? `${text} · ${pl(failed.length, i18n.t('tools.failed'), i18n.t('tools.failures'))}` : text, { report: { did, untouched, failed: failed.slice(0, 50), failedCount: failed.length, next, nextAction } });
 }
 /** Contenu de « .a-supprimer » : nombre de fichiers et taille. */
 async function trashStats() {
@@ -193,16 +194,16 @@ const stampNow = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-
 // ---------------------------------------------------------------------------
 const CHECKS = {
   async untracked() {
-    say(`Lecture de la base Beets et du dossier ${ROOT}…`);
+    say(`${i18n.t('tools.reading_the_beets_database_and_the', ROOT)}`);
     const known = new Set((await readItems(['path'])).map((it) => path.resolve(it.path)));
     const files = (await walkAudio()).filter((f) => !known.has(path.resolve(f)) && keep(f));
     const byDir = new Map();
     for (const f of files) { const d = path.dirname(f); byDir.set(d, (byDir.get(d) || 0) + 1); }
     const dirs = [...byDir].sort((a, b) => a[0].localeCompare(b[0])).map(([dir, count]) => ({ dir, count }));
     await save('untracked', { dirs, files: files.length });
-    dirs.slice(0, LIST_MAX).forEach((d) => say(`  ${rel(d.dir)}  (${d.count} fichier${d.count > 1 ? 's' : ''})`));
-    if (dirs.length > LIST_MAX) say(`  … et ${dirs.length - LIST_MAX} autres dossiers`);
-    summary(files.length ? 'warn' : 'ok', files.length ? `${pl(files.length, 'fichier', 'fichiers')} hors Beets dans ${pl(dirs.length, 'dossier', 'dossiers')}` : 'Tous les fichiers sont connus de Beets', { count: files.length, fixable: files.length > 0 });
+    dirs.slice(0, LIST_MAX).forEach((d) => say(`  ${i18n.t('tools.x_x_file_x', rel(d.dir), d.count, d.count > 1 ? 's' : '')}`));
+    if (dirs.length > LIST_MAX) say(`  ${i18n.t('tools.and_x_more_folders', dirs.length - LIST_MAX)}`);
+    summary(files.length ? 'warn' : 'ok', files.length ? `${i18n.t('tools.x_outside_beets_in_x', pl(files.length, 'fichier', 'fichiers'), pl(dirs.length, 'dossier', 'dossiers'))}` : i18n.t('tools.all_the_files_are_known_to'), { count: files.length, fixable: files.length > 0 });
   },
   async ghosts() {
     const items = (await readItems(['id', 'path', 'artist', 'title'])).filter((it) => keep(it.path));
@@ -211,8 +212,8 @@ const CHECKS = {
     // Fichier dans « .a-supprimer » : l'entrée est gardée (« Doublons de qualité » peut remettre le fichier en place)
     for (const it of items) if (!await fs.pathExists(it.path)) ghosts.push({ ...it, inTrash: trashed.has(path.resolve(it.path)) });
     await save('ghosts', { items: ghosts });
-    ghosts.slice(0, LIST_MAX).forEach((g) => say(`  ${g.artist} — ${g.title}   (${rel(g.path)})${g.inTrash ? '   [dans .a-supprimer : laissé]' : ''}`));
-    summary(ghosts.length ? 'warn' : 'ok', ghosts.length ? `${pl(ghosts.length, 'entrée', 'entrées')} sans fichier dans Beets` : 'Aucune entrée fantôme', { count: ghosts.length, fixable: ghosts.length > 0 });
+    ghosts.slice(0, LIST_MAX).forEach((g) => say(`  ${g.artist} — ${g.title}   (${rel(g.path)})${g.inTrash ? `   ${i18n.t('tools.in_a_supprimer_left')}` : ''}`));
+    summary(ghosts.length ? 'warn' : 'ok', ghosts.length ? `${i18n.t('tools.x_without_a_file_in_beets', pl(ghosts.length, i18n.t('tools.entry'), i18n.t('tools.entries_2')))}` : i18n.t('tools.no_ghost_entry'), { count: ghosts.length, fixable: ghosts.length > 0 });
   },
   async dupes() {
     const items = (await readItems(['id', 'albumartist', 'artist', 'album', 'title', 'format', 'bitrate', 'path'])).filter((it) => keep(it.path));
@@ -257,20 +258,20 @@ const CHECKS = {
     found.slice(0, LIST_MAX).forEach((g) => {
       const ref = g.keep || g.restore[0] || g.ghosts[0];
       say(`■ ${ref.albumartist || ref.artist} — ${ref.title}${ref.album ? `  (${ref.album})` : ''}`);
-      if (g.keep) say(`  ★ garde ${q(g.keep)}  ${rel(g.keep.path)}`);
-      g.drop.forEach((d) => say(`  − retire ${q(d)}  ${rel(d.path)}`));
-      g.restore.forEach((r) => say(`  ↩ remet en place (mis de côté par erreur)  ${rel(r.path)}`));
-      if (g.extraRows.length) say(`  = ${g.extraRows.length} entrée(s) Beets en trop pour le même fichier`);
-      if (g.ghosts.length) say(`  = ${g.ghosts.length} entrée(s) Beets sans fichier`);
+      if (g.keep) say(`  ${i18n.t('tools.keeps_x_x', q(g.keep), rel(g.keep.path))}`);
+      g.drop.forEach((d) => say(`  ${i18n.t('tools.removes_x_x', q(d), rel(d.path))}`));
+      g.restore.forEach((r) => say(`  ${i18n.t('tools.put_back_set_aside_by_mistake', rel(r.path))}`));
+      if (g.extraRows.length) say(`  ${i18n.t('tools.x_extra_beets_entry_ies_for', g.extraRows.length)}`);
+      if (g.ghosts.length) say(`  ${i18n.t('tools.x_beets_entry_ies_without_a', g.ghosts.length)}`);
     });
     const n = found.reduce((s, g) => s + g.drop.length, 0);
     const r = found.reduce((s, g) => s + g.restore.length, 0);
     const rows = found.reduce((s, g) => s + g.extraRows.length + g.ghosts.length, 0);
     const parts = [n && `${pl(n, 'exemplaire', 'exemplaires')} en trop`, r && `${pl(r, 'fichier', 'fichiers')} à remettre en place`, rows && `${pl(rows, 'entrée Beets', 'entrées Beets')} à nettoyer`].filter(Boolean);
-    summary(parts.length ? 'warn' : 'ok', parts.length ? parts.join(', ') : 'Aucun doublon', { count: n + r + rows, fixable: parts.length > 0 });
+    summary(parts.length ? 'warn' : 'ok', parts.length ? parts.join(', ') : i18n.t('tools.no_duplicate'), { count: n + r + rows, fixable: parts.length > 0 });
   },
   async songs() {
-    say(`Lecture de la base Beets et du dossier ${ROOT}…`);
+    say(`${i18n.t('tools.reading_the_beets_database_and_the', ROOT)}`);
     const rows = (await readItems(['id', 'path', 'artist', 'albumartist', 'album', 'title', 'format', 'bitrate', 'length', 'year', 'comp', 'album_id']))
       .filter((it) => keep(it.path));
     // Un FICHIER = un exemplaire (plusieurs entrées Beets pour un même fichier : regroupées) ; fichiers disparus ignorés
@@ -287,9 +288,9 @@ const CHECKS = {
     }
     // Fichiers hors Beets : tags lus dans le fichier (sinon le nom du fichier et le dossier de l'artiste)
     let taglib = null;
-    try { taglib = require('node-taglib-sharp'); } catch (e) { /* tags illisibles : nom du fichier */ }
+    try { taglib = require('../src/taglibFix')(); } catch (e) { /* tags illisibles : nom du fichier */ }
     const outside = (await walkAudio()).filter((f) => !byPath.has(path.resolve(f)) && keep(f));
-    if (outside.length) say(`${pl(outside.length, 'fichier hors Beets', 'fichiers hors Beets')} : lecture des tags…`);
+    if (outside.length) say(`${i18n.t('tools.x_reading_tags', pl(outside.length, i18n.t('tools.file_outside_beets'), i18n.t('tools.files_outside_beets_2')))}`);
     for (const f of outside) {
       const p = path.resolve(f);
       const r = path.relative(ROOT, p).split(path.sep);
@@ -352,7 +353,7 @@ const CHECKS = {
       g.copies.forEach((c) => say(`  • [${KIND[c.kind]}] ${c.format}${c.bitrate ? ` ${Math.round(c.bitrate / 1000)}k` : ''}${c.length ? ` ${Math.floor(c.length / 60)}:${String(Math.round(c.length % 60)).padStart(2, '0')}` : ''}  ${rel(c.path)}`));
     });
     const extra = groups.reduce((s, g) => s + g.copies.length - 1, 0);
-    summary(groups.length ? 'warn' : 'ok', groups.length ? `${pl(groups.length, 'morceau', 'morceaux')} en plusieurs exemplaires` : 'Aucun morceau en double', { count: groups.length });
+    summary(groups.length ? 'warn' : 'ok', groups.length ? `${i18n.t('tools.x_in_several_copies', pl(groups.length, 'morceau', 'morceaux'))}` : i18n.t('tools.no_duplicate_track'), { count: groups.length });
   },
   async tags() {
     const items = (await readItems(['id', 'artist', 'albumartist', 'title', 'album', 'track', 'year', 'path'])).filter((it) => keep(it.path));
@@ -369,12 +370,12 @@ const CHECKS = {
     await save('tags', { problems });
     const counts = Object.entries(problems).filter(([, l]) => l.length);
     for (const [label, list] of counts) {
-      say(`■ Sans ${label === 'titre générique' ? 'vrai titre (« Piste 03 »…)' : label} : ${list.length}`);
+      say(`${i18n.t('tools.without_x_x', label === 'titre générique' ? i18n.t('tools.real_title_track_03') : label, list.length)}`);
       list.slice(0, 40).forEach((it) => say(`  ${rel(it.path)}`));
-      if (list.length > 40) say(`  … et ${list.length - 40} autres`);
+      if (list.length > 40) say(`  ${i18n.t('tools.and_x_more', list.length - 40)}`);
     }
     const serious = problems.artiste.length + problems.titre.length + problems['titre générique'].length;
-    summary(serious ? 'warn' : counts.length ? 'info' : 'ok', counts.length ? counts.map(([l, list]) => (l === 'titre générique' ? `${pl(list.length, 'titre', 'titres')} du genre « Piste 03 »` : `${list.length} sans ${l}`)).join(', ') : 'Tags complets', { count: serious });
+    summary(serious ? 'warn' : counts.length ? 'info' : 'ok', counts.length ? counts.map(([l, list]) => (l === 'titre générique' ? `${i18n.t('tools.x_like_track_03', pl(list.length, 'titre', 'titres'))}` : `${list.length} sans ${l}`)).join(', ') : i18n.t('tools.complete_tags'), { count: serious });
   },
   /**
    * Albums incomplets : pour chaque album de Beets, la liste officielle de ses morceaux (MusicBrainz par son identifiant,
@@ -426,7 +427,7 @@ const CHECKS = {
       return releases.length ? mbRelease(releases[0].id) : null;
     };
 
-    say('Lecture des albums et des morceaux de Beets…');
+    say(i18n.t('tools.reading_beets_albums_and_tracks'));
     const { stdout } = await beet('ls', '-a', '-f', ['$id', '$albumartist', '$album', '$year', '$mb_albumid', '$comp'].join(SEP));
     const items = await readItems(['album_id', 'title', 'track', 'disc', 'tracktotal', 'mb_trackid', 'path']);
     const byAlbum = new Map();
@@ -440,11 +441,11 @@ const CHECKS = {
     const stats = { complete: 0, tagged: 0, comp: 0, unsure: 0, notfound: 0, errors: 0 };
     const out = [];
     let errorsInRow = 0;
-    say(`${pl(albums.length, 'album', 'albums')} à vérifier.`);
+    say(`${i18n.t('tools.x_to_check', pl(albums.length, 'album', 'albums'))}`);
     for (let n = 0; n < albums.length; n++) {
       const a = albums[n];
       const lib = byAlbum.get(a.id);
-      if (n && n % 100 === 0) { say(`… ${n}/${albums.length} albums vérifiés, ${pl(out.length, 'incomplet', 'incomplets')}`); await fs.writeJson(CACHE, cache).catch(() => {}); }
+      if (n && n % 100 === 0) { say(`${i18n.t('tools.x_x_albums_checked_x', n, albums.length, pl(out.length, 'incomplet', 'incomplets'))}`); await fs.writeJson(CACHE, cache).catch(() => {}); }
       if (a.comp === '1' || a.comp === 'True' || VARIOUS.test(norm(a.artist))) { stats.comp++; continue; }
       // Tags « piste n sur N » complets pour chaque disque : rien ne manque, pas besoin de chercher
       const discs = new Map();
@@ -500,19 +501,19 @@ const CHECKS = {
     out.sort((x, y) => x.artist.localeCompare(y.artist, 'fr') || x.album.localeCompare(y.album, 'fr'));
     await save('incomplete', { albums: out, checked: albums.length, stats });
     const tracks = out.reduce((s, x) => s + x.missing.length, 0);
-    out.slice(0, LIST_MAX).forEach((x) => say(`  ${x.artist} — ${x.album} : ${x.missing.length} manquant${x.missing.length > 1 ? 's' : ''} sur ${x.total}`));
+    out.slice(0, LIST_MAX).forEach((x) => say(`  ${i18n.t('tools.x_x_x_missing_out_of', x.artist, x.album, x.missing.length, x.missing.length > 1 ? 's' : '', x.total)}`));
     const notes = [stats.notfound && pl(stats.notfound, 'album introuvable dans Deezer et MusicBrainz', 'albums introuvables dans Deezer et MusicBrainz'),
       stats.unsure && pl(stats.unsure, 'album dont la liste trouvée ne correspond pas', 'albums dont la liste trouvée ne correspond pas'),
       stats.comp && pl(stats.comp, 'compilation ignorée', 'compilations ignorées'),
       stats.errors && `${pl(stats.errors, 'album non vérifié', 'albums non vérifiés')} (pas de réponse : relance l'analyse)`].filter(Boolean);
     if (notes.length) say(notes.join(' · '));
-    summary(out.length ? 'warn' : 'ok', out.length ? `${pl(out.length, 'album incomplet', 'albums incomplets')} · ${pl(tracks, 'morceau manquant', 'morceaux manquants')}` : 'Aucun album incomplet', { count: out.length });
+    summary(out.length ? 'warn' : 'ok', out.length ? `${pl(out.length, 'album incomplet', 'albums incomplets')} · ${pl(tracks, 'morceau manquant', 'morceaux manquants')}` : i18n.t('tools.no_incomplete_album'), { count: out.length });
   },
   async covers() {
     const { stdout } = await beet('ls', '-a', '-f', ['$id', '$albumartist', '$album', '$artpath', '$path'].join(SEP));
     const missing = [];
     let embedded = 0; let taglib = null;
-    try { taglib = require('node-taglib-sharp'); } catch (e) { say(`⚠ Pochettes intégrées non vérifiables (${e.message}).`); }
+    try { taglib = require('../src/taglibFix')(); } catch (e) { say(`${i18n.t('tools.embedded_covers_cannot_be_checked_x', e.message)}`); }
     // Pochette intégrée au premier fichier audio du dossier (Plex, Jellyfin et Navidrome la lisent)
     const embeddedIn = (names, dir) => {
       const first = names.filter((n) => AUDIO.test(n)).sort()[0];
@@ -521,7 +522,7 @@ const CHECKS = {
       try { f = taglib.File.createFromPath(path.join(dir, first)); return (f.tag.pictures || []).length > 0; } catch (e) { return false; } finally { try { f && f.dispose(); } catch (e) { /* rien */ } }
     };
     const lines = stdout.split('\n').filter(Boolean);
-    say(`${pl(lines.length, 'album', 'albums')} à vérifier…`);
+    say(`${i18n.t('tools.x_to_check_2', pl(lines.length, 'album', 'albums'))}`);
     for (const line of lines) {
       const [id, artist, album, artpath, dir] = line.split(SEP).map((s) => (s || '').trim());
       if (!keep(dir)) continue;
@@ -533,12 +534,12 @@ const CHECKS = {
       missing.push({ id, artist, album, dir });
     }
     await save('covers', { albums: missing });
-    if (embedded) say(embedded > 1 ? `${embedded} albums ont leur pochette seulement dans leurs fichiers : c'est suffisant, ils ne sont pas comptés.` : '1 album a sa pochette seulement dans ses fichiers : c\'est suffisant, il n\'est pas compté.');
+    if (embedded) say(embedded > 1 ? `${i18n.t('tools.x_albums_have_their_cover_only', embedded)}` : i18n.t('tools.1_album_has_its_cover_only'));
     missing.slice(0, LIST_MAX).forEach((a) => say(`  ${a.artist} — ${a.album}   (${rel(a.dir)})`));
-    summary(missing.length ? 'warn' : 'ok', missing.length ? `${pl(missing.length, 'album', 'albums')} sans pochette` : 'Tous les albums ont une pochette', { count: missing.length, fixable: missing.length > 0 });
+    summary(missing.length ? 'warn' : 'ok', missing.length ? `${pl(missing.length, 'album', 'albums')} sans pochette` : i18n.t('tools.all_albums_have_a_cover_2'), { count: missing.length, fixable: missing.length > 0 });
   },
   async zerofiles() {
-    say(`Lecture des fichiers de ${ROOT}…`);
+    say(`${i18n.t('tools.reading_the_files_of_x', ROOT)}`);
     const ids = new Map();
     for (const it of await readItems(['id', 'path'])) {
       const p = path.resolve(it.path);
@@ -551,8 +552,8 @@ const CHECKS = {
       if (why) found.push({ path: f, reason: why, size: (await fs.stat(f)).size, ids: ids.get(path.resolve(f)) || [] });
     }
     await save('zerofiles', { files: found });
-    found.slice(0, LIST_MAX).forEach((x) => say(`  ${rel(x.path)}   (${x.reason}${x.ids.length ? ', connu de Beets' : ''})`));
-    summary(found.length ? 'warn' : 'ok', found.length ? `${pl(found.length, 'fichier vide', 'fichiers vides')}` : 'Aucun fichier vide', { count: found.length, fixable: found.length > 0 });
+    found.slice(0, LIST_MAX).forEach((x) => say(`  ${rel(x.path)}   (${x.reason}${x.ids.length ? `, ${i18n.t('tools.known_to_beets')}` : ''})`));
+    summary(found.length ? 'warn' : 'ok', found.length ? `${pl(found.length, 'fichier vide', 'fichiers vides')}` : i18n.t('tools.no_empty_file'), { count: found.length, fixable: found.length > 0 });
   },
   async emptydirs() {
     const found = [];
@@ -573,8 +574,8 @@ const CHECKS = {
     }
     await visit(ROOT);
     await save('emptydirs', { dirs: found });
-    found.slice(0, LIST_MAX).forEach((d) => say(`  ${rel(d.dir)}${d.files.length ? `   (${d.files.slice(0, 3).join(', ')}${d.files.length > 3 ? '…' : ''})` : '   (vide)'}`));
-    summary(found.length ? 'warn' : 'ok', found.length ? `${pl(found.length, 'dossier', 'dossiers')} sans musique` : 'Aucun dossier sans musique', { count: found.length, fixable: found.length > 0 });
+    found.slice(0, LIST_MAX).forEach((d) => say(`  ${rel(d.dir)}${d.files.length ? `   (${d.files.slice(0, 3).join(', ')}${d.files.length > 3 ? '…' : ''})` : `   ${i18n.t('setup.empty')}`}`));
+    summary(found.length ? 'warn' : 'ok', found.length ? `${pl(found.length, 'dossier', 'dossiers')} sans musique` : i18n.t('tools.no_folder_without_music'), { count: found.length, fixable: found.length > 0 });
   }
 };
 
@@ -582,10 +583,75 @@ const CHECKS = {
 // Réparations
 // ---------------------------------------------------------------------------
 const FIXES = {
+  /**
+   * Tags incomplets, corrigés dans la vue « Résultats » (--edits-file [{ key: id Beets, artist, title… }]) : « beet modify »
+   * sans déplacer (base de Beets et tags du fichier). Champ laissé vide : inchangé. Journal : « tags-undo » remet comme avant.
+   */
+  async tags() {
+    const file = option('--edits-file');
+    if (!file) { say(i18n.t('tools.tags_fix_from_results')); return false; }
+    const edits = await fs.readJson(file);
+    const d = await load('tags');
+    const byId = new Map();
+    for (const list of Object.values(d.problems || {})) for (const it of list) byId.set(String(it.id), it);
+    const journal = { createdAt: new Date().toISOString(), profile: PROFILE.id, items: [] };
+    const did = []; const failed = [];
+    for (const ed of edits) {
+      const it = byId.get(String(ed.key));
+      if (!it) continue;
+      const sets = []; const old = {};
+      for (const f of ['artist', 'title', 'album', 'albumartist', 'year', 'track']) {
+        if (ed[f] === undefined || ed[f] === '' || String(ed[f]) === String(it[f] || '')) continue;
+        sets.push(`${f}=${ed[f]}`); old[f] = it[f] || '';
+      }
+      if (!sets.length) continue;
+      try {
+        await beet('modify', '-y', '-M', `id:${it.id}`, ...sets);
+        journal.items.push({ id: it.id, path: it.path, old });
+        d.fixed = [...new Set([...(d.fixed || []), String(it.id)])];
+        did.push(rel(it.path)); say(`  ✓ ${rel(it.path)}`);
+      } catch (err) { failed.push(`${rel(it.path)} : ${String(err.stderr || err.message).trim().split('\n').pop()}`); }
+    }
+    if (journal.items.length) await fs.writeJson(path.join(OUT_DIR, `tags-journal-${Date.now()}.json`), journal, { spaces: 1 });
+    await fs.writeJson(resultFile('tags'), d, { spaces: 1 });
+    report({ text: i18n.n('tools.count_tracks_tags_fixed', did.length), did, failed });
+    return true;
+  },
+  /** Tags incomplets laissés tels quels (vue « Résultats » › « Ignorer »). */
+  async 'tags-skip'() {
+    const keys = await fs.readJson(option('--groups-file'));
+    const d = await load('tags');
+    d.skipped = [...new Set([...(d.skipped || []), ...keys.map(String)])];
+    await fs.writeJson(resultFile('tags'), d, { spaces: 1 });
+    say(i18n.n('tools.count_tracks_left_as_is', keys.length));
+    return true;
+  },
+  /** Dernière correction de tags annulée (anciennes valeurs remises par « beet modify »). */
+  async 'tags-undo'() {
+    const names = (await fs.readdir(OUT_DIR).catch(() => [])).filter((n) => /^tags-journal-\d+\.json$/.test(n)).sort();
+    if (!names.length) { say(i18n.t('tools.no_tags_fix_to_undo')); return true; }
+    const jf = path.join(OUT_DIR, names[names.length - 1]);
+    const journal = await fs.readJson(jf);
+    if (!flag('--yes')) return false;
+    const did = []; const failed = [];
+    for (const it of journal.items) {
+      const sets = Object.entries(it.old).map(([k, v]) => `${k}=${v === '' && (k === 'year' || k === 'track') ? 0 : v}`);
+      try { await beet('modify', '-y', '-M', `id:${it.id}`, ...sets); did.push(rel(it.path)); say(`  ↩️ ${rel(it.path)}`); } catch (err) { failed.push(`${rel(it.path)} : ${String(err.stderr || err.message).trim().split('\n').pop()}`); }
+    }
+    await fs.move(jf, jf.replace(/\.json$/, '.annule.json'), { overwrite: true });
+    if (await fs.pathExists(resultFile('tags'))) {
+      const d = await fs.readJson(resultFile('tags'));
+      const back = new Set(journal.items.map((x) => String(x.id)));
+      d.fixed = (d.fixed || []).filter((id) => !back.has(id));
+      await fs.writeJson(resultFile('tags'), d, { spaces: 1 });
+    }
+    report({ text: i18n.n('tools.count_tracks_tags_restored', did.length), did, failed });
+    return true;
+  },
   async untracked() {
     // --dir : un seul dossier, choisi dans la page (« Importer un dossier sur place ») ; sinon ceux de la dernière analyse
     const one = option('--dir');
-    if (one && !isInside(ROOT, one) && path.resolve(one) !== ROOT) { console.error(`Le dossier doit être dans la bibliothèque (${ROOT}).`); process.exit(1); }
+    if (one && !isInside(ROOT, one) && path.resolve(one) !== ROOT) { console.error(`${i18n.t('tools.the_folder_must_be_in_the', ROOT)}`); process.exit(1); }
     const { dirs } = one ? { dirs: [{ dir: path.resolve(one) }] } : await load('untracked');
     say(`${dirs.length} dossier(s) à importer dans Beets sur place (ni déplacés, ni renommés, tags inchangés).`);
     if (!flag('--yes')) return false;
@@ -597,33 +663,33 @@ const FIXES = {
       }
     });
     report({
-      text: `${pl(ok, 'dossier importé', 'dossiers importés')} dans Beets`,
-      did: ok ? [`${pl(ok, 'dossier a été importé', 'dossiers ont été importés')} dans Beets, sur place.`] : [],
-      untouched: 'Les fichiers n\'ont été ni déplacés, ni renommés, et leurs tags n\'ont pas été modifiés.',
+      text: `${i18n.t('tools.x_in_beets', pl(ok, i18n.t('tools.folder_imported'), i18n.t('tools.folders_imported')))}`,
+      did: ok ? [`${i18n.t('tools.x_in_beets_in_place', pl(ok, i18n.t('tools.folder_was_imported'), i18n.t('tools.folders_were_imported')))}`] : [],
+      untouched: i18n.t('tools.the_files_were_neither_moved_nor'),
       failed,
-      next: ok ? 'L\'outil connaît maintenant ces morceaux : il ne les retéléchargera plus. Pour les ranger selon ta règle de nommage : onglet Beets, « Ranger les fichiers ».' : ''
+      next: ok ? i18n.t('tools.the_tool_now_knows_these_tracks') : ''
     });
     return true;
   },
   async ghosts() {
     const { items } = await load('ghosts');
-    say(`${items.length} entrée(s) à retirer de la base Beets (aucun fichier touché).`);
+    say(`${i18n.t('tools.x_entry_ies_to_remove_from', items.length)}`);
     if (!flag('--yes')) return false;
     let ok = 0; let inTrash = 0; let back = 0;
     const failed = [];
     for (const it of items) {
-      if (it.inTrash) { inTrash++; say(`  = ${rel(it.path)} est dans « .a-supprimer » : entrée gardée (voir « Doublons de qualité »)`); continue; }
-      if (await fs.pathExists(it.path)) { back++; say(`  = ${rel(it.path)} est revenu : gardé`); continue; }
+      if (it.inTrash) { inTrash++; say(`  ${i18n.t('tools.x_is_in_a_supprimer_entry', rel(it.path))}`); continue; }
+      if (await fs.pathExists(it.path)) { back++; say(`  ${i18n.t('tools.x_came_back_kept', rel(it.path))}`); continue; }
       try { await beet('remove', '-f', `id:${it.id}`); ok++; } catch (err) { failed.push(`${it.title} : ${String(err.stderr || err.message).trim().split('\n').pop()}`); }
     }
     report({
-      text: `${pl(ok, 'entrée retirée', 'entrées retirées')} de Beets`,
-      did: [...(ok ? [`${pl(ok, 'entrée a été retirée', 'entrées ont été retirées')} de la base Beets : ${ok > 1 ? 'leurs fichiers n\'existaient' : 'son fichier n\'existait'} plus.`] : []),
-        ...(inTrash ? [`${pl(inTrash, 'entrée a été gardée', 'entrées ont été gardées')} : ${inTrash > 1 ? 'leur fichier est' : 'son fichier est'} dans « .a-supprimer ». « Doublons de qualité » ${inTrash > 1 ? 'les remettra' : 'le remettra'} en place si c'était le seul exemplaire.`] : []),
-        ...(back ? [`${pl(back, 'fichier est revenu', 'fichiers sont revenus')} à sa place depuis l'analyse : ${back > 1 ? 'leurs entrées sont gardées' : 'son entrée est gardée'}.`] : [])],
-      untouched: 'Aucun fichier n\'a été touché : seules des lignes de la base Beets ont été retirées.',
+      text: `${i18n.t('tools.x_from_beets', pl(ok, i18n.t('tools.entry_removed'), i18n.t('tools.entries_removed')))}`,
+      did: [...(ok ? [`${i18n.t('tools.x_from_the_beets_database_x', pl(ok, i18n.t('tools.entry_was_removed'), i18n.t('tools.entries_were_removed')), ok > 1 ? i18n.t('tools.their_files_did_not_exist') : i18n.t('tools.its_file_did_not_exist'))}`] : []),
+        ...(inTrash ? [`${i18n.t('tools.x_x_in_a_supprimer_quality', pl(inTrash, i18n.t('tools.entry_was_kept'), i18n.t('tools.entries_were_kept')), inTrash > 1 ? i18n.t('tools.their_file_is') : i18n.t('tools.its_file_is'), inTrash > 1 ? 'les remettra' : 'le remettra')}`] : []),
+        ...(back ? [`${i18n.t('tools.x_back_in_place_since_the', pl(back, i18n.t('tools.file_came_back'), i18n.t('tools.files_came_back')), back > 1 ? i18n.t('tools.their_entries_are_kept') : i18n.t('tools.its_entry_is_kept'))}`] : [])],
+      untouched: i18n.t('tools.no_file_was_touched_only_rows'),
       failed,
-      next: ok ? 'Si certains de ces morceaux te manquent, retélécharge-les depuis l\'accueil : l\'outil ne les croit plus présents.' : ''
+      next: ok ? i18n.t('tools.if_you_miss_some_of_these') : ''
     });
     return true;
   },
@@ -636,12 +702,16 @@ const FIXES = {
     if (!flag('--yes')) return false;
     const stamp = stampNow();
     const done = { moved: 0, restored: 0, rows: 0, rowsOfMoved: 0 };
+    // Playlists (titres aimés compris) : un exemplaire mis de côté y est remplacé par celui qui est gardé
+    const keptOf = new Map(groups.flatMap((g) => (g.keep && g.keep.path ? g.drop.map((d) => [d.path, g.keep.path]) : [])));
+    const follow = await require('../src/playlistFollow').snapshot([...keptOf.keys()]);
+    const followed = [];
     const failed = [];
     const removeIds = async (ids) => { for (const id of ids) { await beet('remove', '-f', `id:${id}`); done.rows++; } };
     // 1. Fichiers mis de côté par erreur : remis à leur place (l'entrée Beets y pointe toujours)
     for (const r of restores) {
       try {
-        if (await fs.pathExists(r.path)) { say(`  = ${rel(r.path)} est déjà en place`); continue; }
+        if (await fs.pathExists(r.path)) { say(`  ${i18n.t('tools.x_is_already_in_place', rel(r.path))}`); continue; }
         await fs.move(r.from, r.path); done.restored++; say(`  ↩ ${rel(r.path)}`);
       } catch (err) { failed.push(`${rel(r.path)} : ${err.message}`); }
     }
@@ -650,10 +720,12 @@ const FIXES = {
       try {
         if (!await fs.pathExists(d.path)) { failed.push(`${rel(d.path)} : fichier introuvable (relance l'analyse)`); continue; }
         await toTrash(d.path, stamp); done.moved++;
+        if (follow.has(d.path) && keptOf.get(d.path)) followed.push({ from: d.path, to: keptOf.get(d.path), memberships: follow.get(d.path) });
         await removeIds(d.ids || [d.id]); done.rowsOfMoved += (d.ids || [d.id]).length;
         say(`  − ${rel(d.path)}`);
       } catch (err) { failed.push(`${rel(d.path)} : ${String(err.stderr || err.message).trim().split('\n').pop()}`); }
     }
+    { const n = require('../src/playlistFollow').remember(followed); if (n) say(i18n.n('tools.count_playlist_entries_will_follow', n)); }
     // 3. Entrées Beets en trop (même fichier compté plusieurs fois, ou fichier disparu) : retirées, aucun fichier touché
     try { await removeIds(rows); } catch (err) { failed.push(`entrées Beets : ${String(err.stderr || err.message).trim().split('\n').pop()}`); }
     const extraRows = done.rows - done.rowsOfMoved; // entrées en trop (pas celles des exemplaires mis de côté)
@@ -661,11 +733,11 @@ const FIXES = {
     report({
       text,
       did: [
-        ...(done.moved ? [`${pl(done.moved, 'exemplaire de moins bonne qualité a été mis', 'exemplaires de moins bonne qualité ont été mis')} de côté dans « .a-supprimer » et ${done.moved > 1 ? 'retirés' : 'retiré'} de Beets. Le meilleur exemplaire de chaque morceau est resté à sa place.`] : []),
-        ...(done.restored ? [`${pl(done.restored, 'fichier a été remis', 'fichiers ont été remis')} à sa place : ${done.restored > 1 ? 'ils avaient été mis' : 'il avait été mis'} de côté par erreur alors que c'était le seul exemplaire du morceau.`] : []),
-        ...(extraRows > 0 ? [`${pl(extraRows, 'entrée en trop a été retirée', 'entrées en trop ont été retirées')} de la base Beets : ${extraRows > 1 ? 'elles désignaient' : 'elle désignait'} un fichier déjà compté une autre fois, ou un fichier qui n'existe plus. L'outil ne voit plus ces morceaux en double.`] : [])
+        ...(done.moved ? [`${i18n.t('tools.x_set_aside_in_a_supprimer', pl(done.moved, i18n.t('tools.lower_quality_copy_was_set'), i18n.t('tools.lower_quality_copies_were_set')), done.moved > 1 ? i18n.t('tools.removed_2') : i18n.t('tools.removed'))}`] : []),
+        ...(done.restored ? [`${i18n.t('tools.x_back_in_place_x_set', pl(done.restored, i18n.t('tools.file_was_put_back'), i18n.t('tools.files_were_put_back')), done.restored > 1 ? i18n.t('tools.they_had_been_set') : i18n.t('tools.it_had_been_set'))}`] : []),
+        ...(extraRows > 0 ? [`${i18n.t('tools.x_from_the_beets_database_x_2', pl(extraRows, i18n.t('tools.extra_entry_was_removed'), i18n.t('tools.extra_entries_were_removed')), extraRows > 1 ? i18n.t('tools.they_designated') : i18n.t('tools.it_designated'))}`] : [])
       ],
-      untouched: done.moved ? 'Aucun fichier n\'a été supprimé : les exemplaires en trop attendent dans « .a-supprimer ».' : 'Aucun fichier n\'a été déplacé ni supprimé : seules des lignes de la base Beets ont été retirées.',
+      untouched: done.moved ? i18n.t('tools.no_file_was_deleted_the_extra') : i18n.t('tools.no_file_was_moved_or_deleted'),
       failed,
       ...(await trashNext())
     });
@@ -692,10 +764,12 @@ const FIXES = {
       if (!drops.length) continue;
       plan.push({ g, kept, drops });
     }
-    say(`${pl(plan.length, 'morceau', 'morceaux')} : ${pl(plan.reduce((s, x) => s + x.drops.length, 0), 'exemplaire', 'exemplaires')} à mettre dans « ${rel(TRASH)} ».`);
+    say(`${i18n.t('tools.x_x_to_put_in_x', pl(plan.length, 'morceau', 'morceaux'), pl(plan.reduce((s, x) => s + x.drops.length, 0), 'exemplaire', 'exemplaires'), rel(TRASH))}`);
     if (!flag('--yes')) return false;
     const stamp = stampNow();
     let moved = 0; let rows = 0; let songs = 0;
+    const follow = await require('../src/playlistFollow').snapshot(plan.flatMap((x) => x.drops.map((c) => c.path)));
+    const followed = [];
     for (const { g, kept, drops } of plan) {
       // Sécurité : jamais tous les exemplaires d'un morceau ; au moins un gardé doit encore être là
       const still = [];
@@ -706,16 +780,18 @@ const FIXES = {
         try {
           if (!await fs.pathExists(c.path)) { failed.push(`${rel(c.path)} : fichier introuvable (relance l'analyse)`); continue; }
           await toTrash(c.path, stamp); moved++; any = true;
+          if (follow.has(c.path)) followed.push({ from: c.path, to: still[0].path, memberships: follow.get(c.path) }); // playlists : l'exemplaire gardé prend sa place
           for (const id of c.ids) { await beet('remove', '-f', `id:${id}`); rows++; }
           say(`  − ${rel(c.path)}`);
         } catch (err) { failed.push(`${rel(c.path)} : ${String(err.stderr || err.message).trim().split('\n').pop()}`); }
       }
-      if (any) { songs++; still.forEach((c) => say(`  ★ gardé : ${rel(c.path)}`)); }
+      if (any) { songs++; still.forEach((c) => say(`  ${i18n.t('tools.kept_x', rel(c.path))}`)); }
     }
+    { const n = require('../src/playlistFollow').remember(followed); if (n) say(i18n.n('tools.count_playlist_entries_will_follow', n)); }
     report({
-      text: moved ? `${pl(moved, 'exemplaire mis', 'exemplaires mis')} de côté` : 'Rien n\'a été mis de côté',
-      did: moved ? [`${pl(moved, 'exemplaire non gardé a été mis', 'exemplaires non gardés ont été mis')} de côté (${pl(songs, 'morceau', 'morceaux')})${rows ? ` et ${pl(rows, 'entrée retirée', 'entrées retirées')} de Beets` : ''}. Les exemplaires gardés n'ont pas bougé.`] : [],
-      untouched: 'Aucun fichier n\'a été supprimé : les exemplaires mis de côté attendent dans « .a-supprimer ». Les autres morceaux n\'ont pas été touchés.',
+      text: moved ? `${i18n.t('tools.x_set_aside', pl(moved, 'exemplaire mis', 'exemplaires mis'))}` : i18n.t('tools.nothing_was_set_aside'),
+      did: moved ? [`${i18n.t('tools.x_set_aside_x_x_the', pl(moved, i18n.t('tools.copy_not_kept_was_set'), i18n.t('tools.copies_not_kept_were_set')), pl(songs, 'morceau', 'morceaux'), rows ? ` ${i18n.t('tools.and_x_from_beets', pl(rows, i18n.t('tools.entry_removed'), i18n.t('tools.entries_removed')))}` : '')}`] : [],
+      untouched: i18n.t('tools.no_file_was_deleted_the_copies'),
       failed,
       ...(await trashNext())
     });
@@ -724,7 +800,7 @@ const FIXES = {
   async purge() {
     const exists = await fs.pathExists(TRASH);
     const files = exists ? (await walkAll(TRASH)).length : 0;
-    say(`« ${rel(TRASH)} » : ${files} fichier(s).`);
+    say(`${i18n.t('tools.x_x_file_s', rel(TRASH), files)}`);
     if (!flag('--yes')) return false;
     // Sécurité : jamais si Beets attend encore un de ces fichiers à sa place (mis de côté alors que c'était le seul exemplaire)
     const trashed = await trashIndex();
@@ -734,17 +810,17 @@ const FIXES = {
       for (const it of wanted) if (!await fs.pathExists(it.path)) stillMissing.push(it);
       if (stillMissing.length) {
         report({
-          text: '« .a-supprimer » n\'a pas été vidé',
-          untouched: 'Rien n\'a été effacé.',
-          failed: stillMissing.map((it) => `attendu à sa place par Beets : ${rel(it.path)}`),
-          next: `${pl(stillMissing.length, 'fichier de « .a-supprimer » est', 'fichiers de « .a-supprimer » sont')} encore le seul exemplaire d'un morceau. Lance « Doublons de qualité » (analyse puis réparation) pour ${stillMissing.length > 1 ? 'les' : 'le'} remettre en place, puis vide « .a-supprimer ».`
+          text: i18n.t('tools.a_supprimer_was_not_emptied'),
+          untouched: i18n.t('tools.nothing_was_erased'),
+          failed: stillMissing.map((it) => `${i18n.t('tools.expected_in_its_place_by_beets', rel(it.path))}`),
+          next: `${i18n.t('tools.x_still_the_only_copy_of', pl(stillMissing.length, i18n.t('tools.file_of_a_supprimer_is'), i18n.t('tools.files_of_a_supprimer_are')), stillMissing.length > 1 ? 'les' : 'le')}`
         });
         process.exit(1);
       }
     }
     const t = await trashStats();
     if (exists) await fs.remove(TRASH);
-    report({ text: `${pl(files, 'fichier effacé', 'fichiers effacés')}`, did: files ? [`« .a-supprimer » a été vidé : ${pl(files, 'fichier effacé', 'fichiers effacés')}, ${size(t.bytes)} libérés.`] : ['« .a-supprimer » était déjà vide.'], untouched: 'Ta bibliothèque n\'a pas changé : ces fichiers n\'en faisaient plus partie.' });
+    report({ text: `${pl(files, i18n.t('tools.file_erased'), i18n.t('tools.files_erased'))}`, did: files ? [`${i18n.t('tools.a_supprimer_was_emptied_x_x', pl(files, i18n.t('tools.file_erased'), i18n.t('tools.files_erased')), size(t.bytes))}`] : [i18n.t('tools.a_supprimer_was_already_empty')], untouched: i18n.t('tools.your_library_did_not_change_these') });
     return true;
   },
   async covers() {
@@ -757,11 +833,11 @@ const FIXES = {
       try { await beet('fetchart', `id:${a.id}`); ok++; say(`  ✓ ${a.artist} — ${a.album}`); } catch (err) { failed.push(`${a.artist} — ${a.album} : ${String(err.stderr || err.message).trim().split('\n').pop()}`); }
     }
     report({
-      text: `Pochettes cherchées pour ${pl(ok, 'album', 'albums')}`,
-      did: ok ? [`Une pochette a été cherchée pour ${pl(ok, 'album', 'albums')} (sources de Beets).`] : [],
-      untouched: 'Les morceaux et leurs tags n\'ont pas changé.',
+      text: `${i18n.t('tools.covers_searched_for_x', pl(ok, 'album', 'albums'))}`,
+      did: ok ? [`${i18n.t('tools.a_cover_was_searched_for_x', pl(ok, 'album', 'albums'))}`] : [],
+      untouched: i18n.t('tools.the_tracks_and_their_tags_did'),
       failed,
-      next: 'Certaines pochettes restent introuvables : l\'analyse relancée montre celles qui manquent encore.'
+      next: i18n.t('tools.some_covers_are_still_not_found')
     });
     return true;
   },
@@ -782,12 +858,12 @@ const FIXES = {
     }
     const t = await trashNext();
     report({
-      text: `${pl(moved, 'fichier vide mis', 'fichiers vides mis')} de côté`,
-      did: [...(moved ? [`${pl(moved, 'fichier vide a été mis', 'fichiers vides ont été mis')} de côté dans « .a-supprimer »${rows ? ` et ${pl(rows, 'entrée a été retirée', 'entrées ont été retirées')} de Beets` : ''}.`] : []),
-        ...(skipped ? [`${pl(skipped, 'fichier a été laissé', 'fichiers ont été laissés')} : ${skipped > 1 ? 'ils ont disparu ou ne sont' : 'il a disparu ou n\'est'} plus vide${skipped > 1 ? 's' : ''} depuis l'analyse.`] : [])],
-      untouched: 'Rien n\'a été effacé, et aucun autre fichier n\'a été touché.',
+      text: `${i18n.t('tools.x_set_aside', pl(moved, i18n.t('tools.empty_file_set'), i18n.t('tools.empty_files_set')))}`,
+      did: [...(moved ? [`${i18n.t('tools.x_set_aside_in_a_supprimer_3', pl(moved, i18n.t('tools.empty_file_was_set'), i18n.t('tools.empty_files_were_set')), rows ? ` ${i18n.t('tools.and_x_from_beets', pl(rows, i18n.t('tools.entry_was_removed'), i18n.t('tools.entries_were_removed')))}` : '')}`] : []),
+        ...(skipped ? [`${i18n.t('tools.x_x_no_longer_empty_x', pl(skipped, i18n.t('tools.file_was_left'), i18n.t('tools.files_were_left')), skipped > 1 ? i18n.t('tools.they_disappeared_or_are_not') : i18n.t('tools.it_disappeared_or_is_not'), skipped > 1 ? 's' : '')}`] : [])],
+      untouched: i18n.t('tools.nothing_was_erased_and_no_other'),
       failed,
-      next: [moved ? 'Retélécharge ces morceaux si tu les veux.' : '', t.next || ''].filter(Boolean).join(' '),
+      next: [moved ? i18n.t('tools.download_these_tracks_again_if_you') : '', t.next || ''].filter(Boolean).join(' '),
       nextAction: t.nextAction || null
     });
     return true;
@@ -804,10 +880,10 @@ const FIXES = {
       try { await toTrash(d.dir, stamp); ok++; say(`  − ${rel(d.dir)}`); } catch (err) { failed.push(`${rel(d.dir)} : ${err.message}`); }
     }
     report({
-      text: `${pl(ok, 'dossier mis', 'dossiers mis')} de côté`,
-      did: [...(ok ? [`${pl(ok, 'dossier sans musique a été mis', 'dossiers sans musique ont été mis')} de côté dans « .a-supprimer ».`] : []),
-        ...(skipped ? [`${pl(skipped, 'dossier a été laissé', 'dossiers ont été laissés')} : ${skipped > 1 ? 'ils ont disparu ou contiennent' : 'il a disparu ou contient'} de nouveau de la musique.`] : [])],
-      untouched: 'Aucun fichier de musique n\'a été touché, et rien n\'a été effacé.',
+      text: `${i18n.t('tools.x_set_aside', pl(ok, 'dossier mis', 'dossiers mis'))}`,
+      did: [...(ok ? [`${i18n.t('tools.x_set_aside_in_a_supprimer_2', pl(ok, i18n.t('tools.folder_without_music_was_set'), i18n.t('tools.folders_without_music_were_set')))}`] : []),
+        ...(skipped ? [`${i18n.t('tools.x_x_music_again', pl(skipped, i18n.t('tools.folder_was_left'), i18n.t('tools.folders_were_left')), skipped > 1 ? i18n.t('tools.they_disappeared_or_contain') : i18n.t('tools.it_disappeared_or_contains'))}`] : [])],
+      untouched: i18n.t('tools.no_music_file_was_touched_and'),
       failed,
       ...(await trashNext())
     });
@@ -839,11 +915,11 @@ async function walkAll(dir, out = []) {
 
 (async () => {
   if (command === 'scan' && CHECKS[check]) {
-    say(`Bibliothèque : ${ROOT} (profil « ${PROFILE.name} »)`);
+    say(`${i18n.t('tools.library_x_profile_x', ROOT, PROFILE.name)}`);
     await CHECKS[check]();
   } else if (command === 'apply' && FIXES[check]) {
     const done = await FIXES[check]();
-    if (!done) say('Rien n\'a été modifié. Pour appliquer : ajoute --yes.');
+    if (!done) say(i18n.t('tools.nothing_was_changed_to_apply_add'));
   } else {
     console.log(fs.readFileSync(__filename, 'utf8').split('*/')[0].replace(/^#!.*\n'use strict';\n\/\*\*\n?/, '').replace(/^ \* ?/gm, ''));
     process.exit(command ? 1 : 0);

@@ -1,5 +1,5 @@
-# MusicAmp + slskd. Copie ce fichier en docker-compose.yml (à côté du .env).
-# Les variables viennent du .env. Celles laissées vides peuvent être réglées dans l'assistant d'installation (première ouverture du site).
+# MusicAmp + slskd. Copy this file to docker-compose.yml (next to your .env).
+# Values come from .env. Anything left empty can be set in the setup wizard the first time you open the site.
 services:
   musicamp:
     build: ${DOCKER_CONFIG_PATH}/musicamp
@@ -29,7 +29,7 @@ services:
       - AUTH_USER=${AUTH_USER:-}
       - AUTH_PASSWORD=${AUTH_PASSWORD:-}
       - AUTH_SECRET=${AUTH_SECRET:-}
-      # Mot de passe oublié : mettre AUTH_RESET=true (avec AUTH_USER / AUTH_PASSWORD provisoires), relancer, puis le retirer. Voir SECURITE.md
+      # Forgot your password? Set AUTH_RESET=true (with temporary AUTH_USER / AUTH_PASSWORD), restart, then remove it. See SECURITY.md
       # - AUTH_RESET=true
       - TRUST_PROXY=${TRUST_PROXY:-}
       - CSP_ENFORCE=${CSP_ENFORCE:-}

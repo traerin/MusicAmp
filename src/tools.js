@@ -17,7 +17,9 @@
  *
  * Les scripts terminent par une ligne « @@résumé {"level","text",…} » : c'est le résumé affiché sur la carte de l'outil.
  */
+const i18n = require('./i18n');
 const path = require('path');
+const express = require('express');
 const fs = require('fs-extra');
 const { spawn } = require('child_process');
 const { log } = require('./logger');
@@ -60,17 +62,17 @@ function splitQuery(q) {
 /** « champ=valeur ; champ=valeur » -> ['champ=valeur', …] (champs simples ; jamais path ni id). */
 function splitAssignments(s) {
   const parts = String(s || '').split(/\s*;\s*|\n/).map((x) => x.trim()).filter(Boolean);
-  if (!parts.length) throw new HttpError(400, 'Indique au moins une modification (champ=valeur).');
+  if (!parts.length) throw new HttpError(400, i18n.t('tools.enter_at_least_one_change_field'));
   for (const p of parts) {
     const m = p.match(/^([a-z_]+)!?=/);
-    if (!m) throw new HttpError(400, `Modification illisible : « ${p} » (forme attendue : champ=valeur).`);
-    if (['path', 'id', 'album_id', 'mtime', 'added'].includes(m[1])) throw new HttpError(400, `Le champ « ${m[1]} » ne se modifie pas ici.`);
+    if (!m) throw new HttpError(400, `${i18n.t('tools.change_can_t_be_read_x', p)}`);
+    if (['path', 'id', 'album_id', 'mtime', 'added'].includes(m[1])) throw new HttpError(400, `${i18n.t('tools.the_x_field_can_t_be', m[1])}`);
   }
   return parts;
 }
 function requireQuery(q) {
   const args = splitQuery(q);
-  if (!args.length) throw new HttpError(400, 'Indique une recherche (ex. artist:Air ou album:"Moon Safari") : une action sur toute la bibliothèque n\'est pas proposée ici.');
+  if (!args.length) throw new HttpError(400, i18n.t('tools.enter_a_search_e_g_artist'));
   return args;
 }
 
@@ -90,7 +92,7 @@ const TOOLS = [
   // acts : où l'outil agit (files, beets, server, deezer), affiché sur sa carte.
   // ---------------------------------------------------------------- Bibliothèque
   {
-    id: 'split-albums', group: 'doublons', acts: ['beets', 'files'], icon: 'fa-object-ungroup', title: 'Albums éclatés',
+    id: 'split-albums', playlists: true, group: 'doublons', acts: ['beets', 'files'], icon: 'fa-object-ungroup', title: 'Albums éclatés',
     description: 'Le même album rangé en plusieurs parties (deux dossiers, deux albums dans Beets, morceaux téléchargés seuls) : ton lecteur l\'affiche plusieurs fois.',
     fields: [text('only', 'Seulement…', { placeholder: 'artiste ou album (vide : tout)' }), { name: 'group', type: 'hidden', label: 'Album' }, { name: 'groups', type: 'hidden', label: 'Albums', max: 500000 }],
     actions: [
@@ -118,19 +120,41 @@ const TOOLS = [
     ['incomplete', 'fa-compact-disc', 'Albums incomplets', 'Albums auxquels il manque des morceaux, d\'après leur liste officielle (MusicBrainz ou Deezer). Tu coches ceux à récupérer et tu les envoies à l\'Import par lot, qui les télécharge.', null],
     ['covers', 'fa-image', 'Albums sans pochette', 'Albums sans image de pochette, ni dans Beets ni dans leur dossier.', 'Chercher les pochettes', 'Chercher les pochettes manquantes ?']
   ].map(([check, icon, title, description, applyLabel, confirm]) => ({
-    id: `health-${check}`, icon, title, description,
+    id: `health-${check}`, icon, title, description, playlists: check === 'dupes' || check === 'songs',
     group: { dupes: 'doublons', songs: 'doublons', tags: 'infos', covers: 'infos', incomplete: 'infos' }[check] || 'nettoyage',
     acts: { untracked: ['files', 'beets'], ghosts: ['beets'], dupes: ['files', 'beets'], songs: ['files', 'beets'], tags: ['beets'], incomplete: ['beets', 'deezer'], covers: ['beets', 'files'], zerofiles: ['files', 'beets'], emptydirs: ['files'] }[check],
     fields: [text('only', 'Seulement…', { placeholder: 'chemin, artiste ou album (vide : tout)' }),
-      ...(check === 'songs' ? [{ name: 'groups', type: 'hidden', label: 'Morceaux', max: 190000 }] : [])],
+      ...(check === 'songs' ? [{ name: 'groups', type: 'hidden', label: 'Morceaux', max: 190000 }] : []),
+      ...(check === 'tags' ? [{ name: 'groups', type: 'hidden', label: 'Morceaux', max: 190000 }, { name: 'edits', type: 'hidden', label: 'Saisies', max: 500000 }] : [])],
     actions: [{ id: 'scan', label: 'Analyser', kind: 'read' }, ...(applyLabel ? [{ id: 'apply', label: applyLabel, kind: 'write', after: 'scan', confirm }] : []),
       // Doublons de morceaux : seulement depuis le résultat (exemplaires à garder choisis morceau par morceau)
-      ...(check === 'songs' ? [{ id: 'apply-groups', label: 'Mettre de côté les exemplaires non gardés', kind: 'write', after: 'scan', partial: true, hidden: true }] : [])
+      ...(check === 'songs' ? [{ id: 'apply-groups', label: 'Mettre de côté les exemplaires non gardés', kind: 'write', after: 'scan', partial: true, hidden: true }] : []),
+      // Tags incomplets : corrigés morceau par morceau depuis le résultat (champs à remplir), ou laissés ; annulable
+      ...(check === 'tags' ? [{ id: 'fix-tags', label: 'Appliquer les tags tapés', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true },
+        { id: 'skip-tags', label: 'Ignorer les morceaux choisis', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true },
+        { id: 'undo-tags', label: 'Annuler la dernière correction', kind: 'write', confirm: 'Remettre les tags corrigés en dernier comme avant ?' }] : [])
     ],
     run: (a, f, p) => (a === 'scan' ? node('library-health.js', ['scan', check, ...profArgs(p), ...opt('--only', f.only)])
       : a === 'apply-groups' ? node('library-health.js', ['apply', check, '--yes', '--groups-file', songsFile(f.groups), ...profArgs(p)])
+        : a === 'fix-tags' ? node('library-health.js', ['apply', 'tags', '--yes', '--edits-file', editsFile(f.edits), ...profArgs(p)])
+          : a === 'skip-tags' ? node('library-health.js', ['apply', 'tags-skip', '--yes', '--groups-file', groupsFile(f.groups), ...profArgs(p)])
+            : a === 'undo-tags' ? node('library-health.js', ['apply', 'tags-undo', '--yes', ...profArgs(p)])
         : node('library-health.js', ['apply', check, '--yes', ...profArgs(p)]))
   })),
+  {
+    // Page « Pochettes » : tout ce qui est à revoir (pochettes repérées par « Nettoyage des tags », albums sans pochette),
+    // avec l'envoi de sa propre image
+    id: 'cover-manager', group: 'infos', acts: ['files'], icon: 'fa-image', title: 'Pochettes',
+    description: 'Toutes les pochettes à revoir au même endroit : albums sans pochette (d\'après les fichiers, dans Beets ou non), images publicitaires, pochettes différentes de l\'officielle. Pour chacune : garder, prendre celle trouvée, ou envoyer la tienne. « Chercher un album » trouve aussi un album qui a déjà une pochette, pour la changer.',
+    fields: [text('only', 'Chercher un album…', { placeholder: 'artiste, album ou dossier (facultatif)' }),
+      { name: 'dir', type: 'hidden', label: 'Dossier', max: 4096 }, { name: 'upload', type: 'hidden', label: 'Image', max: 100 }],
+    actions: [
+      { id: 'scan', label: 'Analyser', kind: 'read' },
+      { id: 'cover-set', label: 'Mettre ma pochette', kind: 'write', partial: true, hidden: true }
+    ],
+    run: (a, f, p) => (a === 'scan' ? node('library-cleanup.js', ['covers-scan', '--dir', p.musicDir, ...opt('--only', f.only)])
+      : node('library-cleanup.js', ['set-cover', '--dir', p.musicDir, '--album', albumDirOf(f.dir, p), '--image', uploadedCover(f.upload)]))
+  },
   {
     id: 'health-trash', group: 'nettoyage', acts: ['files'], icon: 'fa-trash-can', title: 'Vider « .a-supprimer »',
     description: 'Efface définitivement ce que les outils ont mis de côté. Refusé tant que Beets attend encore un de ces fichiers.',
@@ -139,26 +163,44 @@ const TOOLS = [
     run: (a, f, p) => node('library-health.js', ['apply', 'purge', '--yes', ...profArgs(p)])
   },
   {
-    id: 'library-audit', group: 'infos', acts: ['files', 'beets'], icon: 'fa-compact-disc', title: 'Audit des albums (MusicBrainz)',
+    id: 'library-audit', playlists: true, group: 'infos', acts: ['files', 'beets'], icon: 'fa-compact-disc', title: 'Audit des albums (MusicBrainz)',
     description: 'Vérifie le rangement Artiste / Album (Année) / numéro - titre, identifie chaque album sur MusicBrainz pour corriger les tags, puis renomme et déplace les fichiers. Long sur une grande bibliothèque : commence par un artiste.',
-    fields: [text('only', 'Seulement…', { placeholder: 'artiste ou dossier' }), check('noMb', 'Sans MusicBrainz (chemins seulement)')],
+    fields: [text('only', 'Seulement…', { placeholder: 'artiste ou dossier' }), check('noMb', 'Sans MusicBrainz (chemins seulement)'),
+      { name: 'groups', type: 'hidden', label: 'Albums', max: 500000 }, { name: 'edits', type: 'hidden', label: 'Saisies', max: 500000 }],
     actions: [
       { id: 'scan', label: 'Analyser', kind: 'read' },
       { id: 'apply', label: 'Appliquer', kind: 'write', after: 'scan', confirm: 'Écrire les tags et déplacer les fichiers selon le dernier plan ? Un journal permet d\'annuler.' },
-      { id: 'undo', label: 'Annuler la dernière application', kind: 'write', confirm: 'Remettre fichiers et tags comme avant la dernière application ?' }
+      { id: 'undo', label: 'Annuler la dernière application', kind: 'write', confirm: 'Remettre fichiers et tags comme avant la dernière application ?' },
+      // Vue « Résultats » : albums « à vérifier à la main » complétés ou laissés
+      { id: 'review-fill', label: 'Appliquer les tags tapés', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true },
+      { id: 'review-skip', label: 'Laisser les albums choisis', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true }
     ],
-    run: (a, f, p) => node('library-audit.js', a === 'scan' ? ['scan', '--dir', p.musicDir, ...opt('--artist', f.only), ...yes('--no-musicbrainz', f.noMb)] : [a, '--yes', ...(a === 'apply' ? opt('--only', f.only) : [])])
+    run: (a, f, p) => a === 'review-fill' ? node('library-audit.js', ['apply', '--yes', '--edits-file', editsFile(f.edits)])
+      : a === 'review-skip' ? node('library-audit.js', ['skip', '--groups-file', groupsFile(f.groups)])
+        : node('library-audit.js', a === 'scan' ? ['scan', '--dir', p.musicDir, ...opt('--artist', f.only), ...yes('--no-musicbrainz', f.noMb)] : [a, '--yes', ...(a === 'apply' ? opt('--only', f.only) : [])])
   },
   {
-    id: 'library-cleanup', group: 'infos', acts: ['files', 'beets'], icon: 'fa-broom', title: 'Nettoyage des tags',
-    description: 'Dossiers au nom d\'un site (« www.… ») ou « Various Artists » : retire les adresses des tags, retrouve artiste et titre (tags, nom du fichier, reconnaissance du son), puis range les morceaux.',
-    fields: [text('only', 'Seulement…', { placeholder: 'nom de dossier' }), check('everywhere', 'Chercher aussi les adresses de sites dans toute la bibliothèque'), check('noShazam', 'Sans reconnaissance du son')],
+    id: 'library-cleanup', playlists: true, group: 'infos', acts: ['files', 'beets'], icon: 'fa-broom', title: 'Nettoyage des tags',
+    description: "Dossiers au nom d'un site (« www.… ») ou « Various Artists », préfixes de logiciels de DJ (« 9A - 130 - Artiste ») : retire les adresses et préfixes des tags, remplace les images publicitaires des sites par la vraie pochette (Deezer, Apple Music, Cover Art Archive), retrouve artiste et titre (tags, nom du fichier, reconnaissance du son), puis range les morceaux.",
+    fields: [text('only', 'Seulement…', { placeholder: 'nom de dossier' }), check('everywhere', "Chercher aussi dans toute la bibliothèque (adresses de sites, préfixes de DJ, pochettes publicitaires)"), check('covers', 'Vérifier toutes les pochettes (comparées à la pochette officielle ; plus long)'), check('noShazam', 'Sans reconnaissance du son'), { name: 'groups', type: 'hidden', label: 'Albums', max: 500000 }, { name: 'edits', type: 'hidden', label: 'Saisies', max: 500000 }],
     actions: [
       { id: 'scan', label: 'Analyser', kind: 'read' },
       { id: 'apply', label: 'Appliquer', kind: 'write', after: 'scan', confirm: 'Corriger et ranger les morceaux « sûrs » et « probables » du dernier plan ? Un journal permet d\'annuler.' },
-      { id: 'undo', label: 'Annuler la dernière application', kind: 'write', confirm: 'Remettre les morceaux comme avant la dernière application ?' }
+      { id: 'undo', label: 'Annuler la dernière application', kind: 'write', confirm: 'Remettre les morceaux comme avant la dernière application ?' },
+      { id: 'playlists', label: 'Remettre dans les playlists', kind: 'write', confirm: 'Remettre dans leurs playlists (titres aimés compris) les morceaux rangés par la dernière application ?' },
+      // Vue « Résultats » : pochettes choisies une par une (ou cochées)
+      { id: 'covers-replace', label: 'Remplacer les pochettes choisies', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true },
+      { id: 'covers-keep', label: 'Garder les pochettes actuelles', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true },
+      { id: 'tags-apply', label: 'Appliquer les morceaux choisis', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true },
+      { id: 'tags-skip', label: 'Ignorer les morceaux choisis', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true },
+      { id: 'tags-fill', label: 'Appliquer les tags tapés', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true },
+      { id: 'dupes-aside', label: 'Mettre les doublons de côté', kind: 'write', after: 'scan', partial: true, afterApply: true, hidden: true }
     ],
-    run: (a, f, p) => node('library-cleanup.js', a === 'scan' ? ['scan', '--dir', p.musicDir, ...opt('--only', f.only), ...yes('--partout', f.everywhere), ...yes('--no-shazam', f.noShazam)] : [a, '--yes'])
+    run: (a, f, p) => a === 'tags-fill' ? node('library-cleanup.js', ['apply', '--yes', '--edits-file', editsFile(f.edits)])
+      : a === 'dupes-aside' ? node('library-cleanup.js', ['aside', '--covers-file', groupsFile(f.groups)])
+      : a === 'covers-replace' || a === 'tags-apply' ? node('library-cleanup.js', ['apply', '--yes', '--covers-file', groupsFile(f.groups)])
+      : a === 'covers-keep' || a === 'tags-skip' ? node('library-cleanup.js', ['keep-covers', '--covers-file', groupsFile(f.groups)])
+        : node('library-cleanup.js', a === 'scan' ? ['scan', '--dir', p.musicDir, ...opt('--only', f.only), ...yes('--partout', f.everywhere), ...yes('--pochettes', f.covers), ...yes('--no-shazam', f.noShazam)] : [a, '--yes'])
   },
   // ---------------------------------------------------------------- Beets
   {
@@ -324,7 +366,7 @@ const TOOLS = [
     description: 'Vérifie qu\'un lien (Spotify, Deezer, Tidal, Qobuz, YouTube…) est bien reconnu et lu.',
     fields: [text('urls', 'Liens', { placeholder: 'un ou plusieurs liens, séparés par des espaces (vide : exemples)' })],
     actions: [{ id: 'run', label: 'Tester', kind: 'read' }],
-    run: (a, f) => node('check-url.js', String(f.urls || '').split(/\s+/).filter(Boolean).map((u) => { if (!/^https?:\/\//i.test(u)) throw new HttpError(400, `Lien invalide : ${u}`); return u; }))
+    run: (a, f) => node('check-url.js', String(f.urls || '').split(/\s+/).filter(Boolean).map((u) => { if (!/^https?:\/\//i.test(u)) throw new HttpError(400, `${i18n.t('tools.invalid_link_x', u)}`); return u; }))
   }
 ];
 
@@ -335,51 +377,94 @@ function groupsFile(v) {
   const s = String(v || '').trim();
   let list;
   if (s.startsWith('[')) {
-    try { list = JSON.parse(s); } catch (e) { throw new HttpError(400, 'Liste d\'albums illisible.'); }
-    if (!Array.isArray(list)) throw new HttpError(400, 'Liste d\'albums illisible.');
+    try { list = JSON.parse(s); } catch (e) { throw new HttpError(400, i18n.t('tools.album_list_can_t_be_read')); }
+    if (!Array.isArray(list)) throw new HttpError(400, i18n.t('tools.album_list_can_t_be_read'));
     const str = (x, what, max = 500) => {
       if (x === undefined || x === null) return undefined;
       const t = String(x).trim();
-      if (t.length > max) throw new HttpError(400, `${what} : trop long.`);
+      if (t.length > max) throw new HttpError(400, `${i18n.t('tools.x_too_long', what)}`);
       return t;
     };
     list = list.map((e) => {
       if (typeof e === 'string') return e.trim();
       const key = str(e && e.key, 'Album');
-      if (!key) throw new HttpError(400, 'Album sans clé.');
+      if (!key) throw new HttpError(400, i18n.t('tools.album_without_a_key'));
       const out = { key };
       for (const [name, what] of [['dir', 'Dossier gardé'], ['album', 'Album'], ['albumartist', 'Artiste']]) {
         const val = str(e[name], what, name === 'dir' ? 4096 : 500);
         if (val !== undefined) {
-          if (name !== 'dir' && !val) throw new HttpError(400, `${what} : ne peut pas être vide.`);
+          if (name !== 'dir' && !val) throw new HttpError(400, `${i18n.t('tools.x_can_t_be_empty', what)}`);
           out[name] = val;
         }
       }
       const year = str(e.year, 'Année', 10);
       if (year !== undefined) {
-        if (year && !/^\d{4}$/.test(year)) throw new HttpError(400, `Année « ${year} » : quatre chiffres attendus (ou vide).`);
+        if (year && !/^\d{4}$/.test(year)) throw new HttpError(400, `${i18n.t('tools.year_x_four_digits_expected_or', year)}`);
         out.year = year;
       }
       return out;
     }).filter(Boolean);
   } else list = s.split('\n').map((k) => k.trim()).filter(Boolean);
-  if (!list.length) throw new HttpError(400, 'Coche au moins un album.');
+  if (!list.length) throw new HttpError(400, i18n.t('tools.tick_at_least_one_album'));
   const file = path.join(DATA_DIR, `groupes-${Date.now()}.json`);
   fs.outputJsonSync(file, list);
   return file;
 }
+/** Images envoyées depuis la page « Pochettes » (gardées : l'outil y relit l'image ; sans les données de l'utilisateur). */
+const UPLOAD_DIR = path.join(DATA_DIR, 'pochettes-envoyees');
+function uploadedCover(token) {
+  const t = String(token || '');
+  if (!/^[a-f0-9]{32}\.(jpg|png)$/.test(t) || !fs.existsSync(path.join(UPLOAD_DIR, t))) throw new HttpError(400, i18n.t('tools.cover_upload_again'));
+  return path.join(UPLOAD_DIR, t);
+}
+/** Dossier d'album de la bibliothèque de ce profil, sinon refusé. */
+function albumDirOf(dir, p) {
+  const d = path.resolve(String(dir || ''));
+  const root = path.resolve(p.musicDir || '');
+  if (!dir || !root || (d !== root && !d.startsWith(root + path.sep)) || !fs.existsSync(d)) throw new HttpError(400, i18n.t('tools.cover_album_folder_not_found'));
+  return d;
+}
+
+/**
+ * Valeurs tapées sur une carte de résultat (artiste, titre…) : [{ key, artist, title, album, albumartist, year, track }]
+ * -> fichier relu par le script (--edits-file). Textes limités, année et numéro vérifiés.
+ */
+const EDIT_FIELDS = ['artist', 'title', 'album', 'albumartist', 'year', 'track'];
+function editsFile(v) {
+  let list;
+  try { list = JSON.parse(String(v || '')); } catch (e) { throw new HttpError(400, i18n.t('tools.edits_unreadable')); }
+  if (!Array.isArray(list) || !list.length || list.length > 2000) throw new HttpError(400, i18n.t('tools.edits_unreadable'));
+  list = list.map((e) => {
+    const key = String(e && e.key || '').trim();
+    if (!key || key.length > 4096) throw new HttpError(400, i18n.t('tools.edits_unreadable'));
+    const out = { key };
+    for (const f of EDIT_FIELDS) {
+      if (e[f] === undefined || e[f] === null) continue;
+      const t = String(e[f]).replace(/[\u0000-\u001f]/g, ' ').trim();
+      if (t.length > 300) throw new HttpError(400, i18n.t('tools.x_too_long', f));
+      if (f === 'year' && t && !/^\d{4}$/.test(t)) throw new HttpError(400, i18n.t('tools.year_four_digits'));
+      if (f === 'track' && t && !/^\d{1,3}$/.test(t)) throw new HttpError(400, i18n.t('tools.track_number_digits'));
+      out[f] = t;
+    }
+    return out;
+  });
+  const file = path.join(DATA_DIR, `saisies-${Date.now()}.json`);
+  fs.outputJsonSync(file, list);
+  return file;
+}
+
 /** Doublons de morceaux : { at, items: [{ key, keep: [numéros des exemplaires gardés] }] } -> fichier relu par
  *  library-health.js --groups-file (« at » : date de l'analyse affichée, refusée si une autre analyse a eu lieu depuis). */
 function songsFile(v) {
   let data;
-  try { data = JSON.parse(String(v || '')); } catch (e) { throw new HttpError(400, 'Choix illisibles.'); }
+  try { data = JSON.parse(String(v || '')); } catch (e) { throw new HttpError(400, i18n.t('tools.choices_can_t_be_read')); }
   const items = data && Array.isArray(data.items) ? data.items : null;
-  if (!items || !items.length) throw new HttpError(400, 'Coche au moins un morceau.');
+  if (!items || !items.length) throw new HttpError(400, i18n.t('tools.tick_at_least_one_track'));
   const list = items.map((e) => {
     const key = String(e && e.key || '').trim();
     const keep = Array.isArray(e && e.keep) ? e.keep.map(Number) : [];
-    if (!key || key.length > 1000) throw new HttpError(400, 'Morceau sans clé.');
-    if (!keep.length || keep.some((n) => !Number.isInteger(n) || n < 0 || n > 500)) throw new HttpError(400, 'Pour chaque morceau coché, garde au moins un exemplaire.');
+    if (!key || key.length > 1000) throw new HttpError(400, i18n.t('tools.track_without_a_key'));
+    if (!keep.length || keep.some((n) => !Number.isInteger(n) || n < 0 || n > 500)) throw new HttpError(400, i18n.t('tools.for_each_ticked_track_keep_at'));
     return { key, keep };
   });
   const file = path.join(DATA_DIR, `morceaux-${Date.now()}.json`);
@@ -391,24 +476,24 @@ function reunirPlan(v) {
   let plan;
   try { plan = JSON.parse(mustText(v, 'les choix de la réunion')); } catch (e) { if (e instanceof HttpError) throw e; plan = null; }
   if (!plan || typeof plan !== 'object' || !Number.isInteger(plan.keep) || !String(plan.album || '').trim() || !String(plan.albumartist || '').trim()) {
-    throw new HttpError(400, 'Choix de la réunion incomplets : relance l\'analyse puis « Choisir et réunir… ».');
+    throw new HttpError(400, i18n.t('tools.merge_choices_incomplete_run_the_analysis'));
   }
   return JSON.stringify(plan);
 }
-function mustText(v, what) { if (!String(v || '').trim()) throw new HttpError(400, `Indique ${what}.`); return String(v).trim(); }
+function mustText(v, what) { if (!String(v || '').trim()) throw new HttpError(400, `${i18n.t('tools.enter_x', what)}`); return String(v).trim(); }
 function deezerId(v, allowUrl = false) {
   const s = mustText(v, 'le profil Deezer');
   const id = s.match(/profile\/(\d+)/)?.[1] || (/^\d+$/.test(s) ? s : null);
   if (id) return id;
   if (allowUrl && /^https?:\/\/(www\.)?(deezer\.com|link\.deezer\.com|deezer\.page\.link)\//i.test(s)) return s;
-  throw new HttpError(400, 'Profil Deezer : indique le numéro du profil ou son adresse (https://www.deezer.com/fr/profile/123456789).');
+  throw new HttpError(400, i18n.t('server.deezer_profile_enter_the_profile_number'));
 }
 function insideLibrary(dir, profile) {
   const root = path.resolve(profile.musicDir);
   const target = path.resolve(root, mustText(dir, 'un dossier'));
   const r = path.relative(root, target);
-  if (!r || r.startsWith('..') || path.isAbsolute(r)) throw new HttpError(400, `Le dossier doit être dans la bibliothèque (${root}).`);
-  if (!fs.existsSync(target)) throw new HttpError(400, `Dossier introuvable : ${target}`);
+  if (!r || r.startsWith('..') || path.isAbsolute(r)) throw new HttpError(400, `${i18n.t('tools.the_folder_must_be_in_the', root)}`);
+  if (!fs.existsSync(target)) throw new HttpError(400, `${i18n.t('tools.folder_not_found_x', target)}`);
   return target;
 }
 
@@ -482,12 +567,19 @@ function toolsFor(profile) {
 }
 
 /** Vue envoyée à la page (sans les fonctions). */
+const tx = (v) => (typeof v === 'string' ? i18n.tr(v) : v);
 function toolView(t, profile) {
   const server = mediaServer.serverOf(profile);
   return {
-    id: t.id, group: t.group, acts: t.acts || [], icon: t.icon, title: t.title, description: t.description, output: Boolean(t.output),
-    fields: t.fields.map((f) => (f.type === 'select' && !Array.isArray(f.options) ? { ...f, options: f.options[server] || [] } : f)),
-    actions: t.actions.map(({ id, label, kind, after, confirm, hidden, available }) => ({ id, label, kind, after: after || null, confirm: confirm || null, hidden: Boolean(hidden), gated: Boolean(available) })),
+    // Textes du registre (écrits en français, une seule fois au chargement) : traduits ici, dans la langue du moment
+    id: t.id, group: t.group, acts: t.acts || [], icon: t.icon, title: tx(t.title), description: tx(t.description), playlists: Boolean(t.playlists), output: Boolean(t.output),
+    fields: t.fields.map((f) => {
+      const g = f.type === 'select' && !Array.isArray(f.options) ? { ...f, options: f.options[server] || [] } : { ...f };
+      for (const k of ['label', 'help', 'placeholder', 'hint']) if (typeof g[k] === 'string') g[k] = tx(g[k]);
+      if (Array.isArray(g.options)) g.options = g.options.map((o) => (o && typeof o.label === 'string' ? { ...o, label: tx(o.label) } : o));
+      return g;
+    }),
+    actions: t.actions.map(({ id, label, kind, after, confirm, hidden, available }) => ({ id, label: tx(label), kind, after: after || null, confirm: typeof confirm === 'string' ? tx(confirm) : (confirm || null), hidden: Boolean(hidden), gated: Boolean(available) })),
     results: HAS_RESULTS.has(t.id) || Boolean(t.results), // résultat détaillé (vue « Résultats ») en plus de la console
     ...(t.plugin ? { plugin: t.pluginName } : {})
   };
@@ -503,7 +595,7 @@ function toolView(t, profile) {
 // fixes    : même clé -> dernière action qui n'est pas une analyse (montrée en haut du résultat : « ce qu'a fait la réparation »)
 let state = { lastRuns: {}, scans: {}, applies: {}, fixes: {} };
 try { state = { lastRuns: {}, scans: {}, applies: {}, fixes: {}, ...fs.readJsonSync(STATE_FILE) }; } catch (e) { /* première fois */ }
-const saveState = () => fs.outputJson(STATE_FILE, state, { spaces: 1 }).catch((err) => log(`⚠️ Outils : état non enregistré (${err.message}).`));
+const saveState = () => fs.outputJson(STATE_FILE, state, { spaces: 1 }).catch((err) => log(`${i18n.t('log.tools_state_not_saved_x', err.message)}`));
 const runKey = (profileId, toolId) => `${profileId}:${toolId}`;
 
 /** L'action « après analyse » est-elle possible ? (analyse réussie, plus récente que la dernière application complète) */
@@ -533,7 +625,8 @@ function analysisReady(profileId, tool, action) {
   const scan = state.scans[key];
   if (!scan || scan.action !== action.after || scan.status !== 'done') return false;
   const applied = state.applies[key];
-  return !applied || new Date(scan.at) > new Date(applied);
+  // afterApply : action encore possible après « Appliquer » (le plan note ce qui est fait ; ex. choix des pochettes)
+  return !applied || Boolean(action.afterApply) || new Date(scan.at) > new Date(applied);
 }
 
 // =============================================================================
@@ -547,8 +640,16 @@ let pending = []; // lignes pas encore envoyées
 let flushTimer = null;
 
 function setSocketServer(server) { io = server; }
-const jobView = (j) => (j ? { id: j.id, tool: j.tool, title: j.title, action: j.action, label: j.label, kind: j.kind, profile: j.profile, status: j.status, startedAt: j.startedAt, endedAt: j.endedAt, summary: j.summary, file: path.basename(j.file), total: lineBase + j.lines.length } : null);
+const jobView = (j) => (j ? { id: j.id, tool: j.tool, title: j.title, action: j.action, label: j.label, kind: j.kind, profile: j.profile, status: j.status, startedAt: j.startedAt, endedAt: j.endedAt, summary: j.summary, file: path.basename(j.file), total: lineBase + j.lines.length, progress: j.status === 'running' ? j.progress || '' : '' } : null);
 const emitJob = () => { if (io) io.emit('tools:job', jobView(job)); };
+/** Ligne de progression (compteur réécrit sur place) : à part des lignes, envoyée au plus toutes les 250 ms. */
+let progressTimer = null;
+function setProgress(text) {
+  job.progress = text.replace(TIMESTAMP, '').trimEnd().slice(0, 300);
+  if (progressTimer) return;
+  progressTimer = setTimeout(() => { progressTimer = null; if (io && job) io.emit('tools:progress', { id: job.id, text: job.progress || '' }); }, 250);
+}
+
 function flush() {
   flushTimer = null;
   if (!pending.length || !io) { pending = []; return; }
@@ -563,6 +664,7 @@ function addLine(raw, stream, out) {
   if (m) { try { job.summary = JSON.parse(m[1]); } catch (e) { /* ligne ignorée */ } return; }
   if (stream === 'err' && !line.startsWith('❌')) line = `⚠ ${line}`;
   out.write(`${line}\n`);
+  if (job.progress) { job.progress = ''; if (io) io.emit('tools:progress', { id: job.id, text: '' }); }
   job.lines.push(line);
   if (job.lines.length > MAX_LINES) { job.lines.shift(); lineBase++; }
   pending.push(line);
@@ -575,41 +677,41 @@ function busyReason() {
     const groups = require('./downloads/state').getFormattedDownloadsState().filter((g) => !g.archived);
     // Carte pas encore terminée (états de la machine « downloadCard » : en cours ou rangement)
     const active = groups.filter((g) => ['downloading', 'processing'].includes(g.status));
-    if (active.length) return `${active.length} téléchargement(s) ou rangement(s) en cours`;
+    if (active.length) return i18n.n('tools.count_downloads_or_filings_in_progress', active.length);
   } catch (e) { /* module des téléchargements indisponible : pas de blocage */ }
   return null;
 }
 
 async function start({ tool: toolId, action: actionId, fields = {}, profile: profileId }) {
-  if (job && job.status === 'running') throw new HttpError(409, `« ${job.title} » est déjà en cours : attends la fin ou arrête-le.`);
+  if (job && job.status === 'running') throw new HttpError(409, `${i18n.t('tools.x_is_already_running_wait_for', job.title)}`);
   const profile = profileId ? profiles.byId(profileId) : profiles.current();
-  if (!profile) throw new HttpError(404, 'Bibliothèque inconnue.');
+  if (!profile) throw new HttpError(404, i18n.t('tools.unknown_library'));
   const tool = toolsFor(profile).find((t) => t.id === toolId);
-  if (!tool) throw new HttpError(404, 'Outil inconnu pour cette bibliothèque.');
+  if (!tool) throw new HttpError(404, i18n.t('tools.unknown_tool_for_this_library'));
   const action = tool.actions.find((a) => a.id === actionId);
-  if (!action) throw new HttpError(404, 'Action inconnue.');
+  if (!action) throw new HttpError(404, i18n.t('tools.unknown_action'));
   // Valeurs des champs : seulement ceux déclarés, texte court, jamais une option déguisée
   const clean = {};
   for (const f of tool.fields) {
     const v = fields[f.name];
     if (f.type === 'checkbox') { clean[f.name] = v === true || v === 'true' || v === 'on'; continue; }
     const s = String(v ?? '').trim();
-    if (s.length > (f.max || 500)) throw new HttpError(400, `${f.label} : trop long.`);
+    if (s.length > (f.max || 500)) throw new HttpError(400, `${i18n.t('tools.x_too_long', f.label)}`);
     // (champs cachés : valeurs choisies dans la page, passées après leur option ou par fichier, ex. artiste « -M- »)
-    if (s.startsWith('-') && f.type !== 'hidden') throw new HttpError(400, `${f.label} : ne doit pas commencer par « - ».`);
+    if (s.startsWith('-') && f.type !== 'hidden') throw new HttpError(400, `${i18n.t('tools.x_must_not_start_with', f.label)}`);
     if (f.type === 'select' && s) {
       const opts = Array.isArray(f.options) ? f.options : (f.options[mediaServer.serverOf(profile)] || []);
-      if (!opts.some(([val]) => val === s)) throw new HttpError(400, `${f.label} : valeur inconnue.`);
+      if (!opts.some(([val]) => val === s)) throw new HttpError(400, `${i18n.t('tools.x_unknown_value', f.label)}`);
     }
-    if (f.required && !s) throw new HttpError(400, `${f.label} : à remplir.`);
+    if (f.required && !s) throw new HttpError(400, `${i18n.t('tools.x_to_fill_in', f.label)}`);
     clean[f.name] = s;
   }
   if (action.kind === 'write') {
     const busy = busyReason();
-    if (busy) throw new HttpError(409, `${busy} : les outils qui modifient la bibliothèque attendent la fin.`);
+    if (busy) throw new HttpError(409, `${i18n.t('tools.x_tools_that_change_the_library', busy)}`);
     if (!analysisReady(profile.id, tool, action)) {
       const scan = tool.actions.find((a) => a.id === action.after);
-      throw new HttpError(409, `Lance d'abord « ${scan ? scan.label : 'l\'analyse'} » (la dernière course de cet outil doit être une analyse réussie).`);
+      throw new HttpError(409, `${i18n.t('tools.first_run_x_this_tool_s', scan ? scan.label : i18n.t('tools.the_analysis'))}`);
     }
     const available = action.available ? action.available(profile) : true;
     if (available !== true) throw new HttpError(409, `${available}.`);
@@ -618,7 +720,7 @@ async function start({ tool: toolId, action: actionId, fields = {}, profile: pro
   let command;
   try { command = await tool.run(action.id, clean, profile); } catch (err) {
     if (err instanceof HttpError || !tool.plugin) throw err;
-    throw new HttpError(500, `Plugin « ${tool.pluginName} » : ${err.message}`);
+    throw new HttpError(500, `${i18n.t('tools.plugin_x_x', tool.pluginName, err.message)}`);
   }
   if (!command || typeof command.cmd !== 'string' || !Array.isArray(command.args)) throw new HttpError(500, `${tool.title} : commande invalide (attendu { cmd, args }).`);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -634,7 +736,7 @@ async function start({ tool: toolId, action: actionId, fields = {}, profile: pro
   const head = `${tool.title} · ${action.label} · bibliothèque « ${profile.name} » · ${new Date().toLocaleString('fr-FR')}`;
   out.write(`${head}\n`);
   if (command.note) addLine(command.note, 'out', out);
-  log(`🧰 Outils : ${tool.title} · ${action.label} (bibliothèque « ${profile.name} »).`);
+  log(`${i18n.t('log.tools_x_x_library_x', tool.title, action.label, profile.name)}`);
   emitJob();
 
   const execute = () => new Promise((resolve) => {
@@ -656,9 +758,22 @@ async function start({ tool: toolId, action: actionId, fields = {}, profile: pro
       stream.on('data', (chunk) => {
         const parts = (rest + chunk.toString('utf8')).split('\n');
         rest = parts.pop();
-        parts.forEach((l) => addLine(l, name, out));
+        // Comme un terminal : « \r » réécrit la ligne en cours ; seul son dernier état devient une ligne de la console
+        parts.forEach((l) => {
+          const shown = l.split('\r').filter((x) => x.trim()).pop();
+          // Retour à la ligne juste après un compteur : son dernier état devient une ligne (comme dans un terminal)
+          if (shown === undefined && job.progress) addLine(job.progress, name, out);
+          else if (shown !== undefined || !l.includes('\r')) addLine(shown ?? l, name, out);
+        });
+        // Compteur réécrit sur place (« \r12/803 … ») sans retour à la ligne : montré tout de suite comme ligne de
+        // progression, et retiré du reste (la suite ne s'y colle pas)
+        if (rest.includes('\r')) {
+          const shown = rest.split('\r').filter((x) => x.trim()).pop();
+          if (shown) setProgress(shown);
+          rest = '';
+        }
       });
-      stream.on('end', () => { if (rest) addLine(rest, name, out); rest = ''; });
+      stream.on('end', () => { if (rest.trim()) addLine(rest, name, out); else if (name === 'out' && job.progress) addLine(job.progress, name, out); rest = ''; });
     }
     child.on('error', (err) => { addLine(`❌ ${err.code === 'ENOENT' ? `${bin} introuvable` : err.message}`, 'err', out); resolve(1); });
     child.on('close', (code, signal) => resolve(signal ? -1 : code));
@@ -692,12 +807,12 @@ function finish(code, out) {
   try { require('./plugins').emit('tool:finished', { tool: job.tool, title: job.title, action: job.action, label: job.label, kind: job.kind, status: job.status, summary: job.summary || null, profile: job.profile }); } catch (e) { /* plugins absents */ }
   saveState();
   pruneRuns();
-  log(`🧰 Outils : ${job.title} · ${job.label} : ${job.status === 'done' ? 'terminé' : job.status === 'stopped' ? 'arrêté' : 'échec'}${job.summary?.text ? ` (${job.summary.text})` : ''}.`);
+  log(`${i18n.t('log.tools_x_x_x_x', job.title, job.label, job.status === 'done' ? i18n.t('tools.finished') : job.status === 'stopped' ? i18n.t('tools.stopped') : i18n.t('tools.failed'), job.summary?.text ? ` (${job.summary.text})` : '')}`);
   emitJob();
 }
 
 function stop() {
-  if (!job || job.status !== 'running' || !job.child) throw new HttpError(409, 'Aucun outil en cours.');
+  if (!job || job.status !== 'running' || !job.child) throw new HttpError(409, i18n.t('tools.no_tool_running'));
   job.stopRequested = true;
   const child = job.child;
   child.kill('SIGTERM');
@@ -777,13 +892,13 @@ function registerToolsRoutes(app) {
     let results;
     if (pluginTool) {
       // Résultat d'un outil de plugin : même forme que ceux de l'application (voir docs/PLUGINS.md), complétée au besoin
-      try { results = await pluginTool.results(profile); } catch (err) { throw new HttpError(500, `Plugin « ${pluginTool.pluginName} » : ${err.message}`); }
+      try { results = await pluginTool.results(profile); } catch (err) { throw new HttpError(500, `${i18n.t('tools.plugin_x_x', pluginTool.pluginName, err.message)}`); }
       if (results) {
         results = { title: pluginTool.title, summary: '', explain: [], legend: [], filters: [], bulk: [], ...results };
         results.items = (results.items || []).map((i, n) => ({ id: String(i.id ?? n), title: '', filter: 'all', sections: [], parts: [], actions: [], ...i }));
       }
     } else results = await resultsFor(String(req.params.tool), profile.id);
-    if (!results) throw new HttpError(404, 'Pas encore de résultat : lance l\'analyse.');
+    if (!results) throw new HttpError(404, i18n.t('tools.no_result_yet_run_the_analysis'));
     // Boutons des résultats : possibles maintenant ? (même règle que sur la carte)
     const ready = (toolId, actionId) => {
       const t = toolsFor(profile).find((x) => x.id === toolId);
@@ -808,9 +923,58 @@ function registerToolsRoutes(app) {
   app.get('/api/tools/image', async (req, res) => {
     const file = path.resolve(String(req.query.path || ''));
     const embedded = path.join(process.env.LIBRARY_HEALTH_DIR || path.join(ROOT_DIR, 'data', 'library-health'), 'pochettes-integrees') + path.sep;
-    if (!/\.(jpe?g|png|webp)$/i.test(file) || !(profiles.ownerOf(file) || file.startsWith(embedded)) || !await fs.pathExists(file)) return res.status(404).end();
+    // Aperçus de « Nettoyage des tags » (pochette actuelle / pochette trouvée)
+    const previews = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(ROOT_DIR, 'data', 'settings.json')), 'library-cleanup', 'apercus') + path.sep;
+    const why = !/\.(jpe?g|png|webp)$/i.test(file) ? 'img_not_image' : !(profiles.ownerOf(file) || file.startsWith(embedded) || file.startsWith(previews)) ? 'img_outside_x'
+      : !await fs.pathExists(file) ? 'img_missing_x' : null;
+    if (why) return imageRefused(res, why, file);
     res.set('Cache-Control', 'private, max-age=60');
     res.sendFile(file);
+  });
+  /** Image non servie : raison en clair (lien « pourquoi ? » sous « Image indisponible »). */
+  function imageRefused(res, key, detail, status = 404) {
+    const roots = profiles.list().map((p) => p.musicDir).filter(Boolean).join(', ');
+    res.status(status).type('text/plain; charset=utf-8').set('Cache-Control', 'no-store').send(i18n.t(`tools.${key}`, detail, roots));
+  }
+  // Image envoyée pour une pochette (page « Pochettes ») : JPEG ou PNG, 12 Mo au plus -> jeton relu par « cover-set »
+  app.post('/api/tools/cover-upload', express.raw({ type: ['image/jpeg', 'image/png', 'application/octet-stream'], limit: '12mb' }), async (req, res) => {
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    const jpg = buf && buf.length > 100 && buf[0] === 0xff && buf[1] === 0xd8;
+    const png = buf && buf.length > 100 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    if (!jpg && !png) return res.status(400).json({ error: i18n.t('tools.cover_upload_jpeg_png') });
+    const token = `${require('crypto').randomBytes(16).toString('hex')}.${png ? 'png' : 'jpg'}`;
+    await fs.outputFile(path.join(UPLOAD_DIR, token), buf);
+    res.json({ token });
+  });
+  // Lecteur › album › « Changer la pochette » : image reçue, dossier de l'album retrouvé d'après ses morceaux (serveur de
+  // musique -> fichiers de MusicAmp), puis la même action que la page « Pochettes » (journal, console, annulation)
+  app.post('/api/player/album-cover', express.raw({ type: ['image/jpeg', 'image/png', 'application/octet-stream'], limit: '12mb' }), wrap(async (req) => {
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    const jpg = buf && buf.length > 100 && buf[0] === 0xff && buf[1] === 0xd8;
+    const png = buf && buf.length > 100 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    if (!jpg && !png) throw new HttpError(400, i18n.t('tools.cover_upload_jpeg_png'));
+    const { profile, dirs } = await require('./playerLibrary').albumDirs({ id: req.query.id, profile: req.query.profile || undefined });
+    const token = `${require('crypto').randomBytes(16).toString('hex')}.${png ? 'png' : 'jpg'}`;
+    await fs.outputFile(path.join(UPLOAD_DIR, token), buf);
+    const j = await start({ tool: 'cover-manager', action: 'cover-set', fields: { dir: dirs[0].dir, upload: token }, profile });
+    return { job: j && j.id, dir: dirs[0].dir, otherDirs: dirs.length - 1 };
+  }));
+  // Pochette intégrée à un morceau de la bibliothèque (vue « Résultats » de « Nettoyage des tags », analyses sans aperçus)
+  app.get('/api/tools/embedded-cover', async (req, res) => {
+    const file = path.resolve(String(req.query.path || ''));
+    const why = !/\.(mp3|flac|m4a|mp4|aac|ogg|oga|opus|wma|wav|aiff?|alac|ape|wv|dsf|dff)$/i.test(file) ? 'img_not_audio' : !profiles.ownerOf(file) ? 'img_outside_x'
+      : !await fs.pathExists(file) ? 'img_missing_x' : null;
+    if (why) return imageRefused(res, why, file);
+    const pic = require('./promoArt').pictureData(file);
+    if (!pic) return imageRefused(res, 'img_no_picture_x', file);
+    res.set('Cache-Control', 'private, max-age=60').type(pic.type).send(pic.data);
+  });
+  // Pochette officielle trouvée (Deezer, Apple, Cover Art Archive), relayée par le serveur : seulement ces sites-là
+  app.get('/api/tools/remote-cover', async (req, res) => {
+    const u = String(req.query.u || '');
+    const cover = await require('./promoArt').fetchCover(u);
+    if (!cover) return imageRefused(res, 'img_source_x', (() => { try { return new URL(u).host; } catch (e) { return u.slice(0, 80); } })(), 502);
+    res.set('Cache-Control', 'private, max-age=3600').type(cover.type).send(cover.data);
   });
   // Fichier produit par un outil (ex. titres Deezer manquants, à charger dans la page Import)
   app.get('/api/tools/output/:tool', async (req, res) => {

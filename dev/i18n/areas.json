@@ -1,0 +1,61 @@
+{
+ "player": [
+  "public/player/player.js",
+  "public/player/index.html"
+ ],
+ "tour": [
+  "public/js/tutorial.js"
+ ],
+ "site": [
+  "public/index.html",
+  "public/js/accent.js",
+  "public/js/appname.js",
+  "public/js/auth-redirect.js",
+  "public/js/common.js",
+  "public/js/download-toast.js",
+  "public/js/import-parse.js",
+  "public/js/lite-hint.js",
+  "public/js/login.js",
+  "public/js/plugins.js",
+  "public/js/preview-player.js",
+  "public/js/router.js",
+  "public/js/scroll-top.js",
+  "public/js/seg-slider.js",
+  "public/js/theme-mode.js",
+  "public/js/theme.js",
+  "public/js/ui-style.js"
+ ],
+ "home": [
+  "public/views/home.html"
+ ],
+ "album": [
+  "public/views/album.html"
+ ],
+ "artist": [
+  "public/views/artist.html"
+ ],
+ "downloads": [
+  "public/views/downloads.html"
+ ],
+ "batch": [
+  "public/views/batch.html"
+ ],
+ "settings": [
+  "public/views/settings.html"
+ ],
+ "tools": [
+  "public/views/tools.html",
+  "src/tools.js",
+  "src/toolResults.js"
+ ],
+ "log": [
+  "public/views/log.html"
+ ],
+ "setup": [
+  "public/setup.html",
+  "src/setupWizard.js"
+ ],
+ "login": [
+  "public/login.html"
+ ]
+}

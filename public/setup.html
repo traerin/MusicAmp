@@ -2,8 +2,9 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
+  <script src="/i18n.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Installation · MusicAmp</title>
+  <title>{{setup.installation_musicamp}}</title>
   <link rel="icon" href="/api/icons/e6b6ff/favicon-32.png">
   <link rel="stylesheet" href="/css/fonts.css">
   <!-- Assistant d'installation : page autonome (le reste du site n'est pas encore utilisable). Serveur : src/setupWizard.js -->
@@ -35,6 +36,8 @@
     .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
     .brand img { width: 34px; height: 34px; }
     .brand b { font-size: 20px; }
+    .lang-pick { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 14px; }
+    .lang-pick select { width: auto; margin: 0; padding: 6px 10px; }
     .brand span { color: var(--muted); font-size: 13px; }
     .steps { display: flex; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; }
     .steps li { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
@@ -89,184 +92,186 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="brand"><img src="/api/icons/e6b6ff/logo.svg" onerror="this.onerror=null;this.src='/assets/logo.svg'" alt=""><div><b>MusicAmp</b><br><span>Installation</span></div></div>
+  <div class="brand"><img src="/api/icons/e6b6ff/logo.svg" onerror="this.onerror=null;this.src='/assets/logo.svg'" alt=""><div><b>{{common.musicamp}}</b><br><span>{{setup.installation}}</span></div>
+    <label class="lang-pick" id="lang-pick" hidden><span aria-hidden="true">🌐</span><select id="f-lang" aria-label="{{common.language}}" translate="no"></select></label></div>
   <ol class="steps" id="steps" aria-hidden="true"></ol>
 
   <!-- 0. CODE -->
   <section class="card" data-step="code">
-    <h1>Bienvenue 👋</h1>
-    <p class="lead">Quelques étapes pour relier MusicAmp à slskd, à tes dossiers de musique et, si tu veux, à Plex, Jellyfin ou Navidrome et à Telegram.</p>
-    <label for="f-code">Code d'installation</label>
+    <h1>{{setup.welcome}}</h1>
+    <p class="lead">{{setup.a_few_steps_to_link_musicamp}}</p>
+    <label for="f-code">{{setup.installation_code}}</label>
     <input type="text" id="f-code" class="code-input" maxlength="9" autocomplete="off" placeholder="XXXX-XXXX">
-    <p class="hint">Il est écrit dans les logs du conteneur. Sur le serveur : <code>docker logs musicamp</code> (ligne « 🔑 Code d'installation »). Un nouveau code est créé à chaque redémarrage.</p>
+    <p class="hint">{{setup.it_s_written_in_the_container}} <code>docker logs music-automation</code> {{setup.line_installation_code_a_new_code}}</p>
     <div class="msg" id="m-code"></div>
-    <div class="nav"><span></span><button class="btn primary" id="b-code">Commencer</button></div>
+    <div class="nav"><span></span><button class="btn primary" id="b-code">{{setup.start}}</button></div>
   </section>
 
   <!-- 1. COMPTE -->
   <section class="card" data-step="admin" hidden>
-    <h1>Compte administrateur</h1>
-    <p class="lead">Identifiant et mot de passe demandés pour ouvrir le site. Indispensable si le site est accessible depuis Internet.</p>
-    <label for="f-user">Identifiant</label>
+    <h1>{{setup.administrator_account}}</h1>
+    <p class="lead">{{setup.username_and_password_required_to_open}}</p>
+    <label for="f-user">{{common.username}}</label>
     <input type="text" id="f-user" autocomplete="username" maxlength="64">
-    <label for="f-pass">Mot de passe</label>
+    <label for="f-pass">{{common.password}}</label>
     <input type="password" id="f-pass" autocomplete="new-password" maxlength="200">
-    <p class="hint">8 caractères minimum, 16 ou plus conseillé.</p>
-    <label for="f-pass2">Mot de passe (encore)</label>
+    <p class="hint">{{setup.8_characters_minimum_16_or_more}}</p>
+    <label for="f-pass2">{{setup.password_again}}</label>
     <input type="password" id="f-pass2" autocomplete="new-password" maxlength="200">
-    <label class="check"><input type="checkbox" id="f-noauth"><span>Pas de mot de passe : le site n'est utilisé que chez moi, sur mon réseau local (modifiable ensuite dans Réglages › Sécurité)</span></label>
+    <label class="check"><input type="checkbox" id="f-noauth"><span>{{setup.no_password_the_site_is_only}}</span></label>
     <div class="msg" id="m-admin"></div>
-    <div class="nav"><button class="btn link" data-back>← Retour</button><button class="btn primary" data-next="admin">Continuer</button></div>
+    <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><button class="btn primary" data-next="admin">{{setup.continue}}</button></div>
   </section>
 
   <!-- 2. SLSKD -->
   <section class="card" data-step="slskd" hidden>
-    <h1>slskd (Soulseek)</h1>
-    <p class="lead">MusicAmp pilote slskd par son API : il lui faut son adresse et une clé d'API.</p>
+    <h1>{{setup.slskd_soulseek}}</h1>
+    <p class="lead">{{setup.musicamp_drives_slskd_through_its_api}}</p>
     <div id="managed-slskd" hidden>
-      <p class="lead" style="margin-top:-8px">slskd est déjà installé et relié. Il ne lui manque que ton compte Soulseek.</p>
-      <label for="f-slsk-user">Pseudo Soulseek</label>
+      <p class="lead" style="margin-top:-8px">{{setup.slskd_is_already_installed_and_linked}}</p>
+      <label for="f-slsk-user">{{setup.soulseek_nickname}}</label>
       <input type="text" id="f-slsk-user" autocomplete="off" maxlength="30">
-      <label for="f-slsk-pass">Mot de passe Soulseek</label>
+      <label for="f-slsk-pass">{{setup.soulseek_password}}</label>
       <input type="password" id="f-slsk-pass" autocomplete="new-password" maxlength="100">
-      <p class="hint">Pas encore de compte ? Choisis un pseudo libre et un mot de passe : Soulseek crée le compte à la première connexion. Pense à garder ce mot de passe.</p>
-      <div class="row" style="margin-top:10px"><button class="btn" id="b-slsk-connect" type="button">Se connecter à Soulseek</button></div>
+      <p class="hint">{{setup.no_account_yet_choose_a_free}}</p>
+      <div class="row" style="margin-top:10px"><button class="btn" id="b-slsk-connect" type="button">{{setup.connect_to_soulseek}}</button></div>
     </div>
     <div id="manual-slskd">
-    <label for="f-slskd-url">Adresse de slskd</label>
-    <input type="url" id="f-slskd-url" placeholder="http://192.168.1.10:5030">
-    <p class="hint">Vue depuis le conteneur MusicAmp. slskd tourne en <code>network_mode: host</code> : mets l'IP du serveur (pas « localhost »), port 5030 par défaut.</p>
-    <label for="f-slskd-key">Clé d'API</label>
-    <div class="row"><input type="text" id="f-slskd-key" autocomplete="off" spellcheck="false" maxlength="255"><button class="btn" id="b-genkey" type="button">Générer</button></div>
-    <p class="hint">La même clé doit être déclarée dans le <code>slskd.yml</code> de slskd :</p>
+    <label for="f-slskd-url">{{setup.slskd_address}}</label>
+    <input type="url" id="f-slskd-url" placeholder="http://192.168.x.x:5030">
+    <p class="hint">{{setup.seen_from_the_musicamp_container_slskd}} <code>network_mode: host</code> {{setup.use_the_server_s_ip_not}}</p>
+    <label for="f-slskd-key">{{common.api_key}}</label>
+    <div class="row"><input type="text" id="f-slskd-key" autocomplete="off" spellcheck="false" maxlength="255"><button class="btn" id="b-genkey" type="button">{{setup.generate}}</button></div>
+    <p class="hint">{{setup.the_same_key_must_be_declared}} <code>slskd.yml</code> {{setup.from_slskd}}</p>
     <pre id="slskd-yml"></pre>
-    <p class="hint">Après l'avoir ajoutée : <code>docker restart slskd</code>, puis « Tester ».</p>
+    <p class="hint">{{setup.after_adding_it}} <code>docker restart slskd</code>, {{setup.then_test}}</p>
     </div>
     <div class="msg" id="m-slskd"></div>
-    <div class="nav"><button class="btn link" data-back>← Retour</button><div class="row" style="flex:0"><button class="btn" id="b-test-slskd" type="button">Tester</button><button class="btn primary" data-next="slskd">Continuer</button></div></div>
+    <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><div class="row" style="flex:0"><button class="btn" id="b-test-slskd" type="button">{{common.test}}</button><button class="btn primary" data-next="slskd">{{setup.continue}}</button></div></div>
   </section>
 
   <!-- 3. DOSSIERS -->
   <section class="card" data-step="dirs" hidden>
-    <h1>Dossiers</h1>
-    <p class="lead" id="dirs-lead">Chemins tels que les voit le conteneur (en général sous <code>/NAS</code>).</p>
-    <label for="f-dl">Dossier des téléchargements</label>
+    <h1>{{setup.folders}}</h1>
+    <p class="lead" id="dirs-lead">{{setup.paths_as_the_container_sees_them}} <code>/NAS</code>).</p>
+    <label for="f-dl">{{common.downloads_folder}}</label>
     <input type="text" id="f-dl" placeholder="/NAS/downloads">
-    <p class="hint">Là où slskd dépose les fichiers : le même que <code>directories.downloads</code> de slskd.</p>
+    <p class="hint">{{setup.where_slskd_drops_the_files_the}} <code>directories.downloads</code> {{setup.from_slskd_2}}</p>
     <div class="status" id="s-dl"></div>
-    <label for="f-music">Bibliothèque musicale</label>
+    <label for="f-music">{{setup.music_library}}</label>
     <input type="text" id="f-music" placeholder="/NAS/Musique">
-    <p class="hint">Dossier final, rangé par Beets (celui de ta bibliothèque Plex, Jellyfin ou Navidrome).</p>
+    <p class="hint">{{setup.final_folder_filed_by_beets_your}}</p>
     <div class="status" id="s-music"></div>
     <div class="status" id="s-beets"></div>
-    <label class="check"><input type="checkbox" id="f-mkdir" checked><span>Créer les dossiers s'ils n'existent pas</span></label>
+    <label class="check"><input type="checkbox" id="f-mkdir" checked><span>{{setup.create_the_folders_if_they_don}}</span></label>
     <div class="msg" id="m-dirs"></div>
-    <div class="nav"><button class="btn link" data-back>← Retour</button><div class="row" style="flex:0"><button class="btn" id="b-test-dirs" type="button">Vérifier</button><button class="btn primary" data-next="dirs">Continuer</button></div></div>
+    <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><div class="row" style="flex:0"><button class="btn" id="b-test-dirs" type="button">{{common.check}}</button><button class="btn primary" data-next="dirs">{{setup.continue}}</button></div></div>
   </section>
 
   <!-- 4. SERVEUR MULTIMÉDIA (Plex, Jellyfin ou Navidrome) -->
   <section class="card" data-step="plex" hidden>
-    <h1>Serveur multimédia <span class="optional">Facultatif</span></h1>
-    <p class="lead">Pour rescanner la bibliothèque après chaque import et créer des playlists. Choisis celui que tu utilises.</p>
-    <div class="choice" role="radiogroup" aria-label="Serveur multimédia">
-      <label><input type="radio" name="f-server" value="plex" checked>Plex</label>
-      <label><input type="radio" name="f-server" value="jellyfin">Jellyfin</label>
-      <label><input type="radio" name="f-server" value="navidrome">Navidrome</label>
+    <h1>{{common.media_server}} <span class="optional">{{setup.optional}}</span></h1>
+    <p class="lead">{{setup.to_rescan_the_library_after_each}}</p>
+    <p class="hint">{{setup.media_server_optional_explained}}</p>
+    <div class="choice" role="radiogroup" aria-label="{{common.media_server}}">
+      <label><input type="radio" name="f-server" value="plex" checked>{{common.plex}}</label>
+      <label><input type="radio" name="f-server" value="jellyfin">{{common.jellyfin}}</label>
+      <label><input type="radio" name="f-server" value="navidrome">{{common.navidrome}}</label>
     </div>
     <div id="plex-box">
-    <label for="f-plex-url">Adresse de Plex</label>
-    <input type="url" id="f-plex-url" placeholder="http://192.168.1.10:32400">
-    <label for="f-plex-token">Token Plex</label>
+    <label for="f-plex-url">{{setup.plex_address}}</label>
+    <input type="url" id="f-plex-url" placeholder="http://192.168.x.x:32400">
+    <label for="f-plex-token">{{common.plex_token}}</label>
     <input type="password" id="f-plex-token" autocomplete="new-password">
-    <p class="hint">Voir « Finding an authentication token / X-Plex-Token » sur le site d'aide de Plex.</p>
-    <div class="row" style="margin-top:10px"><button class="btn" id="b-test-plex" type="button">Se connecter</button></div>
+    <p class="hint">{{setup.see_finding_an_authentication_token_x}}</p>
+    <div class="row" style="margin-top:10px"><button class="btn" id="b-test-plex" type="button">{{common.sign_in_2}}</button></div>
     <div id="plex-section-box" hidden>
-      <label for="f-plex-section">Bibliothèque musicale</label>
+      <label for="f-plex-section">{{setup.music_library}}</label>
       <select id="f-plex-section"></select>
     </div>
     </div>
     <div id="jf-box" hidden>
-      <label for="f-jf-url">Adresse de Jellyfin</label>
-      <input type="url" id="f-jf-url" placeholder="http://192.168.1.10:8096">
-      <label for="f-jf-key">Clé d'API Jellyfin</label>
+      <label for="f-jf-url">{{setup.jellyfin_address}}</label>
+      <input type="url" id="f-jf-url" placeholder="http://192.168.x.x:8096">
+      <label for="f-jf-key">{{setup.jellyfin_api_key}}</label>
       <input type="password" id="f-jf-key" autocomplete="new-password">
-      <p class="hint">Dans Jellyfin : Tableau de bord › Clés API › « + », puis donne-lui un nom (par exemple « MusicAmp »).</p>
-      <div class="row" style="margin-top:10px"><button class="btn" id="b-test-jf" type="button">Se connecter</button></div>
+      <p class="hint">{{setup.in_jellyfin_dashboard_api_keys_then}}</p>
+      <div class="row" style="margin-top:10px"><button class="btn" id="b-test-jf" type="button">{{common.sign_in_2}}</button></div>
       <div id="jf-section-box" hidden>
-        <label for="f-jf-section">Bibliothèque musicale</label>
+        <label for="f-jf-section">{{setup.music_library}}</label>
         <select id="f-jf-section"></select>
         <div id="jf-user-box" hidden>
-          <label for="f-jf-user">Utilisateur des playlists</label>
+          <label for="f-jf-user">{{setup.playlists_user}}</label>
           <select id="f-jf-user"></select>
-          <p class="hint">Les playlists Jellyfin appartiennent à un utilisateur : celles créées par MusicAmp seront les siennes.</p>
+          <p class="hint">{{setup.jellyfin_playlists_belong_to_a_user}}</p>
         </div>
       </div>
     </div>
     <div id="nd-box" hidden>
-      <label for="f-nd-url">Adresse de Navidrome</label>
-      <input type="url" id="f-nd-url" placeholder="http://192.168.1.10:4533">
-      <label for="f-nd-user">Identifiant Navidrome</label>
+      <label for="f-nd-url">{{setup.navidrome_address}}</label>
+      <input type="url" id="f-nd-url" placeholder="http://192.168.x.x:4533">
+      <label for="f-nd-user">{{setup.navidrome_username}}</label>
       <input type="text" id="f-nd-user" autocomplete="off" autocapitalize="none" spellcheck="false">
-      <label for="f-nd-pass">Mot de passe Navidrome</label>
+      <label for="f-nd-pass">{{setup.navidrome_password}}</label>
       <input type="password" id="f-nd-pass" autocomplete="new-password">
-      <p class="hint">Les playlists créées par MusicAmp appartiendront à ce compte. Un compte administrateur permet aussi de préremplir les dossiers des bibliothèques.</p>
-      <div class="row" style="margin-top:10px"><button class="btn" id="b-test-nd" type="button">Se connecter</button></div>
+      <p class="hint">{{setup.playlists_created_by_musicamp_will_belong}}</p>
+      <div class="row" style="margin-top:10px"><button class="btn" id="b-test-nd" type="button">{{common.sign_in_2}}</button></div>
       <div id="nd-section-box" hidden>
-        <label for="f-nd-section">Bibliothèque musicale</label>
+        <label for="f-nd-section">{{setup.music_library}}</label>
         <select id="f-nd-section"></select>
       </div>
     </div>
     <div class="msg" id="m-plex"></div>
     <div class="msg" id="m-nd-path"></div>
-    <div class="nav"><button class="btn link" data-back>← Retour</button><div class="row" style="flex:0"><button class="btn" id="b-skip-plex" type="button">Passer</button><button class="btn primary" data-next="plex">Continuer</button></div></div>
+    <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><div class="row" style="flex:0"><button class="btn" id="b-skip-plex" type="button">{{setup.continue_without_media_server}}</button><button class="btn primary" data-next="plex">{{setup.continue}}</button></div></div>
   </section>
 
   <!-- 5. OPTIONS -->
   <section class="card" data-step="options" hidden>
-    <h1>Options <span class="optional">Facultatif</span></h1>
-    <p class="lead">Tout ceci peut aussi être fait plus tard. Laisse vide ce qui ne te sert pas.</p>
-    <label for="f-tg-token">Bot Telegram : token</label>
-    <div class="row"><input type="password" id="f-tg-token" autocomplete="new-password" placeholder="123456789:AA…"><button class="btn" id="b-test-tg" type="button">Tester</button></div>
-    <p class="hint">Obtenu auprès de @BotFather.</p>
-    <label for="f-tg-ids">Bot Telegram : identifiants autorisés</label>
+    <h1>{{setup.options}} <span class="optional">{{setup.optional}}</span></h1>
+    <p class="lead">{{setup.all_of_this_can_also_be}}</p>
+    <label for="f-tg-token">{{setup.telegram_bot_token}}</label>
+    <div class="row"><input type="password" id="f-tg-token" autocomplete="new-password" placeholder="123456789:AA…"><button class="btn" id="b-test-tg" type="button">{{common.test}}</button></div>
+    <p class="hint">{{setup.obtained_from_botfather}}</p>
+    <label for="f-tg-ids">{{setup.telegram_bot_allowed_ids}}</label>
     <input type="text" id="f-tg-ids" placeholder="123456789, 987654321">
-    <p class="hint">Fortement conseillé : sans liste, n'importe qui peut utiliser ton bot. Ajout possible en un clic plus tard (Réglages › Sécurité).</p>
+    <p class="hint">{{setup.strongly_recommended_without_a_list_anyone}}</p>
     <hr>
-    <label for="f-bp-user">Beatport : identifiant</label>
+    <label for="f-bp-user">{{setup.beatport_username}}</label>
     <input type="text" id="f-bp-user" autocomplete="off">
-    <label for="f-bp-pass">Beatport : mot de passe</label>
+    <label for="f-bp-pass">{{setup.beatport_password}}</label>
     <input type="password" id="f-bp-pass" autocomplete="new-password">
-    <p class="hint">Recherche Beatport par l'API officielle (plus fiable) et genres Beatport en mode électro.</p>
+    <p class="hint">{{setup.beatport_search_through_the_official_api}}</p>
     <hr>
-    <label for="f-brave">Clé Brave Search (résultats Bandcamp)</label>
+    <label for="f-brave">{{setup.brave_search_key_bandcamp_results}}</label>
     <input type="password" id="f-brave" autocomplete="new-password">
-    <p class="hint">La recherche du site Bandcamp bloque les robots : cette clé permet de trouver ses morceaux. L'envoi de mails (résumé des échecs) se règle dans Réglages › Téléchargements.</p>
+    <p class="hint">{{setup.the_bandcamp_site_search_blocks_bots}}</p>
     <div class="msg" id="m-options"></div>
-    <div class="nav"><button class="btn link" data-back>← Retour</button><button class="btn primary" data-next="options">Continuer</button></div>
+    <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><button class="btn primary" data-next="options">{{setup.continue}}</button></div>
   </section>
 
   <!-- 6. RÉCAP -->
   <section class="card" data-step="recap" hidden>
-    <h1>Récapitulatif</h1>
-    <p class="lead">Vérifie, puis termine : tout est appliqué sans redémarrage.</p>
+    <h1>{{setup.summary}}</h1>
+    <p class="lead">{{setup.check_then_finish_everything_is_applied}}</p>
     <ul class="recap" id="recap"></ul>
     <div class="msg" id="m-recap"></div>
-    <div class="nav"><button class="btn link" data-back>← Retour</button><button class="btn primary" id="b-finish">Terminer l'installation</button></div>
+    <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><button class="btn primary" id="b-finish">{{setup.finish_the_installation}}</button></div>
   </section>
 
   <!-- 7. FIN -->
   <section class="card" data-step="done" hidden>
-    <h1>C'est prêt ✅</h1>
+    <h1>{{setup.all_set}}</h1>
     <ul class="recap" id="done-list"></ul>
     <p class="lead" id="done-auth" style="margin-top:14px"></p>
-    <div class="nav"><span></span><a class="btn primary" href="/" id="b-home" style="text-decoration:none">Aller à l'accueil</a></div>
+    <div class="nav"><span></span><a class="btn primary" href="/" id="b-home" style="text-decoration:none">{{setup.go_to_the_home_page}}</a></div>
   </section>
 </div>
 
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const ORDER = ['code', 'admin', 'slskd', 'dirs', 'plex', 'options', 'recap', 'done'];
+  const ORDER = ['code', 'admin', I18N.t('stored.slskd'), 'dirs', 'plex', 'options', 'recap', 'done'];
   const state = { token: '', slskdOk: false, dirsOk: null, plexSections: null, plexSkipped: false, jfSections: null, ndSections: null };
   const chosenServer = () => { const v = (document.querySelector('input[name="f-server"]:checked') || {}).value; return v === 'jellyfin' || v === 'navidrome' ? v : 'plex'; };
   let current = 'code';
@@ -297,8 +302,8 @@
     });
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && data.needCode) { state.token = ''; show('code'); msg('m-code', data.error, 'warn'); throw new Error(data.error); }
-    if (res.status === 410) { location.href = '/'; throw new Error('déjà installé'); }
-    if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+    if (res.status === 410) { location.href = '/'; throw new Error(I18N.t('setup.already_installed')); }
+    if (!res.ok) throw new Error(data.error || `${I18N.t('common.error_x', res.status)}`);
     return data;
   }
 
@@ -325,12 +330,12 @@
       $('managed-slskd').hidden = false;
       $('manual-slskd').hidden = true;
       $('b-test-slskd').hidden = true;
-      document.querySelector('[data-step="slskd"] h1').textContent = 'Soulseek';
+      document.querySelector('[data-step="slskd"] h1').textContent = I18N.t('common.soulseek');
       document.querySelector('[data-step="slskd"] > .lead').hidden = true;
       $('f-slsk-user').value = s.soulseekUser || '';
       $('f-dl').disabled = true; $('f-music').disabled = true;
       $('f-mkdir').closest('label').hidden = true;
-      $('dirs-lead').innerHTML = `Ces dossiers ont été choisis par le script d'installation${s.musicHostPath ? ` : ta bibliothèque est <code>${s.musicHostPath.replace(/[<>&]/g, '')}</code> sur le serveur (vue ici comme <code>${(d.musicDir || '').replace(/[<>&]/g, '')}</code>)` : ''}. Il reste à vérifier qu'ils sont accessibles.`;
+      $('dirs-lead').innerHTML = `${I18N.t('setup.these_folders_were_chosen_by_the', s.musicHostPath ? ` ${I18N.t('setup.your_library_is')} <code>${s.musicHostPath.replace(/[<>&]/g, '')}</code> ${I18N.t('setup.on_the_server_seen_here_as')} <code>${(d.musicDir || '').replace(/[<>&]/g, '')}</code>)` : '')}`;
     }
   }).catch(() => {});
   show('code');
@@ -347,7 +352,7 @@
       const res = await fetch('/api/setup/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('f-code').value }) });
       const data = await res.json().catch(() => ({}));
       if (res.status === 410) { location.href = '/'; return; }
-      if (!res.ok) throw new Error(data.error || 'Code refusé');
+      if (!res.ok) throw new Error(data.error || I18N.t('setup.code_refused'));
       state.token = data.token;
       try { sessionStorage.setItem('setupToken', data.token); } catch (err) { /* ignoré */ }
       show('admin');
@@ -381,21 +386,21 @@
     $('f-slskd-key').value = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     state.slskdOk = false;
     updateYml();
-    msg('m-slskd', 'Nouvelle clé : ajoute-la dans slskd.yml (bloc ci-dessus), redémarre slskd, puis « Tester ».', 'warn');
+    msg('m-slskd', I18N.t('setup.new_key_add_it_to_slskd'), 'warn');
   });
   async function testSlskd() {
     const r = await api('/api/setup/test/slskd', { url: $('f-slskd-url').value, apiKey: $('f-slskd-key').value });
     state.slskdOk = true;
     state.slskdDownloads = r.downloads || '';
-    msg('m-slskd', `✓ slskd répond${r.username ? ` (compte Soulseek « ${r.username} »)` : ''}.`, 'ok');
+    msg('m-slskd', `${I18N.t('setup.slskd_answers_x', r.username ? ` ${I18N.t('setup.soulseek_account_x', r.username)}` : '')}`, 'ok');
     return r;
   }
   async function connectSoulseek() {
-    msg('m-slskd', 'Connexion à Soulseek… (jusqu\'à 30 secondes)', 'warn');
+    msg('m-slskd', I18N.t('setup.connecting_to_soulseek_up_to_30'), 'warn');
     const r = await api('/api/setup/soulseek', { username: $('f-slsk-user').value, password: $('f-slsk-pass').value });
     state.slskdOk = true;
     state.soulseekUser = r.username;
-    msg('m-slskd', `✓ Connecté à Soulseek en tant que « ${r.username} ».`, 'ok');
+    msg('m-slskd', `${I18N.t('setup.connected_to_soulseek_as_x', r.username)}`, 'ok');
   }
   $('b-slsk-connect').addEventListener('click', (e) => busy(e.currentTarget, async () => { try { await connectSoulseek(); } catch (err) { msg('m-slskd', err.message); } }));
   ['f-slsk-user', 'f-slsk-pass'].forEach((id) => $(id).addEventListener('input', () => { state.slskdOk = false; }));
@@ -404,21 +409,21 @@
   // --- 3. Dossiers ---------------------------------------------------------------------
   const line = (s, label) => {
     if (!s) return '';
-    if (s.writable) return `<span class="ok">✓ ${label} : ${s.path} (accessible en écriture)</span>`;
-    if (s.exists) return `<span class="err">✗ ${label} : ${s.path} existe mais n'est pas accessible en écriture (droits du dossier)</span>`;
-    return `<span class="warn">• ${label} : ${s.path} n'existe pas${$('f-mkdir').checked ? ' (sera créé)' : ''}</span>`;
+    if (s.writable) return `<span class="ok">${I18N.t('setup.x_x_writable', label, s.path)}</span>`;
+    if (s.exists) return `<span class="err">${I18N.t('setup.x_x_exists_but_isn_t', label, s.path)}</span>`;
+    return `<span class="warn">• ${I18N.t('setup.x_x_doesn_t_exist_x', label, s.path, $('f-mkdir').checked ? ` ${I18N.t('setup.will_be_created')}` : '')}</span>`;
   };
   async function testDirs(create) {
     const r = await api('/api/setup/test/dirs', { downloadsDir: $('f-dl').value, musicDir: $('f-music').value, create });
-    $('s-dl').innerHTML = line(r.downloads, 'Téléchargements');
-    $('s-music').innerHTML = line(r.music, 'Bibliothèque');
+    $('s-dl').innerHTML = line(r.downloads, I18N.t('common.downloads'));
+    $('s-music').innerHTML = line(r.music, I18N.t('common.library'));
     const b = r.beets;
-    $('s-beets').innerHTML = b.action === 'create' ? `<span class="warn">• Beets : ${b.file} sera créé (rangement Artiste/Album (année)/piste - titre)</span>`
-      : b.action === 'update' ? `<span class="warn">• Beets : dans ${b.file}, « directory » passera de ${b.directory || '(vide)'} à ${$('f-music').value} (copie de sauvegarde gardée)</span>`
-        : `<span class="ok">✓ Beets : ${b.file} déjà réglé sur ce dossier</span>`;
+    $('s-beets').innerHTML = b.action === 'create' ? `<span class="warn">• ${I18N.t('setup.beets_x_will_be_created_filing', b.file)}</span>`
+      : b.action === 'update' ? `<span class="warn">• ${I18N.t('setup.beets_in_x_directory_will_change', b.file, b.directory || I18N.t('setup.empty'), $('f-music').value)}</span>`
+        : `<span class="ok">${I18N.t('setup.beets_x_already_set_to_this', b.file)}</span>`;
     state.dirsOk = r;
     if (state.slskdDownloads && state.slskdDownloads.replace(/\/+$/, '') !== $('f-dl').value.trim().replace(/\/+$/, '')) {
-      msg('m-dirs', `Attention : slskd dépose ses fichiers dans ${state.slskdDownloads}. Les deux doivent être le même dossier.`, 'warn');
+      msg('m-dirs', `${I18N.t('setup.careful_slskd_drops_its_files_in', state.slskdDownloads)}`, 'warn');
     } else msg('m-dirs', '');
     return r;
   }
@@ -434,7 +439,7 @@
       state.plexSkipped = false;
       $('f-plex-section').innerHTML = list.map((s) => `<option value="${s.id}">${s.title.replace(/[<>&]/g, '')} (n° ${s.id})</option>`).join('');
       $('plex-section-box').hidden = list.length === 0;
-      msg('m-plex', list.length ? `✓ Plex répond : ${r.music.length} bibliothèque(s) musicale(s).` : 'Plex répond, mais aucune bibliothèque trouvée.', list.length ? 'ok' : 'warn');
+      msg('m-plex', list.length ? `${I18N.t('setup.plex_answers_x_music_librar_y', r.music.length)}` : I18N.t('setup.plex_answers_but_no_library_was'), list.length ? 'ok' : 'warn');
     } catch (err) { msg('m-plex', err.message); }
   }));
   $('b-test-jf').addEventListener('click', (e) => busy(e.currentTarget, async () => {
@@ -445,25 +450,25 @@
       state.plexSkipped = false;
       $('f-jf-section').innerHTML = r.music.map((s) => `<option value="${s.id}">${esc(s.title)}${s.locations.length ? ` — ${esc(s.locations.join(', '))}` : ''}</option>`).join('');
       const users = r.users || [];
-      $('f-jf-user').innerHTML = users.map((u) => `<option value="${u.id}">${esc(u.name)}${u.admin ? ' (administrateur)' : ''}</option>`).join('');
+      $('f-jf-user').innerHTML = users.map((u) => `<option value="${u.id}">${esc(u.name)}${u.admin ? ` ${I18N.t('setup.administrator')}` : ''}</option>`).join('');
       const admin = users.find((u) => u.admin);
       if (admin) $('f-jf-user').value = admin.id;
       $('jf-user-box').hidden = users.length < 2;
       $('jf-section-box').hidden = r.music.length === 0;
-      msg('m-plex', r.music.length ? `✓ Jellyfin répond${r.serverName ? ` (« ${r.serverName} »${r.version ? `, version ${r.version}` : ''})` : ''} : ${r.music.length} bibliothèque(s) musicale(s).`
-        : 'Jellyfin répond, mais aucune bibliothèque de type « Musique ». Crée-en une dans Jellyfin (Tableau de bord › Médiathèques), puis « Se connecter ».', r.music.length ? 'ok' : 'warn');
+      msg('m-plex', r.music.length ? `${I18N.t('setup.jellyfin_answers_x_x_music_librar', r.serverName ? ` (« ${r.serverName} »${r.version ? `, version ${r.version}` : ''})` : '', r.music.length)}`
+        : I18N.t('setup.jellyfin_answers_but_there_s_no'), r.music.length ? 'ok' : 'warn');
     } catch (err) { msg('m-plex', err.message); }
   }));
   $('b-test-nd').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     msg('m-plex', ''); msg('m-nd-path', '');
     try {
-      msg('m-plex', 'Connexion et vérification des chemins… (quelques secondes)', 'warn');
+      msg('m-plex', I18N.t('setup.connecting_and_checking_paths_a_few'), 'warn');
       const r = await api('/api/setup/test/navidrome', { url: $('f-nd-url').value, user: $('f-nd-user').value, password: $('f-nd-pass').value });
       state.ndSections = r.music;
       state.plexSkipped = false;
       $('f-nd-section').innerHTML = r.music.map((s) => `<option value="${s.id}">${esc(s.title)}${s.locations.length ? ` — ${esc(s.locations.join(', '))}` : ''}</option>`).join('');
       $('nd-section-box').hidden = r.music.length === 0;
-      msg('m-plex', r.music.length ? `✓ Navidrome répond${r.serverVersion ? ` (version ${r.serverVersion})` : ''} : ${r.music.length} bibliothèque(s).` : 'Navidrome répond, mais aucune bibliothèque trouvée.', r.music.length ? 'ok' : 'warn');
+      msg('m-plex', r.music.length ? `${I18N.t('setup.navidrome_answers_x_x_librar_y', r.serverVersion ? ` ${I18N.t('setup.version_x', r.serverVersion)}` : '', r.music.length)}` : I18N.t('setup.navidrome_answers_but_no_library_was'), r.music.length ? 'ok' : 'warn');
       showRealPath(r.realPath);
     } catch (err) { msg('m-plex', err.message); }
   }));
@@ -491,7 +496,7 @@
   $('b-test-tg').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try {
       const r = await api('/api/setup/test/telegram', { token: $('f-tg-token').value });
-      msg('m-options', `✓ Bot Telegram « @${r.username} » reconnu.`, 'ok');
+      msg('m-options', `${I18N.t('setup.telegram_bot_x_recognized', r.username)}`, 'ok');
     } catch (err) { msg('m-options', err.message); }
   }));
 
@@ -500,38 +505,38 @@
     async admin() {
       msg('m-admin', '');
       if ($('f-noauth').checked) return;
-      if (!$('f-user').value.trim()) throw new Error('Saisis un identifiant.');
-      if ($('f-pass').value.length < 8) throw new Error('Mot de passe : 8 caractères minimum.');
-      if ($('f-pass').value !== $('f-pass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
+      if (!$('f-user').value.trim()) throw new Error(I18N.t('setup.enter_a_username'));
+      if ($('f-pass').value.length < 8) throw new Error(I18N.t('setup.password_8_characters_minimum'));
+      if ($('f-pass').value !== $('f-pass2').value) throw new Error(I18N.t('common.the_two_passwords_don_t_match'));
     },
     async slskd() { if (!state.slskdOk) await (state.managed ? connectSoulseek() : testSlskd()); },
     async dirs() {
       const r = await testDirs($('f-mkdir').checked);
-      if (!r.downloads.writable || !r.music.writable) throw new Error('Les deux dossiers doivent exister et être accessibles en écriture (coche « Créer les dossiers » ou corrige les chemins).');
+      if (!r.downloads.writable || !r.music.writable) throw new Error(I18N.t('setup.both_folders_must_exist_and_be'));
     },
     async plex() {
       if (chosenServer() === 'navidrome') {
         const filled = $('f-nd-url').value.trim() || $('f-nd-user').value.trim() || $('f-nd-pass').value;
         if (!filled) { state.plexSkipped = true; return; }
         state.plexSkipped = false;
-        if (!state.ndSections || !state.ndSections.length) throw new Error('Clique sur « Se connecter » puis choisis la bibliothèque, ou « Passer ».');
+        if (!state.ndSections || !state.ndSections.length) throw new Error(I18N.t('setup.click_connect_then_choose_the_library'));
         return;
       }
       if (chosenServer() === 'jellyfin') {
         const filled = $('f-jf-url').value.trim() || $('f-jf-key').value.trim();
         if (!filled) { state.plexSkipped = true; return; }
         state.plexSkipped = false;
-        if (!state.jfSections || !state.jfSections.length) throw new Error('Clique sur « Se connecter » puis choisis la bibliothèque, ou « Passer ».');
+        if (!state.jfSections || !state.jfSections.length) throw new Error(I18N.t('setup.click_connect_then_choose_the_library'));
         return;
       }
       const filled = $('f-plex-url').value.trim() || $('f-plex-token').value.trim();
       if (!filled) { state.plexSkipped = true; return; }
       state.plexSkipped = false;
-      if (!state.plexSections || !state.plexSections.length) throw new Error('Clique sur « Se connecter » puis choisis la bibliothèque, ou « Passer ».');
+      if (!state.plexSections || !state.plexSections.length) throw new Error(I18N.t('setup.click_connect_then_choose_the_library'));
     },
     async options() {
       msg('m-options', '');
-      if (!!$('f-bp-user').value.trim() !== !!$('f-bp-pass').value) throw new Error('Beatport : identifiant ET mot de passe, ou aucun des deux.');
+      if (!!$('f-bp-user').value.trim() !== !!$('f-bp-pass').value) throw new Error(I18N.t('setup.beatport_username_and_password_or_neither'));
     }
   };
 
@@ -539,10 +544,12 @@
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function payload() {
     const server = chosenServer();
+    const language = window.I18N ? I18N.lang : 'fr';
     const plexOn = server === 'plex' && !state.plexSkipped && $('f-plex-url').value.trim();
     const jfOn = server === 'jellyfin' && !state.plexSkipped && $('f-jf-url').value.trim();
     const ndOn = server === 'navidrome' && !state.plexSkipped && $('f-nd-url').value.trim();
     return {
+      language,
       admin: $('f-noauth').checked ? { skip: true } : { user: $('f-user').value.trim(), password: $('f-pass').value },
       slskd: { url: $('f-slskd-url').value.trim(), apiKey: $('f-slskd-key').value.trim() },
       dirs: { downloadsDir: $('f-dl').value.trim(), musicDir: $('f-music').value.trim() },
@@ -559,32 +566,44 @@
   function renderRecap() {
     const p = payload();
     const rows = [
-      ['Connexion', p.admin.skip ? 'sans mot de passe (réseau local)' : `identifiant « ${p.admin.user} »`],
-      ['Soulseek / slskd', state.managed ? `compte « ${state.soulseekUser || $('f-slsk-user').value.trim()} »` : p.slskd.url],
-      ['Téléchargements', p.dirs.downloadsDir],
-      ['Bibliothèque', p.dirs.musicDir],
+      [I18N.t('common.sign_in'), p.admin.skip ? I18N.t('setup.no_password_local_network') : `${I18N.t('setup.username_x', p.admin.user)}`],
+      [I18N.t('setup.soulseek_slskd'), state.managed ? `${I18N.t('setup.account_x', state.soulseekUser || $('f-slsk-user').value.trim())}` : p.slskd.url],
+      [I18N.t('common.downloads'), p.dirs.downloadsDir],
+      [I18N.t('common.library'), p.dirs.musicDir],
       p.navidrome
-        ? ['Navidrome', `${p.navidrome.url} · compte « ${p.navidrome.user} » · bibliothèque « ${((state.ndSections || []).find((s) => s.id === p.navidrome.sectionId) || {}).title || ''} »`]
+        ? [I18N.t('common.navidrome'), `${I18N.t('setup.x_account_x_library_x', p.navidrome.url, p.navidrome.user, ((state.ndSections || []).find((s) => s.id === p.navidrome.sectionId) || {}).title || '')}`]
         : p.jellyfin
-        ? ['Jellyfin', `${p.jellyfin.url} · bibliothèque « ${((state.jfSections || []).find((s) => s.id === p.jellyfin.sectionId) || {}).title || ''} »`]
-        : ['Plex', p.plex ? `${p.plex.url} · bibliothèque n° ${p.plex.sectionId}` : 'non configuré'],
-      ['Telegram', p.options.telegramToken ? `bot activé${p.options.telegramChatIds ? ` · ${p.options.telegramChatIds}` : ' · ⚠️ ouvert à tous'}` : 'non configuré'],
-      ['Beatport', p.options.beatportUsername || 'non configuré'],
-      ['Bandcamp (Brave)', p.options.braveKey ? 'clé renseignée' : 'non configuré']
+        ? [I18N.t('common.jellyfin'), `${I18N.t('setup.x_library_x', p.jellyfin.url, ((state.jfSections || []).find((s) => s.id === p.jellyfin.sectionId) || {}).title || '')}`]
+        : [I18N.t('common.plex'), p.plex ? `${I18N.t('setup.x_library_no_x', p.plex.url, p.plex.sectionId)}` : I18N.t('common.not_set_up')],
+      [I18N.t('common.telegram'), p.options.telegramToken ? `${I18N.t('setup.bot_on_x', p.options.telegramChatIds ? ` · ${p.options.telegramChatIds}` : ` · ${I18N.t('setup.open_to_everyone')}`)}` : I18N.t('common.not_set_up')],
+      [I18N.t('common.beatport'), p.options.beatportUsername || I18N.t('common.not_set_up')],
+      [I18N.t('setup.bandcamp_brave'), p.options.braveKey ? I18N.t('setup.key_entered') : I18N.t('common.not_set_up')]
     ];
     $('recap').innerHTML = rows.map(([k, v]) => `<li><span class="k">${esc(k)}</span><span>${esc(v)}</span></li>`).join('');
     msg('m-recap', '');
   }
   $('b-finish').addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    msg('m-recap', 'Vérification et enregistrement…', 'warn');
+    msg('m-recap', I18N.t('setup.checking_and_saving'), 'warn');
     try {
       const r = await api('/api/setup/finish', payload());
       try { sessionStorage.removeItem('setupToken'); } catch (err) { /* ignoré */ }
       $('done-list').innerHTML = r.summary.map((t) => `<li>✓ ${esc(t)}</li>`).join('');
-      $('done-auth').textContent = r.auth ? 'Le navigateur va te demander l\'identifiant et le mot de passe que tu viens de choisir.' : '';
+      $('done-auth').textContent = r.auth ? I18N.t('setup.the_browser_will_ask_for_the') : '';
       show('done');
     } catch (err) { msg('m-recap', err.message); }
   }));
+})();
+
+// Langue de l'installation (et de l'outil ensuite) : choisie ici, à la première étape ; anglais par défaut
+(function () {
+  const sel = document.getElementById('f-lang'); const box = document.getElementById('lang-pick');
+  if (!sel || !window.I18N || !(I18N.langs || []).length) return;
+  sel.innerHTML = I18N.langs.map((l) => `<option value="${l.code}"${l.code === I18N.lang ? ' selected' : ''}>${l.name}</option>`).join('');
+  box.hidden = I18N.langs.length < 2;
+  sel.addEventListener('change', () => { document.cookie = `mlang=${sel.value}; path=/; max-age=86400; SameSite=Lax`; location.reload(); });
+  // Plus loin dans l'assistant, changer de langue ferait perdre ce qui a été saisi : le choix reste à la première étape
+  const code = document.querySelector('[data-step="code"]');
+  new MutationObserver(() => { box.hidden = code.hidden || I18N.langs.length < 2; }).observe(code, { attributes: true, attributeFilter: ['hidden'] });
 })();
 </script>
 </body>

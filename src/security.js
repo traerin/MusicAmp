@@ -16,6 +16,7 @@
  * ⚠️ Le mot de passe circule en clair sur du HTTP simple. Sur Internet, l'application doit donc être
  * derrière HTTPS (reverse proxy) ou un VPN : voir le README de sécurité.
  */
+const i18n = require('./i18n');
 const crypto = require('crypto');
 const dnsCb = require('dns');
 const dns = dnsCb.promises;
@@ -134,7 +135,7 @@ const PUBLIC_ICON = /^\/(?:player\/(?:manifest\.webmanifest|icons\/(?:icon-192|i
 const isPublicIcon = (req) => (req.method === 'GET' || req.method === 'HEAD') && PUBLIC_ICON.test(req.path);
 /** Page de connexion et ce qu'elle charge : accessibles sans session. */
 // Même thème que le site : mêmes scripts d'apparence (theme-mode, ui-style, accent, appname), mêmes feuilles, thèmes installés
-const LOGIN_PUBLIC = /^\/(?:login|api\/auth\/(?:login|challenge|appearance)|js\/(?:login|theme-mode|ui-style|accent|appname)\.js|css\/(?:tailwind|theme|fonts|style)\.css|fonts\/.+|vendor\/fontawesome\/.+|themes\/[\w-]+\/.+)$/;
+const LOGIN_PUBLIC = /^\/(?:login|i18n\.js|api\/auth\/(?:login|challenge|appearance)|js\/(?:login|theme-mode|ui-style|accent|appname)\.js|css\/(?:tailwind|theme|fonts|style)\.css|fonts\/.+|vendor\/fontawesome\/.+|themes\/[\w-]+\/.+)$/;
 const isLoginPublic = (req) => LOGIN_PUBLIC.test(req.path);
 
 /**
@@ -172,7 +173,7 @@ function registerAuthRoutes(app) {
   app.get('/login', (req, res) => {
     if (!settings.getAuth().enabled || hasValidSession(req)) return res.redirect(302, safeNext(req.query.next));
     res.set('Cache-Control', 'no-store');
-    res.sendFile(page);
+    if (!require('./staticGzip').sendHtml(req, res, page)) res.sendFile(page); // dans la langue choisie
   });
 
   // Défi de preuve de travail : seulement après quelques échecs depuis cette adresse
@@ -196,13 +197,13 @@ function registerAuthRoutes(app) {
     const ok = typeof user === 'string' && typeof password === 'string' && user.length < 200 && password.length < 500 && auth.check(user, password);
     if (!ok) {
       recordFailure(ip);
-      log(`🚫 Connexion refusée depuis ${ip} (identifiants incorrects).`);
+      log(`${i18n.t('log.sign_in_refused_from_x_wrong', ip)}`);
       await wait(Math.min(8000, 500 * 2 ** Math.max(0, failCount(ip) - 1))); // délai qui s'allonge à chaque échec
       return res.status(401).json({ error: GENERIC_ERROR, pow: failCount(ip) >= POW_AFTER });
     }
     failures.delete(ip);
     issueSession(req, res, { remember: remember !== false });
-    log(`🔑 Connexion réussie depuis ${ip} (${remember !== false ? 'se souvenir 90 jours' : 'session du navigateur'}).`);
+    log(`${i18n.t('log.sign_in_succeeded_from_x_x', ip, remember !== false ? 'se souvenir 90 jours' : i18n.t('settings.browser_session'))}`);
     res.json({ ok: true, next: safeNext(req.body && req.body.next) });
   });
 
@@ -309,11 +310,15 @@ const CSP = [
   "frame-ancestors 'none'"
 ].join('; ');
 
+// Lecteur : la dictée de « Playlist sur mesure » a besoin du micro (permis sur ce site, pages du lecteur seulement).
+// Le moteur de reconnaissance tourne dans un worker servi avec sa propre politique (voir src/voiceModel.js).
+const isPlayer = (req) => /^\/player(\/|$)/.test(req.path);
+
 function securityHeaders(req, res, next) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Permissions-Policy', `camera=(), microphone=(${isPlayer(req) ? 'self' : ''}), geolocation=(), payment=()`);
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   // Par défaut la politique CSP BLOQUE ; en mode « signalement » (Réglages, ou CSP_ENFORCE=false) elle ne fait que signaler dans la console
   res.setHeader(settings.getCspEnforce() ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only', CSP);
@@ -449,12 +454,12 @@ function sandboxProxied(res) {
 function logSecurityStatus() {
   const auth = settings.getAuth();
   if (config.AUTH_RESET) log(config.AUTH_USER && config.AUTH_PASSWORD
-    ? '⚠️ AUTH_RESET actif : identifiants de la page Réglages ignorés, connexion avec AUTH_USER / AUTH_PASSWORD. Change le mot de passe dans Réglages › Sécurité, puis retire AUTH_RESET et redémarre.'
-    : '⚠️ AUTH_RESET actif mais AUTH_USER / AUTH_PASSWORD ne sont pas définis : sans effet.');
-  if (auth.enabled) log(`🔒 Authentification activée (utilisateur : ${auth.user}, réglée depuis ${auth.source === 'interface' ? 'la page Réglages' : 'le docker-compose'}).`);
-  else if (auth.source === 'interface') log('⚠️ SÉCURITÉ : authentification désactivée depuis la page Réglages. Ne pas exposer sur Internet.');
-  else log('⚠️ SÉCURITÉ : aucune authentification (AUTH_USER / AUTH_PASSWORD non définis, ni réglage dans la page Réglages). Ne pas exposer sur Internet.');
-  if (!settings.getCspEnforce()) log('ℹ️ Politique CSP en mode « signalement » seulement (Réglages › Sécurité pour la rendre bloquante).');
+    ? i18n.t('server.auth_reset_active_credentials_from_the')
+    : i18n.t('server.auth_reset_active_but_auth_user'));
+  if (auth.enabled) log(`${i18n.t('log.authentication_on_user_x_set_from', auth.user, auth.source === 'interface' ? i18n.t('server.the_settings_page') : 'le docker-compose')}`);
+  else if (auth.source === 'interface') log(i18n.t('log.security_authentication_turned_off_from_the'));
+  else log(i18n.t('log.security_no_authentication_auth_user_auth'));
+  if (!settings.getCspEnforce()) log(i18n.t('log.csp_policy_in_report_mode_only'));
 }
 
 /** Pour la page Réglages : vérifier un mot de passe avec la même protection contre les essais répétés que la connexion. */
@@ -467,7 +472,7 @@ function checkPasswordAttempt(req, password) {
     return { ok: true };
   }
   recordFailure(req.ip);
-  log(`🚫 Mot de passe actuel incorrect dans la page Réglages (depuis ${req.ip}).`);
+  log(`${i18n.t('log.wrong_current_password_on_the_settings', req.ip)}`);
   return { ok: false, blocked: false };
 }
 

@@ -10,6 +10,7 @@
  * Les playlists Jellyfin appartiennent à un utilisateur : JELLYFIN_USER_ID, sinon le premier administrateur.
  * Un identifiant de bibliothèque Jellyfin est un GUID ; il est gardé sans tirets, en minuscules.
  */
+const i18n = require('./i18n');
 const axios = require('axios');
 const path = require('path');
 const config = require('./config');
@@ -54,14 +55,14 @@ async function jf(method, route, { params, data, conn, timeout = TIMEOUT } = {})
     return res.data;
   } catch (err) {
     const status = err.response?.status;
-    if (status === 401 || status === 403) throw new HttpError(502, conn ? 'Jellyfin a refusé cette clé d\'API' : 'Jellyfin a refusé la clé d\'API (JELLYFIN_API_KEY invalide)');
-    if (status) throw new HttpError(502, `Jellyfin a répondu ${status}`);
-    throw new HttpError(502, `Jellyfin injoignable : ${err.message}`);
+    if (status === 401 || status === 403) throw Object.assign(new HttpError(502, conn ? i18n.t('server.jellyfin_refused_this_api_key') : i18n.t('server.jellyfin_refused_the_api_key_jellyfin')), { refused: true });
+    if (status) throw new HttpError(502, `${i18n.t('server.jellyfin_answered_x', status)}`);
+    throw new HttpError(502, `${i18n.t('server.jellyfin_unreachable_x', err.message)}`);
   }
 }
 
 function requireConfigured() {
-  if (!isConfigured()) throw new HttpError(503, 'Jellyfin n\'est pas configuré (JELLYFIN_URL / JELLYFIN_API_KEY)');
+  if (!isConfigured()) throw new HttpError(503, i18n.t('server.jellyfin_is_not_configured_jellyfin_url'));
 }
 
 // ---------------------------------------------------------------------------
@@ -131,8 +132,8 @@ async function playlistUserId() {
   if (userCache && userCache.key === key && Date.now() - userCache.at < 10 * 60 * 1000) return userCache.id;
   const users = await listUsers();
   const user = users.find((u) => u.id === wanted) || users.find((u) => u.admin) || users[0];
-  if (!user) throw new HttpError(502, 'Jellyfin n\'a renvoyé aucun utilisateur (la clé d\'API doit être une clé administrateur)');
-  if (wanted && user.id !== wanted) log(`[Jellyfin] Utilisateur JELLYFIN_USER_ID introuvable : playlists de « ${user.name} » à la place.`);
+  if (!user) throw new HttpError(502, i18n.t('server.jellyfin_returned_no_user_the_api'));
+  if (wanted && user.id !== wanted) log(`${i18n.t('log.jellyfin_user_jellyfin_user_id_not', user.name)}`);
   userCache = { key, id: user.id, at: Date.now() };
   return user.id;
 }
@@ -152,7 +153,7 @@ async function listPlaylists() {
     .map((p) => ({ id: normId(p.Id), title: p.Name || '', count: Number(p.ChildCount) || 0 }))
     .filter((p) => p.id)
     .sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
-  log(`[Jellyfin] ${playlists.length} playlist(s) musicale(s) (${items.length} reçue(s) de Jellyfin).`);
+  log(`${i18n.t('log.jellyfin_x_music_playlist_s_x', playlists.length, items.length)}`);
   return { playlists, skippedSmart: 0 };
 }
 
@@ -257,25 +258,25 @@ function addFilesToPlaylist(files, target) {
 async function doAdd(files, target) {
   requireConfigured();
   const list = [...new Set((Array.isArray(files) ? files : []).filter((f) => typeof f === 'string' && AUDIO_EXT.test(f)))];
-  if (list.length === 0) throw new HttpError(409, 'Aucun fichier audio à ajouter');
-  if (list.length > MAX_FILES) throw new HttpError(400, `Trop de fichiers (${MAX_FILES} maximum à la fois)`);
+  if (list.length === 0) throw new HttpError(409, i18n.t('server.no_audio_file_to_add'));
+  if (list.length > MAX_FILES) throw new HttpError(400, `${i18n.t('server.too_many_files_x_maximum_at', MAX_FILES)}`);
 
   const playlistId = target?.playlistId ? normId(target.playlistId) : '';
   const newTitle = typeof target?.title === 'string' ? target.title.trim().replace(/\s+/g, ' ') : '';
-  if (target?.playlistId && !playlistId) throw new HttpError(404, 'Playlist introuvable (supprimée dans Jellyfin ?)');
-  if (!playlistId && !newTitle) throw new HttpError(400, 'Choisis une playlist ou saisis un nom');
-  if (newTitle.length > 150) throw new HttpError(400, 'Nom de playlist trop long (150 caractères maximum)');
+  if (target?.playlistId && !playlistId) throw new HttpError(404, i18n.t('server.playlist_not_found_deleted_in_jellyfin'));
+  if (!playlistId && !newTitle) throw new HttpError(400, i18n.t('server.choose_a_playlist_or_enter_a'));
+  if (newTitle.length > 150) throw new HttpError(400, i18n.t('server.playlist_name_too_long_150_characters'));
 
   const userId = await playlistUserId();
   const all = (await listPlaylists()).playlists;
   const existing = playlistId
     ? all.find((p) => p.id === playlistId)
     : all.find((p) => p.title.toLocaleLowerCase('fr') === newTitle.toLocaleLowerCase('fr')) || null; // nom déjà pris : même playlist
-  if (playlistId && !existing) throw new HttpError(404, 'Playlist introuvable (supprimée dans Jellyfin ?)');
+  if (playlistId && !existing) throw new HttpError(404, i18n.t('server.playlist_not_found_deleted_in_jellyfin'));
 
   const profile = require('./libraryProfiles').forPath(list[0]);
   const libraryId = normId(profile.sectionId);
-  if (!libraryId) throw new HttpError(409, `Le profil « ${profile.name} » n'a pas de bibliothèque Jellyfin valide`);
+  if (!libraryId) throw new HttpError(409, `${i18n.t('server.the_profile_x_has_no_valid', profile.name)}`);
   const ids = [];
   const lookup = async (batch) => {
     const cache = new Map();
@@ -291,14 +292,14 @@ async function doAdd(files, target) {
   // Fichiers pas encore connus de Jellyfin : nouveau scan, puis quelques nouveaux essais (seulement pour ceux-là)
   for (let attempt = 0; missing.length > 0 && attempt < RESCAN_DELAYS_MS.length; attempt++) {
     if (attempt === 0) {
-      log(`[Jellyfin] ${missing.length} fichier(s) pas encore connu(s) de Jellyfin : nouveau scan de la bibliothèque, puis nouvel essai.`);
+      log(`${i18n.t('log.jellyfin_x_file_s_not_yet', missing.length)}`);
       await require('./postProcess').triggerLibraryScan(profile);
     }
     await new Promise((resolve) => setTimeout(resolve, RESCAN_DELAYS_MS[attempt]));
     missing = await lookup(missing);
   }
   const notFound = missing.length;
-  for (const file of missing.slice(0, 20)) log(`[Jellyfin] Introuvable dans la bibliothèque Jellyfin « ${profile.sectionTitle || libraryId} » : ${file}`);
+  for (const file of missing.slice(0, 20)) log(`${i18n.t('log.jellyfin_not_found_in_the_jellyfin', profile.sectionTitle || libraryId, file)}`);
 
   const unique = [...new Set(ids)];
   let duplicates = ids.length - unique.length;
@@ -311,7 +312,7 @@ async function doAdd(files, target) {
 
   if (toAdd.length === 0) {
     const out = { playlist: { id: existing?.id || '', title: existing?.title || newTitle, created: false }, added: 0, duplicates, notFound, total: list.length };
-    log(`[Jellyfin] Playlist « ${out.playlist.title} » : rien à ajouter (${duplicates} déjà présent(s), ${notFound} introuvable(s)).`);
+    log(`${i18n.t('log.jellyfin_playlist_x_nothing_to_add', out.playlist.title, duplicates, notFound)}`);
     return out;
   }
 
@@ -325,14 +326,14 @@ async function doAdd(files, target) {
   } else {
     const created = await jf('post', '/Playlists', { data: { Name: newTitle, Ids: chunks.shift(), UserId: userId, MediaType: 'Audio' } });
     const id = normId(created?.Id);
-    if (!id) throw new HttpError(502, 'Jellyfin n\'a pas confirmé la création de la playlist');
+    if (!id) throw new HttpError(502, i18n.t('server.jellyfin_did_not_confirm_the_creation'));
     playlist = { id, title: newTitle, created: true };
   }
   for (const chunk of chunks) {
     await jf('post', `/Playlists/${playlist.id}/Items`, { params: { ids: chunk.join(','), userId } });
   }
 
-  log(`[Jellyfin] Playlist « ${playlist.title} »${playlist.created ? ' (créée)' : ''} : ${toAdd.length} ajouté(s), ${duplicates} déjà présent(s), ${notFound} introuvable(s).`);
+  log(`${i18n.t('log.jellyfin_playlist_x_x_x_added', playlist.title, playlist.created ? ` ${i18n.t('server.created')}` : '', toAdd.length, duplicates, notFound)}`);
   return { playlist, added: toAdd.length, duplicates, notFound, total: list.length };
 }
 

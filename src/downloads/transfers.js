@@ -3,6 +3,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const { log } = require('../logger');
 const activity = require('../activity'); // « Recherches en cours » de la page Téléchargements
 const { activeDownloadsTracker, emitProgress, getIo, slskdApi } = require('./core');
@@ -56,7 +57,7 @@ async function enqueueTransfers(username, files, entries) {
  * `base` = meta, qualityMode, searchQuery, albumMetadata (+ `parentDir` optionnel : voir executeAutoDownloadSearch).
  */
 async function startTrackDownload(best, base) {
-  log(`🎯 Morceau sélectionné chez ${best.username} (${best.isLossless ? (best.codec || 'FLAC') : (best.bitrate || 'ND') + ' kbps'}) : "${best.cleanFilename}" (Score: ${best.score})`);
+  log(`${i18n.t('log.track_selected_at_x_x_x', best.username, best.isLossless ? (best.codec || i18n.t('settings.flac')) : (best.bitrate || 'ND') + ' kbps', best.cleanFilename, best.score)}`);
 
   await enqueueTransfers(best.username, [{ filename: best.rawFilename, size: best.size }], [{
     rawFilename: best.rawFilename,
@@ -70,7 +71,7 @@ async function startTrackDownload(best, base) {
 /** Lance le téléchargement d'un album sélectionné. `base` = meta, qualityMode, searchQuery, albumMetadata. */
 async function startAlbumDownload(best, base) {
   const { username, folderName, albumId, matchedFiles } = best;
-  log(`🎯 Album sélectionné chez ${username} : "${folderName}" (${matchedFiles.length} pistes, Score: ${best.score})`);
+  log(`${i18n.t('log.album_selected_at_x_x_x', username, folderName, matchedFiles.length, best.score)}`);
 
   await enqueueTransfers(
     username,
@@ -112,7 +113,7 @@ async function launchWithAlternatives(kind, first, base) {
       lastError = err;
       const why = err.response?.data?.message || err.response?.statusText || err.message;
       blacklistPeer(candidate.username, `refus au lancement du téléchargement (${why})`);
-      if (queue.length) log(`↪️ Lancement refusé chez ${candidate.username} : essai avec la source suivante (${queue.length} restante${queue.length > 1 ? 's' : ''}).`);
+      if (queue.length) log(`${i18n.t('log.start_refused_at_x_trying_the', candidate.username, queue.length, queue.length > 1 ? 's' : '')}`);
       activity.step({ tone: 'warn', text: `${candidate.username} a refusé le téléchargement`, detail: queue.length ? `Essai avec la source suivante (${queue.length} restante${queue.length > 1 ? 's' : ''}).` : 'Plus aucune source de secours.' });
     }
   }
@@ -136,11 +137,11 @@ async function switchToNextSource(failedUser, albumMetadata, reason) {
   try {
     used = await launchWithAlternatives(kind, remaining[0], base);
   } catch (err) {
-    log(`⚠️ Aucune source de secours n'a accepté le téléchargement : ${err.message}`);
+    log(`${i18n.t('log.no_backup_source_accepted_the_download', err.message)}`);
     return false;
   }
   const left = next.alternatives.length;
-  log(`↪️ Source ${failedUser} en échec (${reason}) : téléchargement relancé chez ${used.username}, sans nouvelle recherche (${left} source${left > 1 ? 's' : ''} de secours restante${left > 1 ? 's' : ''}).`);
+  log(`${i18n.t('log.source_x_failed_x_download_restarted', failedUser, reason, used.username, left, left > 1 ? 's' : '', left > 1 ? 's' : '')}`);
   const meta = next.meta || {};
   if (getIo()) {
     getIo().emit('download_source_switch', {

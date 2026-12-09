@@ -16,6 +16,7 @@
  * États d'une ligne : pending (en attente) · working (recherche en cours) · started (lancé : téléchargement en cours) · done (ajouté à la bibliothèque) ·
  *                     failed (aucune source : dans « Échecs ») · error (erreur) · cancelled (annulée).
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -63,7 +64,7 @@ function load() {
       ? parsed.filter((i) => i && typeof i.id === 'string').map((i) => (afterRestart('batchItem', i.status) !== i.status ? { ...i, status: afterRestart('batchItem', i.status), message: '' } : i))
       : [];
   } catch (err) {
-    if (err.code !== 'ENOENT') log(`⚠️ Import par lot ignoré : ${BATCH_FILE} illisible (${err.message}).`);
+    if (err.code !== 'ENOENT') log(`${i18n.t('log.batch_import_ignored_x_can_t', BATCH_FILE, err.message)}`);
     return [];
   }
 }
@@ -86,7 +87,7 @@ function writeNow() {
     fs.writeFileSync(tmp, JSON.stringify(items, null, 2));
     fs.renameSync(tmp, BATCH_FILE); // écriture atomique
   } catch (err) {
-    log(`⚠️ Import par lot : enregistrement impossible (${err.message})`);
+    log(`${i18n.t('log.batch_import_can_t_save_x', err.message)}`);
   }
 }
 
@@ -208,7 +209,7 @@ async function buildRequest(item) {
   if (item.kind === 'pick') {
     const p = item.pick;
     const query = [p.artist, p.title].filter(Boolean).join(' ').trim();
-    if (!query) throw new HttpError(400, 'Ligne vide.');
+    if (!query) throw new HttpError(400, i18n.t('server.empty_line'));
     return {
       query,
       mode: p.type,
@@ -229,7 +230,7 @@ async function buildRequest(item) {
     id = meta.id || null;
     year = meta.year || null;
     fromUrl = true;
-    if (!title && !album) throw new HttpError(400, 'Aucun titre lisible sur ce lien.');
+    if (!title && !album) throw new HttpError(400, i18n.t('server.no_readable_title_on_this_link'));
   }
 
   const isAlbum = item.mode === 'album';
@@ -241,7 +242,7 @@ async function buildRequest(item) {
   }
 
   const query = [artist, name].filter(Boolean).join(' ').trim();
-  if (!query) throw new HttpError(400, 'Ligne vide.');
+  if (!query) throw new HttpError(400, i18n.t('server.empty_line'));
 
   // Album sans liste officielle de pistes (lien, ou artiste + album saisis) : recherche par mots du dossier
   if (isAlbum) {
@@ -260,7 +261,7 @@ async function processItem(item) {
   item.resolvedQuery = request.query;
 
   const { data: search } = await downloader.slskdApi.post('/api/v0/searches', { searchText: plainSearchText(request.query) });
-  log(`📥 Import par lot : « ${request.query} » (${request.mode}, ${item.qualityMode})`);
+  log(`${i18n.t('log.batch_import_x_x_x', request.query, request.mode, item.qualityMode)}`);
   const result = await downloader.autoDownloadWithFallback(String(search.id), {
     queueKind: 'retry', // import par lot : même réglage de file d'attente que les relances des échecs (Réglages › Téléchargements)
     mode: request.mode,
@@ -363,7 +364,7 @@ async function waitForSoulseek() {
     } catch (e) { /* état illisible : on réessaie */ }
     if (Date.now() - lastOfflineLog > OFFLINE_CHECK_MS - 1000) { // un seul message pour toutes les tâches
       lastOfflineLog = Date.now();
-      log('⏸️ Import par lot en pause : Soulseek n\'est pas connecté.');
+      log(i18n.t('log.batch_import_paused_soulseek_isn_t'));
     }
     await sleep(OFFLINE_CHECK_MS);
   }
@@ -392,7 +393,7 @@ async function worker(n) {
       } catch (err) {
         transition('batchItem', item, 'error');
         item.message = describeError(err);
-        log(`⚠️ Import par lot : « ${labelOf(item)} » : ${item.message}`);
+        log(`${i18n.t('log.batch_import_x_x', labelOf(item), item.message)}`);
       }
       if (item.status === 'working') transition('batchItem', item, 'error'); // garde-fou : jamais d'état bloqué
       item.finishedAt = Date.now();
@@ -403,8 +404,8 @@ async function worker(n) {
     activeWorkers -= 1;
     if (activeWorkers === 0) {
       const counts = summary();
-      if (paused()) log(`⏸️ Import par lot en pause : ${counts.pending} ligne(s) en attente.`);
-      else if (counts.pending === 0) log(`✅ Import par lot : recherches terminées : ${counts.started + counts.done} téléchargement(s) lancé(s), ${counts.failed} sans source (dans « Échecs »), ${counts.error} erreur(s).`);
+      if (paused()) log(`${i18n.t('log.batch_import_paused_x_line_s', counts.pending)}`);
+      else if (counts.pending === 0) log(`${i18n.t('log.batch_import_searches_finished_x_download', counts.started + counts.done, counts.failed, counts.error)}`);
     }
   }
 }
@@ -416,7 +417,7 @@ function runQueue() {
   if (paused()) return Promise.resolve(); // en pause : les lignes ajoutées attendent « Reprendre »
   const pending = items.filter((i) => i.status === 'pending').length;
   const missing = Math.min(concurrency() - activeWorkers, pending); // les tâches en cours ont déjà leur ligne : chaque ligne en attente peut en occuper une de plus
-  for (let k = 0; k < missing; k += 1) worker(k).catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+  for (let k = 0; k < missing; k += 1) worker(k).catch((err) => log(`${i18n.t('log.batch_import_x', err.message)}`));
   return Promise.resolve();
 }
 
@@ -425,8 +426,8 @@ function setPaused(value) {
   const want = Boolean(value);
   if (want === paused()) return want;
   settings.update({ batch: { paused: want } });
-  log(want ? `⏸️ Import par lot mis en pause (${summary().pending} ligne(s) en attente) : les recherches en cours se terminent.` : '▶️ Import par lot : reprise de la file.');
-  if (!want) runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+  log(want ? `${i18n.t('server.batch_import_paused_x_line_s', summary().pending)}` : i18n.t('server.batch_import_queue_resumed'));
+  if (!want) runQueue().catch((err) => log(`${i18n.t('log.batch_import_x', err.message)}`));
   return want;
 }
 
@@ -446,8 +447,8 @@ function setConcurrency(value) {
  * @returns {{added: number, skipped: number, invalid: number}}
  */
 function enqueue(rawItems, { mode = 'track', qualityMode = 'greater' } = {}) {
-  if (!Array.isArray(rawItems) || rawItems.length === 0) throw new HttpError(400, 'Aucune ligne à importer.');
-  if (rawItems.length > MAX_ITEMS_PER_REQUEST) throw new HttpError(400, `Trop de lignes dans un seul envoi (${MAX_ITEMS_PER_REQUEST} au maximum) : envoie-les par paquets.`);
+  if (!Array.isArray(rawItems) || rawItems.length === 0) throw new HttpError(400, i18n.t('server.no_line_to_import'));
+  if (rawItems.length > MAX_ITEMS_PER_REQUEST) throw new HttpError(400, `${i18n.t('server.too_many_lines_in_a_single', MAX_ITEMS_PER_REQUEST)}`);
   const defaults = {
     mode: MODES.includes(mode) ? mode : 'track',
     qualityMode: QUALITIES.includes(qualityMode) ? qualityMode : 'greater'
@@ -468,8 +469,8 @@ function enqueue(rawItems, { mode = 'track', qualityMode = 'greater' } = {}) {
   }
   if (added > 0) {
     persist();
-    log(`📥 Import par lot : ${added} ligne(s) ajoutée(s) à la file${skipped ? `, ${skipped} déjà en attente` : ''}${invalid ? `, ${invalid} invalide(s)` : ''}.`);
-    runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+    log(`${i18n.t('log.batch_import_x_line_s_added', added, skipped ? `, ${i18n.t('batch.x_already_waiting', skipped)}` : '', invalid ? `, ${invalid} invalide(s)` : '')}`);
+    runQueue().catch((err) => log(`${i18n.t('log.batch_import_x', err.message)}`));
   }
   return { added, skipped, invalid };
 }
@@ -554,7 +555,7 @@ function retryErrors() {
   }
   if (n) {
     persist();
-    runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+    runQueue().catch((err) => log(`${i18n.t('log.batch_import_x', err.message)}`));
   }
   return n;
 }
@@ -563,9 +564,9 @@ function retryErrors() {
 function resume() {
   listenToDownloads(); // des lignes « En téléchargement » d'avant le redémarrage peuvent encore se terminer
   if (items.some((i) => i.status === 'pending')) {
-    if (paused()) { log(`⏸️ Import par lot en pause (${summary().pending} ligne(s) en attente) : « Reprendre » sur la page Import par lot.`); return; }
-    log(`📥 Import par lot : reprise de la file (${summary().pending} ligne(s) en attente).`);
-    runQueue().catch((err) => log(`⚠️ Import par lot : ${err.message}`));
+    if (paused()) { log(`${i18n.t('log.batch_import_paused_x_line_s_2', summary().pending)}`); return; }
+    log(`${i18n.t('log.batch_import_queue_resumed_x_line', summary().pending)}`);
+    runQueue().catch((err) => log(`${i18n.t('log.batch_import_x', err.message)}`));
   }
 }
 

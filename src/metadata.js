@@ -8,6 +8,7 @@
  *
  * Chaque fonction renvoie un objet « métadonnées » ou lève une HttpError.
  */
+const i18n = require('./i18n');
 const axios = require('axios');
 const config = require('./config');
 const { log } = require('./logger');
@@ -129,7 +130,7 @@ async function fromYouTube(url) {
     if (!title) return null;
     return { source: 'youtube', id: url, title: stripSiteName(title), artist: '', cover: metaContent(html, 'og:image'), platform };
   } catch (err) {
-    log(`⚠️ Erreur de lecture de la page YouTube ${url}: ${err.message}`);
+    log(`${i18n.t('log.error_reading_the_youtube_page_x', url, err.message)}`);
     return null;
   }
 }
@@ -215,7 +216,7 @@ async function fromSpotify(url) {
     try {
       const embed = await spotifyFromEmbed(norm);
       if (embed) found = result(embed.title, norm.kind === 'artist' ? embed.title : embed.artist, embed.cover);
-    } catch (err) { log(`⚠️ Page embed Spotify illisible (${err.message})`); }
+    } catch (err) { log(`${i18n.t('log.spotify_embed_page_can_t_be', err.message)}`); }
   }
 
   if (!found || (wantsArtist && !found.artist)) {
@@ -228,7 +229,7 @@ async function fromSpotify(url) {
         const artist = norm?.kind === 'artist' ? stripSiteName(title) : (wantsArtist ? first : '');
         found = result(stripSiteName(title), found?.artist || artist, found?.cover || metaContent(html, 'og:image'));
       }
-    } catch (err) { log(`⚠️ Page Spotify illisible (${err.message})`); }
+    } catch (err) { log(`${i18n.t('log.spotify_page_can_t_be_read', err.message)}`); }
   }
 
   if (found) return found;
@@ -237,7 +238,7 @@ async function fromSpotify(url) {
     const { data } = await axios.get('https://open.spotify.com/oembed', { params: { url: cleanUrl }, timeout: 10000 });
     if (data?.title) return result(data.title, '', data.thumbnail_url);
   } catch (err) {
-    log(`⚠️ Erreur oEmbed Spotify pour l'URL ${url}: ${err.message}`);
+    log(`${i18n.t('log.spotify_oembed_error_for_url_x', url, err.message)}`);
   }
   return null;
 }
@@ -272,7 +273,7 @@ async function fromAppleMusic(url) {
       }
     }
   } catch (err) {
-    log(`⚠️ Erreur API iTunes pour ${url}: ${err.message}`);
+    log(`${i18n.t('log.itunes_api_error_for_x_x', url, err.message)}`);
   }
   return fromOpenGraph(url, 'apple');
 }
@@ -307,7 +308,7 @@ async function fromOpenGraph(url, forcedPlatform) {
       return { source: platform, id: url, title: stripSiteName(title), artist: '', cover: metaContent(html, 'og:image'), platform };
     }
   } catch (err) {
-    log(`⚠️ Erreur de lecture de la page ${url}: ${err.message}`);
+    log(`${i18n.t('log.error_reading_the_page_x_x', url, err.message)}`);
   }
   return null;
 }
@@ -352,14 +353,14 @@ async function fromBandcamp(url) {
       lastError = new Error(err.response ? `HTTP ${err.response.status}` : err.message);
     }
   }
-  log(`⚠️ Erreur de lecture de la page Bandcamp ${url}: ${lastError?.message}`);
+  log(`${i18n.t('log.error_reading_the_bandcamp_page_x', url, lastError?.message)}`);
 
   // Dernier recours : le titre se déduit de l'adresse (…/track/seven-elements), la recherche se fait dessus
   try {
     const slug = new URL(url).pathname.match(/^\/(?:track|album)\/([^/?#]+)/)?.[1];
     const title = slug ? decodeURIComponent(slug).replace(/[-_]+/g, ' ').trim() : '';
     if (title) {
-      log(`ℹ️ Bandcamp : titre déduit de l'adresse (« ${title} »), la page n'a pas pu être lue.`);
+      log(`${i18n.t('log.bandcamp_title_deduced_from_the_address', title)}`);
       return { source: 'bandcamp', id: url, title, artist: '', cover: null, platform: 'bandcamp' };
     }
   } catch (e) { /* adresse illisible */ }
@@ -400,7 +401,7 @@ async function fromShazam(url) {
           };
         }
       } catch (err) {
-        log(`⚠️ API Shazam indisponible pour ${trackId} (${err.message}), lecture de la page.`);
+        log(`${i18n.t('log.shazam_api_unavailable_for_x_x', trackId, err.message)}`);
       }
     }
 
@@ -416,7 +417,7 @@ async function fromShazam(url) {
     if (m) return { source: 'shazam', id: trackId || pageUrl, title: m[1].trim(), artist: m[2].trim(), cover, platform: 'shazam' };
     if (title) return { source: 'shazam', id: trackId || pageUrl, title, artist: '', cover, platform: 'shazam' };
   } catch (err) {
-    log(`⚠️ Erreur de lecture du lien Shazam ${url}: ${err.message}`);
+    log(`${i18n.t('log.error_reading_the_shazam_link_x', url, err.message)}`);
   }
   return null;
 }
@@ -426,8 +427,8 @@ async function fromUrl(url) {
   let parsed = null;
   try { parsed = new URL(url); } catch (e) { /* pas une adresse */ }
   if (!parsed || !/^https?:$/.test(parsed.protocol)) {
-    log(`⚠️ /api/metadata : « ${String(url).slice(0, 120)} » n'est pas une adresse web (http/https).`);
-    throw new HttpError(400, 'Ce texte n\'est pas un lien web : colle une adresse complète commençant par https://');
+    log(`${i18n.t('log.api_metadata_x_isn_t_a', String(url).slice(0, 120))}`);
+    throw new HttpError(400, i18n.t('server.this_text_is_not_a_web'));
   }
 
   const result = (await fromYouTube(url))
@@ -439,8 +440,8 @@ async function fromUrl(url) {
     || (await fromOpenGraph(url));
 
   if (!result) {
-    log(`⚠️ /api/metadata : aucune information lisible sur ${parsed.hostname} (voir les erreurs de lecture juste au-dessus).`);
-    throw new HttpError(400, 'Impossible de récupérer les métadonnées de cette URL. Veuillez vérifier le lien.');
+    log(`${i18n.t('log.api_metadata_no_readable_info_on', parsed.hostname)}`);
+    throw new HttpError(400, i18n.t('server.unable_to_fetch_the_metadata_of'));
   }
   return result;
 }
@@ -472,7 +473,7 @@ async function fromId(id, type) {
 
   // --- Deezer ---
   const { data } = await axios.get(`https://api.deezer.com/${type === 'album' ? 'album' : 'track'}/${id}`);
-  if (data.error) throw new HttpError(404, 'Métadonnées introuvables sur Deezer');
+  if (data.error) throw new HttpError(404, i18n.t('server.metadata_not_found_on_deezer'));
 
   return {
     source: 'deezer',
@@ -495,7 +496,7 @@ async function fromId(id, type) {
 async function fromText({ q, artist, title, album }, type) {
   const searchQuery = q || [artist, title || album].filter(Boolean).join(' ');
   if (!searchQuery.trim()) {
-    throw new HttpError(400, 'Paramètre de recherche manquant (url, id, q, ou combination artist/title)');
+    throw new HttpError(400, i18n.t('server.search_parameter_missing_url_id_q'));
   }
 
   const { data } = await axios.get(`https://api.deezer.com/search/${type === 'album' ? 'album' : 'track'}`, {
@@ -503,7 +504,7 @@ async function fromText({ q, artist, title, album }, type) {
   });
 
   const item = data.data?.[0];
-  if (!item) throw new HttpError(404, 'Aucune métadonnée trouvée');
+  if (!item) throw new HttpError(404, i18n.t('server.no_metadata_found'));
 
   return {
     source: 'deezer',

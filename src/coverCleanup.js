@@ -1,5 +1,5 @@
 /**
- * Nettoyage du cache des pochettes (src/cache/covers) : supprime celles qui n'ont pas été affichées depuis X jours.
+ * Nettoyage du cache des pochettes (data/covers) : supprime celles qui n'ont pas été affichées depuis X jours.
  *
  * « Dernière utilisation » = date de modification du fichier, que coverRoute remet à jour quand une pochette est servie
  * (markCoverUsed, au plus une fois toutes les 6 h par pochette). On n'utilise pas la date d'accès du système de fichiers :
@@ -14,6 +14,7 @@
  * Sécurité : on ne touche qu'aux fichiers du cache, directement dans son dossier, dont le nom est celui
  * que crée l'appli (empreinte MD5 de l'adresse, avec ou sans « .json »).
  */
+const i18n = require('./i18n');
 const path = require('path');
 const fs = require('fs-extra');
 const config = require('./config');
@@ -46,7 +47,7 @@ async function cleanCoverCache(maxAgeDays, dir = config.COVER_CACHE_DIR) {
       result.removed++;
       result.bytes += stat.size;
     } catch (e) {
-      log(`⚠️ Nettoyage des pochettes : suppression de ${name} impossible (${e.message})`);
+      log(`${i18n.t('log.cover_cleanup_can_t_delete_x', name, e.message)}`);
     }
   }
 
@@ -101,7 +102,7 @@ async function cleanCoverCacheNow() {
   const { coverMaxAgeDays } = settings.getCacheSettings();
   if (!coverMaxAgeDays) return { removed: 0, bytes: 0, disabled: true };
   const result = await cleanCoverCache(coverMaxAgeDays);
-  if (result.removed > 0) log(`🧹 Cache des pochettes (manuel) : ${result.removed} fichier(s) inutilisé(s) depuis ${coverMaxAgeDays} jours supprimé(s) (${(result.bytes / 1048576).toFixed(1)} Mo libérés).`);
+  if (result.removed > 0) log(`${i18n.t('log.cover_cache_manual_x_file_s', result.removed, coverMaxAgeDays, (result.bytes / 1048576).toFixed(1))}`);
   return result;
 }
 
@@ -123,10 +124,10 @@ async function clearCoverCacheNow(dir = config.COVER_CACHE_DIR) {
       result.removed++;
       result.bytes += stat.size;
     } catch (e) {
-      log(`⚠️ Cache des pochettes : suppression de ${name} impossible (${e.message})`);
+      log(`${i18n.t('log.cover_cache_can_t_delete_x', name, e.message)}`);
     }
   }
-  if (result.removed > 0) log(`🧹 Cache des pochettes vidé (manuel) : ${result.removed} fichier(s) supprimé(s) (${(result.bytes / 1048576).toFixed(1)} Mo libérés).`);
+  if (result.removed > 0) log(`${i18n.t('log.cover_cache_emptied_manual_x_file', result.removed, (result.bytes / 1048576).toFixed(1))}`);
   return result;
 }
 
@@ -135,9 +136,9 @@ async function runCleanup() {
   if (!coverMaxAgeDays) return;
   try {
     const { removed, bytes } = await cleanCoverCache(coverMaxAgeDays);
-    if (removed > 0) log(`🧹 Cache des pochettes : ${removed} fichier(s) inutilisé(s) depuis ${coverMaxAgeDays} jours supprimé(s) (${(bytes / 1048576).toFixed(1)} Mo libérés).`);
+    if (removed > 0) log(`${i18n.t('log.cover_cache_x_file_s_unused', removed, coverMaxAgeDays, (bytes / 1048576).toFixed(1))}`);
   } catch (err) {
-    log(`⚠️ Nettoyage du cache des pochettes impossible : ${err.message}`);
+    log(`${i18n.t('log.can_t_clean_the_cover_cache', err.message)}`);
   }
 }
 
@@ -168,10 +169,10 @@ function schedule(firstRunDelayMs) {
 
   const { coverMaxAgeDays, cleanupIntervalHours } = settings.getCacheSettings();
   if (!coverMaxAgeDays) {
-    log('ℹ️ Nettoyage du cache des pochettes désactivé (durée à 0 dans les réglages).');
+    log(i18n.t('log.cover_cache_cleanup_turned_off_duration'));
     return;
   }
-  log(`🧹 Cache des pochettes : suppression des pochettes inutilisées depuis ${coverMaxAgeDays} jours, vérification toutes les ${cleanupIntervalHours} h.`);
+  log(`${i18n.t('log.cover_cache_deleting_covers_unused_for', coverMaxAgeDays, cleanupIntervalHours)}`);
   firstRunTimer = setTimeout(runCleanup, firstRunDelayMs);
   firstRunTimer.unref();
   intervalTimer = setInterval(runCleanup, cleanupIntervalHours * 60 * 60 * 1000);
@@ -188,4 +189,26 @@ function rescheduleCoverCleanup() {
   schedule(5 * 1000);
 }
 
-module.exports = { startCoverCleanup, rescheduleCoverCleanup, cleanCoverCache, cleanCoverCacheNow, clearCoverCacheNow, getCoverCacheStats, markCoverUsed };
+/**
+ * Ancien emplacement du cache (src/cache/covers) : les pochettes qui s'y trouvent encore sont déplacées dans le nouveau
+ * (data/covers), une fois, au démarrage. Rien n'est supprimé : un fichier déjà présent à l'arrivée reste à sa place.
+ */
+async function moveOldCoverCache(from = config.OLD_COVER_CACHE_DIR, to = config.COVER_CACHE_DIR) {
+  if (!from || path.resolve(from) === path.resolve(to)) return 0;
+  let names = [];
+  try { names = await fs.readdir(from); } catch (e) { return 0; }
+  if (!names.length) return 0;
+  await fs.ensureDir(to);
+  let moved = 0;
+  for (const name of names) {
+    const src = path.join(from, name); const dst = path.join(to, name);
+    try {
+      if (!(await fs.stat(src)).isFile() || await fs.pathExists(dst)) continue;
+      await fs.move(src, dst); moved++;
+    } catch (e) { /* fichier occupé ou illisible : laissé à sa place */ }
+  }
+  if (moved) log(require('./i18n').t('log.covers_cache_moved', moved, to));
+  return moved;
+}
+
+module.exports = { moveOldCoverCache, startCoverCleanup, rescheduleCoverCleanup, cleanCoverCache, cleanCoverCacheNow, clearCoverCacheNow, getCoverCacheStats, markCoverUsed };

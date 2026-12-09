@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const path = require('path');
 const fs = require('fs-extra');
 const config = require('../config');
@@ -76,7 +77,7 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
     try { original = (await slskdApi.get(`/api/v0/searches/${searchId}`)).data?.searchText || ''; } catch (e) { /* le texte sera déduit plus loin */ }
   }
   if (activityLabelOf(rawPayload) === 'Demande' && original) activity.setLabel(original);
-  log(`🔎 ${payload.mode === 'album' ? 'Album' : 'Morceau'} demandé : « ${original || activityLabelOf(rawPayload)} » (${{ greater: 'sans perte', exact: 'MP3 320', lower: 'MP3 < 320' }[payload.qualityMode] || payload.qualityMode || 'sans perte'}).`);
+  log(`${i18n.t('log.x_requested_x_x', payload.mode === 'album' ? i18n.t('common.album') : i18n.t('common.track'), original || activityLabelOf(rawPayload), { greater: 'sans perte', exact: i18n.t('batch.mp3_320_2'), lower: 'MP3 < 320' }[payload.qualityMode] || payload.qualityMode || 'sans perte')}`);
   activity.step({ tone: 'search', text: 'Recherche sur Soulseek', detail: `« ${original || activityLabelOf(rawPayload)} »`, facts: [payload.mode === 'album' ? 'album' : 'morceau', QUALITY_LABELS[payload.qualityMode] || payload.qualityMode || 'sans perte'] });
   const base = { ...payload, silent: true, matchByWords: byWords };
   if (original) Object.assign(base, { searchText: original, query: original, searchQuery: original });
@@ -127,7 +128,7 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
     const variants = [...standardVariants, ...wildcardFallback];
     for (const variant of variants) {
       if (!isSoulseekOnline(await getSoulseekState())) break;
-      log(`🔁 Nouvelle recherche Soulseek (${variant.why}) : « ${variant.text} »`);
+      log(`${i18n.t('log.new_soulseek_search_x_x', variant.why, variant.text)}`);
       activity.throwIfCancelled();
       activity.step({ tone: 'search', text: `Nouvelle recherche : ${variant.why}`, detail: `« ${variant.text} »` });
       if (getIo()) getIo().emit('download_search_retry', { query: original, meta: request.meta, newQuery: variant.text });
@@ -152,7 +153,7 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
         if (last.explained && !explained) explained = last.message;
         if (last.success) break;
       } catch (err) {
-        log(`⚠️ Recherche de repli impossible : ${err.response?.data?.message || err.message}`);
+        log(`${i18n.t('log.fallback_search_not_possible_x', err.response?.data?.message || err.message)}`);
         activity.step({ tone: 'warn', text: 'Nouvelle recherche impossible', detail: err.response?.data?.message || err.message });
         break;
       }
@@ -194,8 +195,8 @@ function fallbackToNextQuality(entry, { profileId, qualityMode, what }) {
   const retry = (entry.attempts || 0) >= 2;
   const next = libraryProfiles.qualityChainFor(profileId, qualityMode || 'greater', { retry })[1];
   if (!next) return false;
-  log(`🎚️ Repli de qualité : aucune source ${QUALITY_LABELS[qualityMode] || qualityMode} n'a donné ${what}. Nouvel essai tout de suite en ${QUALITY_LABELS[next] || next} (la demande garde sa qualité ${QUALITY_LABELS[entry.qualityMode] || entry.qualityMode} pour les relances suivantes).`);
-  setTimeout(() => { retryFailure(entry.id, { qualityMode: next }).catch((err) => log(`⚠️ Repli de qualité impossible : ${err.message}`)); }, 1500).unref?.();
+  log(`${i18n.t('log.quality_fallback_no_x_source_gave', QUALITY_LABELS[qualityMode] || qualityMode, what, QUALITY_LABELS[next] || next, QUALITY_LABELS[entry.qualityMode] || entry.qualityMode)}`);
+  setTimeout(() => { retryFailure(entry.id, { qualityMode: next }).catch((err) => log(`${i18n.t('log.quality_fallback_not_possible_x', err.message)}`)); }, 1500).unref?.();
   return true;
 }
 
@@ -217,9 +218,9 @@ async function retryFailure(id, opts = {}) {
     if (entry.telegramChatId) meta.telegramChatId = entry.telegramChatId;
     // qualityMode : celle de la demande ; un repli automatique peut en donner une autre pour CET essai seulement
     const quality = opts.qualityMode || entry.qualityMode;
-    log(`🔁 Relance d'un échec (essai ${entry.attempts + 1}${quality !== entry.qualityMode ? `, repli en ${QUALITY_LABELS[quality] || quality}` : ''}) : « ${query} »`);
+    log(`${i18n.t('log.failure_retry_attempt_x_x_x', entry.attempts + 1, quality !== entry.qualityMode ? `, repli en ${QUALITY_LABELS[quality] || quality}` : '', query)}`);
     const result = await autoDownloadWithFallback(searchId, {
-      mode: entry.mode, qualityMode: quality, meta, searchText: query, retryOf: id, origin: entry.origin, matchByWords: Boolean(entry.byWords), rawAlbum: Boolean(entry.rawAlbum), profileId: entry.profileId || undefined
+      mode: entry.mode, qualityMode: quality, ...(quality !== entry.qualityMode ? { requestedQuality: entry.qualityMode } : {}), meta, searchText: query, retryOf: id, origin: entry.origin, matchByWords: Boolean(entry.byWords), rawAlbum: Boolean(entry.rawAlbum), profileId: entry.profileId || undefined
     });
     if (!result.success && !result.failureId && !result.cancelled) { // arrêtée à la main : pas un essai raté
       // Échec d'un autre type (ex. liste des pistes indisponible) : l'essai compte quand même
@@ -232,7 +233,7 @@ async function retryFailure(id, opts = {}) {
     return result;
   } catch (err) {
     const message = err.response?.data?.message || err.message;
-    log(`❌ Relance d'un échec impossible : ${message}`);
+    log(`${i18n.t('log.can_t_retry_a_failure_x', message)}`);
     // L'essai compte quand même, pour ne pas boucler indéfiniment sur une erreur
     failures.record(describeRequest({ ...entry, meta: entry.meta }, entry.query), { message, code: 'ERROR', retryOf: id });
     return { success: false, message };
@@ -258,9 +259,9 @@ function setRetriesPaused(paused) {
   retryPause = paused ? { paused: true, since: retryPause ? retryPause.since : Date.now() } : null;
   try {
     if (retryPause) fs.writeFileSync(RETRY_PAUSE_FILE, JSON.stringify(retryPause)); else fs.rmSync(RETRY_PAUSE_FILE, { force: true });
-  } catch (err) { log(`⚠️ Pause des relances : état impossible à enregistrer (${err.message}).`); }
+  } catch (err) { log(`${i18n.t('log.retries_pause_can_t_save_the', err.message)}`); }
   if (paused) pendingBulk = null; // relance mise en file : abandonnée
-  log(paused ? '⏸️ Relances des échecs en pause : celles en cours se terminent, aucune nouvelle ne démarre (les téléchargements continuent).' : '▶️ Relances des échecs reprises.');
+  log(paused ? i18n.t('server.failure_retries_paused_those_in_progress') : i18n.t('server.failure_retries_resumed'));
   if (getIo()) getIo().emit('failures_updated', { count: failures.count() });
   return getRetryPauseState();
 }
@@ -291,7 +292,7 @@ async function runRetryPool(ids, onDone = () => {}) {
           if (result?.success) found++;
         }
       } catch (err) {
-        log(`⚠️ Relance d'un échec : ${err.message}`);
+        log(`${i18n.t('log.failure_retry_x', err.message)}`);
       }
       onDone(id, result);
     }
@@ -330,7 +331,7 @@ function releaseStuckFailures() {
   released.forEach((e) => stuckMissingSince.delete(e.downloadKey || e.key));
   for (const key of stuckMissingSince.keys()) if (!seen.has(key)) stuckMissingSince.delete(key); // entrée terminée ou retirée entre-temps
   if (released.length) {
-    log(`🔄 Échecs : ${released.length} demande${released.length > 1 ? 's' : ''} affichée${released.length > 1 ? 's' : ''} « téléchargement en cours » sans téléchargement réel, remise${released.length > 1 ? 's' : ''} en attente (${released.slice(0, 3).map((e) => `« ${[e.artist, e.title || e.album].filter(Boolean).join(' - ') || e.query} »`).join(', ')}${released.length > 3 ? '…' : ''}).`);
+    log(`${i18n.t('log.failures_x_request_x_shown_as', released.length, released.length > 1 ? 's' : '', released.length > 1 ? 's' : '', released.length > 1 ? 's' : '', released.slice(0, 3).map((e) => `« ${[e.artist, e.title || e.album].filter(Boolean).join(' - ') || e.query} »`).join(', '), released.length > 3 ? '…' : '')}`);
   }
   return released.length;
 }
@@ -373,7 +374,7 @@ function pickDue(dueEntries, now = Date.now()) {
   const picked = sorted.slice(0, room);
   if (sorted.length > picked.length && now - lastBacklogLog > 3600 * 1000) {
     lastBacklogLog = now;
-    log(`🕒 ${sorted.length} échecs à relancer : reprise étalée, ${AUTO_PER_HOUR} par heure au plus (les plus récents d'abord).`);
+    log(`${i18n.t('log.x_failures_to_retry_staggered_resume', sorted.length, AUTO_PER_HOUR)}`);
   }
   for (let i = 0; i < picked.length; i++) autoStarts.push(now);
   return picked.map((e) => e.id);
@@ -382,7 +383,7 @@ function pickDue(dueEntries, now = Date.now()) {
 function startFailureRetries() {
   if (retryTimer) return;
   retryTimer = setInterval(async () => {
-    try { releaseStuckFailures(); } catch (err) { log(`⚠️ Vérification des échecs « en cours » : ${err.message}`); }
+    try { releaseStuckFailures(); } catch (err) { log(`${i18n.t('log.checking_in_progress_failures_x', err.message)}`); }
     if (retryRunning || retriesPaused()) return;
     const due = pickDue(failures.due());
     if (!due.length) return;
@@ -390,7 +391,7 @@ function startFailureRetries() {
     try {
       if (isSoulseekOnline(await getSoulseekState())) await runRetryPool(due);
     } catch (err) {
-      log(`⚠️ Relance automatique des échecs : ${err.message}`);
+      log(`${i18n.t('log.automatic_failure_retry_x', err.message)}`);
     } finally {
       retryRunning = false;
       startPendingBulk().catch(() => {}); // relance demandée depuis la page pendant celle-ci
@@ -442,7 +443,7 @@ async function retryFailures(onlyIds = null, { attempts = 0 } = {}) {
   // Une relance tourne déjà (automatique, ou lancée depuis la page) : celle-ci est mise en file et partira juste après
   if (bulkRetry || retryRunning) {
     pendingBulk = { ids: [...new Set([...(pendingBulk ? pendingBulk.ids : []), ...ids])], all: !onlyIds && (!pendingBulk || pendingBulk.all) };
-    log(`🔁 Relance de ${ids.length} échec(s)${forEach} mise en file : elle partira dès que la relance en cours sera terminée.`);
+    log(`${i18n.t('log.retry_of_x_failure_s_x', ids.length, forEach)}`);
     if (getIo()) getIo().emit('failures_updated', { count: failures.count() });
     return { started: true, queued: true, count: ids.length, skipped, message: `${ids.length} demande${ids.length > 1 ? 's' : ''}${forEach} : relance mise en file, elle partira dès que la relance en cours sera terminée.` };
   }
@@ -466,7 +467,7 @@ function launchBulk(ids, { label, attempts = 0 }) {
   retryRunning = true;
   bulkRetry = { ids, finished: new Set() };
   if (getIo()) getIo().emit('failures_updated', { count: failures.count() });
-  log(`🔁 Relance ${label} (${ids.length}${attempts ? `, pour ${attempts} essai${attempts > 1 ? 's' : ''} chacun` : ''}), ${retryConcurrency()} à la fois.`);
+  log(`${i18n.t('log.retry_x_x_x_x_at', label, ids.length, attempts ? `, ${i18n.t('server.for_x_attempt_x_each', attempts, attempts > 1 ? 's' : '')}` : '', retryConcurrency())}`);
   (async () => {
     let found = 0;
     try {
@@ -475,13 +476,13 @@ function launchBulk(ids, { label, attempts = 0 }) {
         if (getIo()) getIo().emit('failures_updated', { count: failures.count() });
       });
       found = out.found;
-      if (out.stoppedOffline) log('⚠️ Soulseek déconnecté : relance interrompue.');
+      if (out.stoppedOffline) log(i18n.t('log.soulseek_disconnected_retry_interrupted'));
     } catch (err) {
-      log(`⚠️ Relance des échecs : ${err.message}`);
+      log(`${i18n.t('log.failures_retry_x', err.message)}`);
     } finally {
       retryRunning = false;
       bulkRetry = null;
-      log(`✅ Relance terminée : ${found} source(s) trouvée(s) sur ${ids.length}.`);
+      log(`${i18n.t('log.retry_finished_x_source_s_found', found, ids.length)}`);
       if (getIo()) getIo().emit('failures_updated', { count: failures.count() });
       startPendingBulk();
     }
@@ -496,7 +497,7 @@ async function startPendingBulk() {
   const ids = wanted.filter((id) => failures.get(id)?.status === 'waiting');
   if (!ids.length) return;
   try {
-    if (!isSoulseekOnline(await getSoulseekState())) { log('⚠️ Relance mise en file abandonnée : Soulseek n\'est pas connecté (la relance automatique prendra le relais).'); return; }
+    if (!isSoulseekOnline(await getSoulseekState())) { log(i18n.t('log.queued_retry_dropped_soulseek_isn_t')); return; }
   } catch (err) { return; }
   if (bulkRetry || retryRunning) { pendingBulk = { ids, all }; return; }
   launchBulk(ids, { label: all ? 'de tous les échecs (mise en file)' : 'des échecs cochés (mise en file)' });
@@ -525,9 +526,9 @@ async function cancelPeerTransfers(username, albumMetadata) {
       if (!tracked.transferId) continue;
       try {
         await slskdApi.delete(`/api/v0/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(tracked.transferId)}`);
-        log(`[Slskd] Ancien transfert ${tracked.transferId} de ${username} annulé et supprimé.`);
+        log(`${i18n.t('log.slskd_old_transfer_x_from_x', tracked.transferId, username)}`);
       } catch (e) {
-        log(`[Slskd] Note : Impossible d'annuler le transfert ${tracked.transferId} sur Slskd : ${e.message}`);
+        log(`${i18n.t('log.slskd_note_can_t_cancel_transfer_2', tracked.transferId, e.message)}`);
       }
     }
 
@@ -535,13 +536,13 @@ async function cancelPeerTransfers(username, albumMetadata) {
     if (toCancel.length === 0) {
       try {
         await slskdApi.delete(`/api/v0/transfers/downloads/${encodeURIComponent(username)}`);
-        log(`[Slskd] Annulation globale appliquée pour l'utilisateur ${username}.`);
+        log(`${i18n.t('log.slskd_global_cancellation_applied_for_user', username)}`);
       } catch (e) {
         // Déjà annulé ou inconnu de slskd : sans importance
       }
     }
   } catch (err) {
-    log(`⚠️ Erreur lors du nettoyage de l'ancien transfert Slskd : ${err.message}`);
+    log(`${i18n.t('log.error_while_cleaning_the_old_slskd', err.message)}`);
   }
 }
 
@@ -563,7 +564,7 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
   ) || albumMetadata.parentDir || 'Titre inconnu';
   setSearchQuery(albumMetadata, exactQuery);
 
-  log(`⚠️ Traitement d'échec pour "${exactQuery}" chez ${username}. Motif : ${reason}`);
+  log(`${i18n.t('log.handling_failure_for_x_at_x', exactQuery, username, reason)}`);
 
   blacklistPeer(username, reason);
   await cancelPeerTransfers(username, albumMetadata);
@@ -574,10 +575,10 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
     try {
       if (await fs.pathExists(tempFolder) && tempFolder !== config.DOWNLOADS_DIR) {
         await fs.remove(tempFolder);
-        log(`🧹 Dossier temporaire incomplet nettoyé : ${tempFolder}`);
+        log(`${i18n.t('log.incomplete_temporary_folder_cleaned_x', tempFolder)}`);
       }
     } catch (err) {
-      log(`⚠️ Erreur lors du nettoyage du dossier ${tempFolder}: ${err.message}`);
+      log(`${i18n.t('log.error_while_cleaning_the_folder_x', tempFolder, err.message)}`);
     }
   }
 
@@ -613,7 +614,8 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
   // réglés dans les Réglages) ou à la main. Plus de boucle de recherches : un échec de transfert compte comme un essai.
   const request = describeRequest({
     mode: albumMetadata.mode,
-    qualityMode: albumMetadata.qualityMode,
+    // Qualité DEMANDÉE (pas celle du repli) : l'entrée « Échecs » la garde, le repli ne vaut que pour cet essai
+    qualityMode: albumMetadata.requestedQuality || albumMetadata.qualityMode,
     rawAlbum: albumMetadata.rawAlbum,
     origin: albumMetadata.origin,
     profileId: albumMetadata.profileId,
@@ -621,14 +623,15 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
     meta: { ...meta, artist: artist || meta.artist, title: title || meta.title, album: meta.album || albumMetadata.album || '' }
   }, exactQuery);
   request.byWords = Array.isArray(albumMetadata.matchWords) && albumMetadata.matchWords.length > 0;
-  const existing = failures.findByKey(albumMetadata.failureKey || failures.keyOf(request));
+  // Entrée déjà dans la liste : celle dont ce téléchargement est la relance (sa clé peut différer : relance en repli), sinon même demande
+  const existing = (albumMetadata.failureKey && failures.findDownloading(albumMetadata.failureKey)) || failures.findByKey(failures.keyOf(request));
   const entry = failures.record(request, {
     message: `Transfert échoué chez ${username} (${reason})${tried > 1 ? ` — ${tried} sources essayées` : ''}.`,
-    code: 'TRANSFER_FAILED',
+    code: 'TRANSFER_FAILED', usedQuality: albumMetadata.qualityMode,
     retryOf: existing ? existing.id : null // déjà dans la liste (relance) : l'essai compte en plus
   });
   emitDownloadEvent('failed', albumMetadata.failureKey, { reason: `Transfert échoué chez ${username} (${reason})` });
-  log(`📋 « ${exactQuery} » replacée dans « Échecs » (essai ${entry.attempts}/${failures.list().find((f) => f.id === entry.id)?.maxAttempts ?? '∞'}).`);
+  log(`${i18n.t('log.x_put_back_in_failures_attempt', exactQuery, entry.attempts, failures.list().find((f) => f.id === entry.id)?.maxAttempts ?? '∞')}`);
   // Toutes les sources de cette qualité ont échoué : repli de qualité tout de suite, si le profil en a un
   fallbackToNextQuality(entry, { profileId: albumMetadata.profileId, qualityMode: albumMetadata.qualityMode, what: albumMetadata.mode === 'album' ? 'l\'album' : 'le morceau' });
 }

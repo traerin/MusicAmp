@@ -18,6 +18,7 @@
  * ou waiting (aucune source pour l'instant : dans « Échecs », réessayée automatiquement), failed (abandon / erreur), cancelled.
  * Les fichiers sont rangés par Beets dans le dossier du profil de bibliothèque lié à la clé.
  */
+const i18n = require('./i18n');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -51,7 +52,7 @@ const loadDownloader = () => require('./downloader'); // chargé à la demande :
 const libraryProfiles = () => require('./libraryProfiles');
 
 class ApiError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, code) { super(message); this.status = status; this.code = code || ''; }
 }
 
 // -----------------------------------------------------------------------------
@@ -67,7 +68,7 @@ function load() {
     // Une demande en cours au moment d'un arrêt de l'appli ne le sera plus : elle repart en file
     return parsed.filter((r) => r && typeof r.id === 'string').map((r) => ({ ...r, status: afterRestart('externalRequest', r.status) }));
   } catch (err) {
-    if (err.code !== 'ENOENT') log(`⚠️ API externe : ${REQUESTS_FILE} illisible (${err.message}).`);
+    if (err.code !== 'ENOENT') log(`${i18n.t('log.external_api_x_can_t_be', REQUESTS_FILE, err.message)}`);
     return [];
   }
 }
@@ -81,7 +82,7 @@ function persist() {
     fs.writeFileSync(tmp, JSON.stringify(requests, null, 2));
     fs.renameSync(tmp, REQUESTS_FILE);
   } catch (err) {
-    log(`⚠️ API externe : enregistrement des demandes impossible (${err.message})`);
+    log(`${i18n.t('log.external_api_can_t_save_the', err.message)}`);
   }
 }
 
@@ -151,7 +152,7 @@ async function handle(r) {
   }
   const query = [r.artist, r.title].filter(Boolean).join(' ').trim();
   const searchId = await downloader.startSlskdSearch(query);
-  log(`🔌 API externe (${r.keyName}) : « ${query} » (${QUALITY_NAMES[QUALITIES[r.quality]]})`);
+  log(`${i18n.t('log.external_api_x_x_x_2', r.keyName, query, QUALITY_NAMES[QUALITIES[r.quality]])}`);
   const result = await downloader.autoDownloadWithFallback(String(searchId), {
     mode: r.kind === 'album' ? 'album' : 'track',
     qualityMode: QUALITIES[r.quality],
@@ -244,20 +245,20 @@ function authenticate(req, res, next) {
   const raw = header.startsWith('Bearer ') ? header.slice(7).trim() : String(req.headers['x-api-key'] || '').trim();
   const key = raw ? settings.findApiKey(raw) : null;
   if (!key) {
-    if (raw) log(`🚫 API externe : clé refusée depuis ${req.ip}`);
-    return res.status(401).json({ error: 'Clé d\'API absente ou invalide.' });
+    if (raw) log(`${i18n.t('log.external_api_key_refused_from_x', req.ip)}`);
+    return res.status(401).json({ error: i18n.t('server.api_key_missing_or_invalid'), code: 'bad_key' });
   }
   if (key.profileId && !libraryProfiles().byId(key.profileId)) {
-    return res.status(409).json({ error: `Le profil de bibliothèque de la clé « ${key.name} » n'existe plus : choisis-en un autre dans MusicAmp (Réglages › Sécurité).` });
+    return res.status(409).json({ error: i18n.t('server.the_library_profile_of_the_key', key.name), code: 'profile_missing' });
   }
   req.apiKey = key;
   return next();
 }
 
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((err) => {
-  if (err instanceof ApiError) return res.status(err.status).json({ error: err.message });
-  log(`❌ API externe ${req.method} ${req.path} : ${err.message}`);
-  return res.status(500).json({ error: 'Erreur interne de MusicAmp.' });
+  if (err instanceof ApiError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  log(`${i18n.t('log.external_api_x_x_x', req.method, req.path, err.message)}`);
+  return res.status(500).json({ error: i18n.t('server.musicamp_internal_error'), code: 'internal' });
 });
 
 function profileOf(key) {
@@ -279,7 +280,7 @@ function createRouter({ session = false } = {}) {
   router.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   router.use(security.rateLimit({ windowMs: 60 * 1000, max: 120 }));
   router.use((req, res, next) => {
-    if (!settings.isSetupDone()) return res.status(503).json({ error: 'MusicAmp n\'est pas encore installé.' });
+    if (!settings.isSetupDone()) return res.status(503).json({ error: i18n.t('server.musicamp_is_not_installed_yet'), code: 'not_installed' });
     return next();
   });
   if (session) {
@@ -309,7 +310,7 @@ function createRouter({ session = false } = {}) {
 
   router.get('/search', wrap(async (req, res) => {
     const q = text(req.query.q, 150);
-    if (q.length < 2) throw new ApiError(400, 'Recherche trop courte.');
+    if (q.length < 2) throw new ApiError(400, i18n.t('server.search_too_short'));
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const type = ['track', 'album', 'all'].includes(req.query.type) ? req.query.type : 'track';
     const { results } = await require('./catalog').smartSearch(q, { type });
@@ -328,7 +329,9 @@ function createRouter({ session = false } = {}) {
         title: r.title,
         album: r.album || '',
         year: r.year || null,
-        cover: httpUrl(r.cover)
+        cover: httpUrl(r.cover),
+        // Lecteur (session) : extrait, comme les résultats de l'accueil du site (servi par /api/proxy/preview)
+        ...(session && r.type === 'track' ? { preview: r.preview || r.preview_url || r.deezer_preview || '', previewFallback: r.previewFallback || '' } : {})
       }))
     });
   }));
@@ -343,11 +346,11 @@ function createRouter({ session = false } = {}) {
       const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(free);
       if (m && !artist) { artist = m[1]; title = m[2]; } else title = free;
     }
-    if (!title) throw new ApiError(400, 'Titre manquant.');
+    if (!title) throw new ApiError(400, i18n.t('server.title_missing'));
     const quality = String(b.quality || defaultQualityOf(req.apiKey)).toLowerCase();
-    if (!QUALITIES[quality]) throw new ApiError(400, 'Qualité inconnue (flac, 320 ou mp3).');
+    if (!QUALITIES[quality]) throw new ApiError(400, i18n.t('server.unknown_quality_flac_320_or_mp3'));
     const mine = requests.filter((r) => r.keyId === req.apiKey.id);
-    if (mine.filter((r) => ['queued', 'searching'].includes(r.status)).length >= MAX_PENDING_PER_KEY) throw new ApiError(429, 'Trop de demandes en attente : réessaie dans un moment.');
+    if (mine.filter((r) => ['queued', 'searching'].includes(r.status)).length >= MAX_PENDING_PER_KEY) throw new ApiError(429, i18n.t('server.too_many_requests_waiting_try_again'), 'too_many_pending');
     // Même morceau, même qualité, déjà en cours : on renvoie la demande existante
     const kind = b.kind === 'album' ? 'album' : 'track';
     const same = mine.find((r) => ['queued', 'searching', 'downloading', 'waiting'].includes(r.status)
@@ -390,11 +393,11 @@ function createRouter({ session = false } = {}) {
 
   router.get('/requests/:id', wrap(async (req, res) => {
     const r = requests.find((x) => x.id === req.params.id && x.keyId === req.apiKey.id);
-    if (!r) throw new ApiError(404, 'Demande introuvable.');
+    if (!r) throw new ApiError(404, i18n.t('server.request_not_found'));
     res.json({ request: publicRequest(refresh(r)) });
   }));
 
-  router.use((req, res) => res.status(404).json({ error: 'Route inconnue.' }));
+  router.use((req, res) => res.status(404).json({ error: i18n.t('server.unknown_route'), code: 'unknown_route' }));
   return router;
 }
 

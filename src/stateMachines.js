@@ -17,6 +17,7 @@
  * Pour ajouter un état : le déclarer ici (libellé, sens, passages), puis l'utiliser avec transition().
  */
 
+const i18n = require('./i18n');
 /**
  * @typedef {object} Machine
  * @property {string} title           nom lisible
@@ -39,7 +40,7 @@ const MACHINES = {
     title: 'Demande en échec',
     entity: 'une recherche qui n\'a rien donné, dans la liste « Échecs » (réessayée automatiquement)',
     files: ['src/failedStore.js', 'src/downloads/retries.js'],
-    shownIn: ['public/views/downloads.html (onglet Échecs)', 'public/lite/echecs.html'],
+    shownIn: ['public/views/downloads.html (onglet Échecs)', 'public/lite/failures.html'],
     stored: 'data/failed-searches.json',
     initial: 'waiting',
     states: {
@@ -175,7 +176,7 @@ const MACHINES = {
     title: 'Activité récente',
     entity: 'une demande affichée dans « Recherches en cours » (page Téléchargements)',
     files: ['src/activity.js'],
-    shownIn: ['public/views/downloads.html (Recherches en cours)', 'public/lite/telechargements.html'],
+    shownIn: ['public/views/downloads.html (Recherches en cours)', 'public/lite/downloads.html'],
     initial: 'searching',
     states: {
       searching: { label: 'Recherche', meaning: 'recherche de la source en cours' },
@@ -230,7 +231,7 @@ const MACHINES = {
     title: 'Outil de la page Outils',
     entity: 'une course d\'un outil (analyse, réparation, action Beets ou serveur) lancée depuis la page Outils',
     files: ['src/tools.js'],
-    shownIn: ['public/views/tools.html', 'public/lite/outils.html'],
+    shownIn: ['public/views/tools.html', 'public/lite/tools.html'],
     initial: 'running',
     states: {
       running: { label: 'En cours', meaning: 'le script ou la commande Beets tourne ; sa sortie s\'affiche en direct' },
@@ -247,7 +248,7 @@ const MACHINES = {
     title: 'Carte de la page Téléchargements',
     entity: 'un album ou un titre affiché dans « Téléchargements » (regroupe les fichiers en transfert)',
     files: ['src/downloads/state.js'],
-    shownIn: ['public/views/downloads.html', 'public/js/download-toast.js', 'public/lite/telechargements.html'],
+    shownIn: ['public/views/downloads.html', 'public/js/download-toast.js', 'public/lite/downloads.html'],
     derived: 'recalculé à chaque affichage à partir des fichiers en transfert : jamais enregistré, jamais changé à la main',
     initial: 'downloading',
     states: {
@@ -291,7 +292,7 @@ function transition(machineName, entity, to, field = 'status') {
       reported.add(key);
       const machine = MACHINES[machineName];
       const why = !machine ? 'machine inconnue' : !machine.states[to] ? `« ${to} » n'est pas un état déclaré` : 'passage non déclaré';
-      require('./logger').log(`⚠️ [États] ${machine ? machine.title : machineName} : ${from} → ${to} (${why} dans src/stateMachines.js).`);
+      require('./logger').log(`${i18n.t('log.states_x_x_x_x_in', machine ? machine.title : machineName, from, to, why)}`);
     }
   }
   entity[field] = to;

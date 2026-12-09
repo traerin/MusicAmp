@@ -1,142 +1,180 @@
 <div align="center">
 
-# 🎵 MusicAmp
+# MusicAmp
 
-**Trouve un morceau ou un album, choisis la qualité, et il arrive tout seul — tagué, rangé — dans ta bibliothèque Plex, Jellyfin ou Navidrome.**
+**Search for a track or an album, pick a quality, and it shows up in your Plex, Jellyfin or Navidrome library, tagged and filed.**
 
-Application web auto-hébergée (Docker) qui pilote [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) et ton serveur multimédia : [Plex](https://www.plex.tv), [Jellyfin](https://jellyfin.org) ou [Navidrome](https://www.navidrome.org).
+A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) and your media server. It also comes with its own music player, podcasts included.
 
 ![Version](https://img.shields.io/badge/version-2.0-orange)
 ![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
 ![Node.js](https://img.shields.io/badge/node.js-server-339933?logo=nodedotjs&logoColor=white)
-![Langue](https://img.shields.io/badge/interface-fran%C3%A7ais-blue)
+![Languages](https://img.shields.io/badge/interface-English%20%7C%20Fran%C3%A7ais-blue)
 
 </div>
 
-<!-- Captures d'écran : dépose tes images dans docs/images/ puis décommente ces lignes
+<!-- Screenshots: put your images in docs/images/ and uncomment these lines
 <p align="center">
-  <img src="docs/images/accueil.png" width="48%" alt="Page d'accueil">
-  <img src="docs/images/telechargements.png" width="48%" alt="Téléchargements">
+  <img src="docs/images/home.png" width="48%" alt="Home page">
+  <img src="docs/images/player.png" width="48%" alt="Player">
 </p>
 -->
 
----
+## Contents
 
-## Sommaire
-
-- [Comment ça marche](#comment-ça-marche)
-- [Fonctionnalités](#fonctionnalités)
-- [Installation rapide](#installation-rapide)
+- [How it works](#how-it-works)
+- [Features](#features)
+- [What's new in 2.1](#whats-new-in-21)
+- [Quick install](#quick-install)
 - [Documentation](#documentation)
-- [Sécurité](#sécurité)
-- [Avertissement](#avertissement)
+- [Security](#security)
+- [Disclaimer](#disclaimer)
 
----
-
-## Comment ça marche
+## How it works
 
 ```
- Toi (site web, mobile ou Telegram)
-        │  « Daft Punk – One More Time », FLAC
+ You (web, phone or Telegram)
+        │  "Daft Punk – One More Time", FLAC
         ▼
- MusicAmp ──► cherche le morceau (Deezer, MusicBrainz, SoundCloud,
+ MusicAmp ──► looks the track up (Deezer, MusicBrainz, SoundCloud,
         │      YouTube Music, Beatport, Bandcamp)
         │
-        ├──► slskd (Soulseek) : trouve les fichiers, choisit la meilleure
-        │                       source et lance le téléchargement
-        ├──► Beets : tags, pochette, renommage, rangement
-        └──► Plex, Jellyfin ou Navidrome : rescan → le morceau apparaît
-                       dans ton lecteur (Plexamp, appli Jellyfin, Subsonic…)
+        ├──► slskd (Soulseek): finds files, picks the best source,
+        │                       starts the download
+        ├──► Beets: tags, cover art, renaming, filing
+        └──► Plex, Jellyfin or Navidrome: rescan, the track appears
+                       in your player (Plexamp, Jellyfin, any Subsonic app…)
 ```
 
-Si rien n'est trouvé, la demande est gardée dans la liste **Échecs** et réessayée automatiquement plus tard.
+If nothing is found, the request goes to the **Failures** list and is retried later on its own.
 
----
+A media server is optional. Without one, MusicAmp still downloads, tags and files your music, and the player, podcasts and offline features keep working.
 
-## Fonctionnalités
+## Features
 
-### 🔎 Recherche
-- **Recherche unifiée** sur Deezer, MusicBrainz, SoundCloud, YouTube Music, Beatport et Bandcamp, résultats fusionnés et dédoublonnés.
-- **Par lien** : colle un lien Spotify, Deezer, YouTube, Apple Music, Tidal, SoundCloud, Shazam… et l'appli retrouve le morceau.
-- **Recherche avancée** (MusicBrainz) : artiste, titre, album, label, genre, pays, fourchette d'années, type de sortie, live ou non.
-- **Mode électro** : filtres label, genre (liste Beatport), BPM et tonalité (notation Camelot, tonalités compatibles) ; plusieurs valeurs possibles (OU).
-- Pages **artiste** et **album**, extraits audio, choix de la qualité : **FLAC**, **MP3 320 kbps** ou **< 320 kbps**.
+### Search
 
-### ⬇️ Téléchargement (via slskd / Soulseek)
-- Choix automatique de la meilleure source : qualité exacte demandée, vitesse, file d'attente, liste noire temporaire des sources défaillantes.
-- Recherches de repli (titre simplifié, sans « feat. », etc.) quand la première ne donne rien.
-- Suivi en temps réel (progression, vitesse), notifications à l'écran. Chaque étape est affichée telle qu'elle est : en file chez la source (place, attente estimée), demande envoyée, connexion à la source, démarrage, en cours ; sans données reçues, l'heure d'abandon de la source.
-- **Historique** : retrouver ses téléchargements, les ajouter à une **playlist** (Plex, Jellyfin ou Navidrome), les changer de bibliothèque, les supprimer.
-- **Échecs** : relance automatique (rythme progressif ou délai fixe, nombre d'essais limité ou sans limite ; un repli de qualité ne vaut que pour l'essai en cours), relance manuelle, « relancer pour X essais », sélection multiple, modification du texte de recherche ou de la qualité.
-- **Résumé des échecs** par mail et/ou Telegram (téléchargés, en attente, abandonnés), à la fréquence voulue, regroupé par profil.
-- **Import par lot** : une liste de recherches (CSV, JSON ou texte) traitée plusieurs à la fois, même page fermée.
-- **API pour d'autres applications** : avec une clé (Réglages › Sécurité), une autre appli du serveur peut chercher et faire télécharger des morceaux — par exemple [fadarr](https://github.com/mauvestudio/fadarr) et son bouton « Trouver en ligne ».
-- **Envoi de fichiers** depuis l'ordinateur : ils passent par Beets et arrivent dans la bibliothèque comme un téléchargement.
+- One search across Deezer, MusicBrainz, SoundCloud, YouTube Music, Beatport and Bandcamp, with merged, de-duplicated results.
+- Paste a link (Spotify, Deezer, YouTube, Apple Music, Tidal, SoundCloud, Shazam…) and MusicAmp finds the track.
+- Advanced search through MusicBrainz: artist, title, album, label, genre, country, year range, release type, live or studio.
+- Electronic music mode: label, genre (Beatport list), BPM and key in Camelot notation, with compatible keys.
+- Artist and album pages, audio previews, and a quality choice: **FLAC**, **MP3 320 kbps** or **below 320 kbps**.
 
-### 📚 Bibliothèque
-- **Beets** : tags, pochettes intégrées, nommage des dossiers et fichiers personnalisable.
-- **Profils de bibliothèque** : plusieurs dossiers / bibliothèques du serveur (ex. « Musique » et « Électro »), chacun avec son nommage Beets, sa couleur et son nom d'application ; changement rapide depuis l'accueil.
-- **Plex, Jellyfin ou Navidrome** (au choix pour chaque bibliothèque) : rescan automatique après chaque import, playlists. Tout fonctionne de la même façon avec les trois.
-- **Lecteur** (`/player`, rubrique « Lecteur » de l'en-tête) : écouter sa bibliothèque Plex, Jellyfin ou Navidrome comme dans Deezer ou Spotify (accueil, recherche, bibliothèque, albums, artistes, playlists, file d'attente, aléatoire, répétition, écran « En cours »). S'installe comme une application sur le téléphone ou l'ordinateur ; commandes sur l'écran verrouillé ; les écoutes sont comptées par le serveur ; playlists gardées sur l'appareil pour une écoute hors ligne ; thème propre ou synchronisé avec le site, mode clair / sombre automatique selon l'heure. « Trouver en ligne » pour ajouter un titre absent de la bibliothèque, lecture automatique en fin de file, qualité du fichier affichée, cœur « titres aimés », bibliothèque choisie par appareil quand il y a plusieurs profils.
-- **Extension de navigateur** (projet séparé « musicamp-extension », Chrome, Edge, Firefox) : envoie le morceau de la page (YouTube, SoundCloud, Bandcamp…) à MusicAmp en un clic, par l'API externe (`/api/ext/v1`) et une clé d'API.
-- **Outil Playlists** (page Outils) : créer, renommer, supprimer et consulter les playlists du serveur, et les remplir en cherchant dans la bibliothèque (une case par playlist pour chaque titre).
-- **Page Outils** (gestion de la bibliothèque et logs) : albums éclatés, fichiers hors Beets, doublons de qualité, tags incomplets, pochettes manquantes, dossiers sans musique ; actions Beets (statistiques, recherche, mise à jour, rangement, modification…) ; outils du serveur (comparaison Beets / serveur, doublons, scans, entretien, playlists) ; diagnostics (dont « Fichiers restés dans les téléchargements », en lecture seule). Tout se lance depuis la page, avec la sortie en direct, en deux temps (analyse puis application) pour ce qui modifie. « Doublons de morceaux » repère le même morceau rangé dans plusieurs albums, singles ou compilations (fichiers hors Beets compris) et te laisse choisir les exemplaires à garder. Un plugin peut ajouter ses propres outils à cette page, ou changer ceux de l'application (voir `docs/PLUGINS.md`, « Page Outils »). Les outils sont rangés par but (Playlists, Doublons, Nettoyage, Infos, Synchro, Beets, Diagnostic) ; chaque carte dit où elle agit (fichiers, Beets, serveur, Deezer). Pour les albums éclatés, on peut choisir au crayon le dossier gardé et corriger l'album, l'artiste et l'année avant de réunir.
+### Downloads (through slskd / Soulseek)
 
-### 🤖 Bot Telegram
-- Envoie un lien ou « artiste titre » au bot, choisis le résultat et la qualité : le téléchargement part. Liste blanche des conversations autorisées.
+- Picks the best source on its own: requested quality, speed, queue length, and a temporary blacklist for sources that fail.
+- Fallback searches (simplified title, no "feat.", and so on) when the first one comes back empty. If the requested quality can't be found, a lower one is tried for that attempt only: the request keeps the quality you asked for.
+- Live progress, with each step shown as it really is: queued at the source (position and estimated wait), request sent, connecting, started, transferring.
+- **History**: find past downloads, select them (all of a given day in one click), turn them into a playlist, move them to another library, delete them.
+- **Failures**: automatic retries (growing or fixed delay, limited or unlimited attempts), manual retries, bulk actions, edit the search text or the quality.
+- Failure digest by e-mail and/or Telegram.
+- **List import**: a list of searches (CSV, JSON or plain text) processed a few at a time, even with the page closed.
+- **Playlists and sets**: paste a playlist, album, profile or DJ set link and pick the tracks to import (see [What's new](#whats-new-in-21)).
+- **File upload** from your computer: files go through Beets and land in the library like a download.
+- **API for other apps**: with a key (Settings › Security), another app on your server can search and request downloads, for example [fadarr](https://github.com/mauvestudio/fadarr) and its "Find online" button.
 
-### ⚙️ Réglages (dans l'interface)
-- Page de connexion au thème du site, sessions par appareil (liste et fermeture à distance), vérification anti-robot après plusieurs échecs, conversations Telegram autorisées, politique de sécurité.
-- Cache des pochettes, choix des sources (peers), relance des échecs, résumé par mail (serveur SMTP intégré, sans dépendance).
-- **Veille automatique de slskd** : déconnexion de Soulseek quand plus personne n'est sur le site, reconnexion au retour.
-- Apparence : couleur d'accentuation, nom de l'application, thème clair / sombre.
+### Library
 
-### 🔒 Sécurité
-- Authentification sur tout le site (pages, API, temps réel), blocage après échecs répétés, protection CSRF, limitation de débit, en-têtes de sécurité, proxys d'images limités aux sites musicaux connus.
+- **Beets**: tags, embedded covers, customizable folder and file naming.
+- **Library profiles**: several folders or server libraries (say "Music" and "Electronic"), each with its own Beets naming, accent color and app name.
+- **Plex, Jellyfin or Navidrome**, chosen per library: automatic rescan after each import, playlists. All three work the same way.
+- **Tools page**: split albums, files outside Beets, quality duplicates, missing tags or covers, empty folders, duplicate tracks across albums and compilations; Beets actions; server sync and maintenance. Anything that changes files runs in two steps (analyze, then apply), with live output.
+- **Playlists tool**: create, rename, delete and fill your server playlists by searching the library.
 
----
+### Player
 
-## Installation rapide
+A full music player at `/player`, for your Plex, Jellyfin or Navidrome library.
 
-Prérequis : un serveur Linux avec **Docker** et **Docker Compose**. Le serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram et le reste sont facultatifs.
+- Home with recommendations and new releases, search, library (albums, artists, tracks, playlists), queue, shuffle, repeat, a "Now playing" screen, liked tracks.
+- Installs as an app on phone and desktop, with lock-screen controls.
+- **Offline**: keep playlists and episodes on the device and play them without a network. Downloads are checked so a cut-off file is caught and fetched again.
+- Switches between server and device copies on its own when the network drops and comes back, without losing your place.
+- Shows the quality of what's actually playing (device copy, server transcode or original file), and a "Track info" panel with tags, file details and locations.
+- "Find online" to grab a track that isn't in your library yet.
+- **Podcasts** (see below).
+- A **Diagnostics** page that measures playback and slow pages, useful when something stalls.
+
+### Telegram bot
+
+Send a link or "artist title" to the bot, pick the result and the quality, and the download starts. Only the chats you allow can use it.
+
+### Settings
+
+- Login page, per-device sessions (list and remote sign-out), anti-bot check after repeated failures, Telegram allow-list, security policy.
+- Cover cache, source selection, failure retries, e-mail digest (built-in SMTP client, no extra dependency).
+- slskd sleep mode: disconnects from Soulseek when nobody is using the site, reconnects when someone comes back.
+- Look: accent color, app name, light / dark theme.
+- Interface in **English** or **French**. Adding a language is documented in [docs/ADDING-A-LANGUAGE.md](docs/ADDING-A-LANGUAGE.md).
+
+## What's new in 2.1
+
+Full details in [CHANGELOG.md](CHANGELOG.md).
+
+**Works without a media server.** The installer now asks whether you have one. If you don't, downloads, tagging, filing, the player's offline mode and podcasts all work; pages that need Plex, Jellyfin or Navidrome explain why instead of failing. Plug a server in later from the settings, no reinstall needed.
+
+**Podcasts.** Subscribe by searching a show or a host's name (Apple Podcasts directory and gpodder.net), by pasting an RSS feed, an Apple Podcasts link or the show's web page, or by importing an OPML file. Browse 19 categories with the most popular shows in each. Episodes resume where you stopped, with −15 s / +30 s and speed controls. Download episodes for offline listening; played episodes are cleaned up after 7 days. All episodes are kept, and long feeds (thousands of entries) load as you scroll.
+
+**DJ set analysis.** In List import › Playlists and sets:
+
+- Paste a SoundCloud, YouTube or Mixcloud set, or upload a recording from your computer (deleted from the server once analyzed).
+- Tracklists from the description and from comments are **merged**, not just "longest wins". SoundCloud comments keep their timestamp: you see what people wrote while each track played, and a track named in a comment at 34:30 is suggested for the "ID" at 34:00.
+- Shazam listens to the set (12 s every 45 s, with speed compensation for pitched records), and tracks from the written tracklist that Shazam missed are added back, so nothing gets lost.
+- MusicAmp looks for **the same set on other platforms** (artists, venue, series and date are read from the title) and adds tracks the other versions have. A wrong match can be excluded for good.
+- Each track has its cover, and a click plays a 30 s preview. Tick what you want, pick one quality, and **Import** starts the downloads.
+
+**Player.**
+
+- More reliable playback: survives network drops and the gap between two tracks on mobile, and no longer starts playing on its own on desktop.
+- Offline files are checked for integrity, and a "kept offline only" filter works in Tracks and in search.
+- Recommendations mix albums and artists, with some discovery (the old behavior is still available as an option).
+- Real playback quality and a "Track info" panel.
+- Close button stays in place in the mobile queue; no accidental zoom on mobile.
+
+**Downloads.**
+
+- A fallback to a lower quality no longer overwrites the quality you asked for in the Failures list.
+- Playlists created from the history show up first in the player.
+- One-click selection of a day's downloads in the history.
+
+**English URLs everywhere.** Pages now have English paths in every language (`/player/search`, `/player/library?tab=tracks`, `/tools`…). Old French URLs, bookmarks and home-screen shortcuts redirect to the new ones.
+
+## Quick install
+
+You need a Linux server with **Docker** and **Docker Compose**. A media server (Plex, Jellyfin or Navidrome) and Telegram are optional.
 
 ```bash
-git clone https://github.com/TON_PSEUDO/MusicAmp.git
+git clone https://github.com/YOUR_USERNAME/MusicAmp.git
 cd MusicAmp
 ./installer.sh
 ```
 
-Le script pose **deux questions** (port du site, dossier de ta bibliothèque musicale), lance MusicAmp et slskd, puis affiche l'adresse du site et un **code d'installation**. Ouvre l'adresse : un assistant te demande le code, puis ton compte, ton compte Soulseek, ton serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram… et teste chaque réglage. Aucun fichier à modifier.
+The script asks for the web port and your music folder, starts MusicAmp and slskd, then prints the site address and a **installation code**. Open the address: a wizard asks for the code, then your account, your Soulseek account, your media server if you have one, Telegram… and tests each setting. There are no files to edit.
 
-Le script n'écrit que dans ce dossier et refuse de remplacer quoi que ce soit d'existant (docker-compose, conteneur du même nom, port déjà pris).
+The script only writes inside this folder and refuses to overwrite anything that already exists (docker-compose file, container with the same name, port in use).
 
+> **Installed before 2.0?** Your container is named `music-automation` (manual install) or `music-app` (installer.sh). Nothing to change; just use that name instead of `musicamp` in the commands from the docs.
 
-> **Installé avant la 2.0 ?** Le conteneur s'appelle `music-automation` (installation manuelle) ou `music-app` (installer.sh). Rien à changer : tout fonctionne avec ces noms. Dans les commandes de la documentation, remplace simplement `musicamp` par le nom de ton conteneur.
-
-👉 Détails, installation manuelle et **toutes les variables** : **[docs/INSTALLATION.md](docs/INSTALLATION.md)**
-
----
+Step-by-step install, manual setup and **every environment variable**: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
 ## Documentation
 
-| Document | Contenu |
+| Document | What's in it |
 |---|---|
-| [docs/INSTALLATION.md](docs/INSTALLATION.md) | Installation pas à pas, toutes les variables d'environnement, mise à jour, dépannage |
-| [SECURITE.md](SECURITE.md) | Mise en route de la sécurité : connexion, HTTPS, Telegram, CSP |
-| [CHANGELOG.md](CHANGELOG.md) | Nouveautés de chaque version |
+| [docs/INSTALLATION.md](docs/INSTALLATION.md) | Install step by step, environment variables, updates, troubleshooting |
+| [INSTALLATION.txt](INSTALLATION.txt) | Short reference: what the installer creates, everyday commands |
+| [SECURITY.md](SECURITY.md) | Login, HTTPS, Telegram, content security policy, password recovery |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | Extend or restyle MusicAmp without touching its code |
+| [docs/ADDING-A-LANGUAGE.md](docs/ADDING-A-LANGUAGE.md) | Translate the interface into a new language |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 
----
+## Security
 
-## Sécurité
+If the site can be reached from the internet: turn on the login (`AUTH_USER` / `AUTH_PASSWORD`) and put it behind an **HTTPS** reverse proxy (Caddy, Nginx Proxy Manager, Traefik), or better, a VPN (WireGuard, Tailscale). HTTPS is also what lets browsers keep music and episodes offline. Details in [SECURITY.md](SECURITY.md).
 
-Si le site est accessible depuis Internet : active la connexion (`AUTH_USER` / `AUTH_PASSWORD`), mets-le derrière un reverse proxy **HTTPS** (Caddy, Nginx Proxy Manager, Traefik) ou, mieux, un VPN (WireGuard, Tailscale). Détails dans [SECURITE.md](SECURITE.md).
+Never publish your `.env` file or the `data/` folder: they hold your passwords and keys.
 
-Ne publie jamais ton fichier `.env` ni le dossier `data/` : ils contiennent tes mots de passe et clés.
+## Disclaimer
 
----
+This tool automates existing software (slskd, Beets, Plex, Jellyfin, Navidrome). You alone are responsible for what you download: respect copyright and the terms of the services involved. Support artists and buy their music (Bandcamp, Beatport, Qobuz…).
 
-## Avertissement
-
-Cet outil automatise des logiciels existants (slskd, Beets, Plex, Jellyfin, Navidrome). Tu es seul responsable de ce que tu télécharges : respecte le droit d'auteur et les conditions d'utilisation des services utilisés. Soutiens les artistes — achète leur musique (Bandcamp, Beatport, Qobuz…).
-
-<!-- Licence : choisis-en une sur GitHub (Add file > Create new file > nommer « LICENSE » > « Choose a license template »), puis ajoute ici : « Distribué sous licence MIT » par exemple. -->
+<!-- License: pick one on GitHub (Add file > Create new file > name it "LICENSE" > "Choose a license template"), then add a line here such as "Released under the MIT License". -->

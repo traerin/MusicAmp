@@ -6,6 +6,7 @@
  *   - créer (Plex ne sait pas créer une playlist vide : une nouvelle playlist l'est au premier ajout), renommer, supprimer.
  * Les identifiants manipulés sont ceux du serveur (ratingKey Plex, Id Jellyfin, id Navidrome).
  */
+const i18n = require('./i18n');
 const mediaServer = require('./mediaServer');
 const libraryProfiles = require('./libraryProfiles');
 const plexPlaylists = require('./plexPlaylists');
@@ -27,8 +28,8 @@ const MAX_TRACKS = 1000; // titres renvoyés par recherche (la page les affiche 
 
 const cleanTitle = (t) => {
   const title = typeof t === 'string' ? t.trim().replace(/\s+/g, ' ') : '';
-  if (!title) throw new HttpError(400, 'Donne un nom à la playlist');
-  if (title.length > MAX_TITLE) throw new HttpError(400, `Nom de playlist trop long (${MAX_TITLE} caractères maximum)`);
+  if (!title) throw new HttpError(400, i18n.t('server.give_the_playlist_a_name'));
+  if (title.length > MAX_TITLE) throw new HttpError(400, `${i18n.t('server.playlist_name_too_long_x_characters', MAX_TITLE)}`);
   return title;
 };
 const ids = (v) => [...new Set((Array.isArray(v) ? v : []).map((x) => String(x || '').trim()).filter((x) => /^[\w-]{1,80}$/.test(x)))];
@@ -38,7 +39,7 @@ const yearOf = (y) => (Number(y) > 0 ? Number(y) : null);
 function target(profileId) {
   const profile = (profileId && libraryProfiles.byId(String(profileId))) || libraryProfiles.current();
   const server = mediaServer.serverOf(profile);
-  if (!mediaServer.isConfigured(server)) throw new HttpError(503, `${mediaServer.labelOf(server)} n'est pas configuré (Réglages)`);
+  if (!mediaServer.isConfigured(server)) throw new HttpError(503, `${i18n.t('server.x_is_not_configured_settings', mediaServer.labelOf(server))}`);
   return { server, label: mediaServer.labelOf(server), sectionId: profile.sectionId, profile: profile.name };
 }
 
@@ -95,7 +96,7 @@ const plex = {
   async source(id) {
     const m = ((await P.plex('get', `/library/metadata/${id}`)).Metadata || [])[0];
     const part = m && m.Media && m.Media[0] && m.Media[0].Part && m.Media[0].Part[0];
-    if (!part || !part.key) throw new HttpError(404, 'Fichier introuvable dans Plex');
+    if (!part || !part.key) throw new HttpError(404, i18n.t('server.file_not_found_in_plex'));
     const url = `${P.baseUrl()}${part.key}?X-Plex-Token=${encodeURIComponent(config.PLEX_TOKEN)}`;
     return { url, mp3: { ffmpeg: url }, name: part.file || part.key };
   },
@@ -105,7 +106,11 @@ const plex = {
     if (pl) {
       const m = ((await P.plex('get', `/playlists/${pl[1]}`)).Metadata || [])[0] || {};
       url = m.thumb || m.composite;
-      if (!url) throw new HttpError(404, 'Pas d\'image');
+      if (!url) throw new HttpError(404, i18n.t('server.no_image'));
+    } else if (artRevisions()[id]) {
+      // Pochette corrigée : adresse exacte de l'image (avec sa date), pour que Plex ne resserve pas l'ancienne vignette
+      const m = ((await P.plex('get', `/library/metadata/${id}`).catch(() => ({}))).Metadata || [])[0] || {};
+      if (m.thumb) url = m.thumb;
     }
     const res = await axios.get(`${P.baseUrl()}/photo/:/transcode`, { params: { width: size, height: size, minSize: 1, upscale: 1, url, 'X-Plex-Token': config.PLEX_TOKEN }, responseType: 'arraybuffer', timeout: 15000 });
     return { data: Buffer.from(res.data), type: res.headers['content-type'] || 'image/jpeg' };
@@ -122,7 +127,7 @@ const plex = {
     const machine = await P.getMachineId();
     const c = await P.plex('post', '/playlists', { type: 'audio', title, smart: 0, uri: P.itemUri(machine, keys.slice(0, 100)) });
     const made = (c.Metadata || [])[0];
-    if (!made || !made.ratingKey) throw new HttpError(502, 'Plex n\'a pas confirmé la création de la playlist');
+    if (!made || !made.ratingKey) throw new HttpError(502, i18n.t('server.plex_did_not_confirm_the_creation'));
     if (keys.length > 100) await plex.append(String(made.ratingKey), keys.slice(100));
     return String(made.ratingKey);
   },
@@ -206,7 +211,7 @@ const jelly = {
     const userId = await J.playlistUserId();
     const made = await J.jf('post', '/Playlists', { data: { Name: title, Ids: list.slice(0, 100), UserId: userId, MediaType: 'Audio' } });
     const id = jellyfin.normId(made && made.Id);
-    if (!id) throw new HttpError(502, 'Jellyfin n\'a pas confirmé la création de la playlist');
+    if (!id) throw new HttpError(502, i18n.t('server.jellyfin_did_not_confirm_the_creation'));
     if (list.length > 100) await jelly.append(id, list.slice(100));
     return id;
   },
@@ -259,7 +264,7 @@ const navi = {
   async create(title, list) {
     const body = await N.sub('createPlaylist', { name: title, songId: list.slice(0, 100) });
     const id = body.playlist && String(body.playlist.id);
-    if (!id) throw new HttpError(502, 'Navidrome n\'a pas confirmé la création de la playlist');
+    if (!id) throw new HttpError(502, i18n.t('server.navidrome_did_not_confirm_the_creation'));
     if (list.length > 100) await navi.append(id, list.slice(100));
     return id;
   },
@@ -282,16 +287,28 @@ const serialized = (fn) => { const run = chain.then(fn, fn); chain = run.catch((
 const TOUCH_FILE = process.env.PLAYLIST_TOUCH_FILE || path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'playlist-touched.json');
 let touchedMap = null;
 const touchedAll = () => { if (!touchedMap) { try { touchedMap = fs.readJsonSync(TOUCH_FILE); } catch (e) { touchedMap = {}; } } return touchedMap; };
+const changeListeners = [];
+/** Appelé à chaque modification d'une playlist par MusicAmp (le cœur du lecteur s'en sert pour « Titres aimés »). */
+function onChange(fn) { changeListeners.push(fn); }
+/** Image d'une playlist modifiée dans MusicAmp : oubliée, pour être refaite au prochain affichage (voir art). */
+function forgetPlaylistArt(server, id) {
+  for (const size of [160, ...Object.values(ART_SIZES).filter((x) => x !== 160), 600]) {
+    const file = path.join(config.COVER_CACHE_DIR, `srv-${crypto.createHash('md5').update(`${server}|pl-${id}${size !== 160 ? `|${size}` : ''}`).digest('hex')}`);
+    fs.remove(file).catch(() => {}); fs.remove(`${file}.json`).catch(() => {});
+  }
+}
 function touch(server, id, gone = false) {
+  forgetPlaylistArt(server, id);
+  for (const fn of changeListeners) { try { fn(server, String(id)); } catch (e) { /* écouteur en erreur : ignoré */ } }
   const m = touchedAll(); const k = `${server}|${id}`;
   if (gone) delete m[k]; else m[k] = Date.now();
-  try { fs.outputJsonSync(TOUCH_FILE, m); } catch (e) { log(`⚠️ Date de modification des playlists non enregistrée : ${e.message}`); }
+  try { fs.outputJsonSync(TOUCH_FILE, m); } catch (e) { log(`${i18n.t('log.playlists_modification_date_not_saved_x', e.message)}`); }
 }
 const withTouched = (server, list) => { const m = touchedAll(); for (const p of list) { const v = m[`${server}|${p.id}`]; if (v) p.touchedAt = v; } return list; };
 const byRecent = (a, b) => (b.touchedAt || 0) - (a.touchedAt || 0) || (b.updatedAt || 0) - (a.updatedAt || 0) || a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
 async function findPlaylist(ops, id) {
   const pl = (await ops.playlists()).playlists.find((p) => p.id === id);
-  if (!pl) throw new HttpError(404, 'Playlist introuvable (supprimée sur le serveur ?)');
+  if (!pl) throw new HttpError(404, i18n.t('server.playlist_not_found_deleted_on_the'));
   return pl;
 }
 
@@ -334,8 +351,8 @@ async function wantedKeys(ops, tracks, albums) {
   const keys = ids(tracks);
   for (const a of ids(albums)) keys.push(...(await ops.albumTracks(a)).map((t) => t.id));
   const wanted = [...new Set(keys)];
-  if (!wanted.length) throw new HttpError(400, 'Rien à ajouter');
-  if (wanted.length > MAX_ADD) throw new HttpError(400, `Trop de morceaux en une fois (${MAX_ADD} au maximum)`);
+  if (!wanted.length) throw new HttpError(400, i18n.t('player.nothing_to_add'));
+  if (wanted.length > MAX_ADD) throw new HttpError(400, `${i18n.t('server.too_many_tracks_at_once_x', MAX_ADD)}`);
   return wanted;
 }
 
@@ -349,10 +366,10 @@ function set({ playlistId, title, tracks, albums, on = true, profile }) {
     const t = target(profile); const ops = OPS[t.server];
     const wanted = await wantedKeys(ops, tracks, albums);
     if (!playlistId) {
-      if (!on) throw new HttpError(400, 'Playlist inconnue');
+      if (!on) throw new HttpError(400, i18n.t('server.unknown_playlist'));
       const name = cleanTitle(title);
       const same = (await ops.playlists()).playlists.find((p) => p.title.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'));
-      if (same) throw new HttpError(409, `Une playlist « ${same.title} » existe déjà`);
+      if (same) throw new HttpError(409, `${i18n.t('server.a_playlist_x_already_exists', same.title)}`);
       const id = await ops.create(name, wanted);
       touch(t.server, id);
       return { playlist: { id, title: name, created: true }, added: wanted.length, removed: 0, already: 0 };
@@ -376,10 +393,10 @@ function set({ playlistId, title, tracks, albums, on = true, profile }) {
 function rename(id, title, profileId) {
   return serialized(async () => {
     const t = target(profileId); const ops = OPS[t.server]; const name = cleanTitle(title); const pid = ids([id])[0];
-    if (!pid) throw new HttpError(400, 'Playlist inconnue');
+    if (!pid) throw new HttpError(400, i18n.t('server.unknown_playlist'));
     const all = (await ops.playlists()).playlists;
-    if (!all.some((p) => p.id === pid)) throw new HttpError(404, 'Playlist introuvable (supprimée sur le serveur ?)');
-    if (all.some((p) => p.id !== pid && p.title.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) throw new HttpError(409, `Une playlist « ${name} » existe déjà`);
+    if (!all.some((p) => p.id === pid)) throw new HttpError(404, i18n.t('server.playlist_not_found_deleted_on_the'));
+    if (all.some((p) => p.id !== pid && p.title.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) throw new HttpError(409, `${i18n.t('server.a_playlist_x_already_exists', name)}`);
     await ops.rename(pid, name);
     touch(t.server, pid);
     return { id: pid, title: name };
@@ -389,8 +406,8 @@ function rename(id, title, profileId) {
 function remove(id, profileId) {
   return serialized(async () => {
     const t = target(profileId); const ops = OPS[t.server]; const pid = ids([id])[0];
-    if (!pid) throw new HttpError(400, 'Playlist inconnue');
-    if (!(await ops.playlists()).playlists.some((p) => p.id === pid)) throw new HttpError(404, 'Playlist introuvable (déjà supprimée ?)');
+    if (!pid) throw new HttpError(400, i18n.t('server.unknown_playlist'));
+    if (!(await ops.playlists()).playlists.some((p) => p.id === pid)) throw new HttpError(404, i18n.t('server.playlist_not_found_already_deleted'));
     await ops.remove(pid);
     touch(t.server, pid, true);
     return { id: pid };
@@ -401,30 +418,95 @@ function remove(id, profileId) {
  * Pochette d'un album (ou photo d'un artiste) du serveur, en 160 px, gardée en cache disque 30 jours.
  * Le jeton du serveur reste ici : la page ne voit que /api/playlists/art?id=…
  */
-const ART_TTL = 30 * 864e5;
+const ART_TTL = 180 * 864e5; // pochettes de la bibliothèque : rarement changées ; 30 jours obligeait Plex à les refaire souvent
 // Pochettes demandées au serveur : 4 à la fois au plus (une longue liste de titres en demande des centaines, et Plex
 // redimensionne chaque image) ; une même image demandée plusieurs fois en même temps n'est demandée qu'une fois ;
 // une image absente n'est pas redemandée pendant 10 minutes.
 const ART_PARALLEL = 8; // pochettes demandées en même temps au serveur multimédia (celles déjà en cache ne comptent pas)
 const ART_MISSING_TTL = 10 * 60 * 1000;
+const PL_ART_MIN_AGE = 7 * 864e5; // image d'une playlist : refaite au plus une fois par semaine (tout de suite si elle est modifiée dans MusicAmp)
 const artInflight = new Map();
 const artMissing = new Map();
 let artActive = 0; const artWaiting = [];
 const artSlot = () => new Promise((resolve) => { if (artActive < ART_PARALLEL) { artActive++; resolve(); } else artWaiting.push(resolve); });
 const artFree = () => { const next = artWaiting.shift(); if (next) next(); else artActive--; };
 
+/**
+ * Pochette changée (fichier corrigé, serveur de musique qui l'a relue) : l'image gardée ici est effacée, et le numéro de
+ * version de la pochette change. Le lecteur l'ajoute à l'adresse de l'image (&r=…) : le navigateur et l'appareil, qui
+ * gardent les pochettes longtemps, la redemandent alors.
+ */
+const REV_FILE = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'art-revisions.json');
+const REV_KEEP = 200 * 864e5;
+let revs = null;
+function artRevisions() {
+  if (!revs) { try { revs = fs.readJsonSync(REV_FILE); } catch (e) { revs = {}; } }
+  const now = Date.now();
+  for (const [k, v] of Object.entries(revs)) if (now - v > REV_KEEP) delete revs[k];
+  return revs;
+}
+async function forgetArt(server, ids) {
+  const r = artRevisions(); const now = Date.now(); let n = 0;
+  for (const id of [...new Set((ids || []).map(String).filter(Boolean))]) {
+    for (const size of [160, 320, 600]) {
+      const file = path.join(config.COVER_CACHE_DIR, `srv-${crypto.createHash('md5').update(`${server}|${id}${size !== 160 ? `|${size}` : ''}`).digest('hex')}`);
+      await fs.remove(file).catch(() => {}); await fs.remove(`${file}.json`).catch(() => {});
+      artMissing.delete(file);
+    }
+    r[id] = now; n++;
+  }
+  if (n) await fs.outputJson(REV_FILE, r).catch(() => {});
+  return n;
+}
+
+/**
+ * Une seule fois (version 2.1) : pochettes d'albums gardées avant que les pochettes corrigées aient un numéro de version,
+ * effacées pour être redemandées au serveur de musique. Les images des playlists (mosaïques, coûteuses pour Plex) restent.
+ */
+const ART_GEN = 2;
+let genReady = null;
+function artGeneration() {
+  if (!genReady) {
+    genReady = (async () => {
+      const mark = path.join(config.COVER_CACHE_DIR, `.generation-${ART_GEN}`);
+      if (await fs.pathExists(mark)) return;
+      let n = 0;
+      for (const name of await fs.readdir(config.COVER_CACHE_DIR).catch(() => [])) {
+        if (!/^srv-[0-9a-f]{32}$/.test(name)) continue;
+        const meta = await fs.readJson(path.join(config.COVER_CACHE_DIR, `${name}.json`)).catch(() => ({}));
+        if (meta.stamp) continue; // image de playlist
+        await fs.remove(path.join(config.COVER_CACHE_DIR, name)).catch(() => {}); await fs.remove(path.join(config.COVER_CACHE_DIR, `${name}.json`)).catch(() => {});
+        n++;
+      }
+      await fs.outputFile(mark, new Date().toISOString()).catch(() => {});
+      if (n) log(i18n.t('log.album_covers_cache_renewed_x', n));
+    })().catch(() => {});
+  }
+  return genReady;
+}
+
 /** Tailles des pochettes : listes (160), cartes de l'accueil et de la bibliothèque (320), grandes (600 : en-têtes, écran « En cours »). */
 const ART_SIZES = { small: 160, card: 320, big: 600 };
 async function art(id, profileId, big = false) {
   const t = target(profileId); const aid = ids([id])[0];
-  if (!aid) throw new HttpError(400, 'Image inconnue');
+  if (!aid) throw new HttpError(400, i18n.t('server.unknown_image'));
   const size = big === true ? 600 : ART_SIZES[big] || 160; // big : true (600, compatibilité) ou 'small' / 'card' / 'big'
-  const file = path.join(config.COVER_CACHE_DIR, `srv-${crypto.createHash('md5').update(`${t.server}|${aid}${size !== 160 ? `|${size}` : ''}`).digest('hex')}`);
+  // Image d'une playlist (« pl-<id>-<mise à jour> ») : gardée sous « pl-<id> » seul. La date de mise à jour donnée par
+  // Plex peut changer sans que l'image change ; avec elle dans le nom, chaque affichage faisait recomposer à Plex la
+  // mosaïque de chaque playlist (gros calcul : c'était Plex à 260 % à chaque ouverture de l'accueil). Une image dont la
+  // date a changé est refaite, mais au plus une fois par semaine ; tout de suite si la playlist est modifiée dans MusicAmp (touch).
+  await artGeneration();
+  const pl = /^(pl-\d+)-(\d+)$/.exec(aid);
+  const file = path.join(config.COVER_CACHE_DIR, `srv-${crypto.createHash('md5').update(`${t.server}|${pl ? pl[1] : aid}${size !== 160 ? `|${size}` : ''}`).digest('hex')}`);
   try {
     const st = await fs.stat(file);
-    if (Date.now() - st.mtimeMs < ART_TTL) { const meta = await fs.readJson(`${file}.json`).catch(() => ({})); return { data: await fs.readFile(file), type: meta.type || 'image/jpeg' }; }
+    const age = Date.now() - st.mtimeMs;
+    if (age < ART_TTL) {
+      const meta = await fs.readJson(`${file}.json`).catch(() => ({}));
+      if (!pl || meta.stamp === pl[2] || age < PL_ART_MIN_AGE) return { data: await fs.readFile(file), type: meta.type || 'image/jpeg' };
+    }
   } catch (e) { /* pas en cache */ }
-  if ((artMissing.get(file) || 0) > Date.now()) throw new HttpError(404, 'Pas d\'image');
+  if ((artMissing.get(file) || 0) > Date.now()) throw new HttpError(404, i18n.t('server.no_image'));
   if (artInflight.has(file)) return artInflight.get(file);
   const job = (async () => {
     await artSlot();
@@ -434,10 +516,10 @@ async function art(id, profileId, big = false) {
       if (!img || !img.data.length || !/^image\//.test(img.type)) {
         if (artMissing.size > 5000) artMissing.clear();
         artMissing.set(file, Date.now() + ART_MISSING_TTL);
-        throw new HttpError(404, 'Pas d\'image');
+        throw new HttpError(404, i18n.t('server.no_image'));
       }
       await fs.ensureDir(config.COVER_CACHE_DIR);
-      await fs.writeFile(file, img.data); await fs.writeJson(`${file}.json`, { type: img.type });
+      await fs.writeFile(file, img.data); await fs.writeJson(`${file}.json`, pl ? { type: img.type, stamp: pl[2] } : { type: img.type });
       artCount.covers++; artCount.bytes += img.data.length; // compteur des Réglages du lecteur (voir artStats)
       return img;
     } finally { artFree(); }
@@ -512,7 +594,7 @@ async function plexHls(req, res) {
   try {
     r = await axios.get(`${P.baseUrl()}${route}`, { params, headers: { 'X-Plex-Token': config.PLEX_TOKEN, 'X-Plex-Client-Identifier': PLEX_CLIENT, Accept: '*/*' }, responseType: 'arraybuffer', timeout: 30000, validateStatus: () => true });
   } catch (err) { return res.status(502).end(); }
-  if (r.status >= 400) { log(`⚠️ Écoute : Plex refuse la conversion (${r.status})`); return res.status(r.status).end(); }
+  if (r.status >= 400) { log(`${i18n.t('log.playback_plex_refuses_the_conversion_x', r.status)}`); return res.status(r.status).end(); }
   res.setHeader('Cache-Control', 'private, no-store');
   const type = String(r.headers['content-type'] || '');
   if (/mpegurl/i.test(type) || /\.m3u8($|\?)/.test(route)) {
@@ -524,7 +606,7 @@ async function plexHls(req, res) {
 /** Titres d'une playlist, dans l'ordre : [{ key, entry, title, artist, duration, art }] (entry : l'entrée à retirer). */
 async function items(id, profileId) {
   const t = target(profileId); const ops = OPS[t.server]; const pid = ids([id])[0];
-  if (!pid) throw new HttpError(400, 'Playlist inconnue');
+  if (!pid) throw new HttpError(400, i18n.t('server.unknown_playlist'));
   await findPlaylist(ops, pid);
   return { items: await ops.entries(pid) };
 }
@@ -536,11 +618,11 @@ async function items(id, profileId) {
 function removeEntry({ id, entry, key, profile }) {
   return serialized(async () => {
     const t = target(profile); const ops = OPS[t.server]; const pid = ids([id])[0];
-    if (!pid) throw new HttpError(400, 'Playlist inconnue');
+    if (!pid) throw new HttpError(400, i18n.t('server.unknown_playlist'));
     const pl = await findPlaylist(ops, pid);
     const list = await ops.entries(pid);
     const e = list.find((x) => x.entry === String(entry) && x.key === String(key));
-    if (!e) throw new HttpError(409, 'La playlist a changé entre-temps : recharge-la');
+    if (!e) throw new HttpError(409, i18n.t('server.the_playlist_changed_in_the_meantime'));
     await ops.removeEntries(pid, [e]);
     touch(t.server, pid);
     return { playlist: { id: pid, title: pl.title }, removed: 1, stillIn: list.filter((x) => x.key === e.key).length > 1 };
@@ -550,7 +632,7 @@ function removeEntry({ id, entry, key, profile }) {
 /** Morceaux d'un album, pour le déplier : [{ id, title, artist, disc, no, duration }]. */
 async function albumTracks(albumId, profileId) {
   const t = target(profileId); const id = ids([albumId])[0];
-  if (!id) throw new HttpError(400, 'Album inconnu');
+  if (!id) throw new HttpError(400, i18n.t('server.unknown_album'));
   return { tracks: await OPS[t.server].albumTracks(id) };
 }
 
@@ -581,5 +663,5 @@ function artStats() {
   return { covers: artCount.covers, bytes: artCount.bytes, at: artCount.at || null, counting: !artCount.at };
 }
 
-module.exports = { artStats, list, titles, search, set, rename, remove, albumTracks, art, items, removeEntry, stream, plexHls,
+module.exports = { forgetArt, artRevisions, artGeneration, touch, onChange, artStats, list, titles, search, set, rename, remove, albumTracks, art, items, removeEntry, stream, plexHls,
   _player: { target, ids, OPS } }; // lecteur /player (src/playerLibrary.js)

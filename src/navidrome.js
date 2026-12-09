@@ -15,6 +15,7 @@
  * les Réglages. La vérification est refaite au démarrage puis toutes les 6 heures. Sans vrais chemins, les morceaux sont
  * retrouvés par leurs tags (titre + album ou numéro de piste), moins sûr.
  */
+const i18n = require('./i18n');
 const axios = require('axios');
 const crypto = require('crypto');
 const path = require('path');
@@ -69,23 +70,23 @@ async function sub(method, params = {}, conn = currentConn(), timeout = TIMEOUT)
   try {
     ({ data } = await axios.get(`${baseOf(conn.url)}/rest/${method}`, { params: query, timeout, headers: { Accept: 'application/json' } }));
   } catch (err) {
-    if (err.response) throw new HttpError(502, `Navidrome a répondu ${err.response.status}`);
-    throw new HttpError(502, `Navidrome injoignable : ${err.message}`);
+    if (err.response) throw new HttpError(502, `${i18n.t('server.navidrome_answered_x', err.response.status)}`);
+    throw new HttpError(502, `${i18n.t('server.navidrome_unreachable_x', err.message)}`);
   }
   const body = data && data['subsonic-response'];
-  if (!body) throw new HttpError(502, 'Navidrome a donné une réponse inattendue (est-ce bien l\'adresse de Navidrome ?)');
+  if (!body) throw new HttpError(502, i18n.t('server.navidrome_gave_an_unexpected_answer_is'));
   if (body.status !== 'ok') {
     const code = body.error?.code;
-    if (code === 40 || code === 41) throw new HttpError(502, 'Navidrome a refusé l\'identifiant ou le mot de passe');
-    if (code === 50) throw new HttpError(502, 'Ce compte Navidrome n\'a pas le droit de faire cette action');
-    if (code === 70) throw new HttpError(404, 'Introuvable dans Navidrome');
-    throw new HttpError(502, `Navidrome : ${body.error?.message || 'erreur inconnue'}`);
+    if (code === 40 || code === 41) throw Object.assign(new HttpError(502, i18n.t('server.navidrome_refused_the_username_or_password')), { refused: true });
+    if (code === 50) throw new HttpError(502, i18n.t('server.this_navidrome_account_is_not_allowed'));
+    if (code === 70) throw new HttpError(404, i18n.t('server.not_found_in_navidrome'));
+    throw new HttpError(502, `${i18n.t('server.navidrome_x', body.error?.message || 'erreur inconnue')}`);
   }
   return body;
 }
 
 function requireConfigured() {
-  if (!isConfigured()) throw new HttpError(503, 'Navidrome n\'est pas configuré (NAVIDROME_URL / NAVIDROME_USER / NAVIDROME_PASSWORD)');
+  if (!isConfigured()) throw new HttpError(503, i18n.t('server.navidrome_is_not_configured_navidrome_url'));
 }
 
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
@@ -193,8 +194,8 @@ async function checkRealPath(conn = currentConn(), { libraryId } = {}) {
   }
   if (conn === currentConn() || (conn.url === config.NAVIDROME_URL && conn.user === config.NAVIDROME_USER)) {
     realPathState = out;
-    if (out.state === 'off' && previous !== 'off') log(`⚠️ [Navidrome] ${out.message}`);
-    if (out.state === 'ok' && (previous !== 'ok' || out.autoEnabled)) log(`[Navidrome] ${out.message}`);
+    if (out.state === 'off' && previous !== 'off') log(`${i18n.t('log.navidrome_x_2', out.message)}`);
+    if (out.state === 'ok' && (previous !== 'ok' || out.autoEnabled)) log(`${i18n.t('log.navidrome_x', out.message)}`);
   }
   return out;
 }
@@ -224,7 +225,7 @@ async function listPlaylists() {
   const own = all.filter((p) => !p.owner || String(p.owner).toLowerCase() === user);
   const playlists = own.map((p) => ({ id: String(p.id), title: p.name || '', count: Number(p.songCount) || 0 }))
     .sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
-  log(`[Navidrome] ${playlists.length} playlist(s) modifiable(s)${all.length > own.length ? `, ${all.length - own.length} d'autres comptes ignorée(s)` : ''}.`);
+  log(`${i18n.t('log.navidrome_x_editable_playlist_s_x', playlists.length, all.length > own.length ? `, ${i18n.t('server.x_from_other_accounts_ignored', all.length - own.length)}` : '')}`);
   return { playlists, skippedSmart: 0 };
 }
 
@@ -326,19 +327,19 @@ function addFilesToPlaylist(files, target) {
 async function doAdd(files, target) {
   requireConfigured();
   const wanted = [...new Set((Array.isArray(files) ? files : []).filter((f) => typeof f === 'string' && AUDIO_EXT.test(f)))];
-  if (wanted.length === 0) throw new HttpError(409, 'Aucun fichier audio à ajouter');
-  if (wanted.length > MAX_FILES) throw new HttpError(400, `Trop de fichiers (${MAX_FILES} maximum à la fois)`);
+  if (wanted.length === 0) throw new HttpError(409, i18n.t('server.no_audio_file_to_add'));
+  if (wanted.length > MAX_FILES) throw new HttpError(400, `${i18n.t('server.too_many_files_x_maximum_at', MAX_FILES)}`);
 
   const playlistId = target?.playlistId ? String(target.playlistId) : '';
   const newTitle = typeof target?.title === 'string' ? target.title.trim().replace(/\s+/g, ' ') : '';
-  if (!playlistId && !newTitle) throw new HttpError(400, 'Choisis une playlist ou saisis un nom');
-  if (newTitle.length > 150) throw new HttpError(400, 'Nom de playlist trop long (150 caractères maximum)');
+  if (!playlistId && !newTitle) throw new HttpError(400, i18n.t('server.choose_a_playlist_or_enter_a'));
+  if (newTitle.length > 150) throw new HttpError(400, i18n.t('server.playlist_name_too_long_150_characters'));
 
   const all = (await listPlaylists()).playlists;
   const existing = playlistId
     ? all.find((p) => p.id === playlistId)
     : all.find((p) => p.title.toLocaleLowerCase('fr') === newTitle.toLocaleLowerCase('fr')) || null;
-  if (playlistId && !existing) throw new HttpError(404, 'Playlist introuvable (supprimée dans Navidrome ?)');
+  if (playlistId && !existing) throw new HttpError(404, i18n.t('server.playlist_not_found_deleted_in_navidrome'));
 
   const profile = require('./libraryProfiles').forPath(wanted[0]);
   const libraryId = normId(profile.sectionId) || undefined;
@@ -363,14 +364,14 @@ async function doAdd(files, target) {
   }
   for (let attempt = 0; missing.length > 0 && attempt < RESCAN_DELAYS_MS.length; attempt++) {
     if (attempt === 0) {
-      log(`[Navidrome] ${missing.length} fichier(s) pas encore connu(s) de Navidrome : nouveau scan, puis nouvel essai.`);
+      log(`${i18n.t('log.navidrome_x_file_s_not_yet', missing.length)}`);
       await require('./postProcess').triggerLibraryScan(profile);
     }
     await new Promise((resolve) => setTimeout(resolve, RESCAN_DELAYS_MS[attempt]));
     missing = await lookup(missing);
   }
   const notFound = missing.length;
-  for (const file of missing.slice(0, 20)) log(`[Navidrome] Introuvable dans Navidrome : ${file}`);
+  for (const file of missing.slice(0, 20)) log(`${i18n.t('log.navidrome_not_found_in_navidrome_x', file)}`);
 
   const unique = [...new Set(ids)];
   let duplicates = ids.length - unique.length;
@@ -382,7 +383,7 @@ async function doAdd(files, target) {
   }
   if (toAdd.length === 0) {
     const out = { playlist: { id: existing?.id || '', title: existing?.title || newTitle, created: false }, added: 0, duplicates, notFound, total: wanted.length };
-    log(`[Navidrome] Playlist « ${out.playlist.title} » : rien à ajouter (${duplicates} déjà présent(s), ${notFound} introuvable(s)).`);
+    log(`${i18n.t('log.navidrome_playlist_x_nothing_to_add', out.playlist.title, duplicates, notFound)}`);
     return out;
   }
 
@@ -396,12 +397,12 @@ async function doAdd(files, target) {
     const body = await sub('createPlaylist', { name: newTitle, songId: chunks.shift() });
     let id = body.playlist?.id != null ? String(body.playlist.id) : '';
     if (!id) id = ((await listPlaylists()).playlists.find((p) => p.title === newTitle) || {}).id || ''; // anciennes versions : pas de réponse détaillée
-    if (!id) throw new HttpError(502, 'Navidrome n\'a pas confirmé la création de la playlist');
+    if (!id) throw new HttpError(502, i18n.t('server.navidrome_did_not_confirm_the_creation'));
     playlist = { id, title: newTitle, created: true };
   }
   for (const chunk of chunks) await sub('updatePlaylist', { playlistId: playlist.id, songIdToAdd: chunk });
 
-  log(`[Navidrome] Playlist « ${playlist.title} »${playlist.created ? ' (créée)' : ''} : ${toAdd.length} ajouté(s), ${duplicates} déjà présent(s), ${notFound} introuvable(s).`);
+  log(`${i18n.t('log.navidrome_playlist_x_x_x_added', playlist.title, playlist.created ? ` ${i18n.t('server.created')}` : '', toAdd.length, duplicates, notFound)}`);
   return { playlist, added: toAdd.length, duplicates, notFound, total: wanted.length };
 }
 

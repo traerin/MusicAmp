@@ -19,6 +19,7 @@
  * Sécurité : la partie serveur d'un plugin peut tout faire dans le conteneur (lire les réglages, les mots de passe, la
  * bibliothèque). Rien ne s'installe depuis le site : il faut copier le dossier sur le serveur, et l'activer.
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
@@ -285,7 +286,7 @@ function reportError(id, where, err) {
   const key = `${id}|${where}`;
   if (Date.now() - (lastErrorAt.get(key) || 0) < 60000) return;
   lastErrorAt.set(key, Date.now());
-  log(`❌ 🧩 Plugin « ${id} », ${where} : ${err && err.message ? err.message : err}`);
+  log(`${i18n.t('log.plugin_x_x_x', id, where, err && err.message ? err.message : err)}`);
 }
 
 /** Réglages libres du plugin (data/plugins/<id>.json) : petit stockage clé -> valeur. */
@@ -412,12 +413,12 @@ async function loadServerPlugins() {
       const setup = typeof exported === 'function' ? exported : exported && typeof exported.setup === 'function' ? exported.setup : null;
       if (!setup) throw new Error(`${plugin.server} doit exporter une fonction (module.exports = (plugin) => { … }).`);
       await setup(createContext(plugin, entry));
-      log(`🧩 Plugin chargé : ${plugin.name}${plugin.version ? ` ${plugin.version}` : ''}.`);
+      log(`${i18n.t('log.plugin_loaded_x_x', plugin.name, plugin.version ? ` ${plugin.version}` : '')}`);
     } catch (err) {
       entry.error = err.message;
       entry.handlers.clear(); entry.filters.clear(); entry.commands.clear();
       entry.timers.forEach(clearInterval);
-      log(`❌ 🧩 Plugin « ${plugin.name} » : erreur au chargement, il est ignoré : ${err.stack || err.message}`);
+      log(`${i18n.t('log.plugin_x_error_while_loading_it', plugin.name, err.stack || err.message)}`);
     }
   }
 }
@@ -495,7 +496,7 @@ async function requestDownload(plugin, request = {}) {
   const downloader = require('./downloader');
   const searchId = await downloader.startSlskdSearch(query);
   const meta = { artist, title: kind === 'album' ? (album || title) : title, album, ...(request.id ? { id: String(request.id) } : {}) };
-  log(`🧩 [${plugin.name}] Téléchargement demandé : « ${query} »`);
+  log(`${i18n.t('log.x_download_requested_x', plugin.name, query)}`);
   return downloader.autoDownloadWithFallback(String(searchId), {
     mode: kind, qualityMode, meta, searchText: query, origin: `plugin:${plugin.id}`,
     // Album sans identifiant de catalogue : pas de liste officielle des pistes, recherche par les mots (comme « Chercher directement »)
@@ -607,7 +608,7 @@ function registerPluginRoutes(app) {
     if (enabled && !isUsable(plugin)) return res.status(400).json({ error: `Impossible d'activer « ${plugin.name} » : ${plugin.problems[0]}` });
     if (enabled) loadState().add(plugin.id); else loadState().delete(plugin.id);
     saveState();
-    log(`🧩 Plugin ${enabled ? 'activé' : 'désactivé'} : ${plugin.name}.`);
+    log(`${i18n.t('log.plugin_x_x', enabled ? i18n.t('settings.on') : i18n.t('settings.off'), plugin.name)}`);
     return res.json(describe(plugin));
   });
 
@@ -625,7 +626,7 @@ function registerPluginRoutes(app) {
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message });
     }
-    log(`🧩 Options enregistrées : ${plugin.name}.`);
+    log(`${i18n.t('log.options_saved_x', plugin.name)}`);
     return res.json({ fields: plugin.settings, ...publicSettings(plugin) });
   });
 

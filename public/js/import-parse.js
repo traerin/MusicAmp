@@ -124,7 +124,7 @@
     let data = JSON.parse(text);
     if (!Array.isArray(data)) {
       const list = data && typeof data === 'object' ? Object.values(data).find(Array.isArray) : null;
-      if (!list) throw new Error('Le JSON doit être une liste (ou contenir une liste).');
+      if (!list) throw new Error(I18N.t('site.the_json_must_be_a_list'));
       data = list;
     }
     return data.map((entry) => {

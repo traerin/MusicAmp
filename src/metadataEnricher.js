@@ -4,6 +4,7 @@
  * Utilisé par trackTags.js en dernier recours : morceau téléchargé sans aucun tag et demandé
  * en texte libre (ni artiste ni titre connus).
  */
+const i18n = require('./i18n');
 const { MusicBrainzApi } = require('musicbrainz-api');
 const path = require('path');
 const { applyAudioTags } = require('./tagger');
@@ -60,7 +61,7 @@ async function enrichAndTagFile(filePath, artist = '', title = '', album = '') {
     title ? title.replace(/\s*\(\d+\)$/, '').trim() : ''
   );
 
-  console.log(`🔍 [METADATA] Recherche MusicBrainz pour : "${guessed.artist || 'Inconnu'}" - "${guessed.title}"`);
+  console.log(`${i18n.t('log.metadata_musicbrainz_search_for_x_x', guessed.artist || i18n.t('server.unknown'), guessed.title)}`);
 
   // Valeurs de repli, remplacées par celles de MusicBrainz si on les trouve
   let tags = {
@@ -80,10 +81,10 @@ async function enrichAndTagFile(filePath, artist = '', title = '', album = '') {
     ].filter(([, value]) => value).map(([field, value]) => luceneTerm(field, value));
 
     if (terms.length === 0) {
-      console.log('⚠️ [METADATA] Titre/Artiste introuvables. Pas de recherche MusicBrainz.');
+      console.log(i18n.t('log.metadata_title_artist_not_found_no'));
     } else {
       const query = terms.join(' AND ');
-      console.log(`🔍 [METADATA] Requête MusicBrainz : ${query}`);
+      console.log(`${i18n.t('log.metadata_musicbrainz_query_x', query)}`);
 
       const { recordings } = await mbApi.search('recording', { query, limit: 1 });
 
@@ -97,9 +98,9 @@ async function enrichAndTagFile(filePath, artist = '', title = '', album = '') {
           album: release?.title || tags.album,
           year: release?.date ? parseInt(release.date.split('-')[0], 10) : null
         };
-        console.log(`✨ [METADATA] Trouvé : "${tags.artist}" - "${tags.title}" (Album: ${tags.album}, Année: ${tags.year || 'N/A'})`);
+        console.log(`${i18n.t('log.metadata_found_x_x_album_x', tags.artist, tags.title, tags.album, tags.year || 'N/A')}`);
       } else {
-        console.log('⚠️ [METADATA] Aucun résultat exact MusicBrainz. Utilisation des infos brutes.');
+        console.log(i18n.t('log.metadata_no_exact_musicbrainz_result_using'));
       }
     }
 

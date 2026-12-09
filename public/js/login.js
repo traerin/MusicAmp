@@ -59,7 +59,7 @@
   function show(text, kind = 'err') { const m = $('msg'); m.textContent = text; m.className = `text-sm rounded-xl px-4 py-2.5 mb-4 ${MSG[kind] || MSG.err}`; m.style.display = ''; }
   let powNeeded = false;
   async function checkChallenge() {
-    try { const r = await fetch('/api/auth/challenge', { cache: 'no-store' }); const d = await r.json(); powNeeded = !!d.required; if (d.blocked) show('Trop de tentatives depuis cette adresse. Réessaie dans un quart d\'heure.'); return d; } catch (e) { return null; }
+    try { const r = await fetch('/api/auth/challenge', { cache: 'no-store' }); const d = await r.json(); powNeeded = !!d.required; if (d.blocked) show(I18N.t('site.too_many_attempts_from_this_address')); return d; } catch (e) { return null; }
   }
   checkChallenge();
 
@@ -69,27 +69,27 @@
     btn.disabled = true;
     try {
       const body = { user: $('user').value.trim(), password: $('password').value, remember: $('remember').checked, next };
-      if (!body.user || !body.password) { show('Indique ton identifiant et ton mot de passe.'); return; }
+      if (!body.user || !body.password) { show(I18N.t('site.enter_your_username_and_password')); return; }
       if (powNeeded) {
         const ch = await checkChallenge();
         if (ch && ch.required) {
-          show('Vérification anti-robot en cours (quelques secondes)…', 'info');
-          btn.textContent = 'Vérification…';
+          show(I18N.t('site.anti_bot_check_in_progress_a'), 'info');
+          btn.textContent = I18N.t('common.checking');
           body.pow = { salt: ch.salt, signature: ch.signature, nonce: String(await solve(ch.salt, ch.bits)) };
         }
       }
-      btn.textContent = 'Connexion…';
+      btn.textContent = I18N.t('site.connecting');
       const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       let d = {};
       try { d = await r.json(); } catch (e) { /* rien */ }
       if (r.ok && d.ok) { location.replace(d.next || '/'); return; }
       if (d.pow) powNeeded = true;
-      show(d.error || `Connexion impossible (erreur ${r.status}).`);
+      show(d.error || `${I18N.t('site.can_t_connect_error_x', r.status)}`);
       $('password').select();
     } catch (e) {
-      show('Serveur injoignable. Vérifie ta connexion et réessaie.');
+      show(I18N.t('site.server_unreachable_check_your_connection_and'));
     } finally {
-      btn.disabled = false; btn.textContent = 'Se connecter';
+      btn.disabled = false; btn.textContent = I18N.t('common.sign_in_2');
     }
   });
   $('user').focus();

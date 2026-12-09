@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const config = require('../config');
 const { log } = require('../logger');
 const { plainSearchText, isUuid, titleMatchKey, simplifyArtist } = require('../helpers');
@@ -15,6 +16,8 @@ const { getIo, slskdApi } = require('./core');
 const { prepareSoulseekWork } = require('./soulseekConnection');
 const { blacklistPeer, buildSearchQuery, deriveTitle, notBlacklisted, pollSearchResponses, recheckWhileSearching, resolveOfficialTracks, setSearchQuery, tracksUnavailableMsg } = require('./search');
 const { QUALITY_LABELS, availableQualities, explainNoTrack, noteQualityFallback, qualityChainOf, queueKindOf, selectBestAlbum, selectBestAlbumByWords, selectBestTrack, sourceFacts, versionWordsOf, wordsOf } = require('./selection');
+/** Qualité demandée au départ : celle de la demande, ou celle de l'entrée « Échecs » quand une relance part en repli. */
+const askedQuality = (payload, qualityMode) => payload.requestedQuality || qualityMode;
 const { launchWithAlternatives, startAlbumDownload, startTrackDownload } = require('./transfers');
 const { checkJobState, loadPartial, planAlbum, readPartials, startAlbumJob } = require('./albumJobs');
 
@@ -52,12 +55,12 @@ async function performAutoDownload(searchId, payload = {}) {
     return { success: false, message: msg };
   }
 
-  log(`⬇️ Analyse et sélection Soulseek (${mode.toUpperCase()}, qualité: ${qualityMode}) pour l'ID : ${searchId}`);
+  log(`${i18n.t('log.soulseek_analysis_and_selection_x_quality', mode.toUpperCase(), qualityMode, searchId)}`);
 
   let responses = (await pollSearchResponses(searchId, { minPeers: 3, minFiles: 10, attempts: payload.pollAttempts })).filter(notBlacklisted);
 
   if (responses.length === 0) {
-    log('⚠️ Aucun résultat disponible pour cette recherche.');
+    log(i18n.t('log.no_results_available_for_this_search'));
     activity.step({ key: `poll:${searchId}`, tone: 'warn', text: 'Aucun résultat sur Soulseek' });
     if (getIo() && !payload.silent) getIo().emit('download_no_results', { query: payload.query, meta });
     return { success: false, code: 'NO_RESULTS', message: 'Aucun résultat disponible pour cette recherche.' };
@@ -87,7 +90,7 @@ async function downloadBestTrack(ctx) {
     try {
       inputQuery = (await slskdApi.get(`/api/v0/searches/${searchId}`)).data?.searchText || '';
     } catch (e) {
-      log(`⚠️ Impossible de récupérer le texte de recherche depuis l'API Slskd : ${e.message}`);
+      log(`${i18n.t('log.can_t_get_the_search_text', e.message)}`);
     }
   }
 
@@ -99,10 +102,10 @@ async function downloadBestTrack(ctx) {
   const requireWords = Array.isArray(payload.requireWords) ? payload.requireWords : [];
   const cleanTargetTitle = titleMatchKey(payload.matchTitle || title);
 
-  log(`🎯 Recherche de correspondance pour Artiste: "${artist}" | Titre: "${title}" (Clef Titre: "${cleanTargetTitle}")`);
+  log(`${i18n.t('log.looking_for_a_match_for_artist', artist, title, cleanTargetTitle)}`);
 
   if (!cleanTargetTitle && searchWords.length === 0) {
-    log('❌ Erreur : Impossible d\'identifier le titre recherché (aucun texte de recherche trouvé).');
+    log(i18n.t('log.error_can_t_identify_the_searched'));
     return { success: false, message: 'Titre de la chanson indéterminé.' };
   }
 
@@ -126,7 +129,7 @@ async function downloadBestTrack(ctx) {
     const available = availableQualities(responses, trackOptions);
     const chain = qualityChainOf(payload, qualityMode);
     const triedNote = chain.length > 1 ? ` (repli essayé : ${chain.map((q) => QUALITY_LABELS[q] || q).join(' → ')})` : '';
-    log(`❌ Aucun fichier ne contient "${title}"${requireWords.length ? ` de « ${artist} »` : ''} dans son nom avec la qualité "${qualityMode}"${triedNote}.${why ? ` ${why}` : ''}`);
+    log(`${i18n.t('log.no_file_contains_x_x_in', title, requireWords.length ? ` ${i18n.t('server.of_x', artist)}` : '', qualityMode, triedNote, why ? ` ${why}` : '')}`);
     activity.step({ tone: 'warn', text: 'Aucun fichier ne convient', detail: why || `Aucun nom de fichier ne contient « ${title} »${requireWords.length ? ` de « ${artist} »` : ''} en ${QUALITY_LABELS[qualityMode] || qualityMode}.` });
     return { success: false, code: 'NO_MATCH', message: why || `Aucun morceau correspondant à "${title}" trouvé.`, explained: Boolean(why), available };
   }
@@ -144,14 +147,14 @@ async function downloadBestTrack(ctx) {
   const { alternatives = [] } = selection;
   const albumMetadata = {
     mode: 'track', meta: trackMeta, qualityMode: usedQuality, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId, queueKind,
-    ...(usedQuality !== qualityMode ? { requestedQuality: qualityMode } : {}), // repli : qualité demandée au départ
+    ...(usedQuality !== askedQuality(payload, qualityMode) ? { requestedQuality: askedQuality(payload, qualityMode) } : {}), // repli : qualité demandée au départ
     alternatives: alternatives.filter((c) => String(c.username).toLowerCase() !== String(best.username).toLowerCase())
   };
   setSearchQuery(albumMetadata, searchQuery);
 
   const used = await launchWithAlternatives('track', best, { meta: trackMeta, qualityMode: usedQuality, searchQuery, albumMetadata });
 
-  log(`🚀 Téléchargement démarré pour : ${used.cleanFilename}${albumMetadata.alternatives.length ? ` (${albumMetadata.alternatives.length} source(s) de secours en réserve)` : ''}`);
+  log(`${i18n.t('log.download_started_for_x_x', used.cleanFilename, albumMetadata.alternatives.length ? ` ${i18n.t('server.x_backup_source_s_in_reserve', albumMetadata.alternatives.length)}` : '')}`);
   const spare = albumMetadata.alternatives.length;
   activity.step({ tone: 'info', text: `Source choisie : ${used.username}`, detail: used.cleanFilename, facts: [...sourceFacts(used), spare ? `${spare} de secours` : ''] });
   return { success: true, message: `Téléchargement lancé : ${used.cleanFilename}` };
@@ -179,14 +182,14 @@ async function downloadAlbumTrackByTrack(ctx) {
     for (const [k, file] of found) { have.set(free[k], file); haveUsers.set(free[k], 'bibliothèque'); fromLibrary.add(free[k]); }
     if (fromLibrary.size) {
       const titles = [...fromLibrary].map((i) => officialTracks[i].title);
-      log(`📚 ${fromLibrary.size} piste(s) de cet album déjà dans la bibliothèque, pas retéléchargée(s) : ${titles.join(', ')}.`);
+      log(`${i18n.t('log.x_track_s_of_this_album_2', fromLibrary.size, titles.join(', '))}`);
       activity.step({ tone: 'info', text: `${fromLibrary.size} piste${fromLibrary.size > 1 ? 's' : ''} déjà dans la bibliothèque`, detail: `${titles.join(', ')} : ${fromLibrary.size > 1 ? 'elles rejoindront' : 'elle rejoindra'} l'album, sans être retéléchargée${fromLibrary.size > 1 ? 's' : ''}.` });
     }
-    if (weaker.length) log(`ℹ️ Déjà dans la bibliothèque, mais dans une qualité inférieure à celle demandée (téléchargée(s) quand même ; l'ancien exemplaire reste) : ${weaker.join(', ')}.`);
-  } catch (err) { log(`⚠️ Pistes déjà dans la bibliothèque : ${err.message}`); }
+    if (weaker.length) log(`${i18n.t('log.already_in_the_library_but_in', weaker.join(', '))}`);
+  } catch (err) { log(`${i18n.t('log.tracks_already_in_the_library_x', err.message)}`); }
   if (fromLibrary.size === officialTracks.length) {
     // Tout l'album est déjà là : rien à télécharger, rien à déplacer
-    log(`📚 Album « ${meta.title || ''} » : toutes ses pistes sont déjà dans la bibliothèque. Rien à télécharger.`);
+    log(`${i18n.t('log.album_x_all_its_tracks_are', meta.title || '')}`);
     activity.step({ tone: 'ok', text: 'Album déjà complet dans la bibliothèque', detail: 'Rien à télécharger.' });
     const entry = payload.failureKey ? failures.findByKey(payload.failureKey) : null;
     if (entry) failures.resolve({ id: entry.id });
@@ -199,7 +202,7 @@ async function downloadAlbumTrackByTrack(ctx) {
     return { success: true, message: 'Album complet avec les pistes déjà reçues : rangement.', albumId: job.jobId };
   }
   const keptBefore = have.size - fromLibrary.size; // pistes reçues lors d'un essai précédent (hors bibliothèque)
-  if (keptBefore) log(`♻️ ${keptBefore} piste(s) de cet album déjà reçue(s) lors d'un essai précédent : seules les ${officialTracks.length - have.size} autre(s) seront cherchées.`);
+  if (keptBefore) log(`${i18n.t('log.x_track_s_of_this_album', keptBefore, officialTracks.length - have.size)}`);
   if (keptBefore) activity.step({ tone: 'info', text: `${keptBefore} piste${keptBefore > 1 ? 's' : ''} déjà reçue${keptBefore > 1 ? 's' : ''} lors d'un essai précédent`, detail: `Seules les ${officialTracks.length - have.size} autres sont cherchées.` });
   const planOptions = { qualityMode, officialTracks, formats: losslessFormats, have: new Set(have.keys()), maxSources: settings.getAlbumSettings().maxSources, codec: keptCodec, queueKind };
   const checkedPlan = await recheckWhileSearching(searchId, responses, (r) => planAlbum(r, planOptions).best);
@@ -215,15 +218,15 @@ async function downloadAlbumTrackByTrack(ctx) {
     }
   }
   if (planned.code === 'NO_ALBUM_FOLDER') {
-    log('❌ Aucun dossier d\'album ne correspond aux critères de qualité.');
+    log(i18n.t('log.no_album_folder_matches_the_quality'));
     activity.step({ tone: 'warn', text: 'Aucun dossier d\'album dans la qualité demandée', detail: QUALITY_LABELS[qualityMode] || qualityMode });
     return { success: false, code: 'NO_MATCH', message: 'Aucun album disponible respectant la qualité.' };
   }
   if (!planned.best) {
     const maxSources = planOptions.maxSources;
     log(maxSources > 1
-      ? `⚠️ Album introuvable en entier, même en réunissant jusqu'à ${maxSources} sources.`
-      : '⚠️ Aucun dossier d\'album ne concorde à 100% avec les pistes demandées.');
+      ? `${i18n.t('server.album_not_found_in_full_even', maxSources)}`
+      : i18n.t('server.no_album_folder_matches_100_the'));
     activity.step({ tone: 'warn', text: 'Album incomplet chez toutes les sources', detail: maxSources > 1 ? `Même en réunissant jusqu'à ${maxSources} sources, il manque des pistes.` : 'Aucun dossier n\'a toutes les pistes attendues.' });
     return { success: false, code: 'NO_MATCH', explained: true, message: maxSources > 1
       ? `Album introuvable en entier, même en réunissant jusqu'à ${maxSources} sources.`
@@ -260,14 +263,14 @@ async function downloadWholeAlbum(ctx) {
   }
 
   if (selection.code === 'NO_ALBUM_FOLDER') {
-    log('❌ Aucun dossier d\'album ne correspond aux critères de qualité.');
+    log(i18n.t('log.no_album_folder_matches_the_quality'));
     activity.step({ tone: 'warn', text: 'Aucun dossier d\'album dans la qualité demandée', detail: QUALITY_LABELS[qualityMode] || qualityMode });
     return { success: false, code: 'NO_MATCH', message: 'Aucun album disponible respectant la qualité.' };
   }
   if (selection.code === 'NO_ALBUM_MATCH') {
     log(rawAlbum
-      ? '⚠️ Aucun dossier d\'album ne contient les mots recherchés.'
-      : '⚠️ Aucun dossier d\'album ne concorde à 100% avec les pistes demandées.');
+      ? i18n.t('server.no_album_folder_contains_the_searched')
+      : i18n.t('server.no_album_folder_matches_100_the'));
     activity.step({ tone: 'warn', text: 'Aucun dossier d\'album ne convient', detail: rawAlbum ? 'Aucun ne contient les mots recherchés.' : 'Aucun n\'a toutes les pistes attendues.' });
     return { success: false, code: 'NO_MATCH', message: rawAlbum
       ? 'Aucun dossier d\'album ne correspond au texte recherché.'
@@ -284,7 +287,7 @@ async function downloadWholeAlbum(ctx) {
     meta: albumMeta,
     officialTracks,
     qualityMode: usedAlbumQuality,
-    ...(usedAlbumQuality !== qualityMode ? { requestedQuality: qualityMode } : {}),
+    ...(usedAlbumQuality !== askedQuality(payload, qualityMode) ? { requestedQuality: askedQuality(payload, qualityMode) } : {}),
     parentDir: best.folderName,
     albumId: best.albumId,
     failureKey: payload.failureKey,
@@ -297,7 +300,7 @@ async function downloadWholeAlbum(ctx) {
 
   const used = await launchWithAlternatives('album', best, { meta: albumMeta, qualityMode: usedAlbumQuality, searchQuery, albumMetadata });
 
-  log(`🚀 Téléchargement de l'album démarré (${used.matchedFiles.length} pistes)${albumMetadata.alternatives.length ? ` (${albumMetadata.alternatives.length} source(s) de secours en réserve)` : ''}.`);
+  log(`${i18n.t('log.album_download_started_x_tracks_x', used.matchedFiles.length, albumMetadata.alternatives.length ? ` ${i18n.t('server.x_backup_source_s_in_reserve', albumMetadata.alternatives.length)}` : '')}`);
   const spareAlbums = albumMetadata.alternatives.length;
   activity.step({ tone: 'info', text: `Source choisie : ${used.username}`, detail: used.folderName, facts: [...sourceFacts(used), `${used.matchedFiles.length} pistes`, spareAlbums ? `${spareAlbums} de secours` : ''] });
   return { success: true, message: `Album en cours de téléchargement chez ${used.username}` };
@@ -328,7 +331,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
     albumMetadata.searchText || albumMetadata.searchQuery || albumMetadata.query, artist, title
   );
   if (!searchText || isUuid(searchText)) {
-    log('⚠️ Impossible de relancer la recherche : aucun terme de recherche valide disponible.');
+    log(i18n.t('log.can_t_restart_the_search_no'));
     return;
   }
 
@@ -343,7 +346,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
 
   /** Journalise le motif puis retente dans 10 s. */
   const retryLater = (reason) => {
-    log(`${reason} Nouvel essai dans ${config.RETRY_DELAY_MS / 1000}s...`);
+    log(`${i18n.t('log.x_new_attempt_in_x_s', reason, config.RETRY_DELAY_MS / 1000)}`);
     scheduleRetry(albumMetadata);
   };
 
@@ -352,11 +355,11 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
   }
 
   try {
-    log(`🔍 Lancement de la recherche Soulseek pour : "${plainSearchText(searchText)}"`);
+    log(`${i18n.t('log.starting_the_soulseek_search_for_x', plainSearchText(searchText))}`);
     await prepareSoulseekWork();
     const { data: search } = await slskdApi.post('/api/v0/searches', { searchText: plainSearchText(searchText) });
 
-    log(`⬇️ Analyse des résultats Soulseek (${mode}, qualité: ${qualityMode}) pour : "${searchText}"`);
+    log(`${i18n.t('log.analyzing_soulseek_results_x_quality_x', mode, qualityMode, searchText)}`);
     const responses = (await pollSearchResponses(search.id, { minPeers: 2, minFiles: 5 })).filter(notBlacklisted);
 
     if (responses.length === 0) {
@@ -406,7 +409,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
       });
     }
   } catch (err) {
-    log(`💥 Erreur lors de la recherche automatique : ${err.message}`);
+    log(`${i18n.t('log.error_during_the_automatic_search_x', err.message)}`);
     scheduleRetry(albumMetadata);
   }
 }

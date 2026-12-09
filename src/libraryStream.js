@@ -4,8 +4,11 @@
  *     sauts dans le morceau (en-tête Range) ; le jeton du serveur reste ici.
  *   - file(req, res, path) : sert un fichier de la bibliothèque (sauts compris).
  *   - mp3(req, res, input, headers) : convertit à la volée en MP3 320 kbps avec ffmpeg, pour les formats que le navigateur
- *     ne lit pas (ALAC, AIFF dans Chrome…). Pas de saut possible dans ce cas.
+ *     ne lit pas (ALAC, AIFF dans Chrome…). Pas de saut possible dans ce cas. Une conversion interrompue (source qui
+ *     coupe) coupe aussi la réponse : sans cela le navigateur recevait un MP3 plus court, terminé « proprement », et le
+ *     lecteur hors ligne le gardait comme complet (un morceau de 10 min réduit à 1 min).
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
@@ -32,11 +35,15 @@ async function proxy(req, res, url, headers = {}, { name } = {}) {
     return;
   }
   if (up.status >= 400) { up.data.destroy(); return res.status(up.status === 416 ? 416 : 404).end(); }
+  // Les 20 s ci-dessus valent pour la réponse du serveur de musique, pas pour la suite : un lecteur en pause (ou qui a
+  // assez d'avance) cesse de lire, et le relais coupait au bout de 20 s. Pendant l'écoute : 10 min sans rien recevoir.
+  try { up.request.setTimeout(10 * 60 * 1000); } catch (e) { /* rien */ }
   res.status(up.status);
   for (const h of PASS_HEADERS) if (up.headers[h]) res.setHeader(h, up.headers[h]);
   // Certains serveurs répondent « application/octet-stream » : le navigateur lit mieux avec le vrai type
-  const ct = String(up.headers['content-type'] || '');
-  if ((!ct || ct.startsWith('application/octet-stream')) && typeOf(name)) res.setHeader('Content-Type', typeOf(name));
+  // L'extension du fichier fait foi quand on la connaît : Plex annonce parfois un type que le navigateur ne reconnaît
+  // pas (« audio/x-flac »…), et le lecteur hors ligne convertissait alors chaque morceau en MP3 (deux téléchargements)
+  if (typeOf(name)) res.setHeader('Content-Type', typeOf(name));
   if (!up.headers['accept-ranges']) res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Cache-Control', 'private, no-store');
   up.data.on('error', () => res.destroy());
@@ -54,18 +61,32 @@ function mp3(req, res, input, headers = {}) {
   const args = ['-hide_banner', '-loglevel', 'error'];
   const hdr = Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join('');
   if (hdr) args.push('-headers', hdr);
+  // Source par le réseau (Plex) : ffmpeg se reconnecte et reprend où il en était si la connexion coupe un instant
+  if (/^https?:/i.test(String(input))) args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5');
   args.push('-i', input, '-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '320k', '-f', 'mp3', 'pipe:1');
   let ff;
   try { ff = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] }); } catch (err) { return res.status(500).end(); }
-  let errText = '';
-  ff.stderr.on('data', (d) => { errText = (errText + d).slice(-400); });
+  let errText = ''; let ioError = false; let clientGone = false;
+  ff.stderr.on('data', (d) => {
+    errText = (errText + d).slice(-400);
+    // ffmpeg finit avec le code 0 même quand la source a coupé en route : on le repère à ses messages
+    if (IO_ERROR.test(String(d))) ioError = true;
+  });
   ff.on('error', () => { if (!res.headersSent) res.status(500).end(); });
-  ff.on('close', (code) => { if (code && code !== 255 && !res.writableEnded) log(`⚠️ Écoute : conversion en MP3 impossible (${errText.trim().split('\n').pop() || `code ${code}`})`); });
-  req.on('close', () => ff.kill('SIGKILL'));
+  ff.on('close', (code) => {
+    if (clientGone) return;
+    if (code === 0 && !ioError) { res.end(); return; }
+    const why = errText.trim().split('\n').pop() || `code ${code}`;
+    log(ioError ? i18n.t('log.playback_mp3_conversion_interrupted', why) : i18n.t('log.playback_can_t_convert_to_mp3', why));
+    res.destroy(); // le navigateur voit une erreur, pas un morceau complet
+  });
+  req.on('close', () => { if (!res.writableEnded) { clientGone = true; ff.kill('SIGKILL'); } });
   res.status(200).setHeader('Content-Type', 'audio/mpeg');
   res.setHeader('Cache-Control', 'private, no-store');
-  ff.stdout.pipe(res);
+  ff.stdout.pipe(res, { end: false }); // la fin est décidée à la sortie de ffmpeg (voir « close »)
 }
+/** Messages de ffmpeg qui signalent une source coupée ou illisible en cours de route (et non un simple avertissement). */
+const IO_ERROR = /Input\/output error|Connection (reset|refused|timed out)|Error retrieving a packet|Broken pipe|Server returned [45]\d\d/i;
 
 // --- Pochette d'un fichier de la bibliothèque ----------------------------------------------
 const COVER_NAME = /^(cover|folder|front|album|albumart|artwork)\.(jpe?g|png|webp)$/i;

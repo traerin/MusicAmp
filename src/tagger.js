@@ -4,7 +4,8 @@
  *
  * Utilisé par metadataEnricher.js (voir trackTags.js) et pour les sets SoundCloud.
  */
-const taglib = require('node-taglib-sharp');
+const i18n = require('./i18n');
+const taglib = require('./taglibFix')();
 const path = require('path');
 
 /** Convertit en nombre si possible, sinon renvoie null. */
@@ -45,7 +46,7 @@ function applyAudioTags(filePath, { title, artist, album, year, albumArtist, tra
     if (toNumber(track)) file.tag.track = toNumber(track);
 
     file.save();
-    console.log(`✅ Tags écrits avec succès sur [${path.extname(filePath).toUpperCase()}] : ${path.basename(filePath)}`);
+    console.log(`${i18n.t('log.tags_written_successfully_on_x_x', path.extname(filePath).toUpperCase(), path.basename(filePath))}`);
     return true;
   } catch (err) {
     console.error(`❌ Échec de l'écriture des tags sur ${path.basename(filePath)} :`, err.message);

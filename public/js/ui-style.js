@@ -26,22 +26,59 @@
   };
   var storedTheme = function (scope) { try { return validTheme(JSON.parse(localStorage.getItem(key('uiTheme', scope)) || 'null')); } catch (e) { return null; } };
   var storeTheme = function (t, scope) { try { t = validTheme(t); if (t) localStorage.setItem(key('uiTheme', scope), JSON.stringify(t)); else localStorage.removeItem(key('uiTheme', scope)); } catch (e) { /* stockage indisponible */ } };
+  // Changement de thème sans trou : la nouvelle feuille est chargée à côté de l'ancienne, qui n'est retirée qu'une fois
+  // la nouvelle arrivée. Sinon, pendant le chargement (ou s'il échoue, ou si deux changements rapides se croisent),
+  // seule la base reste : fond noir en sombre. Un chargement dépassé par un changement plus récent est ignoré.
+  var themeSeq = 0;
   var applyTheme = function (t) {
     t = validTheme(t);
     var link = document.getElementById('ui-theme');
-    if (!t) { if (link) link.remove(); root.removeAttribute('data-ui-theme'); return null; }
-    root.setAttribute('data-ui-theme', t.slug);
-    if (!link) { link = document.createElement('link'); link.id = 'ui-theme'; link.rel = 'stylesheet'; document.head.appendChild(link); }
-    if (link.getAttribute('href') !== t.href) {
-      // Une fois chargé : les éléments qui dépendent des tailles (curseur des onglets…) se replacent
-      link.onload = function () { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* sans importance */ } };
-      link.setAttribute('href', t.href);
+    var seq = ++themeSeq;
+    if (!t) {
+      Array.prototype.forEach.call(document.querySelectorAll('link[data-ui-theme-next]'), function (n) { n.remove(); });
+      if (link) link.remove(); root.removeAttribute('data-ui-theme'); return null;
     }
+    if (link && (link.getAttribute('data-href') || link.getAttribute('href')) === t.href && link.sheet) { root.setAttribute('data-ui-theme', t.slug); return t; }
+    Array.prototype.forEach.call(document.querySelectorAll('link[data-ui-theme-next]'), function (n) { n.remove(); }); // chargement précédent dépassé
+    var next = document.createElement('link'); next.rel = 'stylesheet'; next.setAttribute('data-ui-theme-next', '');
+    var tries = 0;
+    var done = function () {
+      if (seq !== themeSeq) { next.remove(); return; } // un autre thème a été choisi entre-temps
+      var old = document.getElementById('ui-theme'); if (old && old !== next) old.remove();
+      next.removeAttribute('data-ui-theme-next'); next.id = 'ui-theme';
+      root.setAttribute('data-ui-theme', t.slug);
+      try { window.dispatchEvent(new Event('resize')); } catch (e) { /* sans importance */ } // curseur des onglets… replacés
+    };
+    next.onload = done;
+    next.onerror = function () {
+      if (seq !== themeSeq) { next.remove(); return; }
+      if (tries++ < 2) { setTimeout(function () { if (seq === themeSeq) next.setAttribute('href', t.href + (t.href.indexOf('?') >= 0 ? '&' : '?') + 'r=' + Date.now()); }, 600 * tries); return; }
+      next.remove(); // échec répété : l'ancien thème reste affiché plutôt qu'une page sans thème
+    };
+    next.setAttribute('data-href', t.href); next.setAttribute('href', t.href);
+    (link && link.parentNode ? link.parentNode : document.head).insertBefore(next, link ? link.nextSibling : null);
+    if (!link) root.setAttribute('data-ui-theme', t.slug); // premier thème : rien à garder en attendant
     return t;
   };
+  // Vérification : thème choisi mais feuille absente ou vide (chargement perdu, page revenue de l'historique…) → rechargée
+  var healTheme = function () {
+    var want = storedTheme(); if (!want) return;
+    var link = document.getElementById('ui-theme'); var rules = -1;
+    try { rules = link && link.sheet ? link.sheet.cssRules.length : -1; } catch (e) { rules = 1; } // lecture refusée : la feuille est là
+    var href = link ? (link.getAttribute('data-href') || link.getAttribute('href') || '').split('?')[0] : '';
+    if (!link || href !== want.href || rules === 0 || (rules < 0 && link.getAttribute('data-ui-theme-next') == null && document.readyState === 'complete')) {
+      if (link) link.removeAttribute('data-href');
+      if (link && rules <= 0) link.remove();
+      if (!document.querySelector('link[data-ui-theme-next]')) applyTheme(want);
+    }
+  };
+  window.addEventListener('pageshow', function () { setTimeout(healTheme, 300); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(healTheme, 300); });
+  window.addEventListener('themechange', function () { setTimeout(healTheme, 1500); });
+  window.addEventListener('load', function () { setTimeout(healTheme, 1500); });
   var currentTheme = function () {
-    var link = document.getElementById('ui-theme');
-    return link ? validTheme({ slug: root.getAttribute('data-ui-theme'), href: link.getAttribute('href') }) : null;
+    var link = document.getElementById('ui-theme') || document.querySelector('link[data-ui-theme-next]');
+    return link ? validTheme({ slug: root.getAttribute('data-ui-theme'), href: link.getAttribute('data-href') || link.getAttribute('href') }) : null;
   };
   /** Style de départ + thème installé éventuel : gardés en cache (portée donnée, sinon celle de la page) et appliqués
    *  s'ils concernent la page affichée. */

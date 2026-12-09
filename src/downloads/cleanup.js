@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const path = require('path');
 const fs = require('fs-extra');
 const config = require('../config');
@@ -53,7 +54,7 @@ function recordInHistory(entries, imported) {
     emitDownloadEvent('finished', first.albumMetadata?.failureKey, { quality: first.obtainedQuality || '', imported: Boolean(imported?.imported) });
     return true;
   } catch (err) {
-    log(`⚠️ Historique des téléchargements : enregistrement impossible (${err.message})`);
+    log(`${i18n.t('log.download_history_can_t_save_x', err.message)}`);
     return false;
   }
 }
@@ -69,7 +70,7 @@ function schedulePurge(label, shouldPurge) {
     }
     if (purged > 0) {
       emitProgress();
-      log(`🧹 Purge automatique ${label} après 1h.`);
+      log(`${i18n.t('log.automatic_purge_x_after_1h', label)}`);
     }
   }, PURGE_DELAY_MS);
 }
@@ -95,7 +96,7 @@ async function cancelSlskdTransfers(username, trackedList) {
     try {
       await slskdApi.delete(url);                       // 1er appel : annule le transfert en cours
     } catch (e) {
-      log(`[Slskd] Note : annulation du transfert ${id} de ${username} impossible : ${e.message}`);
+      log(`${i18n.t('log.slskd_note_can_t_cancel_transfer', id, username, e.message)}`);
     }
     try {
       await slskdApi.delete(url, { params: { remove: true } }); // 2e appel : le retire de la liste de slskd
@@ -103,7 +104,7 @@ async function cancelSlskdTransfers(username, trackedList) {
       // Déjà retiré : sans importance
     }
   }
-  log(`[Slskd] ${trackedList.length} transfert(s) de ${username} annulé(s).`);
+  log(`${i18n.t('log.slskd_x_transfer_s_from_x', trackedList.length, username)}`);
 }
 /**
  * Supprime les fichiers (même partiels) déjà déposés par slskd dans le dossier de téléchargement,
@@ -137,9 +138,9 @@ async function removeTemporaryFiles(trackedList) {
     for (const name of names.filter((n) => nfc(n) === nfc(fileName) || nfc(n).startsWith(`${nfc(fileName)}.`))) {
       try {
         await fs.remove(path.join(folder, name));
-        log(`🧹 Fichier temporaire supprimé : ${path.join(folder, name)}`);
+        log(`${i18n.t('log.temporary_file_deleted_x', path.join(folder, name))}`);
       } catch (e) {
-        log(`⚠️ Impossible de supprimer ${path.join(folder, name)} : ${e.message}`);
+        log(`${i18n.t('log.can_t_delete_x_x', path.join(folder, name), e.message)}`);
       }
     }
   }
@@ -148,7 +149,7 @@ async function removeTemporaryFiles(trackedList) {
     try {
       if ((await fs.readdir(folder)).length === 0) {
         await fs.rmdir(folder);
-        log(`🧹 Dossier temporaire vide supprimé : ${folder}`);
+        log(`${i18n.t('log.empty_temporary_folder_deleted_x', folder)}`);
       }
     } catch (e) {
       // dossier non vide (fichiers d'un autre téléchargement) ou déjà supprimé : on le laisse

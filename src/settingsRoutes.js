@@ -20,11 +20,12 @@
  *   POST /api/settings/peers          choix des peers Soulseek (pénalités de file d'attente, plafond de vitesse)
  *   POST /api/settings/api-keys/create|profile|delete   clés d'API pour d'autres applications (ex. fadarr), voir extApi.js
  *   GET  /api/tutorial                tutoriels pas à pas à ouvrir tout seuls ({ pending, seen }) : première visite de chaque page
- *   POST /api/tutorial/done { tour }  tour vu (home, downloads, import ou tools ; terminé ou fermé) : il ne s'ouvre plus tout seul
+ *   POST /api/tutorial/done { tour }  tour vu (home, downloads, import, tools ou player ; terminé ou fermé) : il ne s'ouvre plus tout seul
  *
  * Ces routes passent comme toutes les autres par la connexion (authMiddleware) et la protection anti-CSRF (csrfGuard).
  * Changer ou retirer les identifiants de connexion exige en plus le mot de passe actuel.
  */
+const i18n = require('./i18n');
 const path = require('path');
 const config = require('./config');
 const security = require('./security');
@@ -115,7 +116,7 @@ function registerSettingsRoutes(app) {
       await handler(req, res);
     } catch (err) {
       if (err instanceof settings.SettingsError) return res.status(400).json({ error: err.message });
-      log(`❌ Erreur page Réglages : ${err.message}`);
+      log(`${i18n.t('log.settings_page_error_x', err.message)}`);
       return res.status(500).json({ error: 'Erreur interne, réessaie.' });
     }
   };
@@ -141,7 +142,7 @@ function registerSettingsRoutes(app) {
     }
 
     const changed = settings.update(patch);
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     // Les sessions ouvertes avec l'ancien mot de passe ne sont plus valides : on rouvre la session de celui qui vient de le changer
     if (patch.auth !== undefined && settings.getAuth().enabled) security.issueSession(req, res);
@@ -155,7 +156,7 @@ function registerSettingsRoutes(app) {
 
     const changed = settings.update({ cache: body.cache });
     coverCleanup.rescheduleCoverCleanup();
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
@@ -189,6 +190,14 @@ function registerSettingsRoutes(app) {
       mediaServer: require('./mediaServer').serverOf(libraryProfiles.current()) }); // Plex ou Jellyfin (message de fin des notifications)
   }));
 
+  // Langue de l'interface, pour toute l'installation (dossier lang/, voir src/i18n.js)
+  app.post('/api/settings/language', limiter, guarded(async (req, res) => {
+    const code = String((req.body || {}).language || '');
+    settings.update({ language: code });
+    log(`${i18n.t('log.interface_language_x', code)}`);
+    res.json({ ok: true, language: code });
+  }));
+
   app.post('/api/settings/appearance', limiter, guarded(async (req, res) => {
     const body = req.body || {};
     if (body.accent === undefined && body.appName === undefined && body.style === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
@@ -201,7 +210,7 @@ function registerSettingsRoutes(app) {
     const active = libraryProfiles.current();
     if (active.builtin) {
       const changed = settings.update(patch);
-      log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+      log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
     } else {
       // Profil créé actif : la couleur et le nom sont ceux de ce profil
       try { libraryProfiles.setLook(active.id, patch); } catch (err) {
@@ -270,7 +279,7 @@ function registerSettingsRoutes(app) {
     if (body.peers === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
 
     const changed = settings.update({ peers: body.peers });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
@@ -280,7 +289,7 @@ function registerSettingsRoutes(app) {
     if (body.retry === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
 
     const changed = settings.update({ retry: body.retry });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
@@ -292,7 +301,7 @@ function registerSettingsRoutes(app) {
     if (body.albums !== undefined) patch.albums = body.albums;
     if (body.blacklist !== undefined) patch.blacklist = body.blacklist;
     const changed = settings.update(patch);
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
 
@@ -301,7 +310,7 @@ function registerSettingsRoutes(app) {
     // kind : 'direct' (recherche, premier essai) ou 'retry' (relances des échecs et import par lot)
     if (body.queueLimit === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
     const changed = settings.update(body.kind === 'retry' ? { queueLimitRetry: body.queueLimit } : { queueLimit: body.queueLimit });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
@@ -311,7 +320,7 @@ function registerSettingsRoutes(app) {
     if (body.youtube === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
 
     const changed = settings.update({ youtube: body.youtube });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
@@ -321,7 +330,7 @@ function registerSettingsRoutes(app) {
     if (body.smtp === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
 
     const changed = settings.update({ smtp: body.smtp });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
@@ -331,7 +340,7 @@ function registerSettingsRoutes(app) {
     if (body.digest === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
 
     const changed = settings.update({ digest: body.digest });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
@@ -346,7 +355,7 @@ function registerSettingsRoutes(app) {
       const message = `Essai envoyé ${done.join(' et ')}.${result.errors.length ? ` Échec : ${result.errors.join(' · ')}` : ''}`;
       res.json({ ok: true, partial: result.errors.length > 0, message });
     } catch (err) {
-      log(`⚠️ Résumé d'essai non envoyé : ${err.message}`);
+      log(`${i18n.t('log.test_summary_not_sent_x', err.message)}`);
       res.status(400).json({ error: err.message });
     }
   });
@@ -355,7 +364,7 @@ function registerSettingsRoutes(app) {
   app.post('/api/settings/api-keys/create', limiter, guarded(async (req, res) => {
     const body = req.body || {};
     const { key, entry } = settings.createApiKey({ name: body.name, profileId: body.profileId || null });
-    log(`🔑 Clé d'API « ${entry.name} » créée depuis l'interface.`);
+    log(`${i18n.t('log.api_key_x_created_from_the', entry.name)}`);
     // La clé complète n'est renvoyée qu'ici, une seule fois
     res.json({ ok: true, key, entry, message: 'Clé créée.', settings: await describeAll() });
   }));
@@ -370,7 +379,7 @@ function registerSettingsRoutes(app) {
     const id = String((req.body || {}).id || '');
     const name = settings.listApiKeys().find((k) => k.id === id)?.name;
     settings.deleteApiKey(id);
-    log(`🔑 Clé d'API « ${name || id} » supprimée depuis l'interface.`);
+    log(`${i18n.t('log.api_key_x_deleted_from_the', name || id)}`);
     res.json({ ok: true, message: 'Clé supprimée : l\'application qui l\'utilisait n\'a plus accès.', settings: await describeAll() });
   }));
 
@@ -379,7 +388,7 @@ function registerSettingsRoutes(app) {
     if (body.soulseek === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
 
     const changed = settings.update({ soulseek: body.soulseek });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
     require('./downloader').autoSleepSettingChanged(); // prend en compte tout de suite (armer la veille, ou réveiller slskd si on décoche)
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
@@ -390,7 +399,7 @@ function registerSettingsRoutes(app) {
     const body = req.body || {};
     if (body.key === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
     const changed = settings.update({ braveSearchKey: body.key === null ? null : body.key });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
 
@@ -399,7 +408,7 @@ function registerSettingsRoutes(app) {
     if (body.searchSources === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
 
     const changed = settings.update({ searchSources: body.searchSources });
-    log(`⚙️ Réglages modifiés depuis l'interface (${changed.join(', ')}).`);
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));

@@ -23,7 +23,7 @@
     const res = await fetch(url, options);
     let data = null;
     try { data = await res.json(); } catch (e) { /* réponse sans JSON */ }
-    if (!res.ok) throw new Error((data && (data.error || data.message)) || `Erreur du serveur (${res.status})`);
+    if (!res.ok) throw new Error((data && (data.error || data.message)) || `${I18N.t('lite.server_error_x', res.status)}`);
     return data;
   }
 
@@ -59,16 +59,16 @@
   /** « 12,3 Mo » à partir d'octets. */
   function size(bytes) {
     if (!bytes) return '';
-    const units = ['o', 'Ko', 'Mo', 'Go'];
+    const units = [I18N.t('lite.bytes_unit'), I18N.t('batch.kb'), I18N.t('batch.mb'), I18N.t('lite.gb')];
     let value = bytes; let unit = 0;
     while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
-    return `${value.toLocaleString('fr-FR', { maximumFractionDigits: unit > 1 ? 1 : 0 })} ${units[unit]}`;
+    return `${value.toLocaleString(I18N.locale, { maximumFractionDigits: unit > 1 ? 1 : 0 })} ${units[unit]}`;
   }
 
   /** Date et heure courtes (« 07/11 14:32 »). */
   const when = (value) => {
     const d = new Date(typeof value === 'number' ? value : String(value || ''));
-    return isNaN(d) ? '' : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return isNaN(d) ? '' : d.toLocaleString(I18N.locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
   /** Message en haut de la page (remplace les notifications du site normal). */
@@ -83,7 +83,7 @@
   // ---------------------------------------------------------------------------------------------------------------
   // Boutons de téléchargement : même déroulement que le site normal (recherche Soulseek, puis choix automatique)
   // ---------------------------------------------------------------------------------------------------------------
-  const QUALITIES = [['greater', 'Lossless'], ['exact', '320k'], ['lower', '< 320k']];
+  const QUALITIES = [['greater', I18N.t('common.lossless')], ['exact', '320k'], ['lower', '< 320k']];
   const pending = new Map(); // numéro -> données du téléchargement (évite de mettre du JSON dans le HTML)
   let nextId = 1;
 
@@ -107,16 +107,16 @@
     const label = [data.meta?.artist, data.meta?.title].filter(Boolean).join(' – ') || data.query;
     group.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     button.textContent = '…';
-    notice(`Recherche sur Soulseek : ${label}…`);
+    notice(`${I18N.t('lite.soulseek_search_x', label)}`);
     try {
       const found = await api('/api/slskd/search', { query: data.query });
-      if (!found.success || !found.search?.id) throw new Error(found.error || 'Échec de la recherche Soulseek');
+      if (!found.success || !found.search?.id) throw new Error(found.error || I18N.t('lite.soulseek_search_failed'));
       const result = await api(`/api/slskd/search/${encodeURIComponent(found.search.id)}/auto-download`, {
         // Comme le site normal (download-toast.js) : image par défaut si la fiche n'a pas de pochette
         mode: data.type, qualityMode: button.dataset.q, meta: { ...data.meta, cover: data.meta.cover || '/assets/placeholder.svg' }, officialTracks: data.officialTracks || []
       });
-      if (result.success) notice(`${label} : ${result.message || 'téléchargement lancé'}. Suivi dans Téléchargements.`, 'ok');
-      else notice(`${label} : ${result.message || 'aucune source trouvée'}`, 'warn');
+      if (result.success) notice(`${I18N.t('lite.x_x_tracked_in_downloads', label, result.message || I18N.t('lite.download_started'))}`, 'ok');
+      else notice(`${label} : ${result.message || I18N.t('lite.no_source_found')}`, 'warn');
     } catch (err) {
       notice(`${label} : ${err.message}`, 'error');
     } finally {
@@ -167,7 +167,7 @@
   function appName(target) {
     let known = '';
     try { known = localStorage.getItem('lite-appname') || ''; } catch (e) { /* stockage indisponible */ }
-    target.textContent = known || 'MusicAmp';
+    target.textContent = known || I18N.t('common.musicamp');
     fetch('/api/appearance').then((r) => (r.ok ? r.json() : null)).then((data) => {
       if (!data || !data.appName) return;
       target.textContent = data.appName;
@@ -180,13 +180,13 @@
    * Sur ordinateur, en haut. Sur téléphone, une barre en bas (comme le site normal) avec un bouton « Menu ».
    */
   function header(current) {
-    const pages = [['/lite/', 'Recherche'], ['/lite/telechargements.html', 'Téléchargements'], ['/lite/import.html', 'Import'], ['/lite/outils.html', 'Outils'], ['/lite/reglages.html', 'Réglages']];
+    const pages = [['/lite/', I18N.t('common.search_2')], ['/lite/downloads.html', I18N.t('common.downloads')], ['/lite/import.html', I18N.t('common.import')], ['/lite/tools.html', I18N.t('common.tools')], ['/lite/settings.html', I18N.t('common.settings')]];
     const links = pages.map(([href, label]) => (href === current ? `<b aria-current="page">${label}</b>` : `<a href="${href}">${label}</a>`)).join('');
     const box = document.createElement('header');
     box.className = 'top';
-    box.innerHTML = `<a class="brand" href="/lite/">${LOGO}<span class="name"></span><span class="tag">léger</span></a>
-      <button type="button" class="menu-btn" aria-expanded="false" aria-controls="lite-menu">Menu</button>
-      <div class="menu" id="lite-menu"><nav>${links}</nav><span class="tools"><button type="button" class="theme-toggle"></button><a class="full" href="/">Site complet</a></span></div>`;
+    box.innerHTML = `<a class="brand" href="/lite/">${LOGO}<span class="name"></span><span class="tag">${I18N.t('lite.light')}</span></a>
+      <button type="button" class="menu-btn" aria-expanded="false" aria-controls="lite-menu">${I18N.t('site.menu')}</button>
+      <div class="menu" id="lite-menu"><nav>${links}</nav><span class="tools"><button type="button" class="theme-toggle"></button><a class="full" href="/">${I18N.t('lite.full_site')}</a></span></div>`;
     document.body.prepend(box);
     appName(box.querySelector('.name'));
 
@@ -195,11 +195,11 @@
       const open = !box.classList.contains('open');
       box.classList.toggle('open', open);
       menuButton.setAttribute('aria-expanded', String(open));
-      menuButton.textContent = open ? 'Fermer' : 'Menu';
+      menuButton.textContent = open ? I18N.t('common.close') : I18N.t('site.menu');
     });
 
     const button = box.querySelector('.theme-toggle');
-    const show = () => { button.textContent = `Thème : ${THEMES[themeChoice()]}`; };
+    const show = () => { button.textContent = `${I18N.t('lite.theme_x', THEMES[themeChoice()])}`; };
     button.addEventListener('click', () => {
       const order = Object.keys(THEMES);
       setTheme(order[(order.indexOf(themeChoice()) + 1) % order.length]);
@@ -212,7 +212,7 @@
   // Clair / sombre : « Auto » suit l'appareil ; le choix est gardé dans ce navigateur (appliqué avant l'affichage par
   // le petit script en tête de chaque page, pour éviter un flash)
   // ---------------------------------------------------------------------------------------------------------------
-  const THEMES = { auto: 'Auto', light: 'Clair', dark: 'Sombre' };
+  const THEMES = { auto: I18N.t('common.auto'), light: I18N.t('common.light'), dark: I18N.t('common.dark') };
   const themeChoice = () => {
     try { const t = localStorage.getItem('lite-theme'); return THEMES[t] ? t : 'auto'; } catch (e) { return 'auto'; }
   };

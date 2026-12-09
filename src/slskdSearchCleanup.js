@@ -11,6 +11,7 @@
  * Les recherches faites à la main dans slskd ne sont jamais touchées. Les téléchargements ne dépendent pas des recherches.
  * slskd injoignable (arrêté) : on réessaie au passage suivant. En veille (Soulseek déconnecté), slskd répond quand même.
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const { log } = require('./logger');
@@ -50,7 +51,7 @@ function saveSoon() {
       const tmp = `${FILE}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify({ searches: Object.fromEntries(load()) }));
       fs.renameSync(tmp, FILE); // écriture atomique
-    } catch (e) { log(`⚠️ Ménage slskd : liste des recherches impossible à enregistrer (${e.message}).`); }
+    } catch (e) { log(`${i18n.t('log.slskd_cleanup_can_t_save_the', e.message)}`); }
   }, 2000);
   if (saveTimer.unref) saveTimer.unref();
 }
@@ -85,8 +86,8 @@ async function run() {
       }
     }
     if (deleted || gone) saveSoon();
-    if (deleted) log(`🧹 slskd : ${deleted} ancienne${deleted > 1 ? 's' : ''} recherche${deleted > 1 ? 's' : ''} supprimée${deleted > 1 ? 's' : ''} (base search.db allégée).`);
-    if (lastError) log(`⚠️ Ménage des recherches slskd interrompu (${lastError}) : nouvel essai dans ${EVERY_MS / 60000} min.`);
+    if (deleted) log(`${i18n.t('log.slskd_x_old_search_x_deleted', deleted, deleted > 1 ? 's' : '', deleted > 1 ? 's' : '', deleted > 1 ? 's' : '')}`);
+    if (lastError) log(`${i18n.t('log.slskd_searches_cleanup_interrupted_x_new', lastError, EVERY_MS / 60000)}`);
   } finally {
     running = false;
   }

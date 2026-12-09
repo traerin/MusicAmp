@@ -115,6 +115,7 @@ html[data-ui-theme] input[type="password"],
 html[data-ui-theme] input[type="number"],
 html[data-ui-theme] input[type="url"],
 html[data-ui-theme] select,
+html[data-ui-theme] .nf-combo,
 html[data-ui-theme] textarea {
   background-color: rgb(var(--screen-bg)) !important;
   background-image: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.10) 0 1px, transparent 1px 3px) !important;
@@ -125,7 +126,7 @@ html[data-ui-theme] textarea {
   border: 0 !important;
   box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(var(--screen-fg) / 0.12), 0 1px 0 rgb(255 255 255 / 0.05) !important;
 }
-html[data-ui-theme] select { background-image: none !important; }
+html[data-ui-theme] :is(select, .nf-combo) { background-image: none !important; }
 html[data-ui-theme] :is(input, textarea)::placeholder { color: rgb(var(--screen-dim)) !important; text-shadow: none; opacity: 1; }
 html[data-ui-theme] #search-input { font-size: 1.15rem !important; font-weight: 500; letter-spacing: 0.02em; }
 html[data-ui-theme] #search-input ~ .clear-icon,

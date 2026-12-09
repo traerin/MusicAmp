@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const config = require('../config');
 const { log } = require('../logger');
 const { transition } = require('../stateMachines'); // états : voir src/stateMachines.js
@@ -57,7 +58,7 @@ function scanTransfers(downloads, now) {
     const userTransfer = downloads.find((u) => u.username?.toLowerCase() === tracked.username.toLowerCase());
     if (!userTransfer) {
       if (isStalled(tracked)) {
-        log(`⏱️ Peer ${tracked.username} introuvable depuis plus de ${timeoutSeconds}s. Annulation de ${tracked.filename}`);
+        log(`${i18n.t('log.peer_x_not_found_for_more', tracked.username, timeoutSeconds, tracked.filename)}`);
         fail('Peer non répondant / Timeout');
       }
       continue;
@@ -71,7 +72,7 @@ function scanTransfers(downloads, now) {
 
     if (!fileTransfer) {
       if (isStalled(tracked)) {
-        log(`⏱️ Fichier ${tracked.filename} disparu de la liste Slskd de ${tracked.username}`);
+        log(`${i18n.t('log.file_x_gone_from_x_s', tracked.filename, tracked.username)}`);
         fail('Fichier introuvable en cours de transfert');
       }
       continue;
@@ -104,28 +105,34 @@ function scanTransfers(downloads, now) {
         tracked.queuedSince = tracked.lastProgressTime || now; // depuis le lancement, ou la dernière progression (du fichier ou d'un frère)
         if ((waitMs === 0 || waitMs > config.DOWNLOAD_TIMEOUT_MS) && !tracked.queueLogged) {
           tracked.queueLogged = true;
-          log(`⏳ ${tracked.filename} : en file d'attente chez ${tracked.username}${Number.isFinite(fileTransfer.placeInQueue) ? ` (place ${fileTransfer.placeInQueue})` : ''}, ${waitMs ? `patience jusqu'à ${patience}` : 'patience illimitée'}.`);
+          log(`${i18n.t('log.x_queued_at_x_x_x', tracked.filename, tracked.username, Number.isFinite(fileTransfer.placeInQueue) ? ` ${i18n.t('server.position_x', fileTransfer.placeInQueue)}` : '', waitMs ? `${i18n.t('server.patience_up_to_x', patience)}` : i18n.t('server.unlimited_patience'))}`);
         }
+      }
+      // Patience illimitée, mais pas pour une file morte : place inchangée depuis 12 h (source partie, client figé…), ou
+      // source qui ne donne plus sa place depuis 24 h → source suivante (avec la même patience illimitée)
+      if (waitMs === 0) {
+        const still = stalledQueue(tracked, now);
+        if (still) { log(require('../i18n').t('log.x_x_at_x_trying_another', tracked.filename, still, tracked.username)); fail(require('../i18n').t('downloads.queue_stuck', still)); continue; }
       }
       if (waitMs === 0 || now - tracked.queuedSince < waitMs) {
         tracked.lastProgressTime = now;
         continue;
       }
-      log(`⏱️ ${tracked.filename} toujours en file d'attente chez ${tracked.username} après ${patience} : abandon de cette source.`);
+      log(`${i18n.t('log.x_still_queued_at_x_after', tracked.filename, tracked.username, patience)}`);
       fail(`Toujours en file d'attente chez la source après ${patience}`);
       continue;
     }
 
     if (state === 'Completed, Succeeded' || fileTransfer.isSucceeded) {
-      log(`🎉 Téléchargement Slskd réussi : ${tracked.filename}`);
+      log(`${i18n.t('log.slskd_download_succeeded_x', tracked.filename)}`);
       updateGroupProgressTime(tracked, now);
       completions.push({ key, tracked });
     } else if (['Rejected', 'Cancelled', 'Errored', 'Aborted'].some((s) => state.includes(s))) {
-      log(`❌ Téléchargement rejeté/échoué pour ${tracked.filename} (État : ${state})`);
+      log(`${i18n.t('log.download_rejected_failed_for_x_state', tracked.filename, state)}`);
       fail(`Échec du téléchargement (${state})`);
     } else if (isStalled(tracked)) {
-      log(`⏱️ Timeout de téléchargement détecté pour ${tracked.filename} chez ${tracked.username}`);
-      fail(`Téléchargement bloqué / Timeout (${timeoutSeconds}s sans progression)`);
+      log(`${i18n.t('log.download_timeout_detected_for_x_at', tracked.filename, tracked.username)}`);
+      fail(i18n.t('server.download_stuck_timeout_x_s_without', timeoutSeconds));
     }
   }
 
@@ -145,7 +152,19 @@ function scanTransfers(downloads, now) {
  * Rythme de la file de la source : première et dernière place connues (avec l'heure). La page Téléchargements en déduit
  * quand le fichier passera, et prévient si ce sera après l'abandon de la source (bouton « Sans limite »).
  */
+const QUEUE_STALL_MS = 12 * 3600 * 1000; // place qui ne baisse plus
+const QUEUE_SILENT_MS = 24 * 3600 * 1000; // plus aucune réponse de la source sur sa place
+/** File de la source morte (patience illimitée) : raison, sinon ''. Une file qui avance, même lentement, n'est jamais abandonnée. */
+function stalledQueue(tracked, now = Date.now()) {
+  if (!tracked.remoteQueued || !tracked.queuedSince) return '';
+  const { t } = require('../i18n');
+  if (tracked.placeBestAt && now - tracked.placeBestAt > QUEUE_STALL_MS) return t('downloads.queue_stalled_position', tracked.placeBest, Math.round((now - tracked.placeBestAt) / 3600000));
+  const lastAnswer = tracked.placeLastAt || tracked.queuedSince;
+  if (now - lastAnswer > QUEUE_SILENT_MS && now - tracked.queuedSince > QUEUE_SILENT_MS) return t('downloads.queue_silent', Math.round((now - lastAnswer) / 3600000));
+  return '';
+}
 function notePlace(tracked, place, now = Date.now()) {
+  if (!tracked.placeBestAt || place < tracked.placeBest) { tracked.placeBest = place; tracked.placeBestAt = now; } // dernière avancée
   if (!tracked.placeFirstAt || place > (tracked.placeFirst || 0)) { tracked.placeFirst = place; tracked.placeFirstAt = now; } // départ, ou recul dans la file
   tracked.placeLast = place; tracked.placeLastAt = now;
 }
@@ -155,7 +174,7 @@ function noteTransferState(tracked, file) {
   tracked.transferState = state; // état brut de slskd (Requested, Initializing, InProgress…) : étapes détaillées sur la page
   tracked.transferQueued = state.startsWith('Queued');
   const remote = tracked.transferQueued && !/Locally/i.test(state); // « Queued, Remotely » (ou « Queued » seul, anciennes versions de slskd)
-  if (remote && !tracked.remoteQueued) { tracked.queuePlaceNextAt = 0; tracked.knownPlace = 0; tracked.placeFirstAt = 0; } // nouvelle entrée dans la file de la source
+  if (remote && !tracked.remoteQueued) { tracked.queuePlaceNextAt = 0; tracked.knownPlace = 0; tracked.placeFirstAt = 0; tracked.placeBestAt = 0; tracked.placeBest = 0; tracked.placeLastAt = 0; } // nouvelle entrée dans la file de la source
   tracked.remoteQueued = remote;
   const place = Number(file.placeInQueue);
   if (remote && Number.isFinite(place) && place > 0) { tracked.knownPlace = place; notePlace(tracked, place); }
@@ -181,7 +200,7 @@ function askQueuePlace(tracked, file, now = Date.now()) {
     .then(({ data }) => {
       const place = Number(typeof data === 'object' && data !== null ? data.placeInQueue : data);
       if (!Number.isFinite(place) || place <= 0) return;
-      if (!tracked.knownPlace) log(`📍 ${tracked.filename} : place ${place} dans la file de ${tracked.username}.`);
+      if (!tracked.knownPlace) log(`${i18n.t('log.x_position_x_in_x_s', tracked.filename, place, tracked.username)}`);
       tracked.knownPlace = place;
       notePlace(tracked, place);
       tracked.queuePlaceFailures = 0;
@@ -192,7 +211,7 @@ function askQueuePlace(tracked, file, now = Date.now()) {
       tracked.queuePlaceNextAt = Date.now() + QUEUE_PLACE_RETRY_MS[Math.min(tracked.queuePlaceFailures, QUEUE_PLACE_RETRY_MS.length) - 1];
       if (tracked.queuePlaceFailures === 1) {
         const why = err.response ? `slskd a répondu ${err.response.status}${typeof err.response.data === 'string' && err.response.data ? ` : ${err.response.data.slice(0, 160)}` : ''}` : err.message;
-        log(`📍 ${tracked.filename} : ${tracked.username} n'a pas donné la place dans sa file (${why}). Nouvel essai dans 1 minute.`);
+        log(`${i18n.t('log.x_x_didn_t_give_the', tracked.filename, tracked.username, why)}`);
       }
     })
     .finally(() => { queuePlaceInFlight -= 1; });
@@ -271,7 +290,7 @@ async function processCompletions(completions) {
 
     const remaining = albumTracks.filter((t) => t.status !== 'completed');
     if (remaining.length > 0) {
-      log(`⏳ Album (${tracked.parentDir}) en cours : encore ${remaining.length} morceau(x) en attente...`);
+      log(`${i18n.t('log.album_x_in_progress_x_more', tracked.parentDir, remaining.length)}`);
       continue;
     }
 
@@ -282,7 +301,7 @@ async function processCompletions(completions) {
       });
       emitProgress();
 
-      log(`💿 Tous les morceaux de l'album (${tracked.parentDir}) sont téléchargés ! Lancement de Beets...`);
+      log(`${i18n.t('log.all_the_album_s_tracks_x', tracked.parentDir)}`);
       const imported = await processWithBeets(tracked);
 
       albumTracks.forEach((t) => {
@@ -395,7 +414,7 @@ async function checkDownloads() {
     sampleGroupSpeeds(Date.now());
     emitProgress();
   } catch (err) {
-    log(`❌ Erreur tracker : ${err.stack || err.message}`);
+    log(`${i18n.t('log.tracker_error_x', err.stack || err.message)}`);
   }
 }
 
@@ -407,7 +426,7 @@ function startDownloadWatcher() {
 
 // =============================================================================
 
-module.exports = {
+module.exports = { stalledQueue,
   startDownloadWatcher,
   groupSpeeds
 };

@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<script src="/i18n.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{lite.settings_musicamp_light}}</title>
+<script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=9">
+<script src="/js/auth-redirect.js"></script>
+<script src="/lite/assets/lite.js?v=11" defer></script>
+</head>
+<body>
+<h1>{{common.settings}}</h1>
+<div id="notice" class="notice" hidden></div>
+<p class="muted" id="status">{{common.loading}}</p>
+<p class="muted">{{lite.default_restores_the_docker_compose_value}}</p>
+<nav class="tabs" id="jump"></nav>
+<div id="sections"></div>
+
+<script>
+/*
+ * Réglages (version light) : mêmes adresses et mêmes données envoyées que la page Réglages du site normal
+ * (/api/settings/…, /api/library-profiles/…). Chaque bloc a son propre bouton « Enregistrer ».
+ */
+document.addEventListener('DOMContentLoaded', () => {
+  const { $, esc, api, size, when, header } = Lite;
+  header('/lite/settings.html');
+  let state = null; let lib = null; let queueKind = 'direct'; let editing = null; const serverSections = {}; let libServer = 'plex';
+  const serverLabel = (s) => ({ jellyfin: I18N.t('common.jellyfin'), navidrome: I18N.t('common.navidrome') }[s] || I18N.t('common.plex'));
+
+  // --- Petits gabarits de formulaire -------------------------------------------------------------------------------
+  const input = (id, label, value, type = 'text', extra = '') => `<label class="field"><span>${label}</span><input type="${type}" id="${id}" value="${esc(value ?? '')}" ${extra}></label>`;
+  const check = (id, label, checked, hint = '') => `<label class="check field"><input type="checkbox" id="${id}"${checked ? ' checked' : ''}><span>${label}${hint ? `<br><span class="muted">${hint}</span>` : ''}</span></label>`;
+  const select = (id, label, options, value) => `<label class="field"><span>${label}</span><select id="${id}">${options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const radios = (name, options, value) => options.map(([v, l, hint]) => `<label class="check field"><input type="radio" name="${name}" value="${esc(v)}"${v === value ? ' checked' : ''}><span>${esc(l)}${hint ? `<br><span class="muted">${esc(hint)}</span>` : ''}</span></label>`).join('');
+  const buttons = (key, more = '') => `<p class="row"><button type="button" class="main" data-save="${key}">${I18N.t('common.save')}</button>${more}</p><p class="muted" id="msg-${key}"></p>`;
+  const resetBtn = (key, label = I18N.t('server.default_2')) => `<button type="button" data-reset="${key}">${label}</button>`;
+  const val = (id) => $(id).value;
+  const radio = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
+  const source = (s) => (s ? `<p class="muted">${I18N.t('lite.current_setting_x', esc(s))}</p>` : '');
+  const card = (key, title, body) => `<section class="card" id="sec-${key}"><h2>${title}</h2>${body}</section>`;
+
+  // --- Rendu de tous les blocs ---------------------------------------------------------------------------------------
+  function render() {
+    const s = state; const sec = s.security;
+    const ap = s.appearance || sec.appearance;
+    const qk = queueKind === 'retry' ? s.queueLimitRetry : s.queueLimit;
+    const blUnit = s.blacklist.seconds % 86400 === 0 && s.blacklist.seconds ? 86400 : s.blacklist.seconds % 3600 === 0 && s.blacklist.seconds ? 3600 : 60;
+    const qwUnit = qk.maxWaitSeconds % 3600 === 0 && qk.maxWaitSeconds ? 3600 : qk.maxWaitSeconds % 60 === 0 && qk.maxWaitSeconds ? 60 : 1;
+    // Thème par défaut (Nuit violette) : en tête, avec les styles intégrés, pas parmi les thèmes installés
+    const themeList = (ap.installedThemes && ap.installedThemes.themes) || [];
+    const builtIn = themeList.find((t) => t.id === ap.defaultUiStyle);
+    const styles = [...(builtIn ? [[builtIn.id, `${I18N.t('common.x_default', builtIn.label)}`]] : []), ...(ap.uiStyles || []).map((u) => [u.id, u.label]),
+      ...themeList.filter((t) => t !== builtIn).map((t) => [t.id, `${I18N.t('lite.theme_x', t.label)}`])];
+    const tg = sec.telegram;
+    const d = s.digest; const sm = d.smtp || {}; const stored = sm.stored || {};
+    const blocks = [
+      ['apparence', I18N.t('common.appearance'), select('ap-style', I18N.t('lite.interface_style_normal_site'), styles, ap.uiStyle)
+        + input('ap-name', `${I18N.t('lite.application_name_x_characters_at_most', ap.appNameMax)}`, ap.appName)
+        + input('ap-accent', I18N.t('lite.accent_color_e_g_ff6a1f'), ap.accent)
+        + `<p class="muted">${I18N.t('lite.apply_to_the_normal_site_for')}</p>`
+        + buttons('apparence', resetBtn('apparence', I18N.t('lite.default_color_and_name')))],
+      ['connexion', I18N.t('common.sign_in'), check('auth-enabled', I18N.t('settings.require_a_username_and_password'), sec.auth.enabled)
+        + input('auth-user', I18N.t('common.username'), sec.auth.user, 'text', 'autocomplete="off" maxlength="64"')
+        + input('auth-pass', I18N.t('lite.new_password_empty_unchanged'), '', 'password', 'autocomplete="new-password" maxlength="200"')
+        + input('auth-pass2', I18N.t('lite.new_password_again'), '', 'password', 'autocomplete="new-password" maxlength="200"')
+        + input('auth-current', I18N.t('lite.current_password_to_confirm'), '', 'password', 'autocomplete="current-password" maxlength="200"')
+        + source(sec.auth.source) + buttons('connexion', resetBtn('connexion'))],
+      ['telegram', I18N.t('common.telegram'), `<p class="muted">${I18N.t('lite.ids_of_the_chats_allowed_to', tg.botActive ? I18N.t('settings.profile_active_word') : I18N.t('lite.inactive_token_missing_or_invalid'))}</p>`
+        + `<label class="field"><span>${I18N.t('lite.authorized_ids')}</span><textarea id="tg-ids" rows="3">${esc(tg.chatIds.join('\n'))}</textarea></label>`
+        + (tg.recentChats && tg.recentChats.length ? `<p class="muted">${I18N.t('lite.recent_chats_x', tg.recentChats.map((c) => `<button type="button" data-tg-add="${esc(c.id)}">${esc(c.name || c.username || c.id)}${c.allowed ? ' ✓' : ''}</button>`).join(' '))}</p>` : '')
+        + source(tg.source) + buttons('telegram', resetBtn('telegram'))],
+      ['protections', I18N.t('settings.browser_protections_and_allowed_sites'), check('csp', I18N.t('lite.blocking_security_policy_csp'), sec.csp.enforce, I18N.t('lite.disabled_the_browser_only_reports_what'))
+        + `<label class="field"><span>${I18N.t('lite.additional_sites_the_server_can_contact')}</span><textarea id="hosts" rows="3">${esc(sec.proxyHosts.custom.join('\n'))}</textarea></label>`
+        + buttons('protections', resetBtn('protections'))],
+      ['cles', I18N.t('settings.access_for_other_applications'), apiKeysHtml()],
+      ['pochettes', I18N.t('lite.covers'), `<p class="muted">${I18N.t('lite.x_covers_x_x_to_delete', s.cache.stats.covers, size(s.cache.stats.bytes) || '0 B', s.cache.stats.expired)}</p>`
+        + input('cache-days', I18N.t('lite.delete_a_cover_unused_for_days'), s.cache.coverMaxAgeDays, 'number', 'min="0" max="3650"')
+        + input('cache-hours', I18N.t('settings.check_every_hours'), s.cache.cleanupIntervalHours, 'number', 'min="1" max="8760"')
+        + buttons('pochettes', `${resetBtn('pochettes')}<button type="button" id="cache-clean">${I18N.t('lite.clean_up_now')}</button><button type="button" id="cache-clear">${I18N.t('settings.delete_all')}</button>`)],
+      ['sources', I18N.t('settings.soulseek_source_choice'), input('peer-base', I18N.t('server.penalty_as_soon_as_there_is'), s.peers.queueBasePenalty, 'number', 'min="0"')
+        + input('peer-place', I18N.t('server.penalty_per_queue_position'), s.peers.queuePerPlacePenalty, 'number', 'min="0"')
+        + input('peer-speed', I18N.t('lite.speed_cap_mb_s'), s.peers.speedCapMBs, 'number', 'min="1"') + buttons('sources', resetBtn('sources'))],
+      ['file', I18N.t('settings.sources_queue'), select('queue-kind', I18N.t('lite.setting_for'), [['direct', I18N.t('settings.search_first_attempt')], ['retry', I18N.t('settings.retries_and_batch_import')]], queueKind)
+        + radios('queue-mode', [['auto', I18N.t('settings.automatic'), I18N.t('lite.up_to_500_waiting_if_nobody')], ['limit', I18N.t('lite.limit'), I18N.t('lite.sources_with_more_files_waiting_are')], ['all', I18N.t('lite.accept_all'), I18N.t('lite.whatever_the_queue_if_nobody_else')]], qk.mode)
+        + input('queue-max', I18N.t('lite.files_waiting_at_most_if_limit'), qk.max, 'number', 'min="0"')
+        + `<div class="row"><div class="grow">${input('queue-wait', I18N.t('lite.patience_in_a_source_s_queue'), qk.maxWaitSeconds / qwUnit, 'number', 'min="0" step="any"')}</div>${select('queue-wait-unit', I18N.t('settings.unit'), [['1', 'secondes'], ['60', 'minutes'], ['3600', 'heures']], qwUnit)}</div>`
+        + buttons('file', resetBtn('file'))],
+      ['albums', I18N.t('settings.failed_albums_and_sources'), select('albums-sources', I18N.t('lite.sources_per_album_at_most'), [['1', I18N.t('settings.1_a_single_source')], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']], s.albums.maxSources)
+        + `<p class="muted">${I18N.t('lite.track_not_found')}</p>` + radios('albums-incomplete', [['wait', I18N.t('lite.wait_for_the_complete_album'), I18N.t('lite.the_album_goes_to_failures_the')], ['import', I18N.t('settings.file_what_has_arrived_right_away'), I18N.t('lite.the_missing_track_goes_alone_to')]], s.albums.incomplete)
+        + `<div class="row"><div class="grow">${input('blacklist', I18N.t('lite.blacklist_a_failing_source_0_none'), s.blacklist.seconds / blUnit, 'number', 'min="0" step="any"')}</div>${select('blacklist-unit', I18N.t('settings.unit'), [['60', 'minutes'], ['3600', 'heures'], ['86400', 'jours']], blUnit)}</div>`
+        + buttons('albums', resetBtn('albums'))],
+      ['veille', I18N.t('settings.slskd_automatic_sleep'), check('autosleep', I18N.t('lite.disconnect_slskd_from_the_network_3'), s.soulseek.autoSleep, I18N.t('lite.it_reconnects_by_itself_before_a')) + buttons('veille', resetBtn('veille'))],
+      ['relance', I18N.t('settings.failure_retries'), check('retry-enabled', I18N.t('settings.retry_failures_automatically'), s.retry.enabled)
+        + input('retry-interval', I18N.t('lite.delay_between_two_attempts_minutes_at'), s.retry.intervalMinutes, 'number', 'min="5"')
+        + input('retry-max', I18N.t('lite.number_of_attempts_1_to_50'), s.retry.maxAttempts, 'number', 'min="1" max="50"') + buttons('relance', resetBtn('relance'))],
+      ['resume', I18N.t('settings.failures_summary'), check('digest-enabled', I18N.t('settings.by_email'), d.enabled) + input('digest-email', 'Adresse(s) mail', d.email, 'text', 'autocomplete="off"')
+        + check('digest-telegram', I18N.t('settings.by_telegram'), d.telegram, tg.botActive ? '' : I18N.t('lite.the_telegram_bot_is_not_active'))
+        + `<p class="muted">${I18N.t('lite.telegram_recipients_x', tg.chatIds.length ? tg.chatIds.map((id) => `<label><input type="checkbox" data-tg-to="${esc(id)}"${d.telegramTo.map(String).includes(String(id)) ? ' checked' : ''}> ${esc(tg.chatInfo?.[id]?.name || id)}</label>`).join(' ') : I18N.t('lite.no_authorized_account_telegram_block'))}</p>`
+        + `<div class="row"><div class="grow">${input('digest-every', I18N.t('settings.every'), d.every, 'number', 'min="1"')}</div>${select('digest-unit', I18N.t('settings.unit'), [['hours', 'heures'], ['days', 'jours'], ['weeks', 'semaines']], d.unit)}</div>`
+        + check('digest-onlyifany', I18N.t('lite.only_if_there_are_failures'), d.onlyIfAny) + select('digest-format', I18N.t('settings.email_format'), [['html', I18N.t('settings.formatted_html')], ['text', I18N.t('settings.plain_text')]], d.format)
+        + `<details${sm.configured ? '' : ' open'}><summary>${I18N.t('lite.email_sending_server_smtp_x', sm.configured ? ` ${I18N.t('lite.configured')}` : ` ${I18N.t('lite.to_fill_in')}`)}</summary>`
+        + input('smtp-host', I18N.t('lite.server_e_g_smtp_gmail_com'), stored.host) + input('smtp-port', I18N.t('settings.port'), stored.port, 'number')
+        + select('smtp-secure', I18N.t('settings.encryption'), [['', I18N.t('settings.automatic')], ['true', I18N.t('settings.direct_tls_465')], ['false', I18N.t('settings.starttls_587')]], stored.secure)
+        + input('smtp-user', I18N.t('common.username'), stored.user, 'text', 'autocomplete="off"') + input('smtp-pass', `${I18N.t('lite.password_x', sm.hasPass ? ` ${I18N.t('lite.empty_unchanged')}` : '')}`, '', 'password', 'autocomplete="new-password"')
+        + input('smtp-from', I18N.t('settings.sender_address'), stored.from) + `</details>`
+        + buttons('resume', `${resetBtn('resume')}<button type="button" id="digest-test">${I18N.t('lite.send_a_test')}</button>`)],
+      ['youtube', I18N.t('common.youtube_music'), check('youtube-videos', I18N.t('lite.also_show_videos_in_the_results'), s.youtube.videos) + buttons('youtube', resetBtn('youtube'))],
+      ['bandcamp', I18N.t('settings.bandcamp_and_beatport'), check('src-bandcamp', I18N.t('lite.search_on_bandcamp'), s.searchSources.bandcamp) + check('src-beatport', I18N.t('lite.search_on_beatport'), s.searchSources.beatport)
+        + buttons('bandcamp', resetBtn('bandcamp'))
+        + `<p class="muted">${I18N.t('lite.brave_search_key_bandcamp_tracks_x', s.braveSearch.configured ? I18N.t('settings.saved_2') : 'aucune')}</p>`
+        + input('brave-key', I18N.t('lite.new_key'), '', 'password', 'autocomplete="off"') + `<p class="row"><button type="button" id="brave-save">${I18N.t('settings.save_the_key')}</button><button type="button" id="brave-clear">${I18N.t('lite.clear_the_key')}</button></p><p class="muted" id="msg-brave"></p>`],
+      ['profils', I18N.t('settings.library_profiles'), libraryHtml()]
+    ];
+    $('jump').innerHTML = blocks.map(([key, title]) => `<a href="#sec-${key}">${esc(title)}</a>`).join(' · ');
+    $('sections').innerHTML = blocks.map(([key, title, body]) => card(key, title, body)).join('');
+  }
+
+  function apiKeysHtml() {
+    const ak = state.apiKeys;
+    if (!ak) return '<p class="muted">Indisponible.</p>';
+    const profiles = (sel) => [`<option value=""${sel ? '' : ' selected'}>${I18N.t('lite.active_profile_x', esc(ak.activeProfile))}</option>`, ...ak.profiles.map((p) => `<option value="${esc(p.id)}"${sel === p.id ? ' selected' : ''}>${esc(p.name)}</option>`)].join('');
+    return `<p class="muted">${I18N.t('lite.a_key_lets_another_application_send', esc(location.origin))}</p>
+      <ul class="list">${ak.keys.map((k) => `<li><div class="info"><b>${esc(k.name)}</b><span class="muted">${I18N.t('lite.x_created_on_x_last_used', esc(k.hint), when(k.createdAt), k.lastUsedAt ? when(k.lastUsedAt) : 'jamais')}</span></div>
+        <select data-key-profile="${esc(k.id)}" style="width:auto">${profiles(k.profileId)}</select><button type="button" data-key-delete="${esc(k.id)}">${I18N.t('common.delete')}</button></li>`).join('') || `<li class="muted">${I18N.t('settings.no_keys_yet')}</li>`}</ul>
+      ${input('key-name', I18N.t('settings.name_of_the_new_key'), '', 'text', 'maxlength="40" autocomplete="off"')}<label class="field"><span>${I18N.t('lite.filing_profile')}</span><select id="key-profile">${profiles('')}</select></label>
+      <p><button type="button" id="key-create">${I18N.t('settings.create_the_key')}</button></p><p class="muted" id="msg-cles"></p><div id="key-new"></div>`;
+  }
+
+  function libraryHtml() {
+    if (!lib) return `<p class="muted">${I18N.t('lite.loading_profiles')}</p>`;
+    const list = lib.profiles.map((p) => `<li><div class="info"><b>${esc(p.name)}</b>${p.active ? ` <span class="tag">${I18N.t('settings.profile_active_word')}</span>` : ''}
+        <span class="muted">${esc([p.sectionTitle ? `${serverLabel(p.server)} : ${p.sectionTitle}` : (p.sectionId ? (p.server === 'plex' || !p.server ? `${I18N.t('lite.plex_library_no_x', p.sectionId)}` : `${I18N.t('server.library_x', serverLabel(p.server))}`) : ''), p.musicDir].filter(Boolean).join(' · '))}</span></div>
+        <span class="row">${p.active ? '' : `<button type="button" data-lib="activate" data-id="${esc(p.id)}">${I18N.t('settings.turn_on')}</button>`}
+        <button type="button" data-lib="scan" data-id="${esc(p.id)}">${I18N.t('lite.x_scan', serverLabel(p.server))}</button>
+        ${p.builtin ? '' : `<button type="button" data-lib="edit" data-id="${esc(p.id)}">${I18N.t('common.edit')}</button><button type="button" data-lib="delete" data-id="${esc(p.id)}">${I18N.t('common.delete')}</button>`}</span></li>`).join('');
+    const opt = lib.profiles.find((p) => p.id === (editing?.optionsFor || (lib.profiles.find((x) => x.active) || lib.profiles[0]).id));
+    const o = opt.options || lib.optionDefaults || {};
+    return `<ul class="list">${list}</ul><p><button type="button" data-lib="new">${I18N.t('settings.new_profile')}</button></p><div id="lib-form"></div><p class="muted" id="msg-profils"></p>
+      <h2>${I18N.t('settings.profile_settings')}</h2>
+      ${select('po-profile', I18N.t('common.profile'), lib.profiles.map((p) => [p.id, p.name + (p.active ? ` ${I18N.t('settings.active')}` : '')]), opt.id)}
+      ${select('po-quality', I18N.t('lite.default_quality'), [['greater', I18N.t('common.lossless')], ['exact', I18N.t('common.mp3_320_kbps')], ['lower', I18N.t('tools.mp3_320_kbps')]], o.defaultQuality || 'greater')}
+      ${select('po-fallback', I18N.t('settings.fallback_if_the_requested_quality_can'), [['none', I18N.t('settings.no_fallback')], ['lossless-320', I18N.t('settings.lossless_320_kbps')], ['lossless-320-lower', I18N.t('settings.lossless_320_kbps_lower')], ['320-lower', I18N.t('settings.320_kbps_lower')]], o.qualityFallback || 'none')}
+      ${check('po-fallback-first', I18N.t('settings.try_the_fallback_from_the_first'), (o.qualityFallbackWhen || 'first') !== 'retries', I18N.t('lite.checked_if_nothing_arrives_in_the'))}
+      <p class="muted">${I18N.t('lite.lossless_formats_accepted')}</p>${((lib.optionChoices && lib.optionChoices.lossless) || []).map((c) => `<label class="check"><input type="checkbox" data-lossless="${esc(c.id)}"${(o.lossless || []).includes(c.id) ? ' checked' : ''}><span>${esc(c.label)}</span></label>`).join('')}
+      <p class="muted">${I18N.t('lite.tags_before_filing')}</p>${radios('po-tagging', [['missing', I18N.t('settings.fill_in_missing_tags')], ['request', I18N.t('settings.file_into_the_requested_album')], ['off', I18N.t('settings.change_nothing')]], o.tagging || 'missing')}
+      <p><button type="button" class="main" id="po-save">${I18N.t('lite.save_the_profile_settings')}</button></p><p class="muted" id="msg-po"></p>`;
+  }
+
+  /** Navidrome : état des chemins réels (réglage « Report Real Path »), avec « Vérifier de nouveau ». */
+  function realPathHtml() {
+    const nd = lib && lib.servers && lib.servers.navidrome;
+    if (!nd || !nd.configured || !nd.realPath) return '';
+    const rp = nd.realPath;
+    return `<p class="${rp.state === 'ok' ? 'ok' : rp.state === 'unknown' ? 'muted' : 'error'}">${esc(rp.message)}</p><p><button type="button" id="nd-check">${I18N.t('settings.check_again')}</button></p>`;
+  }
+
+  /**
+   * Formulaire de création / modification d'un profil (serveur Plex, Jellyfin ou Navidrome, bibliothèque, dossier, formats de rangement).
+   * `server` : serveur choisi (sinon celui du profil, ou du profil actif) ; `keep` : saisies à garder quand on change de serveur.
+   */
+  async function openLibForm(profile, server, keep) {
+    editing = { id: profile ? profile.id : '' };
+    const active = lib.profiles.find((p) => p.active) || {};
+    libServer = server || (profile ? profile.server : active.server) || 'plex';
+    const label = serverLabel(libServer);
+    const paths = { ...(lib.pathDefaults || {}), ...((profile && profile.paths) || {}), ...((keep && keep.paths) || {}) };
+    if (!serverSections[libServer]) { try { serverSections[libServer] = await api(`/api/media/sections?server=${libServer}`); } catch (err) { serverSections[libServer] = { configured: true, sections: [], error: err.message }; } }
+    const info = serverSections[libServer];
+    const sections = info.sections || [];
+    const wanted = profile && (profile.server || 'plex') === libServer ? String(profile.sectionId) : '';
+    const what = libServer === 'jellyfin' ? I18N.t('lite.jellyfin_library_id') : `${I18N.t('lite.x_library_number', label)}`;
+    const sectionField = sections.length
+      ? select('lib-section', `${I18N.t('server.library_x_2', label)}`, [['', '— choisir —'], ...sections.map((s) => [s.id, s.title]), ...(wanted && !sections.some((s) => s.id === wanted) ? [[wanted, (profile && profile.sectionTitle) || `n° ${wanted}`]] : [])], wanted)
+      : input('lib-section-manual', `${what} (${label} ${info.configured === false ? I18N.t('lite.not_connected') : 'injoignable'})`, wanted);
+    const connect = info.configured === false
+      ? `<p class="muted">${I18N.t('lite.x_is_not_connected_yet_address', label, { jellyfin: I18N.t('lite.api_key_dashboard_api_keys'), navidrome: I18N.t('lite.navidrome_account_the_playlists_will_be') }[libServer] || I18N.t('lite.plex_token'))}</p>
+        ${input('lib-connect-url', I18N.t('settings.address'), '', 'url', `placeholder="${{ jellyfin: 'http://192.168.x.x:8096', navidrome: 'http://192.168.x.x:4533' }[libServer] || 'http://192.168.x.x:32400'}"`)}${libServer === 'navidrome' ? input('lib-connect-user', I18N.t('common.username'), '', 'text', 'autocomplete="off" autocapitalize="none"') : ''}${input('lib-connect-token', { jellyfin: I18N.t('common.api_key'), navidrome: I18N.t('common.password') }[libServer] || I18N.t('settings.token'), '', 'password', 'autocomplete="new-password"')}
+        <p class="row"><button type="button" id="lib-connect">${I18N.t('common.sign_in_2')}</button></p>`
+      : '';
+    $('lib-form').innerHTML = `<section class="card"><h2>${profile ? `${I18N.t('settings.edit_x', esc(profile.name))}` : I18N.t('settings.new_profile')}</h2>
+      ${input('lib-name', I18N.t('settings.name'), keep ? keep.name : (profile ? profile.name : ''))}
+      ${select('lib-server', I18N.t('common.media_server'), [['plex', I18N.t('common.plex')], ['jellyfin', I18N.t('common.jellyfin')], ['navidrome', I18N.t('common.navidrome')]], libServer)}${connect}${libServer === 'navidrome' ? realPathHtml() : ''}
+      ${sectionField}${input('lib-dir', I18N.t('lite.folder_as_seen_by_the_application'), keep ? keep.dir : (profile ? profile.musicDir : ''))}
+      ${input('lib-path-default', I18N.t('lite.album_filing_beets'), paths.default)}${input('lib-path-singleton', I18N.t('lite.single_track_filing'), paths.singleton)}${input('lib-path-comp', I18N.t('lite.compilation_filing'), paths.comp)}
+      <p class="row"><button type="button" class="main" id="lib-save">${I18N.t('settings.save_the_profile')}</button><button type="button" id="lib-cancel">${I18N.t('common.cancel')}</button></p></section>`;
+    if (sections.length) {
+      $('lib-section').addEventListener('change', () => {
+        const s = sections.find((x) => x.id === val('lib-section'));
+        if (s && (s.locations || [])[0] && !val('lib-dir').trim()) $('lib-dir').value = s.locations[0];
+      });
+    }
+  }
+
+  // --- Enregistrements -----------------------------------------------------------------------------------------------
+  const msg = (key, text, tone = 'ok') => { const el = $(`msg-${key}`); if (el) { el.className = tone === 'ok' ? 'ok' : tone === 'error' ? 'error' : 'muted'; el.textContent = text; } };
+  async function post(url, body) {
+    const data = await api(url, body);
+    if (data.settings) state = data.settings;
+    return data;
+  }
+  /** Lance une action ; en cas de succès, tout est redessiné et le message affiché sous le bloc. */
+  async function run(key, work) {
+    msg(key, I18N.t('common.saving'), 'info');
+    try {
+      const text = await work();
+      render();
+      msg(key, text || I18N.t('settings.saved'));
+      $(`sec-${key}`)?.scrollIntoView();
+    } catch (err) {
+      msg(key, err.message, 'error');
+    }
+  }
+  const seconds = (valueId, unitId) => Math.round(Number(val(valueId) || 0) * Number(val(unitId) || 1));
+  const lines = (id) => val(id).split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
+
+  const SAVE = {
+    apparence: async () => {
+      // Seulement ce qui a changé (comme les trois boutons séparés du site normal)
+      const ap = state.appearance || state.security.appearance;
+      const body = {};
+      if (val('ap-style') !== ap.uiStyle) body.style = val('ap-style');
+      if (val('ap-name') !== ap.appName) body.appName = val('ap-name');
+      if (val('ap-accent').trim().toLowerCase() !== String(ap.accent).toLowerCase()) body.accent = val('ap-accent').trim();
+      if (!Object.keys(body).length) return I18N.t('lite.nothing_changed');
+      await post('/api/settings/appearance', body);
+      return I18N.t('lite.saved_reload_the_normal_site_to');
+    },
+    connexion: async () => {
+      const current = val('auth-current');
+      if (!$('auth-enabled').checked) {
+        if (!state.security.auth.enabled) return I18N.t('settings.sign_in_is_already_turned_off');
+        await post('/api/settings/security', { auth: { enabled: false }, currentPassword: current });
+        return I18N.t('settings.sign_in_turned_off_the_site');
+      }
+      if (val('auth-pass') !== val('auth-pass2')) throw new Error(I18N.t('common.the_two_passwords_don_t_match'));
+      await post('/api/settings/security', { auth: { enabled: true, user: val('auth-user'), password: val('auth-pass') || undefined }, currentPassword: current });
+      return val('auth-pass') ? I18N.t('lite.saved_the_other_devices_will_have') : I18N.t('settings.id_saved');
+    },
+    telegram: async () => {
+      const ids = lines('tg-ids');
+      const info = {};
+      for (const id of ids) { const i = state.security.telegram.chatInfo?.[id]; if (i && (i.name || i.username || i.groupTitle)) info[id] = { name: i.name, username: i.username, groupTitle: i.groupTitle }; }
+      await post('/api/settings/security', { telegramChatIds: ids, telegramChatInfo: info });
+      return I18N.t('settings.saved_applied_immediately');
+    },
+    protections: async () => {
+      await post('/api/settings/security', { cspEnforce: $('csp').checked, proxyHosts: val('hosts') });
+      return $('csp').checked ? I18N.t('lite.saved_reload_the_normal_site_ctrl') : I18N.t('settings.saved');
+    },
+    pochettes: async () => { await post('/api/settings/cache', { cache: { coverMaxAgeDays: val('cache-days'), cleanupIntervalHours: val('cache-hours') } }); return state.cache.coverMaxAgeDays === 0 ? I18N.t('settings.saved_automatic_cleanup_is_turned_off') : I18N.t('settings.saved_applied_immediately'); },
+    sources: async () => { await post('/api/settings/peers', { peers: { queueBasePenalty: val('peer-base'), queuePerPlacePenalty: val('peer-place'), speedCapMBs: val('peer-speed') } }); return I18N.t('settings.saved_applied_to_the_next_download'); },
+    file: async () => {
+      const mode = radio('queue-mode');
+      if (!mode) throw new Error(I18N.t('settings.choose_an_option'));
+      const raw = Number(val('queue-wait'));
+      if (val('queue-wait') === '' || !Number.isFinite(raw) || raw < 0) throw new Error(I18N.t('settings.patience_in_a_source_s_queue_4'));
+      const wait = seconds('queue-wait', 'queue-wait-unit');
+      if (wait !== 0 && (wait < 10 || wait > 30 * 24 * 3600)) throw new Error(I18N.t('settings.patience_in_a_source_s_queue_3'));
+      await post('/api/settings/queue-limit', { kind: queueKind, queueLimit: { mode, max: val('queue-max'), maxWaitSeconds: wait } });
+      return `${I18N.t('lite.x_saved', queueKind === 'retry' ? I18N.t('settings.retries_and_batch_import') : I18N.t('common.search_2'))}`;
+    },
+    albums: async () => {
+      const raw = Number(val('blacklist'));
+      if (val('blacklist') === '' || !Number.isFinite(raw) || raw < 0) throw new Error(I18N.t('settings.blacklist_duration_enter_a_number_0'));
+      const bl = seconds('blacklist', 'blacklist-unit');
+      if (bl > 30 * 86400) throw new Error(I18N.t('settings.blacklist_duration_30_days_at_most'));
+      await post('/api/settings/albums', { albums: { maxSources: Number(val('albums-sources')), incomplete: radio('albums-incomplete') || 'wait' }, blacklist: { seconds: bl } });
+      return I18N.t('settings.saved');
+    },
+    veille: async () => { await post('/api/settings/soulseek', { soulseek: { autoSleep: $('autosleep').checked } }); return state.soulseek.autoSleep ? I18N.t('settings.saved_slskd_will_disconnect_3_minutes') : I18N.t('lite.saved_no_more_automatic_standby'); },
+    relance: async () => { await post('/api/settings/retry', { retry: { enabled: $('retry-enabled').checked, intervalMinutes: val('retry-interval'), maxAttempts: val('retry-max') } }); return state.retry.enabled ? I18N.t('settings.saved_applied_to_the_whole_failures') : I18N.t('lite.saved_no_more_automatic_retries'); },
+    resume: async () => { await saveDigest(); const d = state.digest; return !d.enabled && !d.telegram ? I18N.t('settings.saved_no_summary_will_be_sent') : I18N.t('settings.saved'); },
+    youtube: async () => { await post('/api/settings/youtube', { youtube: { videos: $('youtube-videos').checked } }); return I18N.t('settings.saved'); },
+    bandcamp: async () => { await post('/api/settings/search-sources', { searchSources: { bandcamp: $('src-bandcamp').checked, beatport: $('src-beatport').checked } }); return I18N.t('settings.saved_applies_from_the_next_search'); }
+  };
+  const RESET = {
+    apparence: async () => { await post('/api/settings/appearance', { accent: null }); await post('/api/settings/appearance', { appName: null }); return I18N.t('lite.default_color_and_name_restored'); },
+    connexion: async () => { await post('/api/settings/security', { auth: null, currentPassword: val('auth-current') }); return state.security.auth.enabled ? I18N.t('settings.docker_compose_credentials_restored') : I18N.t('settings.sign_in_removed'); },
+    telegram: () => post('/api/settings/security', { telegramChatIds: null }).then(() => I18N.t('settings.docker_compose_value_restored')),
+    protections: () => post('/api/settings/security', { cspEnforce: null, proxyHosts: null }).then(() => I18N.t('settings.docker_compose_values_restored')),
+    pochettes: () => post('/api/settings/cache', { cache: null }).then(() => I18N.t('settings.docker_compose_values_restored')),
+    sources: () => post('/api/settings/peers', { peers: null }).then(() => I18N.t('settings.default_values_restored')),
+    file: () => post('/api/settings/queue-limit', { kind: queueKind, queueLimit: null }).then(() => I18N.t('settings.default_values_restored')),
+    albums: () => post('/api/settings/albums', { albums: null, blacklist: null }).then(() => I18N.t('settings.default_values_restored')),
+    veille: () => post('/api/settings/soulseek', { soulseek: null }).then(() => I18N.t('settings.default_values_restored')),
+    relance: () => post('/api/settings/retry', { retry: null }).then(() => I18N.t('settings.default_values_restored')),
+    resume: () => post('/api/settings/digest', { digest: null }).then(() => I18N.t('settings.default_values_restored')),
+    youtube: () => post('/api/settings/youtube', { youtube: null }).then(() => I18N.t('settings.default_values_restored')),
+    bandcamp: () => post('/api/settings/search-sources', { searchSources: null }).then(() => I18N.t('settings.default_values_restored'))
+  };
+
+  /** Résumé des échecs : serveur d'envoi d'abord (s'il est rempli ou déjà enregistré), puis le résumé (comme le site normal). */
+  async function saveDigest() {
+    const smtp = { host: val('smtp-host'), port: val('smtp-port'), secure: val('smtp-secure'), user: val('smtp-user'), pass: val('smtp-pass'), from: val('smtp-from') };
+    if (state.digest.smtp.source === 'interface' || Object.values(smtp).some((v) => v !== '')) await post('/api/settings/smtp', { smtp });
+    const allowed = state.security.telegram.chatIds.map(String);
+    const telegramTo = [...document.querySelectorAll('[data-tg-to]')].filter((c) => c.checked).map((c) => c.dataset.tgTo).filter((id) => allowed.includes(id));
+    await post('/api/settings/digest', { digest: { enabled: $('digest-enabled').checked, email: val('digest-email'), telegram: $('digest-telegram').checked, telegramTo, every: val('digest-every'), unit: val('digest-unit'), onlyIfAny: $('digest-onlyifany').checked, format: val('digest-format') } });
+  }
+
+  // --- Clics ------------------------------------------------------------------------------------------------------
+  let armed = null; // confirmation en deux clics (suppressions)
+  const confirmTwice = (button, key) => {
+    if (armed === key) { armed = null; return true; }
+    armed = key; button.textContent = I18N.t('settings.confirm_2');
+    setTimeout(() => { if (armed === key) { armed = null; render(); } }, 4000);
+    return false;
+  };
+
+  $('sections').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.save) return run(b.dataset.save, SAVE[b.dataset.save]);
+    if (b.dataset.reset) return run(b.dataset.reset, RESET[b.dataset.reset]);
+    if (b.dataset.tgAdd) { const ids = lines('tg-ids'); if (!ids.includes(b.dataset.tgAdd)) $('tg-ids').value = [...ids, b.dataset.tgAdd].join('\n'); return; }
+    if (b.id === 'digest-test') return run('resume', async () => { await saveDigest(); msg('resume', I18N.t('settings.sending_the_test'), 'info'); return (await api('/api/settings/digest/test', {})).message; });
+    if (b.id === 'cache-clean') return run('pochettes', async () => { const d = await post('/api/settings/cache/clean'); return d.result.disabled ? I18N.t('settings.cleanup_is_turned_off_duration_at') : I18N.n('settings.count_files_deleted_freed', d.result.removed, size(d.result.bytes) || `0 ${I18N.t('lite.bytes_unit')}`); });
+    if (b.id === 'cache-clear') { if (!confirmTwice(b, 'cache')) return; return run('pochettes', async () => { const d = await post('/api/settings/cache/clear'); return `${I18N.t('lite.cache_emptied_x_file_s_deleted', d.result.removed)}`; }); }
+    if (b.id === 'brave-save') { const key = val('brave-key').trim(); if (!key) return msg('brave', I18N.t('settings.paste_the_key_first'), 'error'); return run('bandcamp', async () => { await post('/api/settings/brave-key', { key }); return I18N.t('lite.key_saved'); }); }
+    if (b.id === 'brave-clear') return run('bandcamp', async () => { await post('/api/settings/brave-key', { key: null }); return I18N.t('settings.key_deleted'); });
+    if (b.id === 'key-create') {
+      try {
+        const d = await post('/api/settings/api-keys/create', { name: val('key-name'), profileId: val('key-profile') || null });
+        render();
+        $('key-new').innerHTML = `<p class="notice ok">${I18N.t('lite.key_x_copy_it_now_it', esc(d.entry.name))}<br><input type="text" readonly value="${esc(d.key)}"></p>`;
+        $('key-new').querySelector('input').select();
+        $('sec-cles').scrollIntoView();
+      } catch (err) { msg('cles', err.message, 'error'); }
+      return;
+    }
+    if (b.dataset.keyDelete) { if (!confirmTwice(b, `key:${b.dataset.keyDelete}`)) return; return run('cles', async () => (await post('/api/settings/api-keys/delete', { id: b.dataset.keyDelete })).message); }
+    if (b.id === 'po-save') {
+      const lossless = [...document.querySelectorAll('[data-lossless]')].filter((c) => c.checked).map((c) => c.dataset.lossless);
+      if (!lossless.length) return msg('po', I18N.t('settings.select_at_least_one_lossless_format'), 'error');
+      try {
+        lib = await api('/api/library-profiles/options', { id: val('po-profile'), lossless, tagging: radio('po-tagging') || 'missing', defaultQuality: val('po-quality'), qualityFallback: val('po-fallback'), qualityFallbackWhen: document.getElementById('po-fallback-first').checked ? 'first' : 'retries' });
+        editing = { optionsFor: val('po-profile') };
+        render(); msg('po', I18N.t('lite.saved_applies_to_the_next_requests'));
+      } catch (err) { msg('po', err.message, 'error'); }
+      return;
+    }
+    if (b.id === 'lib-cancel') { editing = null; $('lib-form').innerHTML = ''; return; }
+    if (b.id === 'nd-check') {
+      try {
+        const r = await api('/api/media/navidrome/check', {});
+        lib.servers = r.servers;
+        await openLibForm(editing && editing.id ? lib.profiles.find((p) => p.id === editing.id) : null, libServer, keepForm());
+        msg('profils', r.realPath.message, r.realPath.state === 'ok' ? 'ok' : 'error');
+      } catch (err) { msg('profils', err.message, 'error'); }
+      return;
+    }
+    if (b.id === 'lib-connect') {
+      try {
+        const r = await api('/api/media/connect', { server: libServer, url: val('lib-connect-url'), user: $('lib-connect-user') ? val('lib-connect-user') : '', token: val('lib-connect-token') });
+        lib.servers = r.servers;
+        serverSections[libServer] = { configured: true, sections: r.sections };
+        await openLibForm(editing && editing.id ? lib.profiles.find((p) => p.id === editing.id) : null, libServer, keepForm());
+        msg('profils', `${I18N.t('lite.x_connected_x_music_library_ies', r.serverLabel, r.sections.length)}`);
+      } catch (err) { msg('profils', err.message, 'error'); }
+      return;
+    }
+    if (b.id === 'lib-save') {
+      const manual = !$('lib-section');
+      const s = !manual ? ((serverSections[libServer] || {}).sections || []).find((x) => x.id === val('lib-section')) : null;
+      const body = { name: val('lib-name'), server: libServer, sectionId: manual ? val('lib-section-manual') : val('lib-section'), sectionTitle: s ? s.title : '', musicDir: val('lib-dir'),
+        paths: { default: val('lib-path-default'), singleton: val('lib-path-singleton'), comp: val('lib-path-comp') } };
+      try {
+        lib = editing && editing.id ? await api('/api/library-profiles/update', { ...body, id: editing.id }) : await api('/api/library-profiles/create', body);
+        editing = null; render(); msg('profils', I18N.t('settings.profile_saved_2'));
+      } catch (err) { msg('profils', err.message, 'error'); }
+      return;
+    }
+    if (b.dataset.lib) {
+      const id = b.dataset.id; const act = b.dataset.lib;
+      try {
+        if (act === 'new') return openLibForm(null);
+        if (act === 'edit') return openLibForm(lib.profiles.find((p) => p.id === id));
+        if (act === 'scan') { const r = await api('/api/library-profiles/scan', { id }); return msg('profils', `${I18N.t('lite.x_scan_requested_for_x', r.serverLabel || I18N.t('common.plex'), r.profile)}`); }
+        if (act === 'activate') { lib = await api('/api/library-profiles/activate', { id }); state = await api('/api/settings'); }
+        if (act === 'delete') { if (!confirmTwice(b, `lib:${id}`)) return; lib = await api('/api/library-profiles/delete', { id }); }
+        render(); msg('profils', I18N.t('settings.saved'));
+      } catch (err) { msg('profils', err.message, 'error'); }
+    }
+  });
+  /** Saisies du formulaire de profil, gardées quand on change de serveur. */
+  const keepForm = () => ({ name: val('lib-name'), dir: val('lib-dir'), paths: { default: val('lib-path-default'), singleton: val('lib-path-singleton'), comp: val('lib-path-comp') } });
+  $('sections').addEventListener('change', async (e) => {
+    if (e.target.id === 'lib-server') { await openLibForm(editing && editing.id ? lib.profiles.find((p) => p.id === editing.id) : null, e.target.value, keepForm()); return; }
+    if (e.target.id === 'queue-kind') { queueKind = e.target.value; render(); $('sec-file').scrollIntoView(); }
+    if (e.target.id === 'po-profile') { editing = { optionsFor: e.target.value }; render(); $('sec-profils').scrollIntoView(); }
+    if (e.target.dataset.keyProfile) {
+      try { const d = await post('/api/settings/api-keys/profile', { id: e.target.dataset.keyProfile, profileId: e.target.value || null }); render(); msg('cles', d.message); } catch (err) { msg('cles', err.message, 'error'); }
+    }
+  });
+
+  (async () => {
+    try {
+      [state, lib] = await Promise.all([api('/api/settings'), api('/api/library-profiles')]);
+      $('status').hidden = true;
+      render();
+      if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+    } catch (err) {
+      $('status').textContent = `${I18N.t('settings.can_t_load_the_settings_x', err.message)}`;
+    }
+  })();
+});
+</script>
+</body>
+</html>

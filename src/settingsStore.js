@@ -12,6 +12,7 @@
  *
  * Les valeurs sont relues à chaque requête / message : aucun redémarrage n'est nécessaire après un changement.
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
@@ -40,9 +41,9 @@ function load() {
       // Fichier corrompu : on en garde une copie avant qu'il soit réécrit (secret de session automatique, un réglage…)
       const backup = `${SETTINGS_FILE}.illisible-${Date.now()}`;
       try { fs.copyFileSync(SETTINGS_FILE, backup); } catch (e) { /* copie impossible : sans importance */ }
-      log(`⚠️ Réglages ignorés : ${SETTINGS_FILE} est corrompu (${err.message}). Copie conservée : ${backup}`);
+      log(`${i18n.t('log.settings_ignored_x_is_corrupted_x', SETTINGS_FILE, err.message, backup)}`);
     } else if (err.code !== 'ENOENT') {
-      log(`⚠️ Réglages ignorés : ${SETTINGS_FILE} ne peut pas être lu (${err.message}).`);
+      log(`${i18n.t('log.settings_ignored_x_can_t_be', SETTINGS_FILE, err.message)}`);
     }
     return {};
   }
@@ -124,12 +125,12 @@ function setCore(patch) {
   for (const [field, value] of Object.entries(patch || {})) {
     if (!(field in CORE_FIELDS) || value === undefined) continue;
     const text = String(value ?? '').trim();
-    if (text.length > 500 || /[\r\n\0]/.test(text)) throw new SettingsError(`Valeur invalide (${field}).`);
+    if (text.length > 500 || /[\r\n\0]/.test(text)) throw new SettingsError(`${i18n.t('server.invalid_value_x', field)}`);
     if (text) next[field] = text; else delete next[field];
   }
   const previous = data;
   data = { ...data, core: next };
-  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer les réglages (${err.message}).`); }
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`${i18n.t('server.unable_to_save_the_settings_x', err.message)}`); }
   applyCore();
 }
 
@@ -143,7 +144,7 @@ function markSetupDone() {
   const previous = data;
   // Les tutoriels pas à pas s'ouvriront à la première visite de leur page (voir getTutorialState)
   data = { ...data, setup: { done: true, at: new Date().toISOString() }, tutorial: { pending: true, seen: [] } };
-  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer les réglages (${err.message}).`); }
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`${i18n.t('server.unable_to_save_the_settings_x', err.message)}`); }
 }
 
 /**
@@ -155,19 +156,28 @@ const TUTORIAL_TOURS = ['home', 'downloads', 'import', 'tools'];
 function getTutorialState() {
   const t = data.tutorial || {};
   const seen = Array.isArray(t.seen) ? t.seen.filter((x) => TUTORIAL_TOURS.includes(x)) : [];
-  return { pending: t.pending === true, seen };
+  // Lecteur : montré une fois à sa première ouverture, même sur une installation existante (player: true = déjà vu)
+  return { pending: t.pending === true, seen, player: t.player === true };
 }
 
 /** Un tour vu (terminé ou fermé) : il ne s'ouvre plus de lui-même. Tous vus : plus rien en attente. */
 function markTutorialDone(tour) {
+  if (tour === 'player') { // champ ajouté, rien d'autre ne change
+    if ((data.tutorial || {}).player === true) return;
+    const previous = data;
+    data = { ...data, tutorial: { ...(data.tutorial || {}), player: true } };
+    try { save(); } catch (err) { data = previous; throw new SettingsError(`${i18n.t('server.unable_to_save_the_settings_x', err.message)}`); }
+    return;
+  }
   const state = getTutorialState();
   if (!state.pending) return;
   const name = TUTORIAL_TOURS.includes(tour) ? tour : 'home';
   const seen = [...new Set([...state.seen, name])];
   const previous = data;
   const all = TUTORIAL_TOURS.every((x) => seen.includes(x));
-  data = { ...data, tutorial: all ? { pending: false, seen, at: new Date().toISOString() } : { pending: true, seen } };
-  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer les réglages (${err.message}).`); }
+  const player = (data.tutorial || {}).player === true ? { player: true } : {};
+  data = { ...data, tutorial: all ? { pending: false, seen, at: new Date().toISOString(), ...player } : { pending: true, seen, ...player } };
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`${i18n.t('server.unable_to_save_the_settings_x', err.message)}`); }
 }
 let authCache = null; // objet « authentification » calculé une fois par changement (évite de recréer des fonctions à chaque requête)
 
@@ -227,12 +237,12 @@ function getSessionSecret() {
   data = { ...data, sessionSecret: secret };
   try {
     save();
-    log('🔑 Secret de session créé automatiquement (enregistré dans data/settings.json) : les connexions survivront aux redémarrages.');
+    log(i18n.t('log.session_secret_created_automatically_saved_in'));
   } catch (err) {
     data = previous;
     authCache = null;
     temporarySecret = secret;
-    log(`⚠️ Secret de session non enregistrable (${err.message}) : les vérifications anti-robot en cours seront à refaire après un redémarrage. Définis AUTH_SECRET dans le docker-compose ou rends le dossier data/ accessible en écriture.`);
+    log(`${i18n.t('log.session_secret_can_t_be_saved', err.message)}`);
   }
   return secret;
 }
@@ -483,10 +493,10 @@ const digestIntervalMs = (d = getDigestSettings()) => d.every * DIGEST_UNITS[d.u
 /** Liste d'adresses valides saisies séparées par des virgules / points-virgules. */
 function parseEmails(value) {
   const list = String(value ?? '').split(/[;,\n]/).map((v) => v.trim()).filter(Boolean);
-  if (!list.length) throw new SettingsError('Adresse mail : saisis au moins une adresse.');
-  if (list.length > 5) throw new SettingsError('Adresse mail : 5 adresses au maximum.');
+  if (!list.length) throw new SettingsError(i18n.t('server.email_address_enter_at_least_one_2'));
+  if (list.length > 5) throw new SettingsError(i18n.t('server.email_address_5_addresses_maximum'));
   const bad = list.find((a) => a.length > 200 || !EMAIL_RE.test(a));
-  if (bad) throw new SettingsError(`Adresse mail invalide : « ${bad.slice(0, 60)} ».`);
+  if (bad) throw new SettingsError(`${i18n.t('server.invalid_email_address_x', bad.slice(0, 60))}`);
   return list;
 }
 
@@ -564,6 +574,20 @@ const UI_STYLES = Object.freeze([
   { id: 'classic', label: 'Classique' }
 ]);
 const DEFAULT_UI_STYLE = 'theme:nuit-violette'; // thème installé fourni avec l'application (themes/nuit-violette) ; absent : style Apple
+/**
+ * Langue de l'interface (fichiers du dossier lang/, voir src/i18n.js), pour toute l'installation. Sans réglage : anglais
+ * pour une nouvelle installation, français pour une installation faite avant les langues (elle ne change pas).
+ */
+function getLanguage() {
+  if (typeof data.language === 'string' && /^[a-z]{2,3}(?:-[A-Z]{2})?$/.test(data.language)) return data.language;
+  return isSetupDone() ? 'fr' : 'en';
+}
+function parseLanguage(value) {
+  const code = String(value || '');
+  if (!require('./i18n').has(code)) throw new SettingsError(require('./i18n').t('settings.unknown_language', code));
+  return code;
+}
+
 function getUiStyle() {
   // Thème installé (« theme:… », dossier themes/, voir src/themes.js) : gardé même si son fichier a disparu
   // (il revient tel quel si le fichier est remis ; en attendant, le style Apple s'applique et les Réglages le signalent)
@@ -604,24 +628,29 @@ function getLook() {
 }
 /** Préférences du lecteur partagées entre appareils (mode gaucher, lecture automatique). Le volume, la file en cours et la
  *  musique hors ligne restent propres à chaque appareil. */
-const PLAYER_PREFS_DEFAULT = Object.freeze({ lefty: false, autoplay: true, showMissing: true }); // showMissing : albums et morceaux qu'on n'a pas, grisés
+const PLAYER_PREFS_DEFAULT = Object.freeze({ lefty: false, autoplay: true, showMissing: true, homeHidden: [], homeOrder: [] }); // showMissing : albums et morceaux qu'on n'a pas, grisés
+/** Rangées de l'accueil du lecteur qu'on peut masquer (homeHidden : celles masquées). */
+const HOME_ROWS = ['played', 'playlists', 'recent', 'random', 'news', 'reco', 'yearago', 'mixstyle', 'mixenergy'];
+const homeHiddenOf = (v) => (Array.isArray(v) ? [...new Set(v.map(String).filter((x) => HOME_ROWS.includes(x)))] : null);
+/** Ordre des rangées (homeOrder) : celles qu'on a placées ; le lecteur met les autres (nouvelles rangées) à leur place par défaut. */
+const homeOrderOf = homeHiddenOf;
 function parsePlayerPrefs(value) {
-  if (!value || typeof value !== 'object') throw new SettingsError('Préférences du lecteur invalides.');
+  if (!value || typeof value !== 'object') throw new SettingsError(i18n.t('server.invalid_player_preferences'));
   const cur = getPlayerPrefs();
   const pick = (k) => (typeof value[k] === 'boolean' ? value[k] : cur[k]);
-  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing') };
+  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing'), homeHidden: homeHiddenOf(value.homeHidden) || cur.homeHidden, homeOrder: homeOrderOf(value.homeOrder) || cur.homeOrder };
 }
 function getPlayerPrefs() {
   const p = data.playerPrefs && typeof data.playerPrefs === 'object' ? data.playerPrefs : {};
   const pick = (k) => (typeof p[k] === 'boolean' ? p[k] : PLAYER_PREFS_DEFAULT[k]);
-  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing') };
+  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing'), homeHidden: homeHiddenOf(p.homeHidden) || [], homeOrder: homeOrderOf(p.homeOrder) || [] };
 }
 
 function parseLook(value) {
   if (value === null) return null;
-  if (!value || typeof value !== 'object') throw new SettingsError('Apparence invalide.');
+  if (!value || typeof value !== 'object') throw new SettingsError(i18n.t('server.invalid_appearance'));
   const p = value.player && typeof value.player === 'object' ? value.player : {};
-  if (p.style != null && (typeof p.style !== 'string' || checkUiStyle(p.style))) throw new SettingsError('Thème du lecteur inconnu.');
+  if (p.style != null && (typeof p.style !== 'string' || checkUiStyle(p.style))) throw new SettingsError(i18n.t('server.unknown_player_theme'));
   return { site: lookMode(value.site), lock: value.lock !== false, player: { style: p.style || null, ...lookMode(p) } };
 }
 
@@ -637,10 +666,10 @@ const splitList = (value) => (Array.isArray(value) ? value : String(value ?? '')
 
 function parseChatIds(value) {
   const ids = [...new Set(splitList(value))];
-  if (ids.length > 50) throw new SettingsError('Trop d\'identifiants Telegram (50 maximum).');
+  if (ids.length > 50) throw new SettingsError(i18n.t('server.too_many_telegram_ids_50_maximum'));
   for (const id of ids) {
     // Identifiant numérique (négatif pour un groupe ou un canal)
-    if (!/^-?\d{1,20}$/.test(id)) throw new SettingsError(`Identifiant Telegram invalide : « ${id} » (des chiffres uniquement, éventuellement précédés de « - »).`);
+    if (!/^-?\d{1,20}$/.test(id)) throw new SettingsError(`${i18n.t('server.invalid_telegram_id_x_digits_only', id)}`);
   }
   return ids;
 }
@@ -664,47 +693,47 @@ function parseHosts(value) {
   for (const raw of splitList(value)) {
     let host = raw.toLowerCase();
     if (host.includes('://')) {
-      try { host = new URL(host).hostname; } catch (e) { throw new SettingsError(`Adresse invalide : « ${raw} ».`); }
+      try { host = new URL(host).hostname; } catch (e) { throw new SettingsError(`${i18n.t('server.invalid_address_x', raw)}`); }
     }
     host = host.replace(/^\*?\./, '').replace(/\.$/, '');
     if (net.isIP(host) || !/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(host)) {
-      throw new SettingsError(`Nom de site invalide : « ${raw} » (un nom de domaine comme exemple.com, pas une adresse IP).`);
+      throw new SettingsError(`${i18n.t('server.invalid_site_name_x_a_domain', raw)}`);
     }
     if (!hosts.includes(host)) hosts.push(host);
   }
-  if (hosts.length > 100) throw new SettingsError('Trop de sites autorisés (100 maximum).');
+  if (hosts.length > 100) throw new SettingsError(i18n.t('server.too_many_allowed_sites_100_maximum'));
   return hosts;
 }
 
 function parseWholeNumber(value, label, min, max) {
   const text = String(value ?? '').trim();
-  if (!/^\d+$/.test(text)) throw new SettingsError(`${label} : saisis un nombre entier.`);
+  if (!/^\d+$/.test(text)) throw new SettingsError(`${i18n.t('server.x_enter_a_whole_number', label)}`);
   const number = Number(text);
-  if (number < min || number > max) throw new SettingsError(`${label} : entre ${min} et ${max}.`);
+  if (number < min || number > max) throw new SettingsError(`${i18n.t('server.x_between_x_and_x', label, min, max)}`);
   return number;
 }
 
 /** Vérifie une demande de changement d'authentification et renvoie la valeur à enregistrer. */
 function parseAuthChange(change) {
-  if (!change || typeof change !== 'object') throw new SettingsError('Demande invalide.');
+  if (!change || typeof change !== 'object') throw new SettingsError(i18n.t('server.invalid_request'));
 
   if (change.enabled === false) return { enabled: false };
 
   const user = String(change.user ?? '').trim();
-  if (!user) throw new SettingsError('Saisis un identifiant.');
-  if (user.length > 64) throw new SettingsError('Identifiant trop long (64 caractères maximum).');
-  if (user.includes(':')) throw new SettingsError('L\'identifiant ne peut pas contenir « : ».');
+  if (!user) throw new SettingsError(i18n.t('setup.enter_a_username'));
+  if (user.length > 64) throw new SettingsError(i18n.t('server.id_too_long_64_characters_maximum'));
+  if (user.includes(':')) throw new SettingsError(i18n.t('server.the_username_cannot_contain'));
 
   const password = change.password === undefined || change.password === null ? '' : String(change.password);
   if (password) {
-    if (password.length < 8) throw new SettingsError('Mot de passe trop court (8 caractères minimum, 16 ou plus recommandé).');
-    if (password.length > 200) throw new SettingsError('Mot de passe trop long (200 caractères maximum).');
+    if (password.length < 8) throw new SettingsError(i18n.t('server.password_too_short_8_characters_minimum'));
+    if (password.length > 200) throw new SettingsError(i18n.t('server.password_too_long_200_characters_maximum'));
     return { user, passwordHash: hashPassword(password) };
   }
 
   // Pas de nouveau mot de passe : on garde celui déjà enregistré dans l'interface (changement d'identifiant seul)
   if (data.auth && data.auth.passwordHash) return { user, passwordHash: data.auth.passwordHash };
-  throw new SettingsError('Saisis un mot de passe.');
+  throw new SettingsError(i18n.t('server.enter_a_password'));
 }
 
 // =============================================================================
@@ -714,22 +743,22 @@ function parseAuthChange(change) {
 /** Champ texte d'un réglage : sans retour à la ligne ni caractère nul, `max` caractères au plus. */
 function cleanSettingText(value, label, max) {
   const text = String(value ?? '').trim();
-  if (text.length > max || /[\r\n\0]/.test(text)) throw new SettingsError(`${label} : valeur invalide.`);
+  if (text.length > max || /[\r\n\0]/.test(text)) throw new SettingsError(`${i18n.t('server.x_invalid_value_2', label)}`);
   return text;
 }
 
 /** Objet attendu (ex. { enabled: true }) : sinon « Demande invalide. » */
 function requireObject(value) {
-  if (!value || typeof value !== 'object') throw new SettingsError('Demande invalide.');
+  if (!value || typeof value !== 'object') throw new SettingsError(i18n.t('server.invalid_request'));
 }
 
 /** File d'attente des sources (recherche, ou relances et import par lot) : { mode, max, maxWaitSeconds }. */
 function parseQueueLimit(value) {
-  if (!value || typeof value !== 'object' || !QUEUE_LIMIT_MODES.includes(value.mode)) throw new SettingsError('Demande invalide.');
+  if (!value || typeof value !== 'object' || !QUEUE_LIMIT_MODES.includes(value.mode)) throw new SettingsError(i18n.t('server.invalid_request'));
   let maxWaitSeconds = QUEUE_LIMIT_DEFAULTS.maxWaitSeconds;
   if (value.maxWaitSeconds !== undefined) {
     maxWaitSeconds = parseWholeNumber(value.maxWaitSeconds, 'Patience dans la file d\'une source', 0, QUEUE_WAIT_MAX_SECONDS);
-    if (maxWaitSeconds > 0 && maxWaitSeconds < QUEUE_WAIT_MIN_SECONDS) throw new SettingsError('Patience dans la file d\'une source : 0 (illimitée) ou au moins 10 secondes.');
+    if (maxWaitSeconds > 0 && maxWaitSeconds < QUEUE_WAIT_MIN_SECONDS) throw new SettingsError(i18n.t('server.patience_in_a_source_s_queue'));
   }
   return { mode: value.mode, max: parseWholeNumber(value.max, 'Taille maximale de la file', 0, QUEUE_LIMIT_MAX), maxWaitSeconds };
 }
@@ -738,10 +767,10 @@ function parseQueueLimit(value) {
 function parseSmtp(value) {
   requireObject(value);
   const host = cleanSettingText(value.host, 'Serveur SMTP', 200);
-  if (host && !/^[\w.-]+$/.test(host)) throw new SettingsError('Serveur SMTP : nom de domaine ou adresse IP uniquement (ex. smtp.gmail.com).');
+  if (host && !/^[\w.-]+$/.test(host)) throw new SettingsError(i18n.t('server.smtp_server_domain_name_or_ip'));
   const portText = String(value.port ?? '').trim();
   const from = cleanSettingText(value.from, 'Adresse d\'expédition', 200);
-  if (from && !/^([^<>\r\n]*<)?[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+>?$/.test(from)) throw new SettingsError('Adresse d\'expédition invalide (ex. moi@gmail.com ou MusicAmp <moi@gmail.com>).');
+  if (from && !/^([^<>\r\n]*<)?[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+>?$/.test(from)) throw new SettingsError(`${i18n.t('server.invalid_sender_address_e_g_me')} <moi@gmail.com>).`);
   let pass = getSmtpStored().pass;
   if (value.clearPass === true) pass = '';
   else if (String(value.pass ?? '') !== '') pass = cleanSettingText(value.pass, 'Mot de passe', 500);
@@ -757,18 +786,18 @@ function parseSmtp(value) {
 
 /** Résumé des échecs (mail et / ou Telegram). Écrit aussi `digestLastSent` quand le compte à rebours doit repartir. */
 function applyDigest(value, next) {
-  if (!value || typeof value !== 'object' || typeof value.enabled !== 'boolean' || typeof value.onlyIfAny !== 'boolean') throw new SettingsError('Demande invalide.');
-  if (!DIGEST_UNITS[value.unit]) throw new SettingsError('Unité inconnue (heures, jours ou semaines).');
+  if (!value || typeof value !== 'object' || typeof value.enabled !== 'boolean' || typeof value.onlyIfAny !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request'));
+  if (!DIGEST_UNITS[value.unit]) throw new SettingsError(i18n.t('server.unknown_unit_hours_days_or_weeks'));
   const unit = DIGEST_UNITS[value.unit];
   const emails = String(value.email ?? '').trim() ? parseEmails(value.email) : [];
-  if (value.enabled && !emails.length) throw new SettingsError('Adresse mail : saisis au moins une adresse pour activer le résumé.');
+  if (value.enabled && !emails.length) throw new SettingsError(i18n.t('server.email_address_enter_at_least_one'));
   // Telegram : destinataires pris parmi les comptes autorisés du bot
   const telegram = value.telegram === true;
   const allowedChats = getTelegramChatIds().map(String);
   const telegramTo = [...new Set((Array.isArray(value.telegramTo) ? value.telegramTo : []).map((id) => String(id).trim()).filter(Boolean))];
   const unknownChat = telegramTo.find((id) => !allowedChats.includes(id));
-  if (unknownChat) throw new SettingsError(`Telegram : « ${unknownChat.slice(0, 30)} » ne fait pas partie des comptes autorisés du bot (Réglages › Sécurité).`);
-  if (telegram && !telegramTo.length) throw new SettingsError('Telegram : coche au moins un destinataire pour envoyer le résumé par Telegram.');
+  if (unknownChat) throw new SettingsError(`${i18n.t('server.telegram_x_is_not_one_of', unknownChat.slice(0, 30))}`);
+  if (telegram && !telegramTo.length) throw new SettingsError(i18n.t('server.telegram_check_at_least_one_recipient'));
   next.digest = {
     enabled: value.enabled,
     email: emails.join(', '),
@@ -792,7 +821,7 @@ function parseBatch(value, current) {
   if (value.concurrency !== undefined) batch.concurrency = parseWholeNumber(value.concurrency, 'Recherches en parallèle', 1, BATCH_MAX_CONCURRENCY);
   else if (current.concurrency !== undefined) batch.concurrency = current.concurrency;
   if (value.paused !== undefined) {
-    if (typeof value.paused !== 'boolean') throw new SettingsError('Demande invalide.');
+    if (typeof value.paused !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request'));
     if (value.paused) batch.paused = true;
   } else if (current.paused === true) batch.paused = true;
   return batch;
@@ -843,7 +872,7 @@ const SETTING_UPDATERS = [
   },
   {
     key: 'cspEnforce', label: 'politique CSP',
-    apply: set('cspEnforce', (value) => { if (typeof value !== 'boolean') throw new SettingsError('Valeur CSP invalide.'); return value; })
+    apply: set('cspEnforce', (value) => { if (typeof value !== 'boolean') throw new SettingsError(i18n.t('server.invalid_csp_value')); return value; })
   },
   { key: 'proxyHosts', label: 'sites autorisés', apply: set('proxyHosts', parseHosts) },
   {
@@ -868,7 +897,7 @@ const SETTING_UPDATERS = [
     key: 'retry', label: 'relance des échecs',
     apply: set('retry', (value) => {
       requireObject(value);
-      if (typeof value.enabled !== 'boolean') throw new SettingsError('Demande invalide.');
+      if (typeof value.enabled !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request'));
       return {
         enabled: value.enabled,
         intervalMinutes: parseWholeNumber(value.intervalMinutes, 'Délai entre deux essais', 5, 43200),
@@ -881,7 +910,7 @@ const SETTING_UPDATERS = [
   {
     key: 'albums', label: 'albums',
     apply: set('albums', (value) => {
-      if (!value || typeof value !== 'object' || !ALBUM_INCOMPLETE_MODES.includes(value.incomplete)) throw new SettingsError('Demande invalide.');
+      if (!value || typeof value !== 'object' || !ALBUM_INCOMPLETE_MODES.includes(value.incomplete)) throw new SettingsError(i18n.t('server.invalid_request'));
       return { maxSources: parseWholeNumber(value.maxSources, 'Sources par album', 1, 5), incomplete: value.incomplete };
     })
   },
@@ -897,7 +926,7 @@ const SETTING_UPDATERS = [
   {
     key: 'youtube', label: 'YouTube Music',
     apply: set('youtube', (value) => {
-      if (!value || typeof value !== 'object' || typeof value.videos !== 'boolean') throw new SettingsError('Demande invalide.');
+      if (!value || typeof value !== 'object' || typeof value.videos !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request'));
       return { videos: value.videos };
     })
   },
@@ -910,7 +939,7 @@ const SETTING_UPDATERS = [
   {
     key: 'soulseek', label: 'veille automatique de Slskd',
     apply: set('soulseek', (value) => {
-      if (!value || typeof value !== 'object' || typeof value.autoSleep !== 'boolean') throw new SettingsError('Demande invalide.');
+      if (!value || typeof value !== 'object' || typeof value.autoSleep !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request'));
       return { autoSleep: value.autoSleep };
     })
   },
@@ -918,19 +947,20 @@ const SETTING_UPDATERS = [
     key: 'braveSearchKey', label: 'clé Brave Search',
     apply: set('braveSearchKey', (value) => {
       const key = String(value).trim();
-      if (!/^[\w-]{10,200}$/.test(key)) throw new SettingsError('Clé Brave Search invalide (lettres, chiffres, - et _ uniquement).');
+      if (!/^[\w-]{10,200}$/.test(key)) throw new SettingsError(i18n.t('server.invalid_brave_search_key_letters_digits'));
       return key;
     })
   },
   {
     key: 'searchSources', label: 'sources de recherche',
     apply: set('searchSources', (value) => {
-      if (!value || typeof value !== 'object' || typeof value.bandcamp !== 'boolean' || typeof value.beatport !== 'boolean') throw new SettingsError('Demande invalide.');
+      if (!value || typeof value !== 'object' || typeof value.bandcamp !== 'boolean' || typeof value.beatport !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request'));
       return { bandcamp: value.bandcamp, beatport: value.beatport };
     })
   },
   { key: 'accent', label: 'couleur d\'accentuation', apply: set('accent', parseAccent) },
   { key: 'appName', label: 'nom de l\'application', apply: set('appName', parseAppName) },
+  { key: 'language', label: 'langue', apply: set('language', parseLanguage) },
   { key: 'look', label: 'thème et mode clair / sombre', apply: set('look', parseLook) },
   { key: 'playerPrefs', label: 'préférences du lecteur', apply: set('playerPrefs', parsePlayerPrefs) },
   {
@@ -968,7 +998,7 @@ function update(patch) {
   } catch (err) {
     data = previous; // écriture impossible (droits, disque plein…) : on garde l'état d'avant, en mémoire aussi
     authCache = null;
-    throw new SettingsError(`Impossible d'enregistrer les réglages (${err.message}).`);
+    throw new SettingsError(`${i18n.t('server.unable_to_save_the_settings_x', err.message)}`);
   }
   return changed;
 }
@@ -1126,17 +1156,17 @@ function listApiKeys() {
 /** Crée une clé. @returns {{ key: string, entry: object }} key : la clé complète, à montrer une seule fois */
 function createApiKey({ name, profileId } = {}) {
   const clean = String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
-  if (!clean) throw new SettingsError('Donne un nom à la clé (ex. « fadarr »).');
+  if (!clean) throw new SettingsError(i18n.t('server.give_the_key_a_name_e'));
   const keys = apiKeysStored();
-  if (keys.length >= API_KEYS_MAX) throw new SettingsError(`${API_KEYS_MAX} clés au maximum : supprimes-en une.`);
-  if (keys.some((k) => k.name.toLowerCase() === clean.toLowerCase())) throw new SettingsError('Une clé porte déjà ce nom.');
+  if (keys.length >= API_KEYS_MAX) throw new SettingsError(`${i18n.t('server.x_keys_maximum_delete_one', API_KEYS_MAX)}`);
+  if (keys.some((k) => k.name.toLowerCase() === clean.toLowerCase())) throw new SettingsError(i18n.t('server.a_key_already_has_this_name'));
   const pid = profileId ? String(profileId) : null;
-  if (pid && !require('./libraryProfiles').byId(pid)) throw new SettingsError('Profil de bibliothèque inconnu.');
+  if (pid && !require('./libraryProfiles').byId(pid)) throw new SettingsError(i18n.t('server.unknown_library_profile_2'));
   const key = API_KEY_PREFIX + crypto.randomBytes(24).toString('base64url');
   const entry = { id: crypto.randomBytes(6).toString('hex'), name: clean, hash: crypto.createHash('sha256').update(key).digest('hex'), hint: key.slice(-4), profileId: pid, createdAt: Date.now(), lastUsedAt: null };
   const previous = data;
   data = { ...data, apiKeys: [...keys, entry] };
-  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer la clé (${err.message}).`); }
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`${i18n.t('server.unable_to_save_the_key_x', err.message)}`); }
   return { key, entry: apiKeyPublic(entry) };
 }
 
@@ -1144,20 +1174,20 @@ function createApiKey({ name, profileId } = {}) {
 function setApiKeyProfile(id, profileId) {
   const keys = apiKeysStored();
   const k = keys.find((x) => x.id === id);
-  if (!k) throw new SettingsError('Clé introuvable.');
+  if (!k) throw new SettingsError(i18n.t('server.key_not_found'));
   const pid = profileId ? String(profileId) : null;
-  if (pid && !require('./libraryProfiles').byId(pid)) throw new SettingsError('Profil de bibliothèque inconnu.');
+  if (pid && !require('./libraryProfiles').byId(pid)) throw new SettingsError(i18n.t('server.unknown_library_profile_2'));
   const previous = data;
   data = { ...data, apiKeys: keys.map((x) => (x.id === id ? { ...x, profileId: pid } : x)) };
-  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer (${err.message}).`); }
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`${i18n.t('server.unable_to_save_x', err.message)}`); }
 }
 
 function deleteApiKey(id) {
   const keys = apiKeysStored();
-  if (!keys.some((k) => k.id === id)) throw new SettingsError('Clé introuvable.');
+  if (!keys.some((k) => k.id === id)) throw new SettingsError(i18n.t('server.key_not_found'));
   const previous = data;
   data = { ...data, apiKeys: keys.filter((k) => k.id !== id) };
-  try { save(); } catch (err) { data = previous; throw new SettingsError(`Impossible d'enregistrer (${err.message}).`); }
+  try { save(); } catch (err) { data = previous; throw new SettingsError(`${i18n.t('server.unable_to_save_x', err.message)}`); }
 }
 
 /** Retrouve la clé présentée (comparaison à temps constant), ou null. Note la date d'utilisation (au plus toutes les 5 min). */
@@ -1180,6 +1210,7 @@ function findApiKey(raw) {
 
 module.exports = {
   SettingsError,
+  getLanguage,
   listApiKeys,
   createApiKey,
   setApiKeyProfile,

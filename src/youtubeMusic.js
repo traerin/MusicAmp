@@ -8,6 +8,7 @@
  *   - une erreur ou une lenteur de cette source ne bloque jamais les autres (délai maximum + liste vide).
  * Installation : docker exec musicamp npm install youtubei.js   (puis docker restart musicamp)
  */
+const i18n = require('./i18n');
 const { log } = require('./logger');
 const { getCachedCoverUrl } = require('./helpers');
 const { cleanVideoNames } = require('./trackNames');
@@ -31,7 +32,7 @@ function getClient() {
     } catch (err) {
       if (!warnedMissing) {
         warnedMissing = true;
-        log('ℹ️ YouTube Music ignoré : la bibliothèque « youtubei.js » n\'est pas installée (docker exec musicamp npm install youtubei.js).');
+        log(i18n.t('log.youtube_music_ignored_the_youtubei_js'));
       }
       failedAt = Date.now();
       clientPromise = null;
@@ -41,7 +42,7 @@ function getClient() {
       const Innertube = lib.Innertube || lib.default?.Innertube || lib.default;
       return await Innertube.create({ retrieve_player: false }); // pas de lecture de vidéo : inutile de charger le lecteur
     } catch (err) {
-      log(`⚠️ YouTube Music : initialisation impossible (${err.message})`);
+      log(`${i18n.t('log.youtube_music_can_t_initialize_x', err.message)}`);
       failedAt = Date.now();
       clientPromise = null;
       return null;
@@ -135,7 +136,7 @@ async function searchYouTubeMusic(q, offset = 0, { videos = false } = {}) {
 
   // Les deux recherches partent ensemble ; une erreur sur les vidéos ne fait pas perdre les morceaux
   const songsPromise = runSearch(yt, q, 'song');
-  const videosPromise = videos ? runSearch(yt, q, 'video').catch((err) => { log(`⚠️ YouTube Music (vidéos) : ${err.message}`); return null; }) : Promise.resolve(null);
+  const videosPromise = videos ? runSearch(yt, q, 'video').catch((err) => { log(`${i18n.t('log.youtube_music_videos_x', err.message)}`); return null; }) : Promise.resolve(null);
   const [songsResult, videosResult] = await Promise.all([songsPromise, videosPromise]);
 
   const songs = shelfItems(songsResult, 'songs').map(toTrack).filter(Boolean).slice(0, 15);

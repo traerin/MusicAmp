@@ -10,6 +10,7 @@
  * Si des identifiants Beatport sont configurés (BEATPORT_USERNAME / BEATPORT_PASSWORD, voir beatportAuth.js), l'API v4 est utilisée à
  * la place (la lecture de page reste le repli). Désactivable dans Réglages > Sources de recherche.
  */
+const i18n = require('./i18n');
 const { getCachedCoverUrl, proxyPreviewUrl } = require('./helpers');
 const { createScraper } = require('./scrapeUtils');
 const auth = require('./beatportAuth');
@@ -197,7 +198,7 @@ async function loadGenres() {
 /** Noms des genres et sous-genres Beatport (null si l'API n'est pas configurée ou ne répond pas). */
 async function beatportGenreNames() {
   if (!auth.isConfigured()) return null;
-  try { return (await loadGenres()).names; } catch (err) { scraper.warn(`liste des genres indisponible (${err.message})`); return null; }
+  try { return (await loadGenres()).names; } catch (err) { scraper.warn(`${i18n.t('log.genre_list_unavailable_x', err.message)}`); return null; }
 }
 
 /**
@@ -244,7 +245,7 @@ async function searchBeatportFiltered(c, keyCodes = []) {
           if (found.sub.length) variants.push({ sub_genre_id: found.sub.join(',') });
           // Un genre inconnu de Beatport ne doit pas restreindre les autres : on ne filtre pas par genre ici (le tri se fait ensuite)
           if (!found.missing && variants.length) genreVariants = variants;
-        } catch (err) { scraper.warn(`genres non résolus (${err.message}) : filtrés ensuite ici`); }
+        } catch (err) { scraper.warn(`${i18n.t('log.unresolved_genres_x_filtered_here_afterwards', err.message)}`); }
       }
       // Le texte libre peut être un titre ou un artiste : deux requêtes (l'API ne propose pas de « ou » entre deux filtres)
       const textVariants = c.q ? [{ name: c.q }, { artist_name: c.q }] : [{}];
@@ -260,7 +261,7 @@ async function searchBeatportFiltered(c, keyCodes = []) {
       return nodes.map(toTrack).filter(Boolean).slice(0, MAX_RESULTS * 2);
     });
   } catch (err) {
-    scraper.warn(`${err.message} — repli sur la recherche texte`);
+    scraper.warn(`${i18n.t('log.x_falling_back_to_text_search', err.message)}`);
     return searchBeatport(fallbackQuery);
   }
 }
@@ -277,16 +278,89 @@ async function searchBeatport(q, offset = 0) {
 
   if (auth.isConfigured()) {
     try { return await scraper.remember('api:' + query.toLowerCase(), () => searchApi(query)); }
-    catch (err) { scraper.warn(`${err.message} — repli sur la lecture de la page`); }
+    catch (err) { scraper.warn(`${i18n.t('log.x_falling_back_to_reading_the', err.message)}`); }
   }
 
   return scraper.remember(query.toLowerCase(), async () => {
     const html = await scraper.getHtml(SEARCH_URL, { q: query });
     const { items, found, hasData } = parseBeatportSearch(html);
-    if (!hasData) scraper.warn('la page reçue ne contient pas les données attendues (Beatport a peut-être changé sa page, ou demande une vérification).');
-    else if (found > 0 && items.length === 0) scraper.warn('des morceaux ont été trouvés mais leur format n\'est pas reconnu (la page a peut-être changé).');
+    if (!hasData) scraper.warn(i18n.t('log.the_page_received_doesn_t_contain'));
+    else if (found > 0 && items.length === 0) scraper.warn(i18n.t('log.tracks_were_found_but_their_format'));
     return items;
   });
 }
 
-module.exports = { searchBeatport, searchBeatportFiltered, beatportGenreNames, camelotToBeatportKeys, apiReady: () => auth.isConfigured(), electroInfo, parseBeatportSearch, findTrackObjects, toTrack };
+// =============================================================================
+// Nouveautés des artistes du lecteur (« Nouveautés de tes artistes ») : sorties d'un artiste sur Beatport, par l'API v4
+// (seulement avec un compte Beatport configuré), avec la route des morceaux du mode électro.
+// =============================================================================
+const normName = (x) => text(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+
+/**
+ * Sorties récentes d'un artiste, par la même route que le mode électro (/v4/catalog/tracks/, déjà éprouvée) : ses 100
+ * derniers morceaux, regroupés par sortie. Une seule requête par artiste, BPM, genre et label compris.
+ * Seulement les morceaux où l'artiste figure sous ce nom exact (le filtre artist_name de l'API est approximatif).
+ * @returns {Promise<{id: string, albums: Array}|null>} albums : { id: 'bp-…', title, cover, release_date, type, label,
+ *   genre, bpmMin, bpmMax, bpUrl } ; null si l'API n'est pas configurée
+ */
+async function artistReleases(name) {
+  if (!auth.isConfigured()) return null;
+  const res = await auth.apiGet('/v4/catalog/tracks/', { artist_name: name, per_page: 100, order_by: '-publish_date' });
+  if (res.status !== 200) throw new Error(`API Beatport : HTTP ${res.status}`);
+  const wanted = normName(name);
+  const groups = new Map();
+  for (const n of res.data?.results || []) {
+    const artists = [...(n.artists || []), ...(n.remixers || [])].map((a) => normName(a?.artist_name || a?.name));
+    if (!artists.includes(wanted)) continue;
+    const rel = n.release && typeof n.release === 'object' ? n.release : {};
+    const rid = rel.id ?? rel.release_id;
+    const title = text(rel.name || rel.release_name);
+    if (!rid || !title) continue;
+    const g = groups.get(rid) || { rid, title, rel, tracks: [] };
+    g.tracks.push(n); groups.set(rid, g);
+  }
+  const albums = [...groups.values()].map(({ rid, title, rel, tracks }) => {
+    const first = tracks[0];
+    const bpms = tracks.map((t) => Math.round(Number(t.bpm))).filter((b) => b >= 40 && b <= 250);
+    const date = text(first.new_release_date || first.publish_date || rel.new_release_date || rel.publish_date).slice(0, 10);
+    const info = electroInfo(first, rel);
+    return {
+      id: `bp-${rid}`, title, release_date: date,
+      type: tracks.length >= 7 ? 'album' : tracks.length >= 3 ? 'ep' : 'single',
+      cover: getCachedCoverUrl(imageUrl(rel.image?.dynamic_uri, rel.release_image_dynamic_uri, rel.image?.uri, rel.release_image_uri)) || '',
+      label: info.label || '', genre: info.genres[0] || '', subGenre: info.genres[1] || '',
+      ...(bpms.length ? { bpmMin: Math.min(...bpms), bpmMax: Math.max(...bpms) } : {}),
+      bpUrl: rel.slug ? `https://www.beatport.com/release/${rel.slug}/${rid}` : ''
+    };
+  });
+  return { id: wanted, albums };
+}
+
+/** Une sortie Beatport au format de la page album du catalogue du lecteur (titre, artiste, année, pochette, morceaux). */
+async function releaseDetails(id) {
+  const rid = String(id).replace(/^bp-/, '');
+  if (!/^\d+$/.test(rid)) throw new Error('Sortie Beatport inconnue');
+  // Même route que le mode électro (morceaux filtrés par sortie), puis la route propre aux sorties en repli
+  let res = await auth.apiGet('/v4/catalog/tracks/', { release_id: rid, per_page: 100 });
+  let nodes = res.status === 200 ? (res.data?.results || []).filter((n) => String(n.release?.id ?? n.release?.release_id) === rid) : [];
+  if (!nodes.length) {
+    res = await auth.apiGet(`/v4/catalog/releases/${rid}/tracks/`, { per_page: 100 });
+    if (res.status !== 200) throw new Error(`API Beatport : HTTP ${res.status}`);
+    nodes = res.data?.results || [];
+  }
+  const rel = (nodes[0] && nodes[0].release) || {};
+  const tracks = nodes.map((t, i) => {
+    const mix = text(t.mix_name); const name = text(t.name || t.track_name);
+    const artists = (t.artists || []).map((a) => text(a?.artist_name || a?.name)).filter(Boolean);
+    return { index: Number(t.number) || i + 1, title: mix && !/^original mix$/i.test(mix) ? `${name} (${mix})` : name, featuring: artists.slice(1).join(', '), duration: Math.round((Number(t.length_ms) || 0) / 1000), preview: t.sample_url ? proxyPreviewUrl(text(t.sample_url)) : '' };
+  }).filter((t) => t.title);
+  const first = nodes[0] || {};
+  return {
+    id: `bp-${rid}`, title: text(rel.name || rel.release_name), artist: (first.artists || []).map((a) => text(a?.artist_name || a?.name)).filter(Boolean)[0] || '',
+    year: (text(first.new_release_date || first.publish_date).match(/^\d{4}/) || [''])[0],
+    cover: getCachedCoverUrl(imageUrl(rel.image?.dynamic_uri, rel.release_image_dynamic_uri, rel.image?.uri, rel.release_image_uri)) || '',
+    label: electroInfo(first, rel).label || '', source: 'Beatport', tracks
+  };
+}
+
+module.exports = { artistReleases, releaseDetails, searchBeatport, searchBeatportFiltered, beatportGenreNames, camelotToBeatportKeys, apiReady: () => auth.isConfigured(), electroInfo, parseBeatportSearch, findTrackObjects, toTrack };

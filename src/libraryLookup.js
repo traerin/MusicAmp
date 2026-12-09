@@ -15,6 +15,7 @@
  *   - le fichier existe et se trouve dans le dossier de la bibliothèque du profil.
  * Lecture seule : rien n'est modifié ici. Si Beets ne répond pas, rien n'est repris (l'album est téléchargé comme avant).
  */
+const i18n = require('./i18n');
 const path = require('path');
 const fs = require('fs-extra');
 const fuzz = require('fuzzball');
@@ -54,7 +55,7 @@ async function albumTracksInLibrary({ artist, album, tracks, qualityMode, profil
     ({ stdout: out } = await execFileAsync('beet', ['-c', profile.beetsConfig, 'ls', '-f', '$path\t$artist\t$albumartist\t$title\t$album',
       `artist:${artist}`, ',', `albumartist:${artist}`], { timeout: 30000, maxBuffer: 20 * 1024 * 1024 }));
   } catch (err) {
-    log(`ℹ️ Pistes déjà dans la bibliothèque : vérification impossible (${String(err.stderr || err.message).trim().split('\n').pop()}) ; l'album sera téléchargé en entier.`);
+    log(`${i18n.t('log.tracks_already_in_the_library_can', String(err.stderr || err.message).trim().split('\n').pop())}`);
     return { found, weaker };
   }
   const root = path.resolve(profile.musicDir) + path.sep;
@@ -84,7 +85,7 @@ async function albumTracksInLibrary({ artist, album, tracks, qualityMode, profil
 async function forgetInBeets(paths, profile) {
   for (const p of paths) {
     try { await execFileAsync('beet', ['-c', profile.beetsConfig, 'remove', '-f', `path:${p}`], { timeout: 60000 }); }
-    catch (err) { log(`⚠️ Beets : ligne de ${p} non retirée (${String(err.stderr || err.message).trim().split('\n').pop()}).`); }
+    catch (err) { log(`${i18n.t('log.beets_x_s_row_not_removed', p, String(err.stderr || err.message).trim().split('\n').pop())}`); }
   }
 }
 
@@ -101,7 +102,7 @@ async function cleanupOldFolder(file, profile) {
     const keepable = entries.filter((n) => !/\.(jpe?g|png|webp|gif|nfo|m3u8?|txt|log|cue|sfv|db)$/i.test(n) && !n.startsWith('.'));
     if (keepable.length) return; // encore de la musique (ou autre chose) : on n'y touche pas
     await fs.remove(dir);
-    log(`🧹 Dossier vidé retiré : ${dir}`);
+    log(`${i18n.t('log.emptied_folder_removed_x', dir)}`);
     dir = path.dirname(dir);
   }
 }

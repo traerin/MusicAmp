@@ -1,151 +1,153 @@
 MUSICAMP — INSTALLATION
-========================
+=======================
 
-Installé avant la 2.0 ? Le conteneur s'appelle « music-automation » (installation manuelle) ou
-« music-app » (installer.sh). Rien à changer : dans les commandes ci-dessous, remplace « musicamp »
-par le nom de ton conteneur.
+Installed before 2.0? Your container is named "music-automation" (manual install) or "music-app"
+(installer.sh). Nothing to change: in the commands below, replace "musicamp" with your container's name.
 
-Ce fichier résume l'installation telle que la fait réellement installer.sh (à la racine du projet), et les variables
-que l'application lit vraiment. Pour le détail (installation manuelle dans un docker-compose existant, tableau complet
-des variables), voir docs/INSTALLATION.md.
+This file sums up the install as installer.sh (at the root of the project) actually does it, and the variables the
+app actually reads. For the details (manual install into an existing docker-compose setup, full variable table),
+see docs/INSTALLATION.md.
 
 
-1. CE QU'IL FAUT
+1. WHAT YOU NEED
 ----------------
-Obligatoire :
-  - un serveur Linux avec Docker et Docker Compose v2 (commande « docker compose ») ;
-  - un compte Soulseek (créé à la première connexion, depuis l'assistant d'installation) ;
-  - un dossier pour la bibliothèque musicale (ex. /NAS/Musique).
-Facultatif : un serveur multimédia, Plex, Jellyfin ou Navidrome (rescan, playlists), bot Telegram, compte Beatport, clé Brave Search (Bandcamp), serveur SMTP (résumé des
-échecs par mail). Tout cela se règle ensuite dans le navigateur.
+Required:
+  - a Linux server with Docker and Docker Compose v2 (the "docker compose" command);
+  - a Soulseek account (created on first login, from the setup wizard);
+  - a folder for your music library (for example /NAS/Music).
+Optional: a media server (Plex, Jellyfin or Navidrome) for rescans, playlists and the player's library; a Telegram
+bot; a Beatport account; a Brave Search key (Bandcamp); an SMTP server (failure digest by e-mail). All of this is set
+up later in the browser.
 
 
-2. INSTALLATION AUTOMATIQUE (RECOMMANDÉE)
------------------------------------------
-Dans le dossier du projet (celui qui contient Dockerfile et package.json) :
+2. AUTOMATIC INSTALL (RECOMMENDED)
+----------------------------------
+In the project folder (the one with Dockerfile and package.json):
 
     ./installer.sh
 
-Si Docker demande les droits administrateur : sudo ./installer.sh
+If Docker needs admin rights: sudo ./installer.sh
 
-Ce que fait le script, dans l'ordre :
-  1. Vérifie Docker, Docker Compose v2, l'accès à Docker, et la présence de Dockerfile et package.json.
-  2. Ne remplace rien : il s'arrête si un conteneur « musicamp » ou « musicamp-slskd » existe déjà, ou si
-     docker-compose.yml ou slskd/slskd.yml existent dans ce dossier (sauf avec --force, qui en garde une copie datée).
-     Il n'écrit que dans le dossier du projet : un docker-compose « principal » ailleurs (ex. /opt/docker) n'est jamais lu
-     ni modifié.
-  3. Pose deux questions :
-       - le port du site (3000 par défaut ; refusé s'il est déjà utilisé) ;
-       - le dossier de la bibliothèque sur le serveur (chemin complet, ex. /NAS/Musique ; il propose de le créer s'il
-         n'existe pas).
-  4. Choisit le port Soulseek (50300, ou le suivant de libre jusqu'à 50320), lit le fuseau horaire du serveur, et donne
-     les dossiers au propriétaire du dossier du projet.
-  5. Crée :
-       - data/, downloads/, slskd/, themes/ ;
-       - slskd/slskd.yml (droits 600) : clé d'API et mot de passe web de slskd générés au hasard, dossier de
-         téléchargement, port Soulseek ;
-       - docker-compose.yml : projet Docker séparé nommé « musicamp », avec deux conteneurs :
-           musicamp        (construit depuis ce dossier, port choisi → 3000 dans le conteneur)
-           musicamp-slskd  (image slskd/slskd:latest, port Soulseek ouvert)
-  6. Lance « docker compose up -d --build », puis affiche l'adresse du site et le code d'installation.
+What the script does, in order:
+  1. Checks Docker, Docker Compose v2, access to Docker, and that Dockerfile and package.json are there.
+  2. Replaces nothing: it stops if a "musicamp" or "musicamp-slskd" container already exists, or if
+     docker-compose.yml or slskd/slskd.yml exist in this folder (unless you pass --force, which keeps a dated copy).
+     It only writes inside the project folder: a main docker-compose file elsewhere (say /opt/docker) is never read
+     or changed.
+  3. Asks two questions:
+       - the web port (3000 by default; refused if already in use);
+       - the library folder on the server (full path, for example /NAS/Music; it offers to create it if missing).
+  4. Picks the Soulseek port (50300, or the next free one up to 50320), reads the server's time zone, and gives the
+     folders to the owner of the project folder.
+  5. Creates:
+       - data/, downloads/, slskd/, themes/;
+       - slskd/slskd.yml (mode 600): randomly generated API key and slskd web password, download folder,
+         Soulseek port;
+       - docker-compose.yml: a separate Docker project named "musicamp", with two containers:
+           musicamp        (built from this folder, chosen port → 3000 in the container)
+           musicamp-slskd  (image slskd/slskd:latest, Soulseek port open)
+  6. Runs "docker compose up -d --build", then prints the site address and the installation code.
 
-À la fin, ouvre l'adresse affichée (http://IP-DU-SERVEUR:PORT). Si le code n'est pas encore affiché :
+Then open the address shown (http://SERVER-IP:PORT). If the code isn't shown yet:
 
-    docker logs musicamp | grep "Code d'installation"
+    docker logs musicamp | grep -i "installation code\|code d'installation"
 
-Le code change à chaque redémarrage tant que l'installation n'est pas terminée.
+The code changes on every restart until setup is finished.
 
-L'assistant du navigateur demande ensuite : le code, le compte administrateur du site, le compte Soulseek (écrit dans
-slskd/slskd.yml), puis en facultatif le serveur multimédia (Plex, Jellyfin ou Navidrome), Telegram, Beatport, Brave Search. Les choix sont gardés dans data/settings.json.
+The browser wizard then asks for: the code, the site's admin account, the Soulseek account (written into
+slskd/slskd.yml), whether you have a media server (Plex, Jellyfin, Navidrome, or none), and optionally Telegram,
+Beatport and Brave Search. Your choices are kept in data/settings.json.
 
-Pour de meilleurs résultats sur Soulseek : ouvre sur ta box le port Soulseek affiché à la fin du script (connexions
-entrantes vers le serveur).
+For better Soulseek results: forward the Soulseek port shown at the end of the script on your router (incoming
+connections to the server).
 
 
-3. CE QUE CONTIENT LE docker-compose.yml CRÉÉ
----------------------------------------------
-Variables passées à musicamp (valeurs réelles du script) :
-  PORT=3000                         port dans le conteneur (le port public est celui choisi)
-  TZ=<fuseau du serveur>
-  MUSICAMP_MANAGED=1                installation faite par installer.sh (l'assistant adapte ses écrans ;
-                                    MUSIC_APP_MANAGED=1 avant la 2.0, toujours reconnu)
-  MUSIC_HOST_PATH=<bibliothèque>    chemin de la bibliothèque sur le serveur, pour l'affichage
+3. WHAT THE GENERATED docker-compose.yml CONTAINS
+-------------------------------------------------
+Variables passed to musicamp (actual values from the script):
+  PORT=3000                         port inside the container (the public port is the one you chose)
+  TZ=<server time zone>
+  MUSICAMP_MANAGED=1                installed by installer.sh (the wizard adapts its screens;
+                                    MUSIC_APP_MANAGED=1 before 2.0, still recognized)
+  MUSIC_HOST_PATH=<library>         library path on the server, for display
   SLSKD_URL=http://slskd:5030
-  SLSKD_API_KEY=<clé générée>       même clé que dans slskd/slskd.yml
+  SLSKD_API_KEY=<generated key>     same key as in slskd/slskd.yml
   SLSKD_CONFIG_FILE=/slskd/slskd.yml
-  SLSKD_LISTEN_PORT=<port Soulseek>
+  SLSKD_LISTEN_PORT=<Soulseek port>
   DOWNLOADS_DIR=/downloads
   MUSIC_DIR=/music
   BEETS_CONFIG=/app/data/beets-config.yaml
 
-Dossiers montés :
-  ./data       → /app/data      réglages, historique, échecs… (jamais publié, jamais écrasé par une mise à jour)
-  ./slskd      → /slskd         configuration de slskd
-  ./downloads  → /downloads     fichiers en cours (partagé avec slskd)
-  ./themes     → /app/themes    thèmes de l'interface
-  <bibliothèque> → /music
+Mounted folders:
+  ./data       → /app/data      settings, history, failures… (never published, never overwritten by an update)
+  ./slskd      → /slskd         slskd config
+  ./downloads  → /downloads     files in progress (shared with slskd)
+  ./themes     → /app/themes    interface themes
+  <library>    → /music
 
-Pour changer le port ou le dossier de la bibliothèque : modifie les lignes marquées ◀ dans docker-compose.yml, puis
-« docker compose up -d ».
-
-
-4. COMMANDES COURANTES (dans le dossier du projet)
---------------------------------------------------
-  Arrêter / relancer          docker compose stop   /   docker compose up -d
-  Mettre à jour               remplacer les fichiers, puis docker compose up -d --build, puis Ctrl+F5 dans le navigateur
-  Voir les logs               docker logs musicamp
-  Repartir de zéro            docker compose down, puis ./installer.sh --force
-
-Mettre à jour pendant des téléchargements les coupe : attends qu'aucun ne tourne (Téléchargements › Échecs › « Mettre en
-pause les relances » évite que des relances repartent entre-temps).
+To change the port or the library folder: edit the lines marked ◀ in docker-compose.yml, then "docker compose up -d".
 
 
-5. INSTALLATION EXISTANTE OU MANUELLE
--------------------------------------
-Si MusicAmp tourne dans un docker-compose à toi (ex. /opt/docker, conteneur « musicamp », dossier du projet
-monté en /app) : suis docs/INSTALLATION.md. Les noms de conteneur des commandes ci-dessus sont alors les tiens
-(ex. docker restart musicamp).
+4. EVERYDAY COMMANDS (in the project folder)
+--------------------------------------------
+  Stop / start                docker compose stop   /   docker compose up -d
+  Update                      replace the files, then docker compose up -d --build, then Ctrl+F5 in the browser
+  Logs                        docker logs musicamp
+  Start over                  docker compose down, then ./installer.sh --force
 
-Attention, cas du dossier du projet monté en /app : ce montage cache les modules installés dans l'image. Après une mise
-à jour qui ajoute une dépendance au package.json, il faut l'installer dans le dossier monté :
+Updating during downloads interrupts them: wait until none are running (Downloads › Failures › "Pause retries" keeps
+retries from starting in the meantime).
+
+
+5. EXISTING OR MANUAL INSTALL
+-----------------------------
+If MusicAmp runs in your own docker-compose setup (for example /opt/docker, container "musicamp", project folder
+mounted as /app): follow docs/INSTALLATION.md. Container names in the commands above are then yours
+(for example docker restart musicamp).
+
+Careful when the project folder is mounted as /app: that mount hides the modules installed in the image. After an
+update that adds a dependency to package.json, install it in the mounted folder:
 
     docker exec musicamp npm install
     docker restart musicamp
 
-Exemple : la reconnaissance à l'écoute des sets SoundCloud demande la bibliothèque shazamio-core. Sans elle, le reste de
-l'application fonctionne ; seule la reconnaissance affiche un message qui le dit.
+Examples: podcasts need fast-xml-parser (added in 2.1); listening recognition of DJ sets needs shazamio-core.
+Without the latter the rest of the app works; only the recognition says what's missing.
 
-Variables lues par l'application (toutes facultatives sauf indication ; un réglage fait dans l'interface prime) :
-  Essentiel     PORT, SLSKD_URL, SLSKD_API_KEY, DOWNLOADS_DIR, MUSIC_DIR, BEETS_CONFIG, TZ
-  Serveur       MEDIA_SERVER (plex par défaut, jellyfin ou navidrome)
+Variables read by the app (all optional unless noted; a setting made in the interface wins):
+  Essentials    PORT, SLSKD_URL, SLSKD_API_KEY, DOWNLOADS_DIR, MUSIC_DIR, BEETS_CONFIG, TZ
+  Server        MEDIA_SERVER (plex by default, jellyfin or navidrome)
   Plex          PLEX_URL, PLEX_TOKEN, PLEX_SECTION_ID, PLEX_RESCAN_DELAYS
   Jellyfin      JELLYFIN_URL, JELLYFIN_API_KEY, JELLYFIN_LIBRARY_ID, JELLYFIN_USER_ID, JELLYFIN_RESCAN_DELAYS
   Navidrome     NAVIDROME_URL, NAVIDROME_USER, NAVIDROME_PASSWORD, NAVIDROME_LIBRARY_ID, NAVIDROME_RESCAN_DELAYS
-  Telegram      TELEGRAM_TOKEN (ou TELEGRAM_BOT_TOKEN), TELEGRAM_ALLOWED_CHAT_IDS
-  Sécurité      AUTH_USER, AUTH_PASSWORD, AUTH_SECRET, AUTH_RESET (mot de passe oublié), TRUST_PROXY, CSP_ENFORCE, PROXY_ALLOWED_HOSTS
+  Telegram      TELEGRAM_TOKEN (or TELEGRAM_BOT_TOKEN), TELEGRAM_ALLOWED_CHAT_IDS
+  Security      AUTH_USER, AUTH_PASSWORD, AUTH_SECRET, AUTH_RESET (forgotten password), TRUST_PROXY, CSP_ENFORCE, PROXY_ALLOWED_HOSTS
   Sources       BEATPORT_USERNAME, BEATPORT_PASSWORD, BRAVE_SEARCH_API_KEY, SOUNDCLOUD_CLIENT_ID
-  Mail          SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_TLS_REJECT_UNAUTHORIZED
-  Installation  MUSICAMP_MANAGED (ou MUSIC_APP_MANAGED), MUSIC_HOST_PATH, SLSKD_CONFIG_FILE, SLSKD_LISTEN_PORT, THEMES_DIR
-  Avancé        SLSKD_AUTOSLEEP_GRACE_MS (défaut 180000), UPLOAD_MAX_MB (défaut 2048), UV_THREADPOOL_SIZE (défaut 16),
-                SETTINGS_FILE et les autres emplacements de fichiers de données (voir docs/INSTALLATION.md)
+  E-mail        SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_TLS_REJECT_UNAUTHORIZED
+  Install       MUSICAMP_MANAGED (or MUSIC_APP_MANAGED), MUSIC_HOST_PATH, SLSKD_CONFIG_FILE, SLSKD_LISTEN_PORT, THEMES_DIR
+  Advanced      SLSKD_AUTOSLEEP_GRACE_MS (default 180000), UPLOAD_MAX_MB (default 2048), UV_THREADPOOL_SIZE (default 16),
+                SETTINGS_FILE, PODCASTS_FILE and the other data file locations (see docs/INSTALLATION.md)
 
 
-6. DONNÉES (dossier data/)
---------------------------
-Créées toutes seules, propres à chaque installation, à ne jamais publier ni partager (réglages, mots de passe, clés) :
-  settings.json, library-profiles.json, download-history.json, failed-searches.json, failed-resolved.json,
-  partial-albums.json, batch-import.json, slskd-searches.json, ext-requests.json, retry-pause.json,
-  beatport-token.json (si Beatport est configuré), source-history.json (historique des playlists et sets),
-  set-recognition.json (analyses à l'écoute), beets-config.yaml et beets/ (configurations Beets), icons/ (cache).
-Sauvegarde : copier le dossier data/ quand l'application est arrêtée.
+6. DATA (data/ folder)
+----------------------
+Created automatically, specific to each install, never to be published or shared (settings, passwords, keys):
+  settings.json, sessions.json, library-profiles.json, download-history.json, failed-searches.json,
+  failed-resolved.json, partial-albums.json, batch-import.json, slskd-searches.json, ext-requests.json,
+  retry-pause.json, beatport-token.json (if Beatport is set up), source-history.json (playlists and sets history),
+  set-recognition.json (listening analyses), related-excluded.json (set versions you excluded), podcasts.json,
+  podcast-progress.json, podcast-episodes/ and podcast-art/ (podcasts), beets-config.yaml and beets/ (Beets configs),
+  icons/ (cache).
+Backup: copy the data/ folder while the app is stopped.
 
 
-7. DÉPANNAGE RAPIDE
--------------------
-  Pastille « Slskd hors ligne »      SLSKD_URL et SLSKD_API_KEY identiques à slskd.yml ; docker logs musicamp-slskd
-  Téléchargé mais pas rangé          docker logs musicamp ; droits d'écriture sur le dossier de la bibliothèque
-  Recherches lentes                  docker exec musicamp node scripts/diag-reseau.js
-                                     (avec AdGuard Home : Paramètres DNS › Limite de taux à 0, ou 200 au moins)
-  Pas de résultats Beatport          docker exec musicamp node scripts/diag-beatport-api.js "daft punk"
-  Pas de résultats Bandcamp          docker exec musicamp node scripts/diag-bandcamp.js "daft punk"
-  Code d'installation perdu          docker logs musicamp | grep "Code d'installation"
+7. QUICK TROUBLESHOOTING
+------------------------
+  "Slskd offline" badge             SLSKD_URL and SLSKD_API_KEY must match slskd.yml; docker logs musicamp-slskd
+  Downloaded but not filed           docker logs musicamp; write permissions on the library folder
+  Slow searches                      docker exec musicamp node scripts/diag-reseau.js
+                                     (with AdGuard Home: DNS settings › Rate limit set to 0, or at least 200)
+  No Beatport results                docker exec musicamp node scripts/diag-beatport-api.js "daft punk"
+  No Bandcamp results                docker exec musicamp node scripts/diag-bandcamp.js "daft punk"
+  Lost installation code             docker logs musicamp | grep -i "installation code\|code d'installation"
+  No offline music / episodes        open the site over https:// (see SECURITY.md, section 3)

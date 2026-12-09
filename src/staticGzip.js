@@ -26,10 +26,44 @@ function gzipOf(file, stat) {
 }
 
 /**
+ * Page HTML dans la langue de la requête : {{clé}} remplacé (src/i18n.js), compressée si le navigateur l'accepte.
+ * Toujours servie (renvoie true), sauf fichier absent. Jamais gardée en cache par le navigateur sans revalidation.
+ */
+const htmlCache = new Map(); // chemin|langue → { key, body, gz }
+function sendHtml(req, res, file) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  let stat;
+  try { stat = fs.statSync(file); } catch (e) { return false; }
+  if (!stat.isFile()) return false;
+  const i18n = require('./i18n');
+  const lang = i18n.langOfRequest(req);
+  const key = `${stat.size}-${Math.floor(stat.mtimeMs)}-${i18n.versionOf(lang)}`;
+  let c = htmlCache.get(`${file}|${lang}`);
+  if (!c || c.key !== key) {
+    const body = Buffer.from(i18n.htmlOf(fs.readFileSync(file, 'utf8'), lang));
+    c = { key, body, gz: zlib.gzipSync(body, { level: 9 }) };
+    htmlCache.set(`${file}|${lang}`, c);
+  }
+  const gzip = acceptsGzip(req);
+  res.setHeader('Vary', 'Accept-Encoding, Cookie');
+  if (!res.getHeader('Cache-Control')) res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Last-Modified', stat.mtime.toUTCString());
+  res.setHeader('ETag', `W/"${key}${gzip ? '-gz' : ''}"`);
+  res.type('html');
+  if (req.fresh) { res.status(304).end(); return true; }
+  const out = gzip ? c.gz : c.body;
+  if (gzip) res.setHeader('Content-Encoding', 'gzip');
+  res.setHeader('Content-Length', out.length);
+  res.status(200).end(req.method === 'HEAD' ? undefined : out);
+  return true;
+}
+
+/**
  * Envoie `file` compressé si c'est possible ; sinon renvoie false (l'appelant sert le fichier normalement).
  * Mêmes en-têtes qu'express.static (Content-Type, Cache-Control, Last-Modified, ETag propre à la version compressée).
  */
 function sendGzipped(req, res, file, { maxAge = 0, immutable = false } = {}) {
+  if (/\.html?$/i.test(file)) return sendHtml(req, res, file); // pages : dans la langue choisie
   if ((req.method !== 'GET' && req.method !== 'HEAD') || req.headers.range || !acceptsGzip(req) || !COMPRESSIBLE.test(file)) return false;
   let stat;
   try { stat = fs.statSync(file); } catch (e) { return false; }
@@ -75,4 +109,4 @@ function staticGzip(root, options = {}) {
   };
 }
 
-module.exports = { staticGzip, sendGzipped, _test: { cache } };
+module.exports = { staticGzip, sendGzipped, sendHtml, _test: { cache } };

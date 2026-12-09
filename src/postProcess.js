@@ -6,6 +6,7 @@
  *   4. nettoyer le dossier temporaire,
  *   5. déclencher un scan Plex / Jellyfin (selon le profil) et prévenir l'utilisateur sur Telegram.
  */
+const i18n = require('./i18n');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs-extra');
@@ -63,9 +64,9 @@ function scheduleCatchUp(target) {
     lastScanAt.set(target.key, Date.now());
     try {
       await target.backend.requestScan(target.id);
-      log(`[${target.label}] Scan de rattrapage déclenché (des albums sont arrivés pendant le scan précédent).`);
+      log(`${i18n.t('log.x_catch_up_scan_triggered_albums', target.label)}`);
     } catch (err) {
-      log(`[${target.label}] Erreur lors du scan de rattrapage : ${err.message}`);
+      log(`${i18n.t('log.x_error_during_the_catch_up', target.label, err.message)}`);
     }
   };
   setTimeout(tick, CATCH_UP.checkEveryMs).unref?.();
@@ -104,18 +105,18 @@ async function triggerLibraryScan(profile = profiles.current()) {
   lastScanAt.set(target.key, Date.now());
   try {
     await target.backend.requestScan(target.id);
-    log(`[${target.label}] Scan de bibliothèque déclenché avec succès !`);
+    log(`${i18n.t('log.x_library_scan_triggered_successfully', target.label)}`);
     const plugins = require('./plugins');
     if (target.server === 'plex') plugins.emit('plex:scan', { library: String(target.id), profile: profile.name || '' });
     plugins.emit('library:scan', { server: target.server, library: String(target.id), profile: profile.name || '' });
     measureScan(target);
     if (busy || recent) {
-      log(`[${target.label}] ${busy ? 'Un scan était déjà en cours' : 'Un autre scan a été demandé il y a peu'} : un scan de rattrapage suivra quand ${target.label} aura fini.`);
+      log(`${i18n.t('log.x_x_a_catch_up_scan', target.label, busy ? i18n.t('server.a_scan_was_already_in_progress') : i18n.t('server.another_scan_was_requested_recently'), target.label)}`);
       scheduleCatchUp(target);
     }
     return true;
   } catch (err) {
-    log(`[${target.label}] Erreur lors du scan ${target.label} : ${err.message}`);
+    log(`${i18n.t('log.x_error_during_the_x_scan', target.label, target.label, err.message)}`);
     return false;
   }
 }
@@ -163,7 +164,7 @@ function scanAfterImports(profile = profiles.current()) {
     const held = heldScans.get(target.key);
     const reason = imminentWork(target.server);
     if (reason && Date.now() - held.since < HOLD.maxMs) {
-      if (reason !== lastReason) log(`[${target.label}] Scan mis en attente : ${reason}.`);
+      if (reason !== lastReason) log(`${i18n.t('log.x_scan_put_on_hold_x', target.label, reason)}`);
       lastReason = reason;
       setTimeout(tick, HOLD.checkEveryMs).unref?.();
       return;
@@ -210,7 +211,7 @@ async function sanitizeFolder(dirPath) {
       taken.add(cleanName.toLowerCase());
     }
   } catch (err) {
-    log(`Erreur sanitization : ${err.message}`);
+    log(`${i18n.t('log.sanitization_error_x', err.message)}`);
   }
 }
 
@@ -314,10 +315,10 @@ async function placeInAlbumFolder(file, slot, title) {
     let n = 2;
     while (await fs.pathExists(dest)) dest = path.join(slot.albumDir, `${number} - ${safe(title)} (${n++})${ext}`);
     await fs.move(file, dest);
-    log(`📦 Piste manquante rangée dans le dossier de son album : ${dest}`);
+    log(`${i18n.t('log.missing_track_filed_in_its_album', dest)}`);
     return dest;
   } catch (err) {
-    log(`⚠️ Impossible de ranger la piste dans le dossier de l'album (${err.message}) : passage par Beets.`);
+    log(`${i18n.t('log.can_t_file_the_track_in', err.message)}`);
     return null;
   }
 }
@@ -334,7 +335,7 @@ async function removeIfNoAudioLeft(dir) {
     const entries = await fs.readdir(target, { withFileTypes: true });
     if (entries.some((e) => e.isDirectory() || AUDIO_FILE_REGEX.test(e.name))) return;
     await fs.remove(target);
-    log(`🧹 Dossier de téléchargement vide nettoyé : ${target}`);
+    log(`${i18n.t('log.empty_download_folder_cleaned_x', target)}`);
   } catch (e) { /* déjà supprimé ou illisible : rien à faire */ }
 }
 
@@ -433,21 +434,21 @@ async function findBeetsDestination(tracked, { isFile, artist, album, title, imp
         ? (quote(album || tracked.parentDir) ? `album:${quote(album || tracked.parentDir)}` : `artist:${quote(artist)}`)
         : (quote(title) ? `title:${quote(title)}` : `artist:${quote(artist)}`);
 
-      log(`📍 Fallback searchQuery : ${searchQuery}`);
+      log(`${i18n.t('log.fallback_searchquery_x', searchQuery)}`);
       output = await beetLs(searchQuery);
     }
 
-    log(`📍 Valeur de destStdout : ${output}`);
+    log(`${i18n.t('log.deststdout_value_x', output)}`);
 
     if (output && output.trim()) {
       const lines = output.trim().split('\n');
       const lastImportedPath = lines[lines.length - 1];
       const destination = (tracked.mode === 'track' && isFile) ? lastImportedPath : path.dirname(lastImportedPath);
-      log(`📍 Emplacement identifié par Beets : ${destination}`);
+      log(`${i18n.t('log.location_identified_by_beets_x', destination)}`);
       return destination;
     }
   } catch (e) {
-    log(`⚠️ Impossible de vérifier la destination via 'beet ls' : ${e.message}`);
+    log(`${i18n.t('log.can_t_check_the_destination_via', e.message)}`);
   }
   return '';
 }
@@ -470,16 +471,16 @@ async function moveManuallyIfBeetsLeftFiles(importTarget, { isFile, artist, albu
   else if (artist) destFolder = path.join(musicDir, artist, folderName);
   else destFolder = path.join(musicDir, folderName);
 
-  log(`⚠️ Beets n'a pas déplacé l'élément. Déplacement manuel de secours vers : ${destFolder}`);
+  log(`${i18n.t('log.beets_didn_t_move_the_item', destFolder)}`);
 
   try {
     await fs.ensureDir(isFile ? path.dirname(destFolder) : destFolder);
     const destination = isFile ? path.join(destFolder, itemName) : destFolder;
     await fs.move(importTarget, destination, { overwrite: true });
-    log(`📦 Déplacement manuel réussi vers : ${destination}`);
+    log(`${i18n.t('log.manual_move_succeeded_to_x', destination)}`);
     return { moved: true, destination };
   } catch (err) {
-    log(`❌ Échec du déplacement manuel : ${err.message}`);
+    log(`${i18n.t('log.manual_move_failed_x', err.message)}`);
     return { moved: false, failed: true };
   }
 }
@@ -495,7 +496,7 @@ async function notifyTelegram(tracked, profile = profiles.current()) {
     : (meta.title || tracked.searchQuery || 'Ton média');
 
   try {
-    await sendTelegramMessage(chatId, `🎉 *Téléchargement et import terminés !*\n*${label}* est désormais disponible sur ${mediaServer.labelOf(mediaServer.serverOf(profile))}.`);
+    await sendTelegramMessage(chatId, `${i18n.t('server.download_and_import_finished_x_is', label, mediaServer.labelOf(mediaServer.serverOf(profile)))}`);
   } catch (err) {
     console.error('⚠️ Erreur envoi notif Telegram final:', err.message);
   }
@@ -520,7 +521,7 @@ async function processWithBeetsNow(tracked) {
     let importTarget = await resolveImportTarget(tracked);
 
     if (!(await fs.pathExists(importTarget))) {
-      log(`❌ Erreur : Fichier ou dossier introuvable à l'emplacement "${importTarget}"`);
+      log(`${i18n.t('log.error_file_or_folder_not_found', importTarget)}`);
       return;
     }
 
@@ -529,13 +530,13 @@ async function processWithBeetsNow(tracked) {
     if (tracked.mode === 'track') {
       const isolated = await isolateTrack(importTarget, tracked.filename);
       if (!isolated) {
-        log(`❌ Erreur : morceau « ${tracked.filename || '?'} » introuvable dans "${importTarget}"`);
+        log(`${i18n.t('log.error_track_x_not_found_in', tracked.filename || '?', importTarget)}`);
         return;
       }
       importTarget = isolated.file;
       sourceDir = isolated.sourceDir;
       // Tags complétés (ou album de la demande imposé) avant Beets : voir trackTags.js et Réglages › Bibliothèque
-      try { await require('./trackTags').prepareTrackTags(importTarget, tracked); } catch (err) { log(`⚠️ Tags : ${err.message}`); }
+      try { await require('./trackTags').prepareTrackTags(importTarget, tracked); } catch (err) { log(`${i18n.t('log.tags_x', err.message)}`); }
 
       // Piste manquante d'un album déjà rangé (réglage « ranger tout de suite ») : elle rejoint directement le dossier de l'album
       const slot = tracked.meta?.albumSlot;
@@ -564,11 +565,11 @@ async function processWithBeetsNow(tracked) {
     const beetsTarget = isFile ? path.dirname(importTarget) : importTarget;
     const importStart = Date.now();
     let trashPrep = null;
-    try { trashPrep = await require('./libraryTrash').prepare(importTarget, isFile); } catch (err) { log(`⚠️ Suppression indisponible : ${err.message}`); }
+    try { trashPrep = await require('./libraryTrash').prepare(importTarget, isFile); } catch (err) { log(`${i18n.t('log.deletion_unavailable_x', err.message)}`); }
 
     try {
       // 1. Import Beets
-      log(`🎵 Lancement de Beets sur : ${beetsTarget}`);
+      log(`${i18n.t('log.running_beets_on_x', beetsTarget)}`);
       await execFileAsync('beet', ['-c', profile.beetsConfig, 'import', '-q', '-A', beetsTarget], { timeout: BEETS_IMPORT_TIMEOUT_MS });
 
       // 2. Où sont allés les fichiers ?
@@ -586,18 +587,18 @@ async function processWithBeetsNow(tracked) {
       try {
         if (trashPrep) libraryFiles = await require('./libraryTrash').resolveFiles({ tracked, prep: trashPrep, isFile, manual, beetsConfig: profile.beetsConfig });
       } catch (err) {
-        log(`⚠️ Suppression indisponible : ${err.message}`);
+        log(`${i18n.t('log.deletion_unavailable_x', err.message)}`);
       }
 
       log(finalDestination
-        ? `✅ Import réussi ! Musique déplacée dans : ${finalDestination}`
-        : `✅ Import Beets terminé pour : ${beetsTarget}`);
+        ? `${i18n.t('server.import_successful_music_moved_to_x', finalDestination)}`
+        : `${i18n.t('server.beets_import_finished_for_x', beetsTarget)}`);
 
       // 4. Nettoyage du dossier temporaire (jamais le dossier de téléchargements lui-même)
       const cleanupTarget = isFile ? path.dirname(importTarget) : importTarget;
       if (await fs.pathExists(cleanupTarget) && cleanupTarget !== config.DOWNLOADS_DIR) {
         await fs.remove(cleanupTarget);
-        log(`🧹 Dossier temporaire nettoyé : ${cleanupTarget}`);
+        log(`${i18n.t('log.temporary_folder_cleaned_x', cleanupTarget)}`);
       }
       if (sourceDir) await removeIfNoAudioLeft(sourceDir);
 
@@ -605,10 +606,10 @@ async function processWithBeetsNow(tracked) {
       scanAfterImports(profile);
       await notifyTelegram(tracked, profile);
     } catch (error) {
-      log(`⚠️ Erreur Beets : ${error.message}`);
+      log(`${i18n.t('log.beets_error_x', error.message)}`);
     }
   } catch (err) {
-    log(`❌ Erreur lors du traitement Beets : ${err.message}`);
+    log(`${i18n.t('log.error_during_beets_processing_x', err.message)}`);
   }
   return { files: libraryFiles, destination, imported };
 }

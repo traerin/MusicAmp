@@ -2,98 +2,99 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<script src="/i18n.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Import · MusicAmp light</title>
+<title>{{lite.import_musicamp_light}}</title>
 <script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="stylesheet" href="/lite/assets/lite.css?v=9">
 <script src="/js/auth-redirect.js"></script>
-<script src="/lite/assets/lite.js?v=9" defer></script>
+<script src="/lite/assets/lite.js?v=11" defer></script>
 <script src="/js/import-parse.js" defer></script>
 </head>
 <body>
-<h1>Import</h1>
+<h1>{{common.import}}</h1>
 <div class="tabs" id="tabs">
-  <button type="button" data-tab="list" aria-pressed="true">Import par liste</button>
-  <button type="button" data-tab="src" aria-pressed="false">Playlists et sets</button>
-  <button type="button" data-tab="up" aria-pressed="false">Envoyer des fichiers</button>
+  <button type="button" data-tab="list" aria-pressed="true">{{common.import_from_a_list}}</button>
+  <button type="button" data-tab="src" aria-pressed="false">{{common.playlists_and_sets}}</button>
+  <button type="button" data-tab="up" aria-pressed="false">{{common.send_files}}</button>
 </div>
 <div id="notice" class="notice" hidden></div>
 
 <!-- 1. IMPORT PAR LISTE ------------------------------------------------------------------------------------------ -->
 <div data-panel="list">
-  <p class="muted">Une ligne = une recherche (texte ou lien). Chaque ligne est cherchée sur Soulseek et téléchargée ; ce qui n'est pas trouvé va dans « Échecs ».</p>
-  <label class="field"><span>Ta liste</span><textarea id="list-text" rows="7" placeholder="Daft Punk - One More Time&#10;https://www.deezer.com/track/…"></textarea></label>
-  <label class="field"><span>… ou un fichier (.txt, .csv, .json)</span><input type="file" id="list-file" accept=".txt,.csv,.tsv,.json,text/plain,text/csv,application/json"></label>
+  <p class="muted">{{lite.one_line_one_search_text_or}}</p>
+  <label class="field"><span>{{lite.your_list}}</span><textarea id="list-text" rows="7" placeholder="Daft Punk - One More Time&#10;https://www.deezer.com/track/…"></textarea></label>
+  <label class="field"><span>{{lite.or_a_file_txt_csv_json}}</span><input type="file" id="list-file" accept=".txt,.csv,.tsv,.json,text/plain,text/csv,application/json"></label>
   <div class="row">
-    <label class="grow field"><span>Type par défaut</span><select id="list-mode"><option value="track">Morceau</option><option value="album">Album</option></select></label>
-    <label class="grow field"><span>Qualité</span><select id="list-quality"><option value="greater">Lossless</option><option value="exact">MP3 320</option><option value="lower">MP3 &lt;320</option></select></label>
+    <label class="grow field"><span>{{batch.default_type}}</span><select id="list-mode"><option value="track">{{common.track}}</option><option value="album">{{common.album}}</option></select></label>
+    <label class="grow field"><span>{{common.quality}}</span><select id="list-quality"><option value="greater">{{common.lossless}}</option><option value="exact">{{batch.mp3_320_2}}</option><option value="lower">MP3 &lt;320</option></select></label>
   </div>
-  <label class="check"><input type="checkbox" id="list-split" checked><span>Lignes « Artiste - Titre » : séparer l'artiste et le titre</span></label>
+  <label class="check"><input type="checkbox" id="list-split" checked><span>{{lite.artist_title_lines_separate_the_artist}}</span></label>
   <p class="muted" id="list-summary"></p>
   <ul class="list" id="list-preview"></ul>
-  <p><button type="button" class="main" id="list-send" disabled>Ajouter à la file</button></p>
+  <p><button type="button" class="main" id="list-send" disabled>{{lite.add_to_queue}}</button></p>
 
-  <h2>File d'import</h2>
+  <h2>{{batch.import_queue}}</h2>
   <p class="row">
-    <button type="button" id="queue-refresh">Actualiser</button>
+    <button type="button" id="queue-refresh">{{common.refresh}}</button>
     <select id="queue-filter" style="width:auto"></select>
-    <label>En parallèle <select id="queue-concurrency" style="width:auto"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+    <label>{{lite.in_parallel}} <select id="queue-concurrency" style="width:auto"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
   </p>
   <p class="muted" id="queue-summary"></p>
   <p class="row" id="queue-actions">
-    <button type="button" data-batch="pause" hidden>Pause</button>
-    <button type="button" data-batch="resume" hidden>Reprendre</button>
-    <button type="button" data-batch="cancel" hidden>Annuler les lignes en attente</button>
-    <button type="button" data-batch="retry-errors" hidden>Réessayer les erreurs</button>
-    <button type="button" data-batch="clear" hidden>Vider les lignes terminées</button>
-    <button type="button" id="queue-export" hidden>Exporter les lignes non lancées</button>
+    <button type="button" data-batch="pause" hidden>{{common.pause}}</button>
+    <button type="button" data-batch="resume" hidden>{{batch.resume}}</button>
+    <button type="button" data-batch="cancel" hidden>{{batch.cancel_waiting_lines}}</button>
+    <button type="button" data-batch="retry-errors" hidden>{{batch.retry_errors}}</button>
+    <button type="button" data-batch="clear" hidden>{{batch.clear_finished_lines}}</button>
+    <button type="button" id="queue-export" hidden>{{lite.export_the_lines_not_started}}</button>
   </p>
   <ul class="list" id="queue"></ul>
-  <p><button type="button" id="queue-more" hidden>Plus</button></p>
+  <p><button type="button" id="queue-more" hidden>{{lite.more}}</button></p>
 </div>
 
 <!-- 2. PLAYLISTS ET SETS ----------------------------------------------------------------------------------------- -->
 <div data-panel="src" hidden>
-  <p class="muted">Lien d'une playlist, d'un album, d'un profil (Deezer, Spotify, SoundCloud, YouTube, Apple Music) ou d'un set.</p>
-  <form class="row" id="src-form"><input class="grow" type="url" id="src-input" placeholder="https://…" autocomplete="off"><button class="main" type="submit">Ouvrir</button></form>
+  <p class="muted">{{lite.link_to_a_playlist_an_album}}</p>
+  <form class="row" id="src-form"><input class="grow" type="url" id="src-input" placeholder="https://…" autocomplete="off"><button class="main" type="submit">{{lite.open}}</button></form>
   <p class="muted" id="src-status"></p>
   <section id="src-profile" class="card" hidden></section>
   <section id="src-collection" class="card" hidden>
     <div class="row"><span id="src-cover"></span><div class="info"><b id="src-title"></b><div class="muted" id="src-sub"></div></div></div>
     <p class="muted" id="src-notes"></p>
     <div id="src-audio" hidden>
-      <h2>Reconnaissance à l'écoute</h2>
+      <h2>{{lite.recognition_by_listening}}</h2>
       <p class="muted" id="src-audio-text"></p>
       <p class="row">
-        <button type="button" class="main" id="src-audio-start">Reconnaître les morceaux à l'écoute</button>
-        <button type="button" id="src-audio-refresh" hidden>Actualiser</button>
-        <button type="button" id="src-audio-cancel" hidden>Annuler l'analyse</button>
-        <label class="check"><input type="checkbox" id="src-audio-deep" checked><span>Écoute approfondie</span></label>
+        <button type="button" class="main" id="src-audio-start">{{batch.recognize_tracks_by_listening}}</button>
+        <button type="button" id="src-audio-refresh" hidden>{{common.refresh}}</button>
+        <button type="button" id="src-audio-cancel" hidden>{{batch.cancel_the_analysis}}</button>
+        <label class="check"><input type="checkbox" id="src-audio-deep" checked><span>{{batch.deep_listening}}</span></label>
       </p>
       <p class="muted" id="src-verdicts" hidden></p>
     </div>
     <div id="src-tracks-box" hidden>
-      <p class="row"><label class="check"><input type="checkbox" id="src-all"><span>Tout sélectionner</span></label><span class="muted" id="src-count"></span></p>
+      <p class="row"><label class="check"><input type="checkbox" id="src-all"><span>{{common.select_all}}</span></label><span class="muted" id="src-count"></span></p>
       <ul class="list" id="src-tracks"></ul>
-      <p><button type="button" class="main" id="src-add">Ajouter à la liste</button></p>
+      <p><button type="button" class="main" id="src-add">{{settings.add_to_the_list}}</button></p>
     </div>
   </section>
-  <h2>Historique</h2>
-  <p><button type="button" id="hist-refresh">Actualiser</button></p>
+  <h2>{{common.history}}</h2>
+  <p><button type="button" id="hist-refresh">{{common.refresh}}</button></p>
   <ul class="list" id="hist"></ul>
 </div>
 
 <!-- 3. ENVOYER DES FICHIERS -------------------------------------------------------------------------------------- -->
 <div data-panel="up" hidden>
-  <p class="muted">Les fichiers envoyés sont rangés par Beets comme un téléchargement terminé. Formats : mp3, flac, wav, aiff, m4a, aac, ogg, opus, wma (+ pochette jpg ou png dans un dossier).</p>
-  <label class="field"><span>Fichiers</span><input type="file" id="up-files" multiple></label>
-  <label class="field"><span>… ou un dossier</span><input type="file" id="up-folder" webkitdirectory multiple></label>
+  <p class="muted">{{lite.uploaded_files_are_filed_by_beets}}</p>
+  <label class="field"><span>{{common.files}}</span><input type="file" id="up-files" multiple></label>
+  <label class="field"><span>{{lite.or_a_folder}}</span><input type="file" id="up-folder" webkitdirectory multiple></label>
   <p class="muted" id="up-summary"></p>
-  <p class="row"><button type="button" class="main" id="up-send" disabled>Envoyer et classer</button><button type="button" id="up-stop" hidden>Arrêter l'envoi</button></p>
+  <p class="row"><button type="button" class="main" id="up-send" disabled>{{batch.send_and_file}}</button><button type="button" id="up-stop" hidden>{{batch.stop_the_upload}}</button></p>
   <div class="bar" id="up-bar" hidden><span style="width:0%"></span></div>
   <ul class="list" id="up-list"></ul>
-  <h2>Imports récents</h2>
-  <p><button type="button" id="recent-refresh">Actualiser</button></p>
+  <h2>{{batch.recent_imports}}</h2>
+  <p><button type="button" id="recent-refresh">{{common.refresh}}</button></p>
   <ul class="list" id="recent"></ul>
 </div>
 
@@ -128,7 +129,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // =================================================================================================================
   const CHUNK = 200;           // lignes par envoi (comme le site normal)
   const QUEUE_PAGE = 300;      // lignes de la file demandées à la fois
-  const STATUS = { pending: 'En attente', working: 'En cours', started: 'Lancé', done: 'Ajouté', failed: 'Sans source', error: 'Erreur', cancelled: 'Annulée' };
+  const STATUS = { pending: I18N.t('common.waiting'), working: I18N.t('common.in_progress'), started: I18N.t('common.started'), done: I18N.t('common.added'), failed: I18N.t('batch.no_source'), error: I18N.t('batch.error'), cancelled: I18N.t('batch.cancelled') };
   const FILTER_ORDER = ['pending', 'working', 'started', 'done', 'failed', 'error', 'cancelled'];
   let rows = []; let ignored = 0; let fileName = ''; let fileText = '';
   let queueFilter = 'all'; let queueLimit = QUEUE_PAGE;
@@ -142,16 +143,16 @@ document.addEventListener('DOMContentLoaded', () => {
       if (parsed.ignored !== null) ignored = parsed.ignored;
     } catch (err) {
       rows = [];
-      notice(`Fichier illisible : ${err.message}`, 'error');
+      notice(`${I18N.t('lite.unreadable_file_x', err.message)}`, 'error');
     }
     const parts = [rows.length ? plural(rows.length, 'ligne', 'lignes') : ''];
-    if (ignored && rows.length) parts.push(`${ignored} ignorée${ignored > 1 ? 's' : ''} (doublon ou vide)`);
+    if (ignored && rows.length) parts.push(`${I18N.t('batch.x_skipped_duplicate_or_empty', ignored, ignored > 1 ? 's' : '')}`);
     if (fileName) parts.push(`fichier ${fileName}`);
     $('list-summary').textContent = parts.filter(Boolean).join(' · ');
     const shown = rows.slice(0, 30);
     $('list-preview').innerHTML = shown.map((r) => `<li><div class="info">${esc(ImportParse.labelOf(r))}
-      <span class="muted">${esc([r.mode === 'album' ? 'album' : r.mode === 'track' ? 'morceau' : '', r.quality ? { greater: 'Lossless', exact: '320', lower: '<320' }[r.quality] : ''].filter(Boolean).join(' · '))}</span></div></li>`).join('')
-      + (rows.length > shown.length ? `<li class="muted">… et ${rows.length - shown.length} autre(s)</li>` : '');
+      <span class="muted">${esc([r.mode === 'album' ? 'album' : r.mode === 'track' ? 'morceau' : '', r.quality ? { greater: I18N.t('common.lossless'), exact: '320', lower: '<320' }[r.quality] : ''].filter(Boolean).join(' · '))}</span></div></li>`).join('')
+      + (rows.length > shown.length ? `<li class="muted">${I18N.t('log.and_x_more', rows.length - shown.length)}</li>` : '');
     $('list-send').disabled = !rows.length;
   }
 
@@ -174,18 +175,18 @@ document.addEventListener('DOMContentLoaded', () => {
     let added = 0; let skipped = 0; let invalid = 0;
     try {
       for (let i = 0; i < list.length; i += CHUNK) {
-        if (list.length > CHUNK) button.textContent = `Envoi… ${Math.min(i + CHUNK, list.length)} / ${list.length}`;
+        if (list.length > CHUNK) button.textContent = `${I18N.t('batch.uploading_x_x', Math.min(i + CHUNK, list.length), list.length)}`;
         const r = await api('/api/batch/import', { items: list.slice(i, i + CHUNK), mode: defaultMode, qualityMode: quality });
         added += r.added; skipped += r.skipped; invalid += r.invalid;
       }
-      const extra = [skipped ? `${skipped} déjà en attente` : '', invalid ? `${invalid} invalide${invalid > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
-      notice(`${plural(added, 'ligne ajoutée', 'lignes ajoutées')} à la file${extra ? ` (${extra})` : ''}.`, 'ok');
+      const extra = [skipped ? `${I18N.t('batch.x_already_waiting', skipped)}` : '', invalid ? `${invalid} invalide${invalid > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+      notice(`${I18N.t('lite.x_to_the_queue_x', plural(added, I18N.t('lite.line_added'), I18N.t('lite.lines_added')), extra ? ` (${extra})` : '')}`, 'ok');
       rows = []; fileName = ''; fileText = ''; $('list-text').value = ''; $('list-file').value = '';
       analyse();
     } catch (err) {
       notice(err.message, 'error');
     }
-    button.textContent = 'Ajouter à la file';
+    button.textContent = I18N.t('lite.add_to_queue');
     button.disabled = !rows.length;
     refreshQueue();
   });
@@ -204,10 +205,10 @@ document.addEventListener('DOMContentLoaded', () => {
     show('cancel', c.pending); show('pause', !paused && (c.pending || c.working)); show('resume', paused);
     show('retry-errors', c.error); show('clear', finished);
     $('queue-export').hidden = !((c.pending || 0) + (c.working || 0) + (c.error || 0) + (c.cancelled || 0));
-    const bits = [paused ? 'En pause' : '', ...FILTER_ORDER.filter((st) => c[st]).map((st) => `${c[st]} ${STATUS[st].toLowerCase()}`)];
-    $('queue-summary').textContent = total ? bits.filter(Boolean).join(' · ') : 'Aucune ligne dans la file.';
+    const bits = [paused ? I18N.t('batch.paused') : '', ...FILTER_ORDER.filter((st) => c[st]).map((st) => `${c[st]} ${STATUS[st].toLowerCase()}`)];
+    $('queue-summary').textContent = total ? bits.filter(Boolean).join(' · ') : I18N.t('batch.no_lines_in_the_queue');
     if (document.activeElement !== $('queue-filter')) {
-      $('queue-filter').innerHTML = [`<option value="all">Tout (${total})</option>`, ...FILTER_ORDER.map((st) => `<option value="${st}">${STATUS[st]} (${c[st] || 0})</option>`)].join('');
+      $('queue-filter').innerHTML = [`<option value="all">${I18N.t('batch.all_x', total)}</option>`, ...FILTER_ORDER.map((st) => `<option value="${st}">${STATUS[st]} (${c[st] || 0})</option>`)].join('');
       $('queue-filter').value = queueFilter;
     }
     $('queue').innerHTML = items.map((i) => {
@@ -225,7 +226,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('queue-filter').addEventListener('change', () => { queueFilter = $('queue-filter').value; queueLimit = QUEUE_PAGE; refreshQueue(); });
   $('queue-more').addEventListener('click', () => { queueLimit += QUEUE_PAGE; refreshQueue(); });
   $('queue-concurrency').addEventListener('change', async () => {
-    try { await api('/api/batch/concurrency', { concurrency: Number($('queue-concurrency').value) }); notice('Réglage enregistré.', 'ok'); } catch (err) { notice(err.message, 'error'); }
+    try { await api('/api/batch/concurrency', { concurrency: Number($('queue-concurrency').value) }); notice(I18N.t('lite.setting_saved'), 'ok'); } catch (err) { notice(err.message, 'error'); }
   });
   $('queue-actions').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-batch]');
@@ -234,8 +235,8 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const r = await api(`/api/batch/${action}`, {});
       notice({
-        pause: 'File en pause : les recherches en cours se terminent.', resume: 'Reprise de la file.',
-        cancel: `${r.cancelled} ligne(s) annulée(s).`, clear: `${r.removed} ligne(s) retirée(s).`, 'retry-errors': `${r.retried} ligne(s) remise(s) en file.`
+        pause: I18N.t('lite.queue_paused_searches_in_progress_finish'), resume: I18N.t('lite.queue_resumed'),
+        cancel: `${I18N.n('batch.count_lines_cancelled', r.cancelled)}.`, clear: `${I18N.n('batch.count_lines_removed', r.removed)}.`, 'retry-errors': `${I18N.n('batch.count_lines_requeued', r.retried)}.`
       }[action], 'ok');
     } catch (err) { notice(err.message, 'error'); }
     refreshQueue();
@@ -243,22 +244,22 @@ document.addEventListener('DOMContentLoaded', () => {
   $('queue-export').addEventListener('click', async () => {
     try {
       const data = await api('/api/batch/export');
-      if (!data.count) { notice('Aucune ligne non lancée à exporter.', 'warn'); return; }
+      if (!data.count) { notice(I18N.t('batch.no_unstarted_line_to_export'), 'warn'); return; }
       const d = new Date(); const two = (n) => String(n).padStart(2, '0');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
       a.download = `import-non-lance_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}h${two(d.getMinutes())}.json`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      notice(`${plural(data.count, 'ligne exportée', 'lignes exportées')} : recharge ce fichier ici pour les relancer plus tard.`, 'ok');
+      notice(`${I18N.t('lite.x_load_this_file_here_to', plural(data.count, I18N.t('lite.line_exported'), I18N.t('lite.lines_exported')))}`, 'ok');
     } catch (err) { notice(err.message, 'error'); }
   });
 
   // =================================================================================================================
   // 2. PLAYLISTS ET SETS
   // =================================================================================================================
-  const SERVICES = { deezer: 'Deezer', soundcloud: 'SoundCloud', spotify: 'Spotify', youtube: 'YouTube', apple: 'Apple Music' };
-  const GROUPS = [['loved', 'Coups de cœur'], ['likes', 'J\'aime'], ['own', 'Ses playlists'], ['followed', 'Playlists suivies']];
+  const SERVICES = { deezer: I18N.t('common.deezer'), soundcloud: I18N.t('common.soundcloud'), spotify: I18N.t('batch.spotify'), youtube: I18N.t('batch.youtube'), apple: I18N.t('batch.apple_music') };
+  const GROUPS = [['loved', I18N.t('batch.favorites')], ['likes', I18N.t('batch.likes')], ['own', I18N.t('batch.their_playlists')], ['followed', I18N.t('batch.followed_playlists')]];
   let tracks = []; let selected = new Set(); let isAudio = false; let setUrl = ''; let audioSet = null; let job = null;
   const audioId = (c) => String(c.audio).split(':').pop();
   const hms = (s) => { s = Math.max(0, Math.floor(s || 0)); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -278,7 +279,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('src-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const value = $('src-input').value.trim();
-    if (value) openSource(api('/api/import-sources/inspect', { input: value }), 'Lecture du lien…');
+    if (value) openSource(api('/api/import-sources/inspect', { input: value }), I18N.t('batch.reading_the_link'));
   });
 
   function showProfile(p) {
@@ -287,12 +288,12 @@ document.addEventListener('DOMContentLoaded', () => {
     $('src-profile').innerHTML = `<div class="row">${coverImg(p.cover)}<div class="info"><b>${esc(p.title)}</b><div class="muted">${esc(SERVICES[p.service] || p.service)} · ${plural(p.lists.length, 'liste', 'listes')}</div></div></div>`
       + (groups.length ? groups.map(([label, lists]) => `<h2>${esc(label)}</h2><ul class="list">${lists.map((l) => `<li>${coverImg(l.cover)}<div class="info"><b>${esc(l.title)}</b>
           <span class="muted">${plural(l.count, 'morceau', 'morceaux')}${l.group === 'followed' && l.owner ? ` · ${esc(l.owner)}` : ''}</span></div>
-          <button type="button" data-open-ref="${esc(l.ref)}">Ouvrir</button></li>`).join('')}</ul>`).join('') : '<p class="muted">Aucune liste publique sur ce profil.</p>');
+          <button type="button" data-open-ref="${esc(l.ref)}">${I18N.t('lite.open')}</button></li>`).join('')}</ul>`).join('') : `<p class="muted">${I18N.t('batch.no_public_list_on_this_profile')}</p>`);
     $('src-profile').hidden = false;
   }
   $('src-profile').addEventListener('click', (e) => {
     const b = e.target.closest('[data-open-ref]');
-    if (b) openSource(api(`/api/import-sources/open?ref=${encodeURIComponent(b.dataset.openRef)}`), 'Ouverture de la liste…');
+    if (b) openSource(api(`/api/import-sources/open?ref=${encodeURIComponent(b.dataset.openRef)}`), I18N.t('batch.opening_the_list'));
   });
 
   /** Liste ou set affiché ; `c.source === 'audio'` : morceaux reconnus à l'écoute (avec avis Juste / Faux). */
@@ -304,15 +305,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const bits = [SERVICES[c.service] || c.service, c.subtitle];
     if (isSet) {
       if (c.duration) bits.push(`set de ${long(c.duration)}`);
-      bits.push(isAudio ? 'morceaux reconnus à l\'écoute' : tracks.length ? `tracklist trouvée dans ${c.source === 'comments' ? 'les commentaires' : 'la description'}` : 'aucune tracklist trouvée');
+      bits.push(isAudio ? I18N.t('batch.tracks_recognized_by_listening') : tracks.length ? `${I18N.t('batch.tracklist_found_in_x', c.source === 'comments' ? 'les commentaires' : 'la description')}` : I18N.t('batch.no_tracklist_found'));
     }
     if (tracks.length || !isSet) bits.push(plural(tracks.length, 'morceau', 'morceaux'));
     $('src-cover').innerHTML = coverImg(c.cover);
-    $('src-title').textContent = c.title || 'Sans titre';
+    $('src-title').textContent = c.title || I18N.t('common.untitled');
     $('src-sub').textContent = bits.filter(Boolean).join(' · ');
     const notes = [c.warning, c.note];
-    if (isSet && tracks.some((t) => t.unknown)) notes.push('Les morceaux non identifiés (« ID ») ne sont pas sélectionnés.');
-    if (isSet && tracks.some((t) => t.doubtful)) notes.push('Les morceaux « à vérifier » (entendus une seule fois) ne sont pas sélectionnés : écoute le set à l\'heure indiquée avant de les ajouter.');
+    if (isSet && tracks.some((t) => t.unknown)) notes.push(I18N.t('lite.unidentified_tracks_id_are_not_selected'));
+    if (isSet && tracks.some((t) => t.doubtful)) notes.push(I18N.t('batch.tracks_to_check_heard_only_once'));
     $('src-notes').textContent = notes.filter(Boolean).join(' ');
     // Sélection d'office (comme le site normal) : ni « ID », ni « à vérifier », ni marqué faux ; un morceau confirmé juste l'est toujours
     selected = new Set(tracks.map((t, i) => (t.verdict === 'ok' || (!t.unknown && !t.doubtful && t.verdict !== 'wrong') ? i : -1)).filter((i) => i >= 0));
@@ -326,16 +327,16 @@ document.addEventListener('DOMContentLoaded', () => {
     $('src-tracks').innerHTML = tracks.map((t, i) => {
       const q = encodeURIComponent(`${t.artist} ${t.title}`.trim());
       const tools = isAudio && !t.unknown ? `<span class="row">
-          ${t.preview ? `<a href="/api/proxy/preview?url=${encodeURIComponent(t.preview)}" target="_blank" rel="noopener">Extrait</a>` : ''}
-          ${setUrl ? `<a href="${esc(`${setUrl.split('#')[0]}#t=${hms(t.seconds)}`)}" target="_blank" rel="noopener noreferrer">Dans le set</a>` : ''}
-          <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener noreferrer">YouTube</a>
-          <button type="button" data-verdict="${i}" data-v="ok" aria-pressed="${t.verdict === 'ok'}">${t.verdict === 'ok' ? '✓ Juste' : 'Juste'}</button>
-          <button type="button" data-verdict="${i}" data-v="wrong" aria-pressed="${t.verdict === 'wrong'}">${t.verdict === 'wrong' ? '✗ Faux' : 'Faux'}</button></span>` : '';
-      return `<li${t.unknown || t.verdict === 'wrong' ? ' class="muted"' : ''}><input type="checkbox" data-pick="${i}"${selected.has(i) ? ' checked' : ''} aria-label="Sélectionner">
+          ${t.preview ? `<a href="/api/proxy/preview?url=${encodeURIComponent(t.preview)}" target="_blank" rel="noopener">${I18N.t('lite.excerpt')}</a>` : ''}
+          ${setUrl ? `<a href="${esc(`${setUrl.split('#')[0]}#t=${hms(t.seconds)}`)}" target="_blank" rel="noopener noreferrer">${I18N.t('lite.in_the_set')}</a>` : ''}
+          <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener noreferrer">${I18N.t('batch.youtube')}</a>
+          <button type="button" data-verdict="${i}" data-v="ok" aria-pressed="${t.verdict === 'ok'}">${t.verdict === 'ok' ? I18N.t('lite.right') : I18N.t('lite.right_2')}</button>
+          <button type="button" data-verdict="${i}" data-v="wrong" aria-pressed="${t.verdict === 'wrong'}">${t.verdict === 'wrong' ? I18N.t('lite.wrong') : I18N.t('lite.wrong_2')}</button></span>` : '';
+      return `<li${t.unknown || t.verdict === 'wrong' ? ' class="muted"' : ''}><input type="checkbox" data-pick="${i}"${selected.has(i) ? ' checked' : ''} aria-label="${I18N.ta('lite.select')}">
         <div class="info">${t.time ? `<span class="muted">${esc(t.time)}</span> ` : ''}<b style="display:inline">${esc(t.title)}</b>${t.artist ? ` · ${esc(t.artist)}` : ''}
-        ${t.doubtful && !t.verdict ? ' <span class="tag">à vérifier</span>' : ''}${t.duration && !t.time ? ` <span class="muted">${Lite.duration(t.duration)}</span>` : ''}</div>${tools}</li>`;
+        ${t.doubtful && !t.verdict ? ` <span class="tag">${I18N.t('batch.to_check')}</span>` : ''}${t.duration && !t.time ? ` <span class="muted">${Lite.duration(t.duration)}</span>` : ''}</div>${tools}</li>`;
     }).join('');
-    $('src-count').textContent = `${selected.size} / ${tracks.length} sélectionné(s)`;
+    $('src-count').textContent = I18N.t('lite.x_of_y_selected', selected.size, tracks.length);
     $('src-all').checked = tracks.length > 0 && selected.size === tracks.length;
     $('src-add').disabled = !selected.size;
   }
@@ -365,7 +366,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function showVerdicts(j) {
     if (!j || !isAudio || !j.found) { $('src-verdicts').hidden = true; return; }
     const left = j.found - (j.confirmed || 0) - (j.wrong || 0);
-    $('src-verdicts').textContent = `Vérifiés : ${j.confirmed || 0} juste(s), ${j.wrong || 0} faux · ${left} à vérifier. Tes avis sont gardés et servent à mesurer les progrès de la reconnaissance.`;
+    $('src-verdicts').textContent = `${I18N.t('lite.checked_x_right_x_wrong_x', j.confirmed || 0, j.wrong || 0, left)}`;
     $('src-verdicts').hidden = false;
   }
 
@@ -373,14 +374,14 @@ document.addEventListener('DOMContentLoaded', () => {
   $('src-add').addEventListener('click', () => {
     const picked = tracks.filter((_, i) => selected.has(i));
     if (!picked.length) return;
-    if (fileName && /\.(json|csv|tsv)$/i.test(fileName)) { notice('La liste actuelle vient d\'un fichier CSV ou JSON : retire le fichier dans « Import par liste », puis ajoute ces morceaux.', 'warn'); return; }
+    if (fileName && /\.(json|csv|tsv)$/i.test(fileName)) { notice(I18N.t('lite.the_current_list_comes_from_a'), 'warn'); return; }
     const current = $('list-text').value.trim();
     $('list-text').value = (current ? `${current}\n` : '') + picked.map((t) => (t.artist ? `${t.artist} - ${t.title}` : t.title).replace(/\s+/g, ' ').trim()).join('\n');
     fileName = ''; fileText = '';
     $('list-split').checked = true; $('list-mode').value = 'track';
     analyse();
     showTab('list');
-    notice(`${plural(picked.length, 'morceau ajouté', 'morceaux ajoutés')} à la liste : vérifie l'aperçu, puis « Ajouter à la file ».`, 'ok');
+    notice(`${I18N.t('lite.x_to_the_list_check_the', plural(picked.length, I18N.t('batch.track_added'), I18N.t('batch.tracks_added')))}`, 'ok');
   });
 
   // --- Reconnaissance à l'écoute (sets SoundCloud) -----------------------------------------------------------------
@@ -388,7 +389,7 @@ document.addEventListener('DOMContentLoaded', () => {
     audioSet = c; job = null;
     $('src-audio').hidden = !c;
     if (!c) return;
-    $('src-audio-text').textContent = 'Shazam écoute 12 secondes toutes les 45 secondes du set. L\'analyse continue sur le serveur même si tu quittes la page.';
+    $('src-audio-text').textContent = I18N.t('lite.shazam_listens_to_12_seconds_every');
     audioButtons(false);
     try { followJob((await api(`/api/import-sources/recognize/${encodeURIComponent(audioId(c))}`)).result, false); } catch (err) { /* pas encore analysé */ }
   }
@@ -400,14 +401,14 @@ document.addEventListener('DOMContentLoaded', () => {
     job = j;
     const running = j.status === 'running' || j.status === 'queued';
     audioButtons(running);
-    if (j.status === 'queued') { $('src-audio-text').textContent = `En attente, ${j.position > 1 ? `${j.position}e dans la file` : 'la prochaine'} : l'analyse démarrera toute seule. « Actualiser » pour voir où elle en est.`; return; }
-    if (j.status === 'running') { $('src-audio-text').textContent = j.waiting || `Écoute en cours : ${j.done} / ${j.total} extraits${j.found ? ` · ${plural(j.found, 'morceau reconnu', 'morceaux reconnus')}` : ''}. « Actualiser » pour voir où elle en est.`; return; }
-    if (j.status === 'cancelled') { $('src-audio-text').textContent = 'Analyse annulée.'; $('src-audio-start').textContent = 'Reconnaître les morceaux à l\'écoute'; return; }
-    $('src-audio-start').textContent = 'Relancer l\'analyse';
+    if (j.status === 'queued') { $('src-audio-text').textContent = `${I18N.t('lite.waiting_x_the_analysis_will_start', j.position > 1 ? `${I18N.t('batch.x_in_the_queue', j.position)}` : I18N.t('batch.the_next_one'))}`; return; }
+    if (j.status === 'running') { $('src-audio-text').textContent = j.waiting || `${I18N.t('lite.listening_in_progress_x_x_excerpts', j.done, j.total, j.found ? ` · ${plural(j.found, I18N.t('batch.track_recognized'), I18N.t('batch.tracks_recognized'))}` : '')}`; return; }
+    if (j.status === 'cancelled') { $('src-audio-text').textContent = I18N.t('batch.analysis_cancelled'); $('src-audio-start').textContent = I18N.t('batch.recognize_tracks_by_listening'); return; }
+    $('src-audio-start').textContent = I18N.t('common.run_the_analysis_again');
     const doubts = j.found - (j.sure ?? j.found);
-    const summary = `${plural(j.found || 0, 'morceau reconnu', 'morceaux reconnus')}${doubts ? ` dont ${doubts} à vérifier` : ''}, sur ${plural(j.total || 0, 'extrait écouté', 'extraits écoutés')}.`;
-    $('src-audio-text').textContent = j.status === 'done' ? `Analyse terminée : ${summary}` : `Analyse arrêtée : ${j.error || ''} ${summary}`;
-    if (!open && j.status === 'done') $('src-audio-text').textContent = `Ce set a déjà été analysé : ${summary}`;
+    const summary = `${I18N.t('batch.recognized_out_of', plural(j.found || 0, I18N.t('batch.track_recognized'), I18N.t('batch.tracks_recognized')), doubts ? ` ${I18N.t('batch.including_x_to_check', doubts)}` : '', plural(j.total || 0, I18N.t('batch.preview_played'), I18N.t('batch.previews_played')))}`;
+    $('src-audio-text').textContent = j.status === 'done' ? `${I18N.t('lite.analysis_finished_x', summary)}` : `${I18N.t('lite.analysis_stopped_x_x', j.error || '', summary)}`;
+    if (!open && j.status === 'done') $('src-audio-text').textContent = `${I18N.t('lite.this_set_has_already_been_analyzed', summary)}`;
     if ((open || j.status !== 'done') && j.tracks && j.tracks.length) {
       setUrl = /^https:\/\/soundcloud\.com\//.test(j.url || audioSet?.url || '') ? (j.url || audioSet.url) : '';
       const set = audioSet;
@@ -415,7 +416,7 @@ document.addEventListener('DOMContentLoaded', () => {
       audioSet = set; $('src-audio').hidden = false;
       showVerdicts(j);
     } else if (!open && j.status === 'done') {
-      $('src-audio-refresh').hidden = false; $('src-audio-refresh').textContent = 'Afficher le résultat';
+      $('src-audio-refresh').hidden = false; $('src-audio-refresh').textContent = I18N.t('lite.show_the_result');
     }
   }
   $('src-audio-start').addEventListener('click', async () => {
@@ -429,7 +430,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('src-audio-refresh').addEventListener('click', async () => {
     if (!audioSet) return;
-    $('src-audio-refresh').textContent = 'Actualiser';
+    $('src-audio-refresh').textContent = I18N.t('common.refresh');
     try { followJob((await api(`/api/import-sources/recognize/${encodeURIComponent(job ? job.id : audioId(audioSet))}`)).result); } catch (err) { notice(err.message, 'error'); }
   });
   $('src-audio-cancel').addEventListener('click', async () => {
@@ -443,11 +444,11 @@ document.addEventListener('DOMContentLoaded', () => {
     try { historyRows = (await api('/api/import-sources/history')).result || []; } catch (err) { $('hist').innerHTML = `<li class="error">${esc(err.message)}</li>`; return; }
     $('hist').innerHTML = historyRows.slice(0, 50).map((r) => {
       const j = r.job;
-      const state = j ? ({ running: `analyse en cours (${j.done || 0} / ${j.total || '?'})`, queued: `analyse en attente, ${j.position > 1 ? `${j.position}e dans la file` : 'la prochaine'}`, done: `${plural(j.found || 0, 'morceau reconnu', 'morceaux reconnus')}`, cancelled: 'analyse annulée', error: 'analyse arrêtée', interrupted: 'analyse interrompue' }[j.status] || '') : '';
-      return `<li>${coverImg(r.cover || j?.cover)}<div class="info"><b>${esc(r.title || j?.title || r.input || 'Sans titre')}</b>
+      const state = j ? ({ running: `${I18N.t('lite.analysis_in_progress_x_x', j.done || 0, j.total || '?')}`, queued: `${I18N.t('lite.analysis_waiting_x', j.position > 1 ? `${I18N.t('batch.x_in_the_queue', j.position)}` : I18N.t('batch.the_next_one'))}`, done: `${plural(j.found || 0, I18N.t('batch.track_recognized'), I18N.t('batch.tracks_recognized'))}`, cancelled: I18N.t('lite.analysis_canceled'), error: I18N.t('lite.analysis_stopped'), interrupted: 'analyse interrompue' }[j.status] || '') : '';
+      return `<li>${coverImg(r.cover || j?.cover)}<div class="info"><b>${esc(r.title || j?.title || r.input || I18N.t('common.untitled'))}</b>
         <span class="muted">${esc([SERVICES[r.service] || r.service, state, when(r.lastAt)].filter(Boolean).join(' · '))}</span></div>
-        <span class="row"><button type="button" data-hist-open="${esc(r.key)}">Ouvrir</button><button type="button" data-hist-remove="${esc(r.key)}">Retirer</button></span></li>`;
-    }).join('') || '<li class="muted">Rien d\'ouvert pour l\'instant.</li>';
+        <span class="row"><button type="button" data-hist-open="${esc(r.key)}">${I18N.t('lite.open')}</button><button type="button" data-hist-remove="${esc(r.key)}">${I18N.t('common.remove')}</button></span></li>`;
+    }).join('') || `<li class="muted">${I18N.t('lite.nothing_open_yet')}</li>`;
   }
   $('hist-refresh').addEventListener('click', refreshHistory);
   $('hist').addEventListener('click', async (e) => {
@@ -465,7 +466,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showCollection(set);
       return;
     }
-    openSource(row.via === 'open' ? api(`/api/import-sources/open?ref=${encodeURIComponent(row.input)}`) : api('/api/import-sources/inspect', { input: row.input }), 'Ouverture…');
+    openSource(row.via === 'open' ? api(`/api/import-sources/open?ref=${encodeURIComponent(row.input)}`) : api('/api/import-sources/inspect', { input: row.input }), I18N.t('batch.opening'));
   });
 
   // =================================================================================================================
@@ -485,7 +486,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (ups.length >= MAX_FILES) { skipped++; continue; }
       ups.push({ file, rel, state: 'wait', msg: '' });
     }
-    const warn = [skipped ? `${skipped} fichier(s) ignoré(s) (format non audio ou limite de ${MAX_FILES} atteinte)` : '', dup ? `${dup} doublon(s) ignoré(s)` : ''].filter(Boolean).join(' · ');
+    const warn = [skipped ? I18N.n('batch.count_files_ignored_limit', skipped, MAX_FILES) : '', dup ? I18N.n('batch.count_dupes_ignored', dup) : ''].filter(Boolean).join(' · ');
     if (warn) notice(warn, 'warn');
     renderUps();
   }
@@ -493,8 +494,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const total = ups.reduce((n, u) => n + u.file.size, 0);
     $('up-summary').textContent = ups.length ? `${plural(ups.length, 'fichier', 'fichiers')} · ${size(total)}` : '';
     $('up-list').innerHTML = ups.slice(0, 100).map((u) => `<li><div class="info">${esc(u.rel)} <span class="muted">${size(u.file.size)}</span>${u.msg ? `<div class="error">${esc(u.msg)}</div>` : ''}</div>
-      <span class="${u.state === 'ok' ? 'ok' : u.state === 'error' ? 'error' : 'muted'}">${{ wait: 'à envoyer', sending: 'envoi…', ok: 'envoyé', error: 'erreur' }[u.state]}</span></li>`).join('')
-      + (ups.length > 100 ? `<li class="muted">… et ${ups.length - 100} autre(s)</li>` : '');
+      <span class="${u.state === 'ok' ? 'ok' : u.state === 'error' ? 'error' : 'muted'}">${{ wait: I18N.t('lite.to_send'), sending: 'envoi…', ok: I18N.t('lite.sent'), error: 'erreur' }[u.state]}</span></li>`).join('')
+      + (ups.length > 100 ? `<li class="muted">${I18N.t('log.and_x_more', ups.length - 100)}</li>` : '');
     $('up-send').disabled = busy || !ups.some((u) => u.state === 'wait');
     $('up-stop').hidden = !busy;
   }
@@ -512,12 +513,12 @@ document.addEventListener('DOMContentLoaded', () => {
       xhr.onload = () => {
         if (xhr.status === 429 && attempt < 3) return setTimeout(() => sendOne(id, u, onProgress, attempt + 1).then(resolve), 5000);
         if (xhr.status >= 200 && xhr.status < 300) return resolve(null);
-        let msg = 'Échec de l\'envoi';
+        let msg = I18N.t('batch.upload_failed');
         try { msg = JSON.parse(xhr.responseText).error || msg; } catch (err) { /* réponse non JSON */ }
         return resolve(msg);
       };
-      xhr.onerror = () => resolve('Connexion interrompue');
-      xhr.onabort = () => resolve('Envoi arrêté');
+      xhr.onerror = () => resolve(I18N.t('batch.connection_interrupted'));
+      xhr.onabort = () => resolve(I18N.t('batch.upload_stopped'));
       xhr.send(u.file);
     });
   }
@@ -540,26 +541,26 @@ document.addEventListener('DOMContentLoaded', () => {
         const err = await sendOne(id, u, (loaded) => {
           const pct = Math.min(100, Math.round(((doneBytes + loaded) / totalBytes) * 100));
           const secs = (Date.now() - t0) / 1000;
-          progress(pct, `Envoi ${i + 1}/${todo.length} · ${pct} %${secs > 2 ? ` · ${size((doneBytes + loaded) / secs)}/s` : ''}`);
+          progress(pct, `${I18N.t('batch.upload_x_x_x_x', i + 1, todo.length, pct, secs > 2 ? ` · ${size((doneBytes + loaded) / secs)}/s` : '')}`);
         });
         doneBytes += u.file.size;
         if (err === 'Envoi annulé') { cancelled = true; u.state = 'wait'; break; }
         if (err) { u.state = 'error'; u.msg = err; } else { u.state = 'ok'; okCount++; }
         renderUps();
       }
-      if (cancelled) notice('Envoi annulé : rien n\'a été importé.', 'warn');
-      else if (okCount) { await api('/api/upload/finish', { id }); notice(`${okCount} fichier(s) envoyé(s)${stop ? ' (envoi arrêté)' : ''} : import en cours.`, 'ok'); }
-      else notice('Aucun fichier n\'a pu être envoyé.', 'error');
+      if (cancelled) notice(I18N.t('batch.upload_cancelled_nothing_was_imported'), 'warn');
+      else if (okCount) { await api('/api/upload/finish', { id }); notice(`${I18N.n('lite.count_files_sent', okCount)}${stop ? ` ${I18N.t('lite.upload_stopped')}` : ''}${I18N.t('lite.import_in_progress_suffix')}`, 'ok'); }
+      else notice(I18N.t('batch.no_file_could_be_sent'), 'error');
     } catch (err) { notice(err.message, 'error'); }
     busy = false; xhr = null;
     ups = ups.filter((u) => u.state !== 'ok').map((u) => (u.state === 'error' || u.state === 'sending' ? { ...u, state: 'wait' } : u));
-    progress(cancelled ? 0 : 100, cancelled ? 'Envoi annulé.' : 'Envoi terminé.');
+    progress(cancelled ? 0 : 100, cancelled ? I18N.t('batch.upload_cancelled_2') : I18N.t('batch.upload_finished'));
     renderUps();
     refreshRecent();
   });
   $('up-stop').addEventListener('click', () => { stop = true; if (xhr) xhr.abort(); }); // les fichiers déjà reçus sont importés
 
-  const GROUP_STATUS = { waiting: 'En attente', importing: 'Import Beets…', done: 'Classé', error: 'Erreur' };
+  const GROUP_STATUS = { waiting: I18N.t('common.waiting'), importing: I18N.t('batch.beets_import'), done: I18N.t('batch.filed'), error: I18N.t('batch.error') };
   async function refreshRecent() {
     let data;
     try { data = await api('/api/upload'); } catch (err) { $('recent').innerHTML = `<li class="error">${esc(err.message)}</li>`; return; }
@@ -569,23 +570,23 @@ document.addEventListener('DOMContentLoaded', () => {
       const receiving = s.status === 'receiving';
       const c = s.current;
       const idle = receiving && !c && now - (s.lastActivity || s.createdAt) > 60000;
-      const live = receiving ? `<div class="muted">${c ? `Réception de « ${esc(c.name)} » : ${size(c.received)}${c.total ? ` / ${size(c.total)}` : ''}`
-        : idle ? `Plus rien n'arrive depuis ${Math.round((now - s.lastActivity) / 60000) || 1} min (page fermée ou envoi arrêté).` : 'En attente du fichier suivant…'}</div>
-        <span class="row">${s.files && !c ? `<button type="button" data-up-finish="${esc(s.id)}">Importer les ${s.files} fichier(s) reçu(s)</button>` : ''}<button type="button" data-up-abort="${esc(s.id)}">Annuler l'envoi</button></span>` : '';
-      const head = receiving ? `Envoi en cours · ${s.files} fichier(s) reçu(s)${s.bytes ? ` · ${size(s.bytes)}` : ''}` : s.status === 'cancelled' ? 'Envoi annulé' : `${s.files} fichier(s)`;
-      const groups = s.groups.map((g) => `<div>${esc(g.name || '')} <span class="muted">(${plural(g.files || 0, 'fichier', 'fichiers')})</span> <span class="muted">${receiving ? 'réception…' : s.status === 'cancelled' ? 'annulé' : (GROUP_STATUS[g.status] || g.status)}${g.status === 'done' && g.destination ? ` → ${esc(g.destination)}` : g.message ? ` · ${esc(g.message)}` : ''}</span></div>`).join('');
-      return `<li><div class="info"><b>${esc(head)}</b><span class="muted">${new Date(s.createdAt).toLocaleString('fr-FR')}</span>${groups}${live}</div></li>`;
-    }).join('') || '<li class="muted">Aucun import récent.</li>';
+      const live = receiving ? `<div class="muted">${c ? `${I18N.t('lite.receiving_x_x_x', esc(c.name), size(c.received), c.total ? ` / ${size(c.total)}` : '')}`
+        : idle ? `${I18N.t('lite.nothing_has_arrived_for_x_min', Math.round((now - s.lastActivity) / 60000) || 1)}` : I18N.t('batch.waiting_for_the_next_file')}</div>
+        <span class="row">${s.files && !c ? `<button type="button" data-up-finish="${esc(s.id)}">${I18N.t('batch.import_the_x_received_file_s', s.files)}</button>` : ''}<button type="button" data-up-abort="${esc(s.id)}">${I18N.t('batch.cancel_the_upload')}</button></span>` : '';
+      const head = receiving ? `${I18N.t('batch.uploading_x_file_s_received_x', s.files, s.bytes ? ` · ${size(s.bytes)}` : '')}` : s.status === 'cancelled' ? I18N.t('batch.upload_cancelled') : `${s.files} fichier(s)`;
+      const groups = s.groups.map((g) => `<div>${esc(g.name || '')} <span class="muted">(${plural(g.files || 0, 'fichier', 'fichiers')})</span> <span class="muted">${receiving ? I18N.t('lite.receiving') : s.status === 'cancelled' ? I18N.t('lite.canceled') : (GROUP_STATUS[g.status] || g.status)}${g.status === 'done' && g.destination ? ` → ${esc(g.destination)}` : g.message ? ` · ${esc(g.message)}` : ''}</span></div>`).join('');
+      return `<li><div class="info"><b>${esc(head)}</b><span class="muted">${new Date(s.createdAt).toLocaleString(I18N.locale)}</span>${groups}${live}</div></li>`;
+    }).join('') || `<li class="muted">${I18N.t('lite.no_recent_import')}</li>`;
   }
   $('recent-refresh').addEventListener('click', refreshRecent);
   $('recent').addEventListener('click', async (e) => {
     const abort = e.target.closest('[data-up-abort]'); const finish = e.target.closest('[data-up-finish]');
     if (!abort && !finish) return;
-    if (abort && !confirm('Annuler cet envoi ? Les fichiers déjà reçus seront effacés, rien ne sera importé.')) return;
+    if (abort && !confirm(I18N.t('lite.cancel_this_upload_files_already_received'))) return;
     try {
       if (abort) await api('/api/upload/cancel', { id: abort.dataset.upAbort });
       else await api('/api/upload/finish', { id: finish.dataset.upFinish });
-      notice(abort ? 'Envoi annulé.' : 'Import lancé.', 'ok');
+      notice(abort ? I18N.t('batch.upload_cancelled_2') : I18N.t('lite.import_started'), 'ok');
     } catch (err) { notice(err.message, 'error'); }
     refreshRecent();
   });

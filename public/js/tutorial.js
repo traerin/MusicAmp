@@ -18,8 +18,8 @@
   const MOBILE = window.matchMedia('(max-width: 639px)');
   const PAD = 8; // marge autour de la zone mise en lumière (px)
 
-  const appName = () => ((document.getElementById('app-name') || {}).textContent || 'MusicAmp').trim() || 'MusicAmp';
-  let serverName = 'ton serveur multimédia';
+  const appName = () => ((document.getElementById('app-name') || {}).textContent || I18N.t('common.musicamp')).trim() || I18N.t('common.musicamp');
+  let serverName = I18N.t('tour.your_media_server');
 
   const visible = (el) => {
     if (!el || !el.isConnected) return false;
@@ -36,164 +36,214 @@
    */
   const HOME_STEPS = [
     {
-      title: () => `Bienvenue sur ${appName()} !`,
-      text: () => 'Un petit tour pour découvrir l\'essentiel, en moins d\'une minute. Tu peux le passer, et le revoir à tout moment depuis Réglages › Apparence.'
+      title: () => `${I18N.t('tour.welcome_to_x', appName())}`,
+      text: () => I18N.t('tour.a_quick_tour_of_the_essentials')
     },
     {
       // Pastille d'état et bouton « Veille » ensemble
       target: () => (document.getElementById('status-badge') || {}).parentElement,
-      title: () => 'La connexion à Soulseek',
-      text: () => 'Ici, l\'état de la connexion à Soulseek (par slskd). Au vert, tout est prêt pour télécharger. Le bouton « Veille » déconnecte slskd de Soulseek : il ne partage plus tes fichiers et laisse ta connexion libre. « Réactiver » le reconnecte.'
+      title: () => I18N.t('tour.the_soulseek_connection'),
+      text: () => I18N.t('tour.here_the_status_of_the_connection')
     },
     {
       target: q('#text-input-container'),
-      title: () => 'Chercher',
-      text: () => 'Tape un artiste, un album ou un titre, ou colle un lien (Spotify, Deezer, YouTube…).'
+      title: () => I18N.t('common.search'),
+      text: () => I18N.t('tour.type_an_artist_an_album_or')
     },
     {
       target: q('#sources-row'),
-      title: () => 'Les plateformes',
-      text: () => 'Choisis sur quelles plateformes s\'effectuent les recherches.'
+      title: () => I18N.t('tour.platforms'),
+      text: () => I18N.t('tour.choose_which_platforms_the_searches_run')
     },
     {
       target: () => (document.querySelector('[data-type="all"]') || {}).parentElement,
-      title: () => 'Albums ou titres',
-      text: () => 'Affiche seulement les albums ou les titres dans les résultats. À droite, l\'affichage en grille ou en liste.'
+      title: () => I18N.t('tour.albums_or_tracks'),
+      text: () => I18N.t('tour.shows_only_albums_or_tracks_in')
     },
     {
       target: () => (document.getElementById('sf-toggle') || {}).parentElement,
-      title: () => 'Recherche avancée et mode électro',
-      text: () => 'Pour être plus précis : artiste, album, label, années… Le mode électro cherche par BPM, tonalité et genre.'
+      title: () => I18N.t('tour.advanced_search_and_electronic_mode'),
+      text: () => I18N.t('tour.to_be_more_precise_artist_album')
     },
     {
-      title: () => 'Télécharger',
-      text: () => 'Choisis la qualité de ton téléchargement : Lossless, 320k ou <320k. Le fichier arrive tout seul : tagué, rangé par Beets dans ta bibliothèque, qui est mise à jour automatiquement.'
+      title: () => I18N.t('common.download'),
+      text: () => I18N.t('tour.choose_the_quality_of_your_download')
     },
     {
       target: q('#profile-switch'),
-      title: () => 'Profil de bibliothèque',
-      text: () => 'Tu as plusieurs bibliothèques : choisis ici celle où arrivent les prochains téléchargements.'
+      title: () => I18N.t('common.library_profile'),
+      text: () => I18N.t('tour.you_have_several_libraries_choose_here')
     },
     {
       only: 'desktop',
       target: q('#app-header .nav-desktop a[href="/download"]'),
-      title: () => 'Téléchargements',
-      text: () => 'Toutes les étapes de tes téléchargements, de la recherche à l\'historique des fichiers téléchargés, mais également les échecs et comment les traiter.'
+      title: () => I18N.t('common.downloads'),
+      text: () => I18N.t('tour.every_step_of_your_downloads_from')
     },
     {
       only: 'desktop',
       target: q('#app-header .nav-desktop a[href="/import"]'),
-      title: () => 'Import',
-      text: () => 'Ici, tu pourras télécharger par lots, par playlists ou sets depuis une plateforme en ligne, ou importer des fichiers que tu possèdes pour qu\'ils soient correctement rangés dans ta bibliothèque.'
+      title: () => I18N.t('common.import'),
+      text: () => I18N.t('tour.here_you_can_download_in_batches')
     },
     {
       only: 'desktop',
-      target: q('#app-header .nav-desktop a[href="/outils"]'),
-      title: () => 'Outils',
-      text: () => 'L\'entretien de ta bibliothèque : doublons, albums éclatés, tags et pochettes, playlists du serveur, actions Beets, diagnostics et logs. Chaque outil analyse d\'abord sans rien changer, puis applique si tu le veux. La page a son propre petit tour.'
+      target: q('#app-header .nav-desktop a[href="/tools"]'),
+      title: () => I18N.t('common.tools'),
+      text: () => I18N.t('tour.looking_after_your_library_duplicates_split')
     },
     {
       only: 'desktop',
       target: q('#app-header .nav-desktop a[href="/player"]'),
-      title: () => 'Lecteur',
-      text: () => `Pour écouter ta bibliothèque ${serverName} comme dans une appli de streaming : recherche, file d'attente, lecture automatique en fin de file, cœur pour les titres aimés, playlists gardées sur l'appareil pour une écoute sans réseau. « Trouver en ligne » et la discographie d'un artiste permettent d'ajouter ce qui manque. Il s'installe comme une appli sur le téléphone.`
+      title: () => I18N.t('common.player'),
+      // Sans serveur multimédia (voir common.js) : le lecteur attend qu'on en branche un
+      text: () => (document.documentElement.dataset.library === 'none' ? I18N.t('tour.player_needs_media_server') : `${I18N.t('tour.to_listen_to_your_x_library', serverName)}`)
     },
     {
       only: 'desktop',
       target: q('#settings-link'),
-      title: () => 'Réglages',
-      text: () => 'Bibliothèques (Plex, Jellyfin ou Navidrome), apparence, sécurité, sources Soulseek, plugins… C\'est aussi là que ce tutoriel se relance.'
+      title: () => I18N.t('common.settings'),
+      text: () => I18N.t('tour.libraries_plex_jellyfin_or_navidrome_appearance')
     },
     {
       only: 'desktop',
       target: q('#theme-toggle'),
-      title: () => 'Clair, sombre ou auto',
-      text: () => 'Chaque clic passe de clair à sombre, puis à auto (selon l\'heure), comme dans Réglages › Apparence. La plume, juste à côté, ouvre la version légère du site, pour les connexions lentes.'
+      title: () => I18N.t('tour.light_dark_or_auto'),
+      text: () => I18N.t('tour.each_click_switches_from_light_to')
     },
     {
       only: 'mobile',
       target: q('#mnav-btn'),
-      title: () => 'Le menu',
-      text: () => 'Tout le reste est ici : Téléchargements (avancement, file d\'attente, historique), Import, Outils (gestion de la bibliothèque et logs), le Lecteur (écouter ta bibliothèque, aussi sans réseau), Réglages, la version légère et le thème. Le tutoriel se relance depuis Réglages › Apparence.'
+      title: () => I18N.t('tour.the_menu'),
+      text: () => I18N.t('tour.everything_else_is_here_downloads_progress')
     },
     {
-      title: () => 'C\'est parti !',
-      text: () => 'Lance ta première recherche. Bonne écoute !'
+      title: () => I18N.t('tour.let_s_go'),
+      text: () => I18N.t('tour.start_your_first_search_enjoy')
     }
   ];
 
   const DOWNLOADS_STEPS = [
     {
       target: () => (document.getElementById('tab-btn-downloads') || {}).parentElement,
-      title: () => 'Téléchargements',
-      text: () => 'Deux onglets : ce qui arrive et ce qui est arrivé, puis les échecs. Petit tour en 4 étapes.'
+      title: () => I18N.t('common.downloads'),
+      text: () => I18N.t('tour.two_tabs_what_s_coming_and')
     },
     {
       target: q('#tab-downloads [data-section="downloads"]'),
-      title: () => 'En cours',
-      text: () => 'Chaque album ou morceau en cours, avec sa progression. « En file · 3e » : il attend son tour chez la source, à la 3e place. Clique sur une carte pour voir le détail morceau par morceau.'
+      title: () => I18N.t('common.in_progress'),
+      text: () => I18N.t('tour.each_album_or_track_in_progress')
     },
     {
       target: q('#tab-downloads [data-section="history"]'),
-      title: () => 'Historique',
-      text: () => 'Ce qui est arrivé et rangé dans ta bibliothèque. Coche des lignes pour les ajouter à une playlist, les changer de bibliothèque, les retirer de la liste ou supprimer leurs fichiers.'
+      title: () => I18N.t('common.history'),
+      text: () => I18N.t('tour.what_arrived_and_was_filed_in')
     },
     {
       target: q('#tab-btn-failures'),
-      title: () => 'Échecs',
-      text: () => 'Ce qui n\'a pas été trouvé ou n\'a pas abouti. Les échecs sont relancés tout seuls de temps en temps ; tu peux aussi corriger la recherche, changer la qualité, relancer tout de suite, ou mettre les relances en pause.'
+      title: () => I18N.t('common.failures'),
+      text: () => I18N.t('tour.what_wasn_t_found_or_didn')
     }
   ];
 
   const IMPORT_STEPS = [
     {
       target: () => (document.getElementById('tabbtn-list') || {}).parentElement,
-      title: () => 'Import',
-      text: () => 'Pour en demander beaucoup d\'un coup, de trois façons. Petit tour en 4 étapes.'
+      title: () => I18N.t('common.import'),
+      text: () => I18N.t('tour.to_request_a_lot_at_once')
     },
     {
       target: q('#tabbtn-list'),
-      title: () => 'Import par liste',
-      text: () => 'Colle une liste (une ligne = un morceau, un album ou un lien) ou dépose un fichier .csv, .txt… Chaque ligne est cherchée sur Soulseek et téléchargée ; ce qui n\'est pas trouvé va dans les Échecs.'
+      title: () => I18N.t('common.import_from_a_list'),
+      text: () => I18N.t('tour.paste_a_list_one_line_one')
     },
     {
       target: q('#tabbtn-sources'),
-      title: () => 'Playlists et sets',
-      text: () => 'Colle le lien d\'une playlist, d\'un album ou d\'un profil (Deezer, Spotify, SoundCloud…) : choisis les morceaux à importer. Pour un set SoundCloud sans tracklist, les morceaux peuvent être reconnus à l\'écoute.'
+      title: () => I18N.t('common.playlists_and_sets'),
+      text: () => I18N.t('tour.paste_the_link_of_a_playlist')
     },
     {
       target: q('#tabbtn-upload'),
-      title: () => 'Envoyer des fichiers',
-      text: () => `Tes propres morceaux ou dossiers d'album : envoyés au serveur, rangés par Beets dans ta bibliothèque, puis ${serverName} est mis à jour. L'envoi continue si tu changes de page.`
+      title: () => I18N.t('common.send_files'),
+      text: () => `${I18N.t('tour.your_own_tracks_or_album_folders', serverName)}`
     }
   ];
 
   const TOOLS_STEPS = [
     {
       target: q('#tl-tabs'),
-      title: () => 'Outils',
-      text: () => 'Les outils sont rangés par but : Playlists, Doublons, Nettoyage, Infos (tags, pochettes), Synchro avec le serveur, Beets et Diagnostic. Un chiffre orange sur un onglet : un résultat attend ta décision.'
+      title: () => I18N.t('common.tools'),
+      text: () => I18N.t('tour.tools_are_grouped_by_purpose_playlists')
     },
     {
       target: () => document.querySelector('#tl-cards .tl-card'),
-      title: () => 'Une carte, un outil',
-      text: () => 'Chaque carte dit ce qu\'elle fait et où elle agit (fichiers, Beets, serveur). « Analyser » ne modifie rien ; ensuite seulement, « Appliquer » sur le résultat. La plupart des applications ont leur « Annuler ».'
+      title: () => I18N.t('tour.one_card_one_tool'),
+      text: () => I18N.t('tour.each_card_says_what_it_does')
     },
     {
       only: 'desktop',
       target: q('#tl-console'),
-      title: () => 'Le suivi',
-      text: () => 'Ce que fait l\'outil en cours, en direct, puis son résultat. Les outils qui modifient la bibliothèque attendent la fin des téléchargements en cours.'
+      title: () => I18N.t('tour.tracking'),
+      text: () => I18N.t('tour.what_the_running_tool_is_doing')
     },
     {
       target: () => document.querySelector('#tl-tabs [data-group="diag"]'),
-      title: () => 'Diagnostic',
-      text: () => 'Pour comprendre un problème : sources de recherche, réseau, liens de plateformes, et « Fichiers restés dans les téléchargements » (lecture seule : il explique, il ne supprime rien).'
+      title: () => I18N.t('common.diagnostics'),
+      text: () => I18N.t('tour.to_understand_a_problem_search_sources')
     },
     {
       target: q('.dl-tabs a[href="/log"]'),
-      title: () => 'Logs',
-      text: () => 'Le journal détaillé de l\'application, pour aller plus loin qu\'une étape « Recherches en cours » ou un message d\'erreur.'
+      title: () => I18N.t('common.logs'),
+      text: () => I18N.t('tour.the_app_s_detailed_log_to')
+    }
+  ];
+
+  // Lecteur (/player) : ouvert tout seul à sa première ouverture, y compris sur une installation existante
+  // Ordinateur ou téléphone : la zone affichée (la mise en page du lecteur ne bascule pas au même seuil que le site)
+  const pq = (desk, mob) => () => { const d = document.querySelector(desk); return visible(d) ? d : document.querySelector(mob); };
+  const phone = () => visible(document.getElementById('tabs'));
+  const PLAYER_STEPS = [
+    {
+      title: () => I18N.t('tour.welcome_to_the_player'),
+      text: () => I18N.t('tour.your_library_to_listen_to_here')
+    },
+    {
+      target: pq('#side .side-nav', '#tabs'),
+      title: () => I18N.t('tour.getting_around'),
+      text: () => phone()
+        ? I18N.t('tour.at_the_bottom_home_search_your')
+        : I18N.t('tour.home_search_your_library_music_kept')
+    },
+    {
+      target: q('#view section[data-row]'),
+      title: () => I18N.t('tour.home'),
+      text: () => I18N.t('tour.recently_played_recommendations_mixes_new_releas')
+    },
+    {
+      target: q('#side .side-head'),
+      title: () => I18N.t('common.your_playlists'),
+      text: () => I18N.t('tour.the_creates_a_playlist_or_a')
+    },
+    {
+      target: () => { const b = document.getElementById('bar'); return b && !b.classList.contains('is-empty') ? b : null; },
+      title: () => I18N.t('tour.playback'),
+      text: () => phone()
+        ? I18N.t('tour.the_track_playing_tap_it_to')
+        : I18N.t('tour.play_shuffle_repeat_queue_sleep_timer')
+    },
+    {
+      target: q('#theme-btn'),
+      title: () => I18N.t('tour.light_or_dark'),
+      text: () => I18N.t('tour.switch_modes_in_one_click_the')
+    },
+    {
+      target: pq('#settings-btn', '#tab-settings'),
+      title: () => I18N.t('tour.player_settings'),
+      text: () => I18N.t('tour.crossfade_autoplay_left_handed_mode_home')
+    },
+    {
+      title: () => I18N.t('tour.tip'),
+      text: () => I18N.t('tour.a_track_s_or_album_s')
     }
   ];
 
@@ -202,7 +252,8 @@
     home: { path: '/', ready: '#text-input-container', steps: HOME_STEPS },
     downloads: { path: '/download', ready: '#tab-btn-downloads', steps: DOWNLOADS_STEPS },
     import: { path: '/import', ready: '#tabbtn-list', steps: IMPORT_STEPS },
-    tools: { path: '/outils', ready: '#tl-cards .tl-card', steps: TOOLS_STEPS }
+    tools: { path: '/tools', ready: '#tl-cards .tl-card', steps: TOOLS_STEPS },
+    player: { path: '/player', ready: '#view .greeting', steps: PLAYER_STEPS }
   };
   const tourOfPath = (p) => Object.keys(TOURS).find((k) => TOURS[k].path === p) || null;
 
@@ -232,10 +283,10 @@
         <p class="tuto-text" id="tuto-text"></p>
         <div class="tuto-dots" aria-hidden="true"></div>
         <div class="tuto-actions">
-          <button type="button" class="tuto-skip" data-tuto="skip">Passer</button>
+          <button type="button" class="tuto-skip" data-tuto="skip">${I18N.t('common.skip')}</button>
           <span class="tuto-grow"></span>
-          <button type="button" class="tuto-btn" data-tuto="prev">Précédent</button>
-          <button type="button" class="tuto-btn tuto-primary" data-tuto="next">Suivant</button>
+          <button type="button" class="tuto-btn" data-tuto="prev">${I18N.t('common.previous')}</button>
+          <button type="button" class="tuto-btn tuto-primary" data-tuto="next">${I18N.t('common.next')}</button>
         </div>
       </section>`;
     root.addEventListener('click', (e) => {
@@ -276,14 +327,14 @@
     if (current && !visible(current)) current = null;
     const shown = shownSteps();
     const pos = Math.max(0, shown.indexOf(step));
-    root.querySelector('.tuto-count').textContent = `Étape ${pos + 1} sur ${shown.length}`;
+    root.querySelector('.tuto-count').textContent = `${I18N.t('tour.step_x_of_x', pos + 1, shown.length)}`;
     root.querySelector('.tuto-title').textContent = step.title();
     root.querySelector('.tuto-text').textContent = step.text();
     root.querySelector('.tuto-dots').innerHTML = shown.map((_, i) => `<span class="${i === pos ? 'on' : ''}"></span>`).join('');
     const prev = root.querySelector('[data-tuto="prev"]');
     prev.hidden = pos === 0;
     const next = root.querySelector('[data-tuto="next"]');
-    next.textContent = pos === shown.length - 1 ? 'Terminer' : 'Suivant';
+    next.textContent = pos === shown.length - 1 ? I18N.t('tour.finish') : I18N.t('common.next');
     root.querySelector('[data-tuto="skip"]').hidden = pos === shown.length - 1;
     root.classList.toggle('tuto-centered', !current);
     if (current && scroll) {
@@ -369,7 +420,8 @@
   function onPage(t) {
     const { path, ready } = TOURS[t];
     return new Promise((resolve) => {
-      if (window.location.pathname === path && document.querySelector(ready)) return resolve();
+      if (window.location.pathname.replace(/\/$/, '') === path && document.querySelector(ready)) return resolve();
+      if (path === '/player' && window.location.pathname.indexOf('/player') !== 0) { window.location.href = '/player?visite'; return; } // le lecteur est une autre application
       const onLoaded = (e) => {
         if (e.detail && e.detail.path === path) { window.removeEventListener('page-loaded', onLoaded); setTimeout(resolve, 150); }
       };
@@ -387,7 +439,7 @@
     try { // nom du serveur du profil actif, pour l'étape « Télécharger »
       const r = await fetch('/api/appearance', { headers: { Accept: 'application/json' } });
       const d = r.ok ? await r.json() : null;
-      if (d && d.mediaServer) serverName = { jellyfin: 'Jellyfin', navidrome: 'Navidrome' }[d.mediaServer] || 'Plex';
+      if (d && d.mediaServer) serverName = { jellyfin: I18N.t('common.jellyfin'), navidrome: I18N.t('common.navidrome') }[d.mediaServer] || I18N.t('common.plex');
     } catch (e) { /* « ton serveur multimédia » */ }
     lastFocus = document.activeElement;
     list = activeSteps();
@@ -411,9 +463,10 @@
         const r = await fetch('/api/tutorial', { headers: { Accept: 'application/json' } });
         state = r.ok ? await r.json() : { pending: false, seen: [] };
       }
-      if (!state.pending || (state.seen || []).includes(t)) return;
+      if (t === 'player' ? state.player === true : (!state.pending || (state.seen || []).includes(t))) return;
+      if (t === 'player') state.player = true;
       state.seen = [...(state.seen || []), t]; // pas deux fois dans la même visite, même s'il est fermé sans réponse du serveur
-      setTimeout(() => { if (window.location.pathname === TOURS[t].path && !root) start(t); }, 600); // laisse la page se poser
+      setTimeout(() => { if (window.location.pathname.replace(/\/$/, '') === TOURS[t].path && !root) start(t); }, 600); // laisse la page se poser
     } catch (err) { state = null; }
   }
   window.addEventListener('page-loaded', autoStart);

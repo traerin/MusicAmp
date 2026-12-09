@@ -8,6 +8,7 @@
  *   - stopPolling.
  * Documentation de l'API : https://core.telegram.org/bots/api
  */
+const i18n = require('./i18n');
 const EventEmitter = require('events');
 const axios = require('axios');
 const { log } = require('./logger');
@@ -36,6 +37,11 @@ class TelegramClient extends EventEmitter {
    * (même forme qu'avec l'ancienne bibliothèque). Le jeton, présent dans l'adresse, n'apparaît jamais dans le message.
    */
   async call(method, params = {}, { signal, timeoutMs = 30000 } = {}) {
+    // Textes encore écrits en français ailleurs (boutons, messages composés) : traduits ici, ligne par ligne
+    if (typeof params.text === 'string') params = { ...params, text: i18n.tr(params.text) };
+    if (params.reply_markup && Array.isArray(params.reply_markup.inline_keyboard)) {
+      params = { ...params, reply_markup: { ...params.reply_markup, inline_keyboard: params.reply_markup.inline_keyboard.map((row) => row.map((b) => (b && typeof b.text === 'string' ? { ...b, text: i18n.tr(b.text) } : b))) } };
+    }
     let response;
     try {
       response = await axios.post(`${this.apiUrl}/${method}`, params, { timeout: timeoutMs, signal, validateStatus: () => true });
@@ -97,7 +103,7 @@ class TelegramClient extends EventEmitter {
         pause = ERROR_PAUSE_MS;
         if (err.message !== this.lastErrorLogged) {
           this.lastErrorLogged = err.message;
-          log(`⚠️ [TELEGRAM] Écoute des messages : ${err.message} (nouvel essai toutes les ${ERROR_PAUSE_MS / 1000} s)`);
+          log(`${i18n.t('log.telegram_listening_for_messages_x_new', err.message, ERROR_PAUSE_MS / 1000)}`);
         }
         this.emit('polling_error', err);
       }
@@ -112,7 +118,7 @@ class TelegramClient extends EventEmitter {
     try {
       this.emit(kind, update[kind]);
     } catch (err) {
-      log(`❌ [TELEGRAM] Erreur en traitant un ${kind === 'message' ? 'message' : 'clic'} : ${err.message}`);
+      log(`${i18n.t('log.telegram_error_while_handling_a_x', kind === 'message' ? 'message' : 'clic', err.message)}`);
     }
   }
 }

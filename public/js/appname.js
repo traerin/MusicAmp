@@ -7,7 +7,7 @@
  * de index.html. Le nom est inséré comme TEXTE (textContent) : il n'est jamais interprété comme du HTML.
  */
 (function () {
-  var DEFAULT = 'MusicAmp';
+  var DEFAULT = I18N.t('common.musicamp');
   var MAX = 24;
 
   /** Caractères de contrôle retirés, espaces réduits, longueur limitée ; null si vide. */

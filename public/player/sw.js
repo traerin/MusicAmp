@@ -10,10 +10,10 @@
  *   - rien d'autre n'est gardé : ni le reste de la bibliothèque, ni le reste du site.
  */
 const OFFLINE_CACHE = 'lecteur-hors-ligne';
-const ART_CACHE = 'lecteur-pochettes';
+const ART_CACHE = 'lecteur-pochettes-2'; // -2 : pochettes gardées avant les numéros de version (2.1), effacées par activate
 const ART_MAX = 4000;
-const CACHE = 'lecteur-v65';
-const SHELL = ['/player', '/player/player.css?v=65', '/player/player.js?v=65', '/css/theme.css', '/css/fonts.css', '/css/apple.css', '/js/accent.js', '/js/ui-style.js', '/js/theme-mode.js',
+const CACHE = 'lecteur-v167';
+const SHELL = ['/player', '/player/player.css?v=107', '/player/player.js?v=107', '/css/theme.css', '/css/fonts.css', '/css/apple.css', '/js/accent.js', '/js/ui-style.js', '/js/theme-mode.js', '/js/tutorial.js', '/css/tutorial.css', '/i18n.js',
   '/vendor/fontawesome/css/all.min.css', '/js/hls.min.js', '/player/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -24,7 +24,7 @@ self.addEventListener('activate', (e) => {
 });
 
 const isShell = (url) => url.origin === self.location.origin && !url.pathname.startsWith('/api/')
-  && (url.pathname.startsWith('/player') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/vendor/') || ['/css/theme.css', '/css/fonts.css', '/css/apple.css', '/js/accent.js', '/js/ui-style.js', '/js/theme-mode.js', '/js/hls.min.js'].includes(url.pathname) || url.pathname.startsWith('/themes/'));
+  && (url.pathname.startsWith('/player') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/vendor/') || ['/i18n.js', '/css/theme.css', '/css/tutorial.css', '/js/tutorial.js', '/css/fonts.css', '/css/apple.css', '/js/accent.js', '/js/ui-style.js', '/js/theme-mode.js', '/js/hls.min.js'].includes(url.pathname) || url.pathname.startsWith('/themes/'));
 
 /** Garde au plus ART_MAX pochettes : les plus anciennes enregistrées partent d'abord. */
 let puts = 0;

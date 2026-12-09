@@ -1,4 +1,4 @@
-# Copie ce fichier en beets-config.yaml (même dossier). « directory » doit être identique à MUSIC_DIR.
+# Copy this file to beets-config.yaml (same folder). "directory" must match MUSIC_DIR.
 directory: /NAS/Musique
 library: /app/beets.db
 
@@ -26,7 +26,7 @@ fetchart:
 embedart:
   auto: yes
 
-# Les formats qui commencent par % doivent être entre apostrophes
+# Formats that start with % must be quoted
 paths:
   default: '%if{$albumartist,$albumartist,$artist}/$album%if{$year, ($year)}/$track - $title'
   singleton: 'Non-Album/$artist - $title'

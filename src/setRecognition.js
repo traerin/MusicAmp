@@ -12,9 +12,12 @@
  *   4. les résultats identiques qui se suivent sont regroupés en un seul morceau (avec son heure de début dans le set) ;
  *      un passage non reconnu d'au moins 1 min 30 devient une ligne « ID ».
  *
- * Rien n'est enregistré sur le disque : ni le son, ni un extrait, ni un fichier audio. Seuls les titres trouvés sont gardés
- * (en mémoire, 6 h, pour ne pas refaire l'analyse si on rouvre le même set). Ce n'est donc pas un téléchargement : la règle
- * reste respectée, on ne fait jamais de fichier à partir du flux d'écoute.
+ * Rien n'est enregistré sur le disque à partir du flux : ni le son, ni un extrait, ni un fichier audio. Seuls les titres trouvés
+ * sont gardés (data/set-recognition.json, sans limite pratique : une analyse ne part que par le bouton de la page). Ce n'est donc
+ * pas un téléchargement : la règle reste respectée, on ne fait jamais de fichier à partir du flux d'écoute.
+ *
+ * Enregistrement envoyé depuis l'ordinateur (startFile) : le fichier de l'utilisateur est écrit dans data/set-uploads le temps de
+ * l'écoute, puis supprimé (fin, annulation, erreur ou redémarrage). Mixcloud : pas d'écoute (flux chiffré), voir importSources.js.
  *
  * Limites (bêta) :
  *   - SoundCloud seulement (pas de YouTube : son flux est protégé contre les robots) ;
@@ -25,6 +28,7 @@
  * Installation (une fois) : docker exec musicamp npm install shazamio-core   (puis redémarrer le conteneur)
  * Test depuis le serveur   : docker exec musicamp node scripts/test-set-recognition.js <lien du set SoundCloud>
  */
+const i18n = require('./i18n');
 const axios = require('axios');
 const { spawn } = require('child_process');
 const config = require('./config');
@@ -45,11 +49,15 @@ const MAX_DURATION_S = 6 * 3600;
 const SPEEDS = [1.03, 1.06, 0.97];
 // Pause entre deux demandes à Shazam (il accepte environ 20 demandes par minute : au-delà, il fait patienter), attentes s'il refuse
 const timing = { pause: 2800, waits: [20000, 45000, 90000] };
-const MAX_KEPT = 50;          // analyses terminées gardées (comme l'historique de la page, voir sourceHistory.js)
+const MAX_KEPT = 5000;        // analyses terminées gardées : toutes, en pratique (une analyse ne part que par le bouton de la page)
 const MIN_ESTIMATE_MS = 20000; // pas d'estimation du temps restant avant 20 s d'écoute et 5 extraits : elle serait trompeuse
 const fs = require('fs');
 const path = require('path');
 const JOBS_FILE = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'set-recognition.json');
+// Enregistrement d'un set envoyé depuis l'ordinateur : gardé le temps de l'analyse seulement, puis supprimé
+const UPLOAD_DIR = path.join(path.dirname(JOBS_FILE), 'set-uploads');
+const isFileId = (id) => /^file-[a-f0-9]{16}$/.test(String(id));
+function dropUpload(job) { if (job && job.file) { fs.rm(job.file, { force: true }, () => {}); job.file = null; } }
 /**
  * Avis de l'utilisateur sur les morceaux reconnus (« Juste » / « Faux »), par set : { [id du set]: { [clé]: { verdict, artist,
  * title, at } } }. Gardés à part de l'historique des analyses : ils survivent à une nouvelle analyse du même set, ce qui
@@ -85,7 +93,7 @@ function saveVerdicts() {
     const tmp = `${VERDICTS_FILE}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(verdicts));
     fs.renameSync(tmp, VERDICTS_FILE);
-  } catch (err) { log(`⚠️ Reconnaissance audio : avis impossibles à enregistrer (${err.message}).`); }
+  } catch (err) { log(`${i18n.t('log.audio_recognition_can_t_save_opinions', err.message)}`); }
 }
 /** Morceaux du set avec l'avis de l'utilisateur (verdict : 'ok', 'wrong' ou absent). */
 function withVerdicts(job) {
@@ -103,10 +111,10 @@ function withVerdicts(job) {
  */
 function setVerdict(id, { artist, title, verdict } = {}) {
   const job = jobs.get(String(id || ''));
-  if (!job) throw new HttpError(404, 'Analyse introuvable.');
-  if (verdict !== null && verdict !== 'ok' && verdict !== 'wrong') throw new HttpError(400, 'Avis attendu : « ok », « wrong » ou null.');
+  if (!job) throw new HttpError(404, i18n.t('server.analysis_not_found'));
+  if (verdict !== null && verdict !== 'ok' && verdict !== 'wrong') throw new HttpError(400, i18n.t('server.expected_opinion_ok_wrong_or_null'));
   const track = (job.tracks || []).find((t) => !t.unknown && t.artist === artist && t.title === title);
-  if (!track) throw new HttpError(404, 'Morceau introuvable dans cette analyse.');
+  if (!track) throw new HttpError(404, i18n.t('server.track_not_found_in_this_analysis'));
   const all = loadVerdicts();
   const mine = all[job.id] || (all[job.id] = {});
   const key = verdictKey(artist, title);
@@ -114,7 +122,7 @@ function setVerdict(id, { artist, title, verdict } = {}) {
   else mine[key] = { verdict, artist, title, at: Date.now() };
   if (!Object.keys(mine).length) delete all[job.id];
   saveVerdicts();
-  log(`${verdict === 'ok' ? '✅' : verdict === 'wrong' ? '❌' : '↩️'} Reconnaissance audio, « ${job.title} » : ${artist} - ${title} ${verdict === 'ok' ? 'confirmé' : verdict === 'wrong' ? 'marqué faux' : 'avis retiré'}.`);
+  log(`${i18n.t('log.x_audio_recognition_x_x_x', verdict === 'ok' ? '✅' : verdict === 'wrong' ? '❌' : '↩️', job.title, artist, title, verdict === 'ok' ? i18n.t('server.confirmed') : verdict === 'wrong' ? i18n.t('server.marked_wrong') : i18n.t('server.opinion_removed'))}`);
   return publicView(job);
 }
 
@@ -126,11 +134,11 @@ function loadCore() {
     core = require('shazamio-core');
   } catch (e) {
     if (e.code === 'MODULE_NOT_FOUND' && /shazamio-core/.test(e.message) && !/node_modules[\\/]shazamio-core[\\/]/.test(e.message)) {
-      throw new HttpError(501, 'La reconnaissance audio demande la bibliothèque shazamio-core, introuvable dans le conteneur. Ajoute-la au package.json (« shazamio-core »: « ^1.3.1 ») et reconstruis l\'image, ou : docker exec musicamp npm install shazamio-core, puis redémarre le conteneur.');
+      throw new HttpError(501, i18n.t('server.audio_recognition_requires_the_shazamio_core'));
     }
     // Installée mais impossible à charger (fichier .wasm manquant, Node trop ancien…) : on donne la vraie raison
-    log(`⚠️ shazamio-core installé mais impossible à charger : ${e.message}`);
-    throw new HttpError(501, `La bibliothèque shazamio-core est installée mais ne se charge pas (${String(e.message).split('\n')[0].slice(0, 200)}).`);
+    log(`${i18n.t('log.shazamio_core_installed_but_can_t', e.message)}`);
+    throw new HttpError(501, `${i18n.t('server.the_shazamio_core_library_is_installed', String(e.message).split('\n')[0].slice(0, 200))}`);
   }
   return core;
 }
@@ -174,7 +182,7 @@ function pickTranscoding(track) {
 async function streamUrlOf(track, transcoding) {
   return scGet(transcoding.url, track.track_authorization ? { track_authorization: track.track_authorization } : {})
     .then((data) => {
-      if (!data?.url || !/^https?:\/\//.test(data.url)) throw new HttpError(502, 'SoundCloud n\'a pas donné l\'adresse du flux d\'écoute.');
+      if (!data?.url || !/^https?:\/\//.test(data.url)) throw new HttpError(502, i18n.t('server.soundcloud_did_not_give_the_stream'));
       return data.url;
     })
     .then(async (url) => { await endpoints.check(url); return url; });
@@ -318,7 +326,8 @@ function mergeWindows(windows) {
 function readWindows(url, isHls, job, onWindow) {
   return new Promise((resolve, reject) => {
     if (job.stop) { resolve(); return; } // annulée pendant la recherche de l'adresse du flux
-    const args = ['-nostdin', '-hide_banner', '-loglevel', 'error',
+    // isHls === 'file' : enregistrement envoyé depuis l'ordinateur (fichier du dossier set-uploads, rien d'autre)
+    const args = isHls === 'file' ? ['-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file'] : ['-nostdin', '-hide_banner', '-loglevel', 'error',
       '-protocol_whitelist', endpoints.protocols,
       '-user_agent', SOUNDCLOUD_HEADERS['User-Agent'],
       '-headers', `Origin: ${SOUNDCLOUD_HEADERS.Origin}\r\nReferer: ${SOUNDCLOUD_HEADERS.Referer}\r\n`];
@@ -378,8 +387,8 @@ async function run(job, track, transcoding) {
   let wakeSender = null;
   let streak = { match: null, count: 0, skippedLast: false }; // morceau reconnu sur les derniers extraits envoyés (sauts)
 
-  const reading = streamUrlOf(track, transcoding)
-    .then((url) => readWindows(url, transcoding.format.protocol === 'hls', job, (seconds, samples) => {
+  const reading = (job.file ? Promise.resolve(job.file) : streamUrlOf(track, transcoding))
+    .then((url) => readWindows(url, job.file ? 'file' : transcoding.format.protocol === 'hls', job, (seconds, samples) => {
       // Empreinte telle quelle, + (écoute approfondie) une par vitesse : un son joué à la vitesse s est lu comme s'il avait été
       // enregistré à RATE / s, ce qui le ramène à sa vitesse d'origine
       const signature = (speed) => {
@@ -461,7 +470,7 @@ function remainingSeconds(job) {
 function publicView(job) {
   const position = job.status === 'queued' ? queue.indexOf(job) + 1 : 0;
   return {
-    id: job.id, status: job.status, title: job.title, url: job.url || '', subtitle: job.subtitle || '', cover: job.cover || null,
+    id: job.id, status: job.status, title: job.title, url: job.url || '', subtitle: job.subtitle || '', cover: job.cover || null, source: job.source || 'soundcloud',
     duration: job.duration, endedAt: job.endedAt || 0,
     done: job.done, total: job.total, waiting: job.waiting || '',
     position, // en attente : place dans la file (1 = la prochaine)
@@ -485,7 +494,7 @@ function publicView(job) {
 // -----------------------------------------------------------------------------
 
 const KEPT_FIELDS = ['id', 'title', 'url', 'subtitle', 'cover', 'duration', 'status', 'done', 'total', 'tracks', 'warning', 'error',
-  'deep', 'recovered', 'skipped', 'noSkip', 'queuedAt', 'startedAt', 'endedAt', 'waitMs', 'limit'];
+  'deep', 'recovered', 'skipped', 'noSkip', 'queuedAt', 'startedAt', 'endedAt', 'waitMs', 'limit', 'file', 'source'];
 let saveTimer = null;
 function saveSoon() {
   if (saveTimer) return;
@@ -497,7 +506,7 @@ function saveSoon() {
       const tmp = `${JOBS_FILE}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify({ savedAt: Date.now(), jobs: list, queue: queue.map((j) => j.id) }));
       fs.renameSync(tmp, JOBS_FILE);
-    } catch (err) { log(`⚠️ Reconnaissance audio : historique impossible à enregistrer (${err.message}).`); }
+    } catch (err) { log(`${i18n.t('log.audio_recognition_can_t_save_the', err.message)}`); }
   }, 1500);
   if (saveTimer.unref) saveTimer.unref();
 }
@@ -511,8 +520,9 @@ function loadJobs() {
   let data;
   try { data = JSON.parse(fs.readFileSync(JOBS_FILE, 'utf8')); } catch (e) { return; }
   for (const raw of Array.isArray(data.jobs) ? data.jobs : []) {
-    if (!raw || !/^\d+$/.test(String(raw.id))) continue;
+    if (!raw || !(/^\d+$/.test(String(raw.id)) || isFileId(raw.id))) continue;
     const job = { ...raw, windows: [], tracks: Array.isArray(raw.tracks) ? raw.tracks : [], stop: false, cancelled: false, windowsRead: 0, enough: false, waiting: '' };
+    if (job.file && job.status !== 'queued') dropUpload(job); // fichier d'une analyse finie ou coupée : plus utile
     if (job.status === 'running') {
       transition('setAnalysis', job, 'interrupted');
       job.error = 'Interrompue par un redémarrage du serveur : relance-la pour l\'écouter en entier.';
@@ -526,8 +536,8 @@ function loadJobs() {
   }
   for (const job of jobs.values()) if (job.status === 'queued' && !queue.includes(job)) { transition('setAnalysis', job, 'interrupted'); job.endedAt = Number(data.savedAt) || Date.now(); }
   if (queue.length) {
-    log(`🎧 Reconnaissance audio : ${queue.length} analyse(s) en attente reprise(s) après le redémarrage.`);
-    setTimeout(() => { try { loadCore(); startNext(); } catch (e) { log(`⚠️ Reconnaissance audio : reprise impossible (${e.message}).`); } }, 5000).unref?.();
+    log(`${i18n.t('log.audio_recognition_x_waiting_analysis_es', queue.length)}`);
+    setTimeout(() => { try { loadCore(); startNext(); } catch (e) { log(`${i18n.t('log.audio_recognition_can_t_resume_x', e.message)}`); } }, 5000).unref?.();
   }
 }
 
@@ -542,17 +552,17 @@ function forgetOld() {
 async function readSet(id) {
   let track;
   try { track = await scGet(`tracks/${id}`); } catch (err) {
-    if (err.response?.status === 404) throw new HttpError(404, 'Set SoundCloud introuvable (supprimé ou privé).');
-    throw new HttpError(502, `Lecture du set impossible (${err.message}).`);
+    if (err.response?.status === 404) throw new HttpError(404, i18n.t('server.soundcloud_set_not_found_deleted_or'));
+    throw new HttpError(502, `${i18n.t('server.unable_to_read_the_set_x', err.message)}`);
   }
   const duration = Math.round((track.full_duration || track.duration || 0) / 1000);
   if (track.policy === 'SNIP' || (track.duration && track.full_duration && track.duration < track.full_duration - 1000)) {
-    throw new HttpError(422, 'SoundCloud ne donne qu\'un extrait de 30 secondes de ce set (réservé aux abonnés Go+) : analyse impossible.');
+    throw new HttpError(422, i18n.t('server.soundcloud_only_gives_a_30_second'));
   }
-  if (!duration) throw new HttpError(422, 'Durée du set inconnue : analyse impossible.');
-  if (duration > MAX_DURATION_S) throw new HttpError(422, 'Set trop long : l\'analyse est limitée aux sets de 6 heures.');
+  if (!duration) throw new HttpError(422, i18n.t('server.set_duration_unknown_analysis_impossible'));
+  if (duration > MAX_DURATION_S) throw new HttpError(422, i18n.t('server.set_too_long_analysis_is_limited'));
   const transcoding = pickTranscoding(track);
-  if (!transcoding) throw new HttpError(422, 'Le flux de ce set est protégé (chiffré) : analyse impossible.');
+  if (!transcoding) throw new HttpError(422, i18n.t('server.this_set_s_stream_is_protected'));
   return { track, transcoding, duration };
 }
 
@@ -562,7 +572,7 @@ async function readSet(id) {
  */
 async function start(ref, { again = false, limit = 0, deep = true, noSkip = false } = {}) {
   const m = String(ref || '').match(/^soundcloud:track:(\d+)$/);
-  if (!m) throw new HttpError(400, 'La reconnaissance audio ne fonctionne que pour un set SoundCloud.');
+  if (!m) throw new HttpError(400, i18n.t('server.audio_recognition_only_works_for_a'));
   const id = m[1];
   deep = deep !== false;
   forgetOld();
@@ -570,7 +580,7 @@ async function start(ref, { again = false, limit = 0, deep = true, noSkip = fals
   // Analyse en cours ou en attente : renvoyée telle quelle. Déjà faite : aussi, sauf si on demande une écoute approfondie et qu'elle ne l'était pas
   if (reuse(jobs.get(id))) return publicView(jobs.get(id));
   loadCore();
-  if (queue.length >= MAX_QUEUE) throw new HttpError(409, `Déjà ${MAX_QUEUE} analyses en attente : attends que certaines se terminent.`);
+  if (queue.length >= MAX_QUEUE) throw new HttpError(409, `${i18n.t('server.already_x_analyses_waiting_wait_for', MAX_QUEUE)}`);
   const { track, duration } = await readSet(id); // vérifie tout de suite (set introuvable, chiffré…), pas au moment de démarrer
   if (reuse(jobs.get(id))) return publicView(jobs.get(id)); // demandée deux fois en même temps
 
@@ -587,7 +597,44 @@ async function start(ref, { again = false, limit = 0, deep = true, noSkip = fals
   jobs.set(id, job);
   queue.push(job);
   saveSoon();
-  if (running) log(`🎧 Reconnaissance audio : « ${job.title} » en attente (${queue.length}e dans la file, après « ${running.title} »).`);
+  if (running) log(`${i18n.t('log.audio_recognition_x_waiting_x_in', job.title, queue.length, running.title)}`);
+  startNext();
+  return publicView(job);
+}
+
+/** Durée d'un fichier audio (ffprobe, présent avec ffmpeg), en secondes ; 0 si illisible. */
+function probeDuration(file) {
+  return new Promise((resolve) => {
+    let out = '';
+    let proc;
+    try { proc = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { resolve(0); return; }
+    proc.stdout.on('data', (d) => { out += d; });
+    proc.on('error', () => resolve(0));
+    proc.on('close', () => resolve(Math.floor(Number(String(out).trim()) || 0)));
+  });
+}
+/**
+ * Analyse d'un enregistrement de set envoyé depuis l'ordinateur (fichier déjà écrit dans set-uploads par la route). Même écoute
+ * que pour SoundCloud ; le fichier est supprimé à la fin. Seuls les titres trouvés sont gardés.
+ */
+async function startFile(file, name, { deep = true } = {}) {
+  loadCore();
+  if (queue.length >= MAX_QUEUE) { fs.rm(file, { force: true }, () => {}); throw new HttpError(409, `${i18n.t('server.already_x_analyses_waiting_wait_for', MAX_QUEUE)}`); }
+  const duration = await probeDuration(file);
+  if (duration < 60) { fs.rm(file, { force: true }, () => {}); throw new HttpError(422, i18n.t('server.set_file_unreadable_or_too_short')); }
+  if (duration > MAX_DURATION_S) { fs.rm(file, { force: true }, () => {}); throw new HttpError(422, i18n.t('server.set_file_too_long_x', clock(MAX_DURATION_S))); }
+  forgetOld();
+  const id = `file-${require('crypto').createHash('sha1').update(`${name}|${Date.now()}|${Math.random()}`).digest('hex').slice(0, 16)}`;
+  const total = Math.max(1, Math.floor((duration - FIRST_S - 6) / STEP_S) + 1);
+  const job = {
+    id, title: String(name || '').replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 200) || i18n.t('server.uploaded_set'), url: '', subtitle: '', cover: null,
+    duration, status: 'queued', done: 0, total, limit: 0, windowsRead: 0, enough: false, windows: [], tracks: [], warning: '', error: '', waiting: '',
+    startedAt: 0, endedAt: 0, stop: false, cancelled: false, deep: deep !== false, recovered: 0, skipped: 0, noSkip: false, file, source: 'file'
+  };
+  job.queuedAt = Date.now();
+  jobs.set(id, job);
+  queue.push(job);
+  saveSoon();
   startNext();
   return publicView(job);
 }
@@ -602,8 +649,9 @@ function startNext() {
   job.startedAt = Date.now();
   job.waitMs = 0; job.endedAt = 0;
   saveSoon();
-  log(`🎧 Reconnaissance audio (bêta) : analyse de « ${job.title} » (${clock(job.duration)}, ${job.total} extraits${job.deep ? ', écoute approfondie' : ''}).`);
+  log(`${i18n.t('log.audio_recognition_beta_analyzing_x_x', job.title, clock(job.duration), job.total, job.deep ? `, ${i18n.t('server.deep_listening')}` : '')}`);
   (async () => {
+    if (job.file) { await run(job, null, null); return; } // fichier envoyé : lu sur le disque
     // Set relu au démarrage si l'analyse a attendu dans la file (le jeton d'accès au flux de SoundCloud expire)
     const fresh = job.firstRead && Date.now() - (job.queuedAt || Date.now()) < 60000 ? null : await readSet(job.id);
     const { track } = fresh || job.firstRead;
@@ -613,7 +661,7 @@ function startNext() {
     .then(() => {
       transition('setAnalysis', job, job.cancelled ? 'cancelled' : 'done');
       job.tracks = mergeWindows(job.windows);
-      if (job.status === 'done') log(`🎧 Reconnaissance audio : « ${job.title} » analysé, ${publicView(job).found} morceau(x) reconnu(s), ${job.skipped} extrait(s) sauté(s)${job.deep ? ` (${job.recovered} extrait(s) reconnu(s) grâce à l'écoute approfondie)` : ''}.`);
+      if (job.status === 'done') log(`${i18n.t('log.audio_recognition_x_analyzed_x_track', job.title, publicView(job).found, job.skipped, job.deep ? ` ${i18n.t('server.x_excerpt_s_recognized_thanks_to', job.recovered)}` : '')}`);
       if (job.status === 'done') {
         const view = publicView(job);
         require('./plugins').emit('set:analyzed', { title: job.title, url: job.url || '', duration: job.duration || 0, found: view.found, tracks: view.tracks || [] });
@@ -624,9 +672,10 @@ function startNext() {
       transition('setAnalysis', job, 'error');
       job.error = err.message || String(err);
       job.tracks = mergeWindows(job.windows);
-      log(`⚠️ Reconnaissance audio de « ${job.title} » arrêtée : ${job.error}`);
+      log(`${i18n.t('log.audio_recognition_of_x_stopped_x', job.title, job.error)}`);
     })
     .finally(() => {
+      dropUpload(job); // fichier envoyé : supprimé dès la fin de l'écoute (réussie, annulée ou en erreur)
       job.endedAt = job.endedAt || Date.now();
       job.kill = null; job.wake = null;
       if (running === job) running = null;
@@ -637,7 +686,7 @@ function startNext() {
 
 function status(id) {
   const job = jobs.get(String(id || ''));
-  if (!job) throw new HttpError(404, 'Analyse introuvable (serveur redémarré ?) : relance-la.');
+  if (!job) throw new HttpError(404, i18n.t('server.analysis_not_found_server_restarted_run'));
   return publicView(job);
 }
 
@@ -655,7 +704,8 @@ function list() {
 function remove(id) {
   const job = jobs.get(String(id || ''));
   if (!job) return false;
-  if (job.status === 'running' || job.status === 'queued') throw new HttpError(409, 'Analyse en cours ou en attente : annule-la d\'abord.');
+  if (job.status === 'running' || job.status === 'queued') throw new HttpError(409, i18n.t('server.analysis_in_progress_or_waiting_cancel'));
+  dropUpload(job);
   jobs.delete(job.id);
   saveSoon();
   return true;
@@ -663,11 +713,12 @@ function remove(id) {
 
 function cancel(id) {
   const job = jobs.get(String(id || ''));
-  if (!job) throw new HttpError(404, 'Analyse introuvable.');
+  if (!job) throw new HttpError(404, i18n.t('server.analysis_not_found'));
   if (job.status === 'queued') {
     const i = queue.indexOf(job);
     if (i >= 0) queue.splice(i, 1);
     job.cancelled = true; transition('setAnalysis', job, 'cancelled'); job.endedAt = Date.now();
+    dropUpload(job); // fichier envoyé, jamais écouté : supprimé
   } else if (job.status === 'running') {
     job.cancelled = true; job.stop = true;
     if (job.kill) job.kill();
@@ -719,4 +770,4 @@ function recognizeFile(file, atSeconds = 30) {
   });
 }
 
-module.exports = { recognizeFile, start, status, cancel, remove, list, setVerdict, VERDICTS_FILE, JOBS_FILE, mergeWindows, publicView: (id) => (jobs.get(String(id)) ? publicView(jobs.get(String(id))) : null), _test: { endpoints, timing, readWindows, pickTranscoding, jobs, queue, STEP_S, FIRST_S, WINDOW_S } };
+module.exports = { recognizeFile, start, startFile, UPLOAD_DIR, status, cancel, remove, list, setVerdict, VERDICTS_FILE, JOBS_FILE, mergeWindows, publicView: (id) => (jobs.get(String(id)) ? publicView(jobs.get(String(id))) : null), _test: { endpoints, timing, readWindows, pickTranscoding, jobs, queue, STEP_S, FIRST_S, WINDOW_S } };

@@ -6,6 +6,7 @@
  * ne sont donc pas interrogés ici. Les résultats ont le même format que la recherche normale
  * (voir catalog.js) : { id, type, source, title, artist, artistId, album?, year, cover, preview }.
  */
+const i18n = require('./i18n');
 const axios = require('axios');
 const config = require('./config');
 const { log } = require('./logger');
@@ -91,7 +92,7 @@ async function queryMusicBrainz(index, criteria) {
     return (await axios.get(url(true), options)).data;
   } catch (err) {
     if (!hasDates || err.response?.status !== 400) throw err;
-    log('ℹ️ Fourchette d\'années refusée par MusicBrainz : nouvel essai sans elle (filtrage côté serveur).');
+    log(i18n.t('log.year_range_refused_by_musicbrainz_trying'));
     return (await axios.get(url(false), options)).data;
   }
 }
@@ -159,10 +160,10 @@ async function searchAdvanced(rawCriteria, type = 'all') {
   const wantAlbums = (type === 'all' || type === 'album') && !criteria.title;
   const wantTracks = (type === 'all' || type === 'track') && !criteria.label;
 
-  log(`🔬 Recherche avancée MusicBrainz : ${JSON.stringify(criteria)} (type: ${type})`);
+  log(`${i18n.t('log.musicbrainz_advanced_search_x_type_x', JSON.stringify(criteria), type)}`);
 
   const run = (label, task) => task.catch((err) => {
-    log(`⚠️ Erreur recherche avancée (${label}) : ${err.message}`);
+    log(`${i18n.t('log.advanced_search_error_x_x', label, err.message)}`);
     return null; // distingue « erreur » de « aucun résultat »
   });
 
@@ -213,7 +214,7 @@ async function fetchGenres() {
     const names = String(data).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     if (names.length > 50) return names;
   } catch (err) {
-    log(`ℹ️ Liste des genres MusicBrainz (texte) indisponible : ${err.message}`);
+    log(`${i18n.t('log.musicbrainz_genre_list_text_unavailable_x', err.message)}`);
   }
 
   try {
@@ -227,7 +228,7 @@ async function fetchGenres() {
     }
     if (names.length > 50) return names;
   } catch (err) {
-    log(`ℹ️ Liste des genres MusicBrainz (JSON) indisponible : ${err.message}`);
+    log(`${i18n.t('log.musicbrainz_genre_list_json_unavailable_x', err.message)}`);
   }
 
   return null;
@@ -243,7 +244,7 @@ async function getGenres() {
     const fetched = await fetchGenres();
     const list = [...new Set(fetched || FALLBACK_GENRES)].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
     genresCache = { list, at: Date.now(), ttl: fetched ? GENRES_CACHE_MS : 10 * 60 * 1000, loading: null };
-    log(fetched ? `🎼 ${list.length} genres MusicBrainz chargés.` : '⚠️ Genres MusicBrainz injoignables : liste de secours utilisée.');
+    log(fetched ? `${i18n.t('server.x_musicbrainz_genres_loaded', list.length)}` : i18n.t('server.musicbrainz_genres_unreachable_fallback_list_use'));
     return list;
   })().finally(() => { genresCache.loading = null; });
   return genresCache.loading;

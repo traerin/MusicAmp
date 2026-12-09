@@ -15,3 +15,6 @@ src/telegram_sessions.json
 src/cache/
 import-non-lance*.json
 plugins/
+
+# Assistant local (optionnel) : moteur et modèles téléchargés à la demande
+ai-runtime/

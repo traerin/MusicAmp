@@ -37,3 +37,6 @@ Thumbs.db
 
 # --- Plugins installés : ceux de chacun, ils restent lors des mises à jour ---
 plugins/
+
+# Assistant local (optionnel) : moteur et modèles téléchargés à la demande
+ai-runtime/

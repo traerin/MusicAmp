@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 /**
  * Repasse sur toute la bibliothèque musicale : vérifie l'organisation Artiste / Album (Année) / piste - titre,
  * identifie chaque album sur MusicBrainz pour corriger les tags (artiste, album, année, titres, numéros de piste),
@@ -115,7 +116,7 @@ function targetFor(t, ext) {
 // =============================================================================
 
 function loadTaglib() {
-  try { return require('node-taglib-sharp'); } catch (e) { return require(path.join(__dirname, '..', 'node_modules', 'node-taglib-sharp')); }
+  try { return require('../src/taglibFix')(); } catch (e) { return require(path.join(__dirname, '..', 'node_modules', 'node-taglib-sharp')); }
 }
 const taglib = loadTaglib();
 
@@ -413,16 +414,16 @@ async function planGroup(group, useMusicBrainz) {
   if (single) {
     // Morceau seul : on a besoin d'au moins un artiste et un titre
     if (!planned[0].artist || !planned[0].title) {
-      return { key: group.key, status: 'review', reason: 'Fichier sans artiste ou sans titre : à corriger à la main', album: '', albumartist: '', files: files.map((f) => ({ from: f.file })), notes };
+      return { key: group.key, status: 'review', reasonCode: 'no_artist_title', reason: 'Fichier sans artiste ou sans titre : à corriger à la main', album: '', albumartist: '', files: files.map((f) => ({ from: f.file })), notes };
     }
     planned[0].albumartist = planned[0].albumartist || stripFeat(planned[0].artist);
   } else if (!planned[0].albumartist) {
-    return { key: group.key, status: 'review', reason: 'Artiste inconnu : à corriger à la main', album: group.album, albumartist: '', files: files.map((f) => ({ from: f.file })), notes };
+    return { key: group.key, status: 'review', reasonCode: 'unknown_artist', reason: 'Artiste inconnu : à corriger à la main', album: group.album, albumartist: '', files: files.map((f) => ({ from: f.file })), notes };
   }
 
   // Un album déduit du seul nom de dossier n'est accepté que s'il est confirmé par MusicBrainz
   if (group.inferred && !mb) {
-    return { key: group.key, status: 'review', reason: 'Tag « album » absent (nom de dossier utilisé) et album non confirmé par MusicBrainz', album: group.album, albumartist: group.albumartist, files: files.map((f) => ({ from: f.file })), notes };
+    return { key: group.key, status: 'review', reasonCode: 'album_unconfirmed', reason: 'Tag « album » absent (nom de dossier utilisé) et album non confirmé par MusicBrainz', album: group.album, albumartist: group.albumartist, files: files.map((f) => ({ from: f.file })), notes };
   }
 
   files.forEach((f, i) => {
@@ -475,10 +476,10 @@ async function scan() {
   const only = argValue('--artist');
   loadCache();
 
-  console.log(`🔎 Parcours de ${ROOT}…`);
+  console.log(`${i18n.t('tools.scanning_x', ROOT)}`);
   let paths = await walk(ROOT);
   if (only) paths = paths.filter((p) => norm(p).includes(norm(only)));
-  console.log(`   ${paths.length} fichier(s) audio${only ? ` pour « ${only} »` : ''}.`);
+  console.log(`   ${i18n.t('tools.x_audio_file_s_x', paths.length, only ? ` ${i18n.t('tools.for_x', only)}` : '')}`);
 
   const files = [];
   const unreadable = [];
@@ -487,7 +488,7 @@ async function scan() {
   }
 
   const groups = groupFiles(files);
-  console.log(`   ${groups.length} album(s) / morceau(x) seul(s) à examiner${useMb ? ' (MusicBrainz : environ 1 s par requête, patience)' : ''}.`);
+  console.log(`   ${i18n.t('tools.x_album_s_single_track_s', groups.length, useMb ? ` ${i18n.t('tools.musicbrainz_about_1_s_per_request')}` : '')}`);
 
   const albums = [];
   let n = 0;
@@ -508,7 +509,8 @@ async function scan() {
   fs.writeFileSync(reportPath, report.text);
 
   console.log(report.summary);
-  console.log(`\n📄 Rapport : ${reportPath}\n🗂️  Plan    : ${planPath}\n\nRelis le rapport, puis :\n  node ${path.relative(process.cwd(), __filename) || 'library-audit.js'} apply ${planPath} --yes`);
+  console.log(`
+${i18n.t('tools.report_x_plan_x_read_the', reportPath, planPath, path.relative(process.cwd(), __filename) || 'library-audit.js', planPath)}`);
 }
 
 function renderReport(plan) {
@@ -574,6 +576,52 @@ async function removeEmptyDirs(start) {
   }
 }
 
+/** Albums « review » + valeurs tapées -> entrées comme celles d'un album corrigé (chemins d'après la règle de nommage). */
+function replanEdited(plan, edits) {
+  const picked = new Set();
+  for (const ed of edits) {
+    const album = plan.albums.find((a) => a.key === ed.key && (a.status === 'review' || a.status === 'review-skipped'));
+    if (!album || !(ed.albumartist || ed.artist)) continue;
+    const files = [];
+    for (const f of album.files) {
+      let tags; let stat;
+      try { tags = readTags(f.from); stat = fs.statSync(f.from); } catch (e) { continue; }
+      const want = {
+        ...tags,
+        albumartist: ed.albumartist || ed.artist,
+        artist: tags.artist || ed.artist || ed.albumartist,
+        album: ed.album !== undefined ? ed.album : (tags.album || album.album || ''),
+        title: (album.files.length === 1 && ed.title) || tags.title || titleFromFilename(f.from),
+        year: ed.year ? Number(ed.year) : tags.year,
+        track: album.files.length === 1 && ed.track ? Number(ed.track) : tags.track
+      };
+      if (album.files.length === 1 && ed.artist) want.artist = ed.artist;
+      const target = targetFor(want, path.extname(f.from).toLowerCase());
+      const to = path.join(ROOT, ...target.dir, target.file);
+      const tagChanges = {};
+      for (const k of ['title', 'artist', 'albumartist', 'album', 'year', 'track']) if ((tags[k] ?? '') !== (want[k] ?? '')) tagChanges[k] = [tags[k], want[k]];
+      files.push({ from: f.from, to: nfc(to) === nfc(f.from) ? f.from : to, tagChanges, size: stat.size, mtimeMs: stat.mtimeMs });
+    }
+    if (!files.length) continue;
+    album.files = files; album.status = 'fix-paths'; album.typed = true;
+    album.albumartist = ed.albumartist || ed.artist; album.album = ed.album !== undefined ? ed.album : album.album;
+    picked.add(album.key);
+  }
+  return picked;
+}
+
+/** Albums « à vérifier à la main » laissés tels quels (vue « Résultats » › « Ignorer »). */
+function skipReview() {
+  const planPath = latest('plan-', '.json');
+  if (!planPath) fail('Aucun plan trouvé : lance d\'abord « scan ».');
+  const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+  const keys = new Set(JSON.parse(fs.readFileSync(argValue('--groups-file'), 'utf8')));
+  let n = 0;
+  for (const a of plan.albums) if (a.status === 'review' && keys.has(a.key)) { a.status = 'review-skipped'; n++; }
+  fs.writeFileSync(planPath, JSON.stringify(plan, null, 1));
+  console.log(i18n.n('tools.count_albums_left_as_is', n));
+}
+
 async function apply() {
   const planArg = process.argv[3] && !process.argv[3].startsWith('--') ? process.argv[3] : null;
   const planPath = planArg || latest('plan-', '.json');
@@ -583,13 +631,18 @@ async function apply() {
 
   const only = argValue('--only');
   const doTags = !hasFlag('--no-tags');
-  const albums = plan.albums.filter((a) => (a.status === 'fix' || a.status === 'fix-paths')
+  // --edits-file : albums « à vérifier à la main » complétés dans la vue « Résultats » (artiste, album, année…) :
+  // replanifiés d'après ces valeurs, puis seuls eux sont appliqués
+  const picked = argValue('--edits-file') ? replanEdited(plan, JSON.parse(fs.readFileSync(argValue('--edits-file'), 'utf8'))) : null;
+  if (picked) fs.writeFileSync(planPath, JSON.stringify(plan, null, 1));
+  const albums = plan.albums.filter((a) => (picked ? picked.has(a.key) : (a.status === 'fix' || a.status === 'fix-paths'))
     && (!only || norm(`${a.albumartist} ${a.album} ${a.files.map((f) => f.from).join(' ')}`).includes(norm(only))));
   const fileCount = albums.reduce((n, a) => n + a.files.filter((f) => f.to !== f.from || (doTags && Object.keys(f.tagChanges).length)).length, 0);
 
-  console.log(`Plan : ${planPath}\n${albums.length} album(s) à corriger, ${fileCount} fichier(s) concerné(s)${doTags ? '' : ' (tags non modifiés)'}.`);
+  console.log(`${i18n.t('tools.plan_x_x_album_s_to', planPath, albums.length, fileCount, doTags ? '' : ` ${i18n.t('tools.tags_unchanged')}`)}`);
   if (!hasFlag('--yes')) {
-    console.log('\nSimulation seulement. Pour appliquer : ajoute --yes (le journal permettra de tout annuler avec « undo »).');
+    console.log(`
+${i18n.t('tools.simulation_only_to_apply_add_yes')}`);
     return;
   }
   if (albums.length === 0) return;
@@ -601,15 +654,18 @@ async function apply() {
 
   let useBeets = !hasFlag('--no-beets');
   if (useBeets) {
-    try { await beet('version'); } catch (e) { console.log('⚠️ Beets introuvable : base Beets non mise à jour (voir la fin du message).'); useBeets = false; }
+    try { await beet('version'); } catch (e) { console.log(i18n.t('tools.beets_not_found_beets_database_not')); useBeets = false; }
   }
 
   const stats = { moved: 0, retagged: 0, skipped: 0 };
   const touchedDirs = new Set();
   const newAlbumDirs = new Set();
 
+  // Playlists (titres aimés compris) : notées avant de déplacer, pour que les morceaux y reviennent à leur place
+  const follow = await require('../src/playlistFollow').snapshot(albums.flatMap((a) => a.files.filter((f) => f.to !== f.from).map((f) => f.from)));
+  const followed = [];
   for (const album of albums) {
-    const jAlbum = { name: `${album.albumartist} — ${album.album || 'Singles'}`, files: [], sidecars: [] };
+    const jAlbum = { key: album.key, name: `${album.albumartist} — ${album.album || 'Singles'}`, files: [], sidecars: [] };
     journal.albums.push(jAlbum);
 
     for (const f of album.files) {
@@ -618,10 +674,10 @@ async function apply() {
       if (!wantMove && Object.keys(tagChanges).length === 0) continue;
 
       let stat;
-      try { stat = await fs.stat(f.from); } catch (e) { console.log(`⏭️  Introuvable (déjà déplacé ?) : ${path.relative(ROOT, f.from)}`); stats.skipped++; continue; }
-      if (stat.size !== f.size || Math.abs(stat.mtimeMs - f.mtimeMs) > 1) { console.log(`⏭️  Modifié depuis le scan, ignoré : ${path.relative(ROOT, f.from)}`); stats.skipped++; continue; }
-      if (wantMove && (!isInside(ROOT, f.to) || !isInside(ROOT, f.from))) { console.log(`⏭️  Chemin hors bibliothèque, ignoré : ${f.to}`); stats.skipped++; continue; }
-      if (wantMove && await fs.pathExists(f.to)) { console.log(`⏭️  La destination existe déjà, rien écrasé : ${path.relative(ROOT, f.to)}`); stats.skipped++; continue; }
+      try { stat = await fs.stat(f.from); } catch (e) { console.log(`${i18n.t('tools.not_found_already_moved_x', path.relative(ROOT, f.from))}`); stats.skipped++; continue; }
+      if (stat.size !== f.size || Math.abs(stat.mtimeMs - f.mtimeMs) > 1) { console.log(`${i18n.t('tools.changed_since_the_scan_ignored_x', path.relative(ROOT, f.from))}`); stats.skipped++; continue; }
+      if (wantMove && (!isInside(ROOT, f.to) || !isInside(ROOT, f.from))) { console.log(`${i18n.t('tools.path_outside_the_library_ignored_x', f.to)}`); stats.skipped++; continue; }
+      if (wantMove && await fs.pathExists(f.to)) { console.log(`${i18n.t('tools.the_destination_already_exists_nothing_overwritt', path.relative(ROOT, f.to))}`); stats.skipped++; continue; }
 
       const entry = { from: f.from, to: wantMove ? f.to : f.from };
       try {
@@ -635,6 +691,7 @@ async function apply() {
           await fs.ensureDir(path.dirname(f.to));
           await fs.move(f.from, f.to, { overwrite: false });
           stats.moved++;
+          if (follow.has(f.from)) followed.push({ from: f.from, to: f.to, memberships: follow.get(f.from) });
           touchedDirs.add(path.dirname(f.from));
           newAlbumDirs.add(path.dirname(f.to));
         }
@@ -668,12 +725,19 @@ async function apply() {
 
   if (useBeets) {
     for (const dir of newAlbumDirs) {
-      try { await beet('import', '-A', '-C', '-W', '-q', dir); } catch (e) { console.log(`⚠️ Beets n'a pas pu réimporter ${path.relative(ROOT, dir)} : ${e.message.split('\n')[0]}`); }
+      try { await beet('import', '-A', '-C', '-W', '-q', dir); } catch (e) { console.log(`${i18n.t('tools.beets_could_not_reimport_x_x', path.relative(ROOT, dir), e.message.split('\n')[0])}`); }
     }
   }
   await plexScan();
+  // Albums complétés à la main : faits (vue « Résultats »), ou de nouveau « à vérifier » si rien n'a pu être appliqué
+  if (picked) {
+    albums.forEach((a, i) => { a.status = journal.albums[i] && journal.albums[i].files.some((f) => f.to !== f.from || f.oldTags) ? 'review-done' : 'review'; });
+    fs.writeFileSync(planPath, JSON.stringify(plan, null, 1));
+  }
+  { const kept = require('../src/playlistFollow').remember(followed); if (kept) console.log(i18n.n('tools.count_playlist_entries_will_follow', kept)); }
 
-  console.log(`\n✅ Terminé : ${stats.moved} fichier(s) déplacé(s)/renommé(s), ${stats.retagged} dont les tags ont été réécrits, ${stats.skipped} ignoré(s).\n🧾 Journal : ${journalPath}\n   Pour annuler : node ${path.basename(__filename)} undo ${journalPath} --yes`);
+  console.log(`
+${i18n.t('tools.done_x_file_s_moved_renamed', stats.moved, stats.retagged, stats.skipped, journalPath, path.basename(__filename), journalPath)}`);
   if (!useBeets) console.log('ℹ️ Base Beets non mise à jour : lance « beet update » (retire les anciens chemins) puis « beet import -A -C -W -q <dossier> » sur les dossiers déplacés.');
 }
 
@@ -683,8 +747,8 @@ async function plexScan() {
   if (!url || !token) return;
   try {
     await axios.get(`${url}/library/sections/${process.env.PLEX_SECTION_ID || config.PLEX_SECTION_ID || 4}/refresh?X-Plex-Token=${token}`, { timeout: 15000 });
-    console.log('📡 Scan Plex déclenché (pense à « Vider la corbeille » dans Plex ensuite).');
-  } catch (e) { console.log(`⚠️ Scan Plex non déclenché : ${e.message}`); }
+    console.log(i18n.t('tools.plex_scan_triggered_remember_to_empty'));
+  } catch (e) { console.log(`${i18n.t('tools.plex_scan_not_triggered_x', e.message)}`); }
 }
 
 // =============================================================================
@@ -698,11 +762,19 @@ async function undo() {
   const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
   if (path.resolve(journal.root) !== ROOT) fail(`Ce journal concerne ${journal.root}, pas ${ROOT}.`);
   const total = journal.albums.reduce((n, a) => n + a.files.length, 0);
-  console.log(`Journal : ${journalPath}\n${total} fichier(s) à remettre comme avant.`);
-  if (!hasFlag('--yes')) { console.log('Simulation seulement. Pour annuler pour de bon : ajoute --yes.'); return; }
+  console.log(`${i18n.t('tools.log_x_x_file_s_to', journalPath, total)}`);
+  if (!hasFlag('--yes')) { console.log(i18n.t('tools.simulation_only_to_undo_for_real')); return; }
 
   let restored = 0;
   let skipped = 0;
+  // Albums complétés à la main puis annulés : de nouveau « à vérifier » dans la vue « Résultats »
+  try {
+    if (journal.plan && fs.existsSync(journal.plan)) {
+      const plan = JSON.parse(fs.readFileSync(journal.plan, 'utf8')); const keys = new Set(journal.albums.map((a) => a.key).filter(Boolean));
+      let changed = false; for (const a of plan.albums) if (keys.has(a.key) && a.status === 'review-done') { a.status = 'review'; changed = true; }
+      if (changed) fs.writeFileSync(journal.plan, JSON.stringify(plan, null, 1));
+    }
+  } catch (e) { /* plan illisible : seulement l'affichage */ }
   for (const album of [...journal.albums].reverse()) {
     for (const s of [...(album.sidecars || [])].reverse()) {
       if (await fs.pathExists(s.to) && !(await fs.pathExists(s.from))) { await fs.ensureDir(path.dirname(s.from)); await fs.move(s.to, s.from).catch(() => {}); }
@@ -710,8 +782,8 @@ async function undo() {
     for (const f of [...album.files].reverse()) {
       try {
         if (f.to !== f.from) {
-          if (!(await fs.pathExists(f.to))) { console.log(`⏭️  Introuvable : ${path.relative(ROOT, f.to)}`); skipped++; continue; }
-          if (await fs.pathExists(f.from)) { console.log(`⏭️  L'ancien emplacement est occupé : ${path.relative(ROOT, f.from)}`); skipped++; continue; }
+          if (!(await fs.pathExists(f.to))) { console.log(`${i18n.t('tools.not_found_x', path.relative(ROOT, f.to))}`); skipped++; continue; }
+          if (await fs.pathExists(f.from)) { console.log(`${i18n.t('tools.the_old_location_is_taken_x', path.relative(ROOT, f.from))}`); skipped++; continue; }
           await fs.ensureDir(path.dirname(f.from));
           await fs.move(f.to, f.from, { overwrite: false });
         }
@@ -722,7 +794,8 @@ async function undo() {
     }
   }
   await plexScan();
-  console.log(`\n✅ ${restored} fichier(s) restauré(s), ${skipped} ignoré(s).\nℹ️ Base Beets : lance « beet update » puis réimporte les dossiers restaurés si tu utilises Beets pour les retrouver.`);
+  console.log(`
+${i18n.t('tools.x_file_s_restored_x_ignored', restored, skipped)}`);
 }
 
 // =============================================================================
@@ -744,6 +817,7 @@ function fail(message) {
   if (command === 'scan') await scan();
   else if (command === 'apply') await apply();
   else if (command === 'undo') await undo();
+  else if (command === 'skip') skipReview();
   else fail(`Commande inconnue : ${command} (scan | apply | undo)`);
 })().catch((err) => {
   console.error(`💥 ${err.stack || err.message}`);

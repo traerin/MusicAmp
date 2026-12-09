@@ -3,25 +3,25 @@
   <header class="flex justify-between items-center mb-8">
     <a href="/" data-link id="btn-back" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold glass text-slate-300 hover:text-white transition group cursor-pointer">
       <i class="fa-solid fa-arrow-left group-hover:-translate-x-1 transition-transform"></i>
-      <span>Retour à la recherche</span>
+      <span>{{common.back_to_the_search}}</span>
     </a>
 
     <a href="/log" data-link class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition">
       <i class="fa-solid fa-terminal"></i>
-      <span>Logs</span>
+      <span>{{common.logs}}</span>
     </a>
   </header>
 
   <!-- Chargement -->
   <div id="loader" class="flex flex-col items-center justify-center my-24 gap-3">
     <i class="fa-solid fa-circle-notch fa-spin text-5xl text-teal-400"></i>
-    <p class="text-slate-400 text-sm">Chargement du profil artiste...</p>
+    <p class="text-slate-400 text-sm">{{artist.loading_artist_profile}}</p>
   </div>
 
   <!-- Alerte Erreur -->
   <div id="errorMessage" class="hidden bg-red-900/30 border border-red-500/50 text-red-200 p-4 rounded-xl mb-8 flex items-center gap-3">
     <i class="fa-solid fa-triangle-exclamation text-red-400 text-xl"></i>
-    <span id="errorText">Erreur lors du chargement.</span>
+    <span id="errorText">{{artist.error_while_loading}}</span>
   </div>
 
   <!-- Conteneur principal -->
@@ -29,11 +29,11 @@
     <!-- En-tête Artiste -->
     <div id="artistHeader" class="glass p-6 md:p-8 rounded-3xl shadow-xl mb-10 flex flex-col md:flex-row items-center gap-8">
       <div class="w-40 h-40 md:w-48 md:h-48 rounded-2xl overflow-hidden bg-slate-900 shadow-2xl border border-slate-700/50 flex-shrink-0">
-        <img id="artistPicture" src="/assets/placeholder.svg" alt="Photo de l'artiste" class="w-full h-full object-cover">
+        <img id="artistPicture" src="/assets/placeholder.svg" alt="{{artist.artist_photo}}" class="w-full h-full object-cover">
       </div>
       
       <div class="text-center md:text-left flex-1">
-        <span class="inline-block text-xs font-semibold tracking-wider text-teal-400 uppercase mb-2">Artiste</span>
+        <span class="inline-block text-xs font-semibold tracking-wider text-teal-400 uppercase mb-2">{{common.artist}}</span>
         <h1 id="artistName" class="text-3xl md:text-5xl font-black text-white mb-4">--</h1>
         
         <div class="flex flex-wrap justify-center md:justify-start gap-6 text-slate-400 text-xs sm:text-sm">
@@ -52,7 +52,7 @@
     <section id="topTracksSection" class="mb-10 hidden">
       <div class="flex items-center gap-3 mb-4 pb-2 border-b border-slate-800">
         <i class="fa-solid fa-fire text-teal-400 text-xl"></i>
-        <h2 class="text-2xl font-bold text-white">Titres populaires</h2>
+        <h2 class="text-2xl font-bold text-white">{{common.popular_tracks}}</h2>
       </div>
       <div id="topTracksList" class="space-y-2">
         <!-- Lignes de pistes injectées par le script -->
@@ -63,7 +63,7 @@
     <section id="discographySection" class="hidden">
       <div class="flex items-center gap-3 mb-6 pb-3 border-b border-slate-800">
         <i class="fa-solid fa-record-vinyl text-teal-400 text-xl"></i>
-        <h2 class="text-2xl font-bold text-white">Discographie</h2>
+        <h2 class="text-2xl font-bold text-white">{{common.discography}}</h2>
       </div>
 
       <div id="albumsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
@@ -95,7 +95,7 @@
       const trackTitle = params.get('title'); // aide à départager les artistes homonymes
 
       if (!artistId && !searchQuery) {
-        showError("Aucun identifiant ou nom d'artiste fourni dans l'URL.");
+        showError(I18N.t('artist.no_id_or_artist_name_given'));
         return;
       }
 
@@ -105,10 +105,10 @@
           : `/api/artist/search?q=${encodeURIComponent(searchQuery)}${trackTitle ? `&title=${encodeURIComponent(trackTitle)}` : ''}`;
 
         const response = await fetch(url);
-        if (!response.ok) throw new Error(`Erreur serveur (${response.status})`);
+        if (!response.ok) throw new Error(`${I18N.t('artist.server_error_x', response.status)}`);
 
         const data = await response.json();
-        if (!data || (!data.artist && !data.name)) throw new Error('Artiste introuvable.');
+        if (!data || (!data.artist && !data.name)) throw new Error(I18N.t('artist.artist_not_found'));
 
         renderArtistPage(data);
 
@@ -118,13 +118,13 @@
         }
       } catch (err) {
         console.error('Erreur Chargement Artiste:', err);
-        showError('Impossible de charger les données de cet artiste.');
+        showError(I18N.t('artist.can_t_load_this_artist_s'));
       }
     }
 
     function renderArtistPage(data) {
       const artist = data.artist || data;
-      const artistName = artist.name || artist.title || 'Artiste inconnu';
+      const artistName = artist.name || artist.title || I18N.t('common.unknown_artist');
       const pictureUrl = getProxyCoverUrl(artist.picture || artist.cover || artist.image);
       const albums = data.albums || artist.albums || [];
 
@@ -133,7 +133,7 @@
       withCoverFallback(picture);
 
       $('artistName').textContent = artistName;
-      $('artistAlbumsCount').textContent = `${albums.length} album${albums.length > 1 ? 's' : ''}`;
+      $('artistAlbumsCount').textContent = I18N.n('common.count_albums', albums.length);
 
       renderTopTracks(data.topTracks || data.tracks || [], artistName, pictureUrl);
       renderDiscography(albums);
@@ -157,7 +157,7 @@
         return MusicUI.trackRowHtml({
           index: index + 1,
           coverHtml: PreviewPlayer.renderTrackCoverHtml(track, coverUrl, artistName),
-          title: track.title || 'Titre inconnu',
+          title: track.title || I18N.t('common.unknown_title'),
           featuring: track.featuring,
           subtitle: albumTitle,
           duration: track.duration,
@@ -188,7 +188,7 @@
         const albumId = album.mbid || album.id;
         const coverUrl = getProxyCoverUrl(album.cover || album.image);
         const year = album.year || (album.release_date ? String(album.release_date).substring(0, 4) : '');
-        const title = album.title || 'Titre inconnu';
+        const title = album.title || I18N.t('common.unknown_title');
 
         return `
           <a href="/album?mbid=${encodeURIComponent(albumId)}" data-link class="glass p-3 sm:p-4 rounded-2xl hover:bg-slate-800/80 transition flex flex-col group border border-slate-800">
@@ -196,10 +196,10 @@
               <img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(album.title)}" ${COVER_FALLBACK_ATTR}
                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
             </div>
-            <h3 class="font-bold text-white text-xs sm:text-sm truncate" title="${escapeHtml(album.title)}">${escapeHtml(title)}</h3>
+            <h3 class="font-bold text-white text-xs sm:text-sm truncate" title="${escapeHtml(album.title)}" translate="no">${escapeHtml(title)}</h3>
             <p class="text-[11px] sm:text-xs text-slate-400 mt-1 flex items-center justify-between">
-              <span>${escapeHtml(year) || 'Album'}</span>
-              ${album.tracksCount ? `<span>${album.tracksCount} titres</span>` : ''}
+              <span>${escapeHtml(year) || I18N.t('common.album')}</span>
+              ${album.tracksCount ? `<span>${I18N.t('stored.x_tracks', album.tracksCount)}</span>` : ''}
             </p>
           </a>`;
       }).join('');

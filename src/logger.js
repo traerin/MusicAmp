@@ -22,12 +22,17 @@ function sendToClient(client, message) {
 /** Horodatage des lignes : date et heure (« 26/10/2026 14:32:05 »), pour s'y retrouver d'un jour à l'autre. */
 function stamp() {
   const d = new Date();
-  return `${d.toLocaleDateString('fr-FR')} ${d.toLocaleTimeString('fr-FR')}`;
+  let loc = 'fr-FR';
+  try { const i18n = require('./i18n'); loc = i18n.current() === 'en' ? 'en-GB' : i18n.localeOf(i18n.current()); } catch (e) { /* français */ }
+  return `${d.toLocaleDateString(loc)} ${d.toLocaleTimeString(loc)}`;
 }
 
 /** Journalise un message (console + historique + clients SSE connectés). */
 function log(message) {
-  const formatted = `[${stamp()}] ${message}`;
+  // Ligne traduite dans la langue de l'interface (lang/, voir src/i18n.js) ; en français, inchangée
+  let text = message;
+  try { if (typeof text === 'string') text = require('./i18n').tr(text); } catch (e) { /* réglages pas encore chargés */ }
+  const formatted = `[${stamp()}] ${text}`;
 
   logHistory.push(formatted);
   if (logHistory.length > MAX_LOG_HISTORY) logHistory.shift();

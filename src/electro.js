@@ -9,6 +9,7 @@
  * Une information que personne n'a donnée reste vide (null). Avec « masquer les morceaux dont l'info est inconnue » (par défaut),
  * un morceau dont le BPM / la tonalité / le genre / le label n'est pas connu est écarté dès qu'on filtre dessus ; le nombre d'écartés est renvoyé.
  */
+const i18n = require('./i18n');
 const axios = require('axios');
 const config = require('./config');
 const { log } = require('./logger');
@@ -381,7 +382,7 @@ function rank(items) {
 async function searchElectro(raw, type = 'all') {
   const c = cleanElectro(raw);
   if (!hasCriteria(c)) return { results: [], info: { sources: {}, hidden: {} } };
-  log(`🎛️ Recherche électro : ${JSON.stringify(c)} (type: ${type})`);
+  log(`${i18n.t('log.electronic_search_x_type_x', JSON.stringify(c), type)}`);
 
   const wantTracks = type !== 'album';
   const status = {};
@@ -391,7 +392,7 @@ async function searchElectro(raw, type = 'all') {
       status[name] = { ok: true, count: items.length };
       return items;
     } catch (err) {
-      log(`⚠️ Recherche électro (${name}) : ${err.message}`);
+      log(`${i18n.t('log.electronic_search_x_x', name, err.message)}`);
       status[name] = { ok: false, error: err.message };
       return [];
     }

@@ -2,8 +2,9 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
+  <script src="/i18n.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MusicAmp</title>
+  <title>{{common.musicamp}}</title>
 
   <!-- Icône d'onglet : le logo en SVG (suit le thème de l'appareil), PNG pour Safari et l'écran d'accueil iOS -->
   <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
@@ -112,7 +113,7 @@
           <circle cx="26" cy="26" r="8.2" style="fill: rgb(var(--acc-600))"/>
           <circle class="hole" cx="26" cy="26" r="2"/>
         </svg>
-        <span id="app-name" style="min-width:0; overflow:hidden; text-overflow:ellipsis;">MusicAmp</span>
+        <span id="app-name" style="min-width:0; overflow:hidden; text-overflow:ellipsis;">{{common.musicamp}}</span>
       </a>
         <!-- Version (texte simple, non cliquable) -->
         <span class="mb-[7px] sm:mb-[5px] text-[10px] sm:text-xs font-medium leading-none text-zinc-400 select-none">v2.0</span>
@@ -121,83 +122,83 @@
       <!-- Ordinateur : chaque rubrique ouvre au survol un menu de ses parties (.nav-dd, voir css/style.css) ; un clic sur la rubrique mène à sa page -->
       <nav class="nav-desktop flex items-center gap-2 sm:gap-4" style="flex-shrink:0">
         <!-- Lecteur maison (/player) : une page à part (application installable), pas une vue du routeur -->
-        <a href="/player" aria-label="Lecteur" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+        <a href="/player" aria-label="{{common.player}}" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
           <i class="fa-solid fa-headphones text-sm sm:text-xs text-emerald-400"></i>
-          <span class="hidden sm:inline">Lecteur</span>
+          <span class="hidden sm:inline">{{common.player}}</span>
         </a>
 <div class="nav-dd">
-        <a href="/download" data-link aria-label="Téléchargements" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+        <a href="/download" data-link aria-label="{{common.downloads}}" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
           <i class="fa-solid fa-download text-sm sm:text-xs text-emerald-400"></i>
-          <span class="hidden sm:inline">Téléchargements</span>
+          <span class="hidden sm:inline">{{common.downloads}}</span>
         </a>
-          <div class="nav-dd-menu bg-zinc-900 border border-zinc-700/60" role="menu" aria-label="Téléchargements">
-            <a href="/download?tab=downloads" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-download"></i>Téléchargements</a>
-            <a href="/download?tab=failures" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-triangle-exclamation"></i>Échecs</a>
+          <div class="nav-dd-menu bg-zinc-900 border border-zinc-700/60" role="menu" aria-label="{{common.downloads}}">
+            <a href="/download?tab=downloads" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-download"></i>{{common.downloads}}</a>
+            <a href="/download?tab=failures" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-triangle-exclamation"></i>{{common.failures}}</a>
           </div>
         </div>
 <div class="nav-dd">
-        <a href="/import" data-link aria-label="Import par lot" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+        <a href="/import" data-link aria-label="{{common.batch_import}}" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
           <i class="fa-solid fa-file-import text-sm sm:text-xs text-emerald-400"></i>
-          <span class="hidden sm:inline">Import</span>
+          <span class="hidden sm:inline">{{common.import}}</span>
         </a>
-          <div class="nav-dd-menu bg-zinc-900 border border-zinc-700/60" role="menu" aria-label="Import">
-            <a href="/import?tab=list" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-list"></i>Liste</a>
-            <a href="/import?tab=sources" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-compact-disc"></i>Playlists et sets</a>
-            <a href="/import?tab=upload" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-upload"></i>Fichiers</a>
+          <div class="nav-dd-menu bg-zinc-900 border border-zinc-700/60" role="menu" aria-label="{{common.import}}">
+            <a href="/import?tab=list" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-list"></i>{{common.list}}</a>
+            <a href="/import?tab=sources" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-compact-disc"></i>{{common.playlists_and_sets}}</a>
+            <a href="/import?tab=upload" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-upload"></i>{{common.files}}</a>
           </div>
         </div>
         <!-- Outils : gestion de la bibliothèque et logs (deux parties de la même page) -->
 <div class="nav-dd">
-        <a href="/outils" data-link aria-label="Outils" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
+        <a href="/tools" data-link aria-label="{{common.tools}}" class="px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2">
           <i class="fa-solid fa-screwdriver-wrench text-sm sm:text-xs text-emerald-400"></i>
-          <span class="hidden sm:inline">Outils</span>
+          <span class="hidden sm:inline">{{common.tools}}</span>
         </a>
-          <div class="nav-dd-menu bg-zinc-900 border border-zinc-700/60" role="menu" aria-label="Outils">
-            <a href="/outils" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-folder-tree"></i>Bibliothèque</a>
-            <a href="/log" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-terminal"></i>Logs</a>
+          <div class="nav-dd-menu bg-zinc-900 border border-zinc-700/60" role="menu" aria-label="{{common.tools}}">
+            <a href="/tools" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-folder-tree"></i>{{common.library}}</a>
+            <a href="/log" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-terminal"></i>{{common.logs}}</a>
           </div>
         </div>
         <!-- Version légère (/lite), pour les connexions lentes : une page à part, pas une vue du routeur.
              Icône seule, à côté des réglages : un outil d'appoint, pas une rubrique du site (texte au survol) -->
-        <a href="/lite/" data-lite-link title="Version légère du site, pour les connexions lentes" aria-label="Version légère" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center">
+        <a href="/lite/" data-lite-link title="{{site.light_version_of_the_site_for}}" aria-label="{{site.light_version}}" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center">
           <i class="fa-solid fa-feather"></i>
         </a>
         <!-- Réglages (sécurité, cache) : roue crantée -->
 <div class="nav-dd nav-dd-end">
-        <a href="/settings" data-link id="settings-link" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center" aria-label="Réglages">
+        <a href="/settings" data-link id="settings-link" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center" aria-label="{{common.settings}}">
           <i class="fa-solid fa-gear"></i>
         </a>
-          <div class="nav-dd-menu bg-zinc-900 border border-zinc-700/60" role="menu" aria-label="Réglages">
-            <a href="/settings?tab=security" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-shield-halved"></i>Sécurité</a>
-            <a href="/settings?tab=cache" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-broom"></i>Cache</a>
-            <a href="/settings?tab=peers" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-download"></i>Téléchargements</a>
-            <a href="/settings?tab=library" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-folder-tree"></i>Bibliothèque</a>
-            <a href="/settings?tab=appearance" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-palette"></i>Apparence</a>
-            <a href="/settings?tab=plugins" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-puzzle-piece"></i>Plugins</a>
+          <div class="nav-dd-menu bg-zinc-900 border border-zinc-700/60" role="menu" aria-label="{{common.settings}}">
+            <a href="/settings?tab=security" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-shield-halved"></i>{{common.security}}</a>
+            <a href="/settings?tab=cache" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-broom"></i>{{common.cache}}</a>
+            <a href="/settings?tab=peers" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-download"></i>{{common.downloads}}</a>
+            <a href="/settings?tab=library" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-folder-tree"></i>{{common.library}}</a>
+            <a href="/settings?tab=appearance" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-palette"></i>{{common.appearance}}</a>
+            <a href="/settings?tab=plugins" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-puzzle-piece"></i>{{common.plugins}}</a>
           </div>
         </div>
         <!-- Bascule clair / sombre (choix mémorisé) -->
-        <button type="button" id="theme-toggle" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center" title="Changer de thème" aria-label="Changer de thème">
+        <button type="button" id="theme-toggle" class="w-9 h-9 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center justify-center" title="{{common.change_theme}}" aria-label="{{common.change_theme}}">
           <i class="fa-solid fa-moon icon-moon"></i>
           <i class="fa-solid fa-sun icon-sun"></i>
         </button>
       </nav>
 
       <!-- Mobile : un seul bouton « sandwich » (les liens sont dans le menu ci-dessous) -->
-      <button type="button" id="mnav-btn" class="mnav-only" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="mnav-menu">
+      <button type="button" id="mnav-btn" class="mnav-only" aria-label="{{site.menu}}" aria-haspopup="true" aria-expanded="false" aria-controls="mnav-menu">
         <i class="fa-solid fa-bars"></i>
       </button>
     </div>
   </header>
   <div id="mnav-backdrop"></div>
-  <div id="mnav-menu" role="menu" aria-label="Menu principal">
-    <a href="/player" role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-headphones"></i>Lecteur</a>
-    <a href="/download" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-download"></i>Téléchargements</a>
-    <a href="/import" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-file-import"></i>Import</a>
-    <a href="/outils" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-screwdriver-wrench"></i>Outils</a>
-    <a href="/settings" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-gear"></i>Réglages</a>
-    <a href="/lite/" role="menuitem" data-lite-link><i class="fa-solid fa-feather"></i>Version légère</a>
-    <button type="button" id="mnav-theme" role="menuitem"><i class="fa-solid fa-circle-half-stroke"></i>Changer de thème</button>
+  <div id="mnav-menu" role="menu" aria-label="{{site.main_menu}}">
+    <a href="/player" role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-headphones"></i>{{common.player}}</a>
+    <a href="/download" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-download"></i>{{common.downloads}}</a>
+    <a href="/import" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-file-import"></i>{{common.import}}</a>
+    <a href="/tools" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-screwdriver-wrench"></i>{{common.tools}}</a>
+    <a href="/settings" data-link role="menuitem" class="text-zinc-300 hover:text-white hover:bg-zinc-800/60"><i class="fa-solid fa-gear"></i>{{common.settings}}</a>
+    <a href="/lite/" role="menuitem" data-lite-link><i class="fa-solid fa-feather"></i>{{site.light_version}}</a>
+    <button type="button" id="mnav-theme" role="menuitem"><i class="fa-solid fa-circle-half-stroke"></i>{{common.change_theme}}</button>
   </div>
   <script>
     /* Menu sandwich (mobile) : s'ouvre au-dessus de la barre ; se ferme au clic sur un lien, sur le bouton sandwich ou à côté du menu */

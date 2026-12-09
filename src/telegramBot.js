@@ -11,6 +11,7 @@
  * L'état de chaque conversation (résultats, choix) est écrit dans
  * telegram_sessions.json pour survivre aux redémarrages du serveur (nodemon).
  */
+const i18n = require('./i18n');
 const TelegramBot = require('./telegramClient'); // client minimal de l'API Bot (sans dépendance)
 const axios = require('axios');
 const { safeGet } = require('./security');
@@ -98,7 +99,7 @@ function writeSessions(sessions) {
   try {
     fs.writeFileSync(SESSIONS_FILE, JSON.stringify(Array.from(sessions.entries()), null, 2));
   } catch (err) {
-    log(`⚠️ Erreur écriture sessions Telegram : ${err.message}`);
+    log(`${i18n.t('log.error_writing_telegram_sessions_x', err.message)}`);
   }
 }
 
@@ -161,7 +162,7 @@ async function extractSearchQueryFromUrl(url) {
     }
     return title;
   } catch (err) {
-    log(`⚠️ Erreur extraction URL (${url}) : ${err.message}`);
+    log(`${i18n.t('log.url_extraction_error_x_x', url, err.message)}`);
     return null;
   }
 }
@@ -223,7 +224,7 @@ const isAllowedChat = (chatId, from, chat) => {
   const userId = from?.id;
   const allowed = allowedChats.length === 0 || allowedChats.includes(String(chatId)) || allowedChats.includes(String(userId));
   rememberChat(chatId, from, chat, allowed);
-  if (!allowed) log(`⛔ [TELEGRAM] Message ignoré : discussion ${chatId} (utilisateur ${userId}) non autorisée. Pour l'autoriser, ajoute cet identifiant dans la page Réglages (roue crantée) ou dans TELEGRAM_ALLOWED_CHAT_IDS.`);
+  if (!allowed) log(`${i18n.t('log.telegram_message_ignored_chat_x_user', chatId, userId)}`);
   return allowed;
 };
 /** Envoie un message dans une discussion. */
@@ -242,12 +243,12 @@ async function handleMessage(msg, { performInternalSearch }) {
   if (text && text.startsWith('/')) {
     // Commande ajoutée par un plugin (ex. /stats) ; les autres commandes sont ignorées, comme avant
     const reply = await require('./plugins').runTelegramCommand(text, { chatId, user: msg.from?.username || msg.from?.first_name || '' });
-    if (reply) send(chatId, reply).catch((err) => log(`❌ Erreur envoi Telegram : ${err.message}`));
+    if (reply) send(chatId, reply).catch((err) => log(`${i18n.t('log.telegram_sending_error_x', err.message)}`));
     return;
   }
   if (!text) return;
 
-  log(`📩 [TELEGRAM] Message de ${msg.from?.first_name || 'Inconnu'} : "${text}"`);
+  log(`${i18n.t('log.telegram_message_from_x_x', msg.from?.first_name || i18n.t('server.unknown'), text)}`);
 
   try {
     let searchQuery;
@@ -255,10 +256,10 @@ async function handleMessage(msg, { performInternalSearch }) {
     const urlMatch = text.match(/https?:\/\/[^\s]+/);
 
     if (urlMatch) {
-      send(chatId, '🔍 Extraction des infos du lien...');
+      send(chatId, i18n.t('telegram.extracting_the_link_info'));
       // Même analyse que sur le site (artiste et titre séparés et nettoyés) ; l'ancienne extraction sert de secours
       const meta = await resolveMetadata({ url: urlMatch[0] }).catch((err) => {
-        log(`⚠️ [TELEGRAM] Analyse du lien impossible (${err.message}), extraction simple.`);
+        log(`${i18n.t('log.telegram_can_t_analyze_the_link', err.message)}`);
         return null;
       });
       if (meta && meta.artist && meta.title) {
@@ -268,36 +269,36 @@ async function handleMessage(msg, { performInternalSearch }) {
         searchQuery = await extractSearchQueryFromUrl(urlMatch[0]); // artiste inconnu : extraction d'avant
       }
       if (!searchQuery) {
-        return send(chatId, '❌ Impossible d\'extraire l\'artiste et le morceau depuis ce lien.');
+        return send(chatId, i18n.t('telegram.unable_to_extract_the_artist_and'));
       }
     } else {
       searchQuery = cleanSearchQuery(text);
     }
 
-    send(chatId, `🔎 Recherche pour : *${searchQuery}*...`, markdown);
+    send(chatId, `${i18n.t('telegram.searching_for_x', searchQuery)}`, markdown);
 
     const results = await performInternalSearch(searchQuery, hint);
     if (!results || results.length === 0) {
-      return send(chatId, `❌ Aucun résultat trouvé pour : *${searchQuery}*`, markdown);
+      return send(chatId, `${i18n.t('telegram.no_result_found_for_x', searchQuery)}`, markdown);
     }
 
     if (results.rawOnly) {
-      send(chatId, `ℹ️ Aucune fiche ne correspond à *${searchQuery}*. Tu peux lancer la recherche Soulseek directement avec ce texte :`, markdown);
+      send(chatId, `${i18n.t('telegram.no_entry_matches_x_you_can', searchQuery)}`, markdown);
     }
 
     if (results.searchInfo) {
-      send(chatId, `ℹ️ Aucun résultat pour *${results.searchInfo.original}* : recherche relancée sur *${results.searchInfo.used}* (${results.searchInfo.why}).`, markdown);
+      send(chatId, `${i18n.t('telegram.no_result_for_x_search_restarted', results.searchInfo.original, results.searchInfo.used, results.searchInfo.why)}`, markdown);
     }
 
     saveSession(chatId, { query: searchQuery, results, selectedItem: null });
 
-    await send(chatId, `Sélectionne l'élément à télécharger pour *${searchQuery}* :`, {
+    await send(chatId, `${i18n.t('telegram.select_the_item_to_download_for', searchQuery)}`, {
       ...markdown,
       reply_markup: buildPaginationKeyboard(chatId, 0)
     });
   } catch (err) {
-    log(`❌ Erreur traitement Telegram : ${err.stack || err.message}`);
-    send(chatId, '❌ Une erreur est survenue lors du traitement.');
+    log(`${i18n.t('log.telegram_processing_error_x', err.stack || err.message)}`);
+    send(chatId, i18n.t('telegram.an_error_occurred_during_processing'));
   }
 }
 
@@ -318,7 +319,7 @@ async function handleButtonClick(query, { triggerDownload }) {
 
   const session = getSession(chatId);
   if (!session || !session.results) {
-    return send(chatId, '⚠️ Session expirée. Relance ta recherche.');
+    return send(chatId, i18n.t('telegram.session_expired_run_your_search_again'));
   }
 
   const editMessage = (text, options = {}) =>
@@ -329,33 +330,33 @@ async function handleButtonClick(query, { triggerDownload }) {
     await botInstance.editMessageReplyMarkup(buildPaginationKeyboard(chatId, parseInt(value, 10)), {
       chat_id: chatId,
       message_id: messageId
-    }).catch((err) => log(`⚠️ Erreur éditer pagination : ${err.message}`));
+    }).catch((err) => log(`${i18n.t('log.error_editing_pagination_x', err.message)}`));
     return;
   }
 
   // B. Un résultat est choisi -> on demande la qualité
   if (action === 'sel') {
     const selectedItem = session.results[parseInt(value, 10)];
-    if (!selectedItem) return send(chatId, '⚠️ Élément introuvable.');
+    if (!selectedItem) return send(chatId, i18n.t('telegram.item_not_found'));
 
     session.selectedItem = selectedItem;
     saveSession(chatId, session);
 
-    const typeLabel = selectedItem.type === 'album' ? 'Album' : 'Morceau';
-    editMessage(`Qualité souhaitée pour le ${typeLabel} :\n*${itemLabel(selectedItem)}*`, {
+    const typeLabel = i18n.t(selectedItem.type === 'album' ? 'telegram.type_album' : 'telegram.type_track');
+    editMessage(`${i18n.t('telegram.desired_quality_for_x', typeLabel)}\n*${itemLabel(selectedItem)}*`, {
       ...markdown,
       reply_markup: QUALITY_KEYBOARD
-    }).catch((err) => log(`⚠️ Erreur édition message qualité : ${err.message}`));
+    }).catch((err) => log(`${i18n.t('log.error_editing_quality_message_x', err.message)}`));
     return;
   }
 
   // C. La qualité est choisie -> on lance le téléchargement
   if (action === 'q') {
     const item = session.selectedItem;
-    if (!item) return send(chatId, '⚠️ Aucun morceau sélectionné. Relance la recherche.');
+    if (!item) return send(chatId, i18n.t('telegram.no_track_selected_run_the_search'));
 
-    editMessage(`🚀 *Lancement du téléchargement Slskd...*\n*${itemLabel(item)}* (Qualité : ${value})`, markdown)
-      .catch((err) => log(`⚠️ Erreur édition message lancement : ${err.message}`));
+    editMessage(`🚀 *${i18n.t('telegram.starting_slskd_download')}*\n*${itemLabel(item)}* (${i18n.t('telegram.quality_x', value)})`, markdown)
+      .catch((err) => log(`${i18n.t('log.error_editing_start_message_x', err.message)}`));
 
     // La session est conservée : en cas d'échec on réaffiche les 3 qualités sur le même morceau / album
     const label = `*${itemLabel(item)}*`;
@@ -371,23 +372,23 @@ async function handleButtonClick(query, { triggerDownload }) {
       // Recherches de repli si rien n'est trouvé : texte nettoyé de la fiche (SoundCloud / vidéo), puis ce qui a été saisi / extrait du lien
       fallbackQueries: [item.searchText, session.query],
       telegramChatId: chatId,
-      onRetry: (simpleQuery) => send(chatId, `🔁 Aucune source trouvée avec la recherche initiale. Nouvel essai avec une recherche simplifiée : *${simpleQuery}*`, markdown)
+      onRetry: (simpleQuery) => send(chatId, `${i18n.t('telegram.no_source_found_with_the_initial', simpleQuery)}`, markdown)
     }).then((result) => {
       if (result && result.success) {
         deleteSession(chatId);
         return;
       }
-      const tried = result?.retriedWith ? ' (recherche initiale puis simplifiée)' : '';
+      const tried = result?.retriedWith ? i18n.t('telegram.initial_then_simplified') : '';
       // Rien trouvé : la demande est gardée dans « Échecs » et sera réessayée toute seule (si la relance est activée)
       const later = result?.nextAttemptAt
-        ? `\n🕒 Je réessaierai automatiquement vers ${new Date(result.nextAttemptAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} (liste « Échecs » de la page Téléchargements).`
-        : (result?.failureId ? '\n📋 Elle est gardée dans la liste « Échecs » de la page Téléchargements.' : '');
+        ? `\n${i18n.t('telegram.i_will_retry_around_x', new Date(result.nextAttemptAt).toLocaleString(i18n.localeOf(i18n.current()), { dateStyle: 'short', timeStyle: 'short' }))}`
+        : (result?.failureId ? `\n${i18n.t('telegram.kept_in_failures')}` : '');
       return send(
         chatId,
-        `❌ Aucune source trouvée en qualité ${QUALITY_LABELS[value] || value}${tried} pour ${label}.${later}\nChoisis une autre qualité pour relancer la recherche :`,
+        `${i18n.t('telegram.no_source_found_in_x_x', QUALITY_LABELS[value] || value, tried, label, later)}`,
         { ...markdown, reply_markup: QUALITY_KEYBOARD }
       );
-    }).catch((err) => log(`❌ Erreur lors du déclenchement du téléchargement : ${err.message}`));
+    }).catch((err) => log(`${i18n.t('log.error_while_triggering_the_download_x', err.message)}`));
   }
 }
 
@@ -403,7 +404,7 @@ function initTelegramBot({ performInternalSearch, triggerDownload }) {
   lastDeps = { performInternalSearch, triggerDownload };
   const token = process.env.TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
-    log('⚠️ TELEGRAM_BOT_TOKEN non défini. Bot Telegram désactivé.');
+    log(i18n.t('log.telegram_bot_token_not_set_telegram'));
     return null;
   }
 
@@ -413,14 +414,14 @@ function initTelegramBot({ performInternalSearch, triggerDownload }) {
   // dans le docker-compose, séparés par des virgules). La liste est relue à chaque message : un changement s'applique tout de suite.
   // Si la liste est vide, le bot reste ouvert à tous : on le signale (les identifiants refusés s'affichent dans les logs).
   if (settings.getTelegramChatIds().length === 0) {
-    log('⚠️ SÉCURITÉ : aucun identifiant Telegram autorisé (page Réglages ou TELEGRAM_ALLOWED_CHAT_IDS), n\'importe qui peut utiliser le bot Telegram.');
+    log(i18n.t('log.security_no_allowed_telegram_id_settings'));
   }
 
   botInstance.on('message', (msg) => handleMessage(msg, { performInternalSearch }));
   publishPluginCommands();
   botInstance.on('callback_query', (query) => handleButtonClick(query, { triggerDownload }));
 
-  log('🤖 Bot Telegram prêt et à l\'écoute.');
+  log(i18n.t('log.telegram_bot_ready_and_listening'));
   return botInstance;
 }
 
@@ -428,7 +429,7 @@ function initTelegramBot({ performInternalSearch, triggerDownload }) {
 function sendTelegramMessage(chatId, text) {
   if (botInstance && chatId) {
     return botInstance.sendMessage(chatId, text, { parse_mode: 'Markdown' })
-      .catch((err) => log(`❌ Erreur envoi Telegram : ${err.message}`));
+      .catch((err) => log(`${i18n.t('log.telegram_sending_error_x', err.message)}`));
   }
   return Promise.resolve();
 }
@@ -448,8 +449,8 @@ function publishPluginCommands() {
   const commands = require('./plugins').telegramCommands().slice(0, 100).map(({ command, description }) => ({ command, description: (description || command).slice(0, 256) }));
   if (!commands.length) return;
   botInstance.call('setMyCommands', { commands })
-    .then(() => log(`🤖 Commandes des plugins publiées dans Telegram : ${commands.map((c) => `/${c.command}`).join(', ')}`))
-    .catch((err) => log(`⚠️ Commandes des plugins non publiées dans Telegram : ${err.message}`));
+    .then(() => log(`${i18n.t('log.plugin_commands_published_in_telegram_x', commands.map((c) => `/${c.command}`).join(', '))}`))
+    .catch((err) => log(`${i18n.t('log.plugin_commands_not_published_in_telegram', err.message)}`));
 }
 
 /**

@@ -9,6 +9,7 @@
  * On préfère ne rien proposer à supprimer plutôt que de risquer d'effacer un autre fichier : la liste n'est enregistrée
  * que si on est sûr qu'elle correspond à ce téléchargement.
  */
+const i18n = require('./i18n');
 const path = require('path');
 const fs = require('fs-extra');
 const { execFile } = require('child_process');
@@ -87,8 +88,8 @@ async function resolveFiles({ tracked, prep, isFile, manual, beetsConfig = profi
   }
 
   log(files.length
-    ? `🗑️ ${files.length} fichier(s) mémorisé(s) pour la suppression depuis la page Téléchargements.`
-    : `🗑️ Suppression depuis la page Téléchargements indisponible : fichiers non identifiés à coup sûr (${entries.length} ajout(s) récent(s)).`);
+    ? `${i18n.t('server.x_file_s_remembered_for_deletion', files.length)}`
+    : `${i18n.t('server.deletion_from_the_downloads_page_unavailable', entries.length)}`);
   return files;
 }
 
@@ -118,7 +119,7 @@ async function deleteLibraryFiles(files) {
   for (const file of files) {
     const resolved = path.resolve(file);
     if (!isInLibrary(resolved) || !AUDIO_FILE_REGEX.test(resolved)) {
-      log(`🛑 Suppression refusée (hors bibliothèque ou pas un fichier audio) : ${file}`);
+      log(`${i18n.t('log.deletion_refused_outside_the_library_or', file)}`);
       result.refused++;
       continue;
     }
@@ -139,9 +140,9 @@ async function deleteLibraryFiles(files) {
       deletedFiles.push(resolved);
       scanProfile = profiles.forPath(resolved);
       folders.add(path.dirname(resolved));
-      log(`🗑️ Fichier supprimé : ${resolved}`);
+      log(`${i18n.t('log.file_deleted_x', resolved)}`);
     } catch (err) {
-      log(`❌ Suppression impossible : ${resolved} (${err.message})`);
+      log(`${i18n.t('log.can_t_delete_x_x_3', resolved, err.message)}`);
       result.refused++;
       continue;
     }
@@ -150,7 +151,7 @@ async function deleteLibraryFiles(files) {
     try {
       await execFileAsync('beet', ['-c', profiles.forPath(resolved).beetsConfig, 'remove', '-f', `path:${resolved}`]);
     } catch (err) {
-      log(`⚠️ Entrée Beets non retirée pour ${resolved} : ${err.message}`);
+      log(`${i18n.t('log.beets_entry_not_removed_for_x', resolved, err.message)}`);
     }
   }
 
@@ -165,7 +166,7 @@ async function deleteLibraryFiles(files) {
       if (entries.length === 0) {
         await fs.rmdir(folder);
         result.foldersRemoved.push(folder);
-        log(`🗑️ Dossier vide supprimé : ${folder}`);
+        log(`${i18n.t('log.empty_folder_deleted_x', folder)}`);
       }
     } catch (err) {
       // dossier absent ou non vide : rien à faire
@@ -174,7 +175,7 @@ async function deleteLibraryFiles(files) {
 
   if (result.deleted > 0) {
     require('./plugins').emit('library:deleted', { files: deletedFiles });
-    try { await require('./postProcess').triggerLibraryScan(scanProfile || undefined); } catch (err) { log(`⚠️ Scan de la bibliothèque non déclenché : ${err.message}`); }
+    try { await require('./postProcess').triggerLibraryScan(scanProfile || undefined); } catch (err) { log(`${i18n.t('log.library_scan_not_triggered_x', err.message)}`); }
   }
   return result;
 }

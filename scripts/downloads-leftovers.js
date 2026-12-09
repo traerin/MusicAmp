@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 /*
  * Fichiers restés dans le dossier des téléchargements (DOWNLOADS_DIR) : liste chaque fichier avec son âge, sa taille et sa
  * raison probable, en croisant l'historique des téléchargements (data/download-history.json).
@@ -37,7 +38,7 @@ function walk(dir, out = [], depth = 0) {
 const human = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} Go` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} Mo` : n >= 1e3 ? `${Math.round(n / 1e3)} ko` : `${n} o`);
 const ageText = (ms) => { const h = ms / 3600000; return h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} j`; };
 
-if (!fs.existsSync(ROOT)) { console.log(`❌ Dossier introuvable : ${ROOT}`); process.exit(1); }
+if (!fs.existsSync(ROOT)) { console.log(`${i18n.t('tools.folder_not_found_x_2', ROOT)}`); process.exit(1); }
 
 // Historique : noms de fichiers téléchargés → entrée (rangée ou non)
 const history = readJson(HISTORY_FILE);
@@ -82,8 +83,8 @@ for (const f of files) {
 
 const total = files.reduce((s, f) => s + f.size, 0);
 console.log(`📂 ${ROOT}`);
-console.log(`Fichiers de plus de ${MIN_AGE_H} h : ${files.length} (${human(total)}). Lecture seule : rien n'a été modifié.`);
-if (!entries.length) console.log(`⚠️ Historique introuvable ou vide (${HISTORY_FILE}) : les raisons sont moins précises.`);
+console.log(`${i18n.t('tools.files_older_than_x_h_x', MIN_AGE_H, files.length, human(total))}`);
+if (!entries.length) console.log(`${i18n.t('tools.history_not_found_or_empty_x', HISTORY_FILE)}`);
 for (const [key, list] of Object.entries(groups)) {
   if (!list.length) continue;
   list.sort((a, b) => a.mtime - b.mtime);
@@ -94,6 +95,6 @@ for (const [key, list] of Object.entries(groups)) {
     const where = f.entry && f.entry.completedAt ? ` · téléchargé le ${String(f.entry.completedAt).slice(0, 10)}` : '';
     console.log(`  ${ageText(now - f.mtime).padStart(5)}  ${human(f.size).padStart(8)}  ${rel}${where}`);
   }
-  if (list.length > 300) console.log(`  … et ${list.length - 300} autres`);
+  if (list.length > 300) console.log(`  ${i18n.t('tools.and_x_more', list.length - 300)}`);
 }
-if (!files.length) console.log('Rien à signaler.');
+if (!files.length) console.log(i18n.t('tools.nothing_to_report'));

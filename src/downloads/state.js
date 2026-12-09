@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const { log } = require('../logger');
 const { sleep, HttpError } = require('../helpers');
 const failures = require('../failedStore');
@@ -64,12 +65,12 @@ function queuePaceOf(track) {
  */
 function waitForeverGroup(groupId) {
   const entries = Array.from(activeDownloadsTracker.entries()).filter(([key, t]) => groupIdOf(key, t) === String(groupId));
-  if (entries.length === 0) throw new HttpError(404, 'Téléchargement introuvable (peut-être déjà terminé ou retiré)');
+  if (entries.length === 0) throw new HttpError(404, i18n.t('server.download_not_found_maybe_already_finished'));
   const live = entries.filter(([, t]) => t.status === 'downloading');
-  if (live.length === 0) throw new HttpError(409, 'Le téléchargement est déjà terminé');
+  if (live.length === 0) throw new HttpError(409, i18n.t('server.the_download_is_already_finished'));
   for (const [, t] of live) { t.waitForever = true; if (t.albumMetadata) t.albumMetadata.waitForever = true; }
   const first = live[0][1];
-  log(`♾️ Attente sans limite demandée pour "${first.meta?.artist ? `${first.meta.artist} - ` : ''}${first.meta?.title || first.parentDir || first.filename}" : la file d'attente de la source ne sera plus abandonnée.`);
+  log(`${i18n.t('log.unlimited_wait_requested_for_x_x', first.meta?.artist ? `${first.meta.artist} - ` : '', first.meta?.title || first.parentDir || first.filename)}`);
   emitProgress();
   return { success: true };
 }
@@ -84,9 +85,9 @@ function waitForeverGroup(groupId) {
  */
 async function cancelDownloadGroup(groupId) {
   const entries = Array.from(activeDownloadsTracker.entries()).filter(([key, t]) => groupIdOf(key, t) === String(groupId));
-  if (entries.length === 0) throw new HttpError(404, 'Téléchargement introuvable (peut-être déjà terminé ou retiré)');
-  if (entries.some(([, t]) => t.beetsProcessing)) throw new HttpError(409, 'Import en cours : impossible d\'annuler maintenant');
-  if (entries.every(([, t]) => t.status === 'completed')) throw new HttpError(409, 'Le téléchargement est déjà terminé');
+  if (entries.length === 0) throw new HttpError(404, i18n.t('server.download_not_found_maybe_already_finished'));
+  if (entries.some(([, t]) => t.beetsProcessing)) throw new HttpError(409, i18n.t('server.import_in_progress_impossible_to_cancel'));
+  if (entries.every(([, t]) => t.status === 'completed')) throw new HttpError(409, i18n.t('server.the_download_is_already_finished'));
 
   // Tout de suite, sans attente : le moteur de surveillance ne doit plus ni relancer ni importer ces fichiers
   const trackedList = entries.map(([, t]) => t);
@@ -99,7 +100,7 @@ async function cancelDownloadGroup(groupId) {
   const meta = first.meta || {};
   const artist = meta.artist || first.artist || '';
   const title = meta.title || first.parentDir || first.filename || '';
-  log(`⛔ Téléchargement annulé par l'utilisateur : "${artist ? `${artist} - ` : ''}${title}" (${trackedList.length} fichier(s))`);
+  log(`${i18n.t('log.download_cancelled_by_the_user_x', artist ? `${artist} - ` : '', title, trackedList.length)}`);
 
   emitProgress();
   if (getIo()) {
@@ -124,7 +125,7 @@ async function cancelDownloadGroup(groupId) {
     try {
       await cancelSlskdTransfers(username, list);
     } catch (err) {
-      log(`⚠️ Erreur lors de l'annulation Slskd pour ${username} : ${err.message}`);
+      log(`${i18n.t('log.error_during_the_slskd_cancellation_for', username, err.message)}`);
     }
   }
 
@@ -133,7 +134,7 @@ async function cancelDownloadGroup(groupId) {
   try {
     await removeTemporaryFiles(trackedList);
   } catch (err) {
-    log(`⚠️ Erreur lors du nettoyage des fichiers temporaires : ${err.message}`);
+    log(`${i18n.t('log.error_while_cleaning_temporary_files_x', err.message)}`);
   }
   return { success: true };
 }
@@ -145,32 +146,32 @@ async function cancelDownloadGroup(groupId) {
  */
 async function deleteDownloadedGroup(groupId) {
   const entries = Array.from(activeDownloadsTracker.entries()).filter(([key, t]) => groupIdOf(key, t) === String(groupId));
-  if (entries.length === 0) throw new HttpError(404, 'Téléchargement introuvable (peut-être déjà retiré de la liste)');
+  if (entries.length === 0) throw new HttpError(404, i18n.t('server.download_not_found_maybe_already_removed'));
   if (entries.some(([, t]) => t.status !== 'completed' || t.beetsProcessing)) {
-    throw new HttpError(409, 'Le téléchargement n\'est pas terminé');
+    throw new HttpError(409, i18n.t('server.the_download_is_not_finished'));
   }
 
   const files = entries.flatMap(([, t]) => t.libraryFiles || []);
-  if (files.length === 0) throw new HttpError(409, 'Emplacement des fichiers inconnu : suppression impossible');
+  if (files.length === 0) throw new HttpError(409, i18n.t('server.file_location_unknown_deletion_impossible'));
 
   const result = await require('../libraryTrash').deleteLibraryFiles(files);
-  if (result.deleted === 0 && result.missing === 0) throw new HttpError(500, 'Aucun fichier supprimé');
+  if (result.deleted === 0 && result.missing === 0) throw new HttpError(500, i18n.t('server.no_file_deleted'));
 
   for (const [key] of entries) activeDownloadsTracker.delete(key);
   emitProgress();
-  log(`🗑️ Téléchargement supprimé de la bibliothèque : ${result.deleted} fichier(s)${result.foldersRemoved.length ? ', dossier retiré' : ''}.`);
+  log(`${i18n.t('log.download_deleted_from_the_library_x', result.deleted, result.foldersRemoved.length ? `, ${i18n.t('server.folder_removed')}` : '')}`);
   return result;
 }
 
 /** Fichiers rangés dans la bibliothèque pour un téléchargement terminé (playlist Plex…). */
 function getLibraryFilesOfGroup(groupId) {
   const entries = Array.from(activeDownloadsTracker.entries()).filter(([key, t]) => groupIdOf(key, t) === String(groupId));
-  if (entries.length === 0) throw new HttpError(404, 'Téléchargement introuvable (peut-être déjà retiré de la liste)');
+  if (entries.length === 0) throw new HttpError(404, i18n.t('server.download_not_found_maybe_already_removed'));
   if (entries.some(([, t]) => t.status !== 'completed' || t.beetsProcessing)) {
-    throw new HttpError(409, 'Le téléchargement n\'est pas terminé');
+    throw new HttpError(409, i18n.t('server.the_download_is_not_finished'));
   }
   const files = entries.flatMap(([, t]) => t.libraryFiles || []);
-  if (files.length === 0) throw new HttpError(409, 'Emplacement des fichiers inconnu');
+  if (files.length === 0) throw new HttpError(409, i18n.t('server.file_location_unknown'));
   return files;
 }
 

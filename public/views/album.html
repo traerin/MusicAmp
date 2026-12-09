@@ -4,19 +4,19 @@
     <header class="flex justify-between items-center mb-8">
       <a href="/" data-link id="btn-back" class="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold glass text-slate-300 hover:text-white transition group cursor-pointer">
         <i class="fa-solid fa-arrow-left group-hover:-translate-x-1 transition-transform"></i>
-        <span>Retour à la recherche</span>
+        <span>{{common.back_to_the_search}}</span>
       </a>
 
       <a href="/log" data-link class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition">
         <i class="fa-solid fa-terminal"></i>
-        <span>Logs</span>
+        <span>{{common.logs}}</span>
       </a>
     </header>
 
     <!-- Chargement (remplacé par un message en cas d'erreur) -->
     <div id="loader" class="flex flex-col items-center justify-center my-24 gap-3">
       <i class="fa-solid fa-circle-notch fa-spin text-5xl text-teal-400"></i>
-      <p class="text-slate-400 text-sm">Chargement des détails de l'album...</p>
+      <p class="text-slate-400 text-sm">{{album.loading_album_details}}</p>
     </div>
 
     <!-- Contenu de l'album (affiché une fois les données reçues) -->
@@ -25,12 +25,12 @@
       <!-- Section Hero -->
       <section class="glass rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row gap-8 items-center md:items-end shadow-2xl">
         <div class="relative w-48 h-48 sm:w-64 sm:h-64 flex-shrink-0 rounded-2xl overflow-hidden bg-slate-900 shadow-2xl border border-slate-700/50">
-          <img id="album-cover" src="/assets/placeholder.svg" alt="Pochette d'album" class="w-full h-full object-cover">
+          <img id="album-cover" src="/assets/placeholder.svg" alt="{{album.album_cover}}" class="w-full h-full object-cover">
         </div>
 
         <div class="flex-1 text-center md:text-left flex flex-col justify-end">
           <span class="inline-block self-center md:self-start px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-teal-600 text-onacc mb-3">
-            Album
+            {{common.album}}
           </span>
           <h1 id="album-title" class="text-3xl sm:text-5xl font-black text-white tracking-tight mb-2">--</h1>
           <p id="album-artist" class="text-lg sm:text-xl font-medium text-teal-400 mb-4">--</p>
@@ -43,7 +43,7 @@
 
           <!-- Téléchargement de l'album entier (data-query / data-meta / data-official-tracks ajoutés par le script) -->
           <div class="flex flex-col sm:flex-row items-center gap-3">
-            <span class="text-xs font-semibold text-slate-300">Télécharger l'album entier :</span>
+            <span class="text-xs font-semibold text-slate-300">{{album.download_the_whole_album}}</span>
             <div class="flex flex-wrap items-center justify-center gap-2">
               <button type="button" data-type="album" data-quality-mode="lower" class="btn-download bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium py-1.5 px-3 rounded-lg text-xs transition border border-slate-700/60 inline-flex items-center gap-1.5 active:scale-95">
                 <i class="fa-solid fa-bolt"></i> &lt; 320k
@@ -52,7 +52,7 @@
                 <i class="fa-solid fa-download"></i> 320k
               </button>
               <button type="button" data-type="album" data-quality-mode="greater" class="btn-download bg-indigo-600 hover:bg-indigo-500 text-onink font-medium py-1.5 px-3 rounded-lg text-xs transition inline-flex items-center gap-1.5 active:scale-95 shadow-lg">
-                <i class="fa-solid fa-gem"></i> Lossless
+                <i class="fa-solid fa-gem"></i> {{common.lossless}}
               </button>
               <span id="album-plugin-actions" class="contents"></span>
             </div>
@@ -67,7 +67,7 @@
       <section class="glass rounded-3xl p-4 sm:p-6 shadow-xl">
         <h2 class="text-lg font-bold text-white mb-4 px-2 flex items-center gap-2">
           <i class="fa-solid fa-music text-teal-400"></i>
-          <span>Pistes de l'album</span>
+          <span>{{album.album_tracks}}</span>
         </h2>
 
         <div id="tracklist-body" class="space-y-2">
@@ -97,8 +97,8 @@
 
     /** Nom de l'artiste : l'API renvoie tantôt une chaîne, tantôt un objet. */
     function getArtistName(album) {
-      if (typeof album.artist === 'object') return album.artist?.name || album.artist?.title || 'Artiste inconnu';
-      return album.artist || 'Artiste inconnu';
+      if (typeof album.artist === 'object') return album.artist?.name || album.artist?.title || I18N.t('common.unknown_artist');
+      return album.artist || I18N.t('common.unknown_artist');
     }
 
     function getArtistId(album) {
@@ -111,30 +111,30 @@
       cover.src = coverUrl;
       withCoverFallback(cover);
 
-      $('album-title').textContent = album.title || 'Titre inconnu';
+      $('album-title').textContent = album.title || I18N.t('common.unknown_title');
 
       const artistId = getArtistId(album);
       if (artistName !== 'Artiste inconnu') {
         const link = artistId ? `/artist?id=${encodeURIComponent(artistId)}` : `/artist?q=${encodeURIComponent(artistName)}`;
-        $('album-artist').innerHTML = `<a href="${link}" data-link class="hover:underline transition">${escapeHtml(artistName)}</a>`;
+        $('album-artist').innerHTML = `<a href="${link}" data-link class="hover:underline transition" translate="no">${escapeHtml(artistName)}</a>`;
       } else {
         $('album-artist').textContent = artistName;
       }
 
       $('album-year').innerHTML = `<i class="fa-regular fa-calendar mr-1.5"></i>${escapeHtml(album.year || 'N/A')}`;
-      $('album-tracks-count').innerHTML = `<i class="fa-solid fa-list-ol mr-1.5"></i>${tracks.length} titre${tracks.length > 1 ? 's' : ''}`;
+      $('album-tracks-count').innerHTML = `<i class="fa-solid fa-list-ol mr-1.5"></i>${I18N.n('common.count_titles', tracks.length)}`;
     }
 
     function renderTracklist(tracks, artistName, coverUrl, albumMeta) {
       if (tracks.length === 0) {
-        $('tracklist-body').innerHTML = '<div class="py-8 text-center text-slate-500">Aucune piste répertoriée pour cet album.</div>';
+        $('tracklist-body').innerHTML = `<div class="py-8 text-center text-slate-500">${I18N.t('album.no_tracks_listed_for_this_album')}</div>`;
         return;
       }
 
       $('tracklist-body').innerHTML = tracks.map((track, index) => MusicUI.trackRowHtml({
         index: index + 1,
         coverHtml: PreviewPlayer.renderTrackCoverHtml(track, coverUrl, artistName),
-        title: track.title || 'Piste inconnue',
+        title: track.title || I18N.t('album.unknown_track'),
         featuring: track.featuring,
         duration: track.duration,
         download: {
@@ -184,11 +184,11 @@
       try {
         const res = await fetch(`/api/album/${mbid}`);
         const album = await res.json();
-        if (!album || !album.title) throw new Error("Détails de l'album indisponibles");
+        if (!album || !album.title) throw new Error(I18N.t('album.album_details_unavailable'));
         renderAlbum(album);
       } catch (err) {
         console.error('Erreur chargement album:', err);
-        showLoaderMessage('fa-circle-exclamation text-4xl text-red-500', "Erreur lors de la récupération des informations de l'album.");
+        showLoaderMessage('fa-circle-exclamation text-4xl text-red-500', I18N.t('album.error_while_retrieving_the_album_information'));
       }
     }
 
@@ -207,14 +207,14 @@
         } catch (err) {
           const q = [params.get('artist'), params.get('album')].filter(Boolean).join(' ');
           showLoaderMessage('fa-triangle-exclamation text-4xl text-amber-500',
-            `Album « ${MusicUI.escapeHtml(params.get('album'))} » introuvable dans le catalogue. <a href="/?q=${encodeURIComponent(q)}" data-link class="text-teal-400 underline">Le chercher</a>`);
+            `${I18N.t('album.album_x_not_found_in_the', MusicUI.escapeHtml(params.get('album')))} <a href="/?q=${encodeURIComponent(q)}" data-link class="text-teal-400 underline">${I18N.t('album.search_for_it')}</a>`);
         }
       })();
       return;
     }
     if (!mbid) {
-      if (typeof showToast === 'function') showToast("Aucun identifiant d'album fourni.", 'error');
-      showLoaderMessage('fa-triangle-exclamation text-4xl text-amber-500', 'Album introuvable. <a href="/" data-link class="text-teal-400 underline">Retourner à la recherche</a>');
+      if (typeof showToast === 'function') showToast(I18N.t('album.no_album_id_given'), 'error');
+      showLoaderMessage('fa-triangle-exclamation text-4xl text-amber-500', `${I18N.t('album.album_not_found')} <a href="/" data-link class="text-teal-400 underline">${I18N.t('album.go_back_to_the_search')}</a>`);
       return;
     }
     loadAlbum(mbid);

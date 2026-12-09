@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 'use strict';
 /**
  * Playlists Deezer -> playlists Plex : ce qui manque, à télécharger, puis à ajouter aux playlists (usage ponctuel).
@@ -222,20 +223,20 @@ function sectionIds() {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.inputs.length) {
-    console.log('Usage : node scripts/deezer-playlists.js <id_deezer | lien_playlist …> [--add] [--only "Nom"] [--quality flac|320|lower] [--out fichier.json] [--details]');
+    console.log(i18n.t('tools.usage_node_scripts_deezer_playlists_js'));
     process.exit(1);
   }
   if (opts.quality && !['flac', '320', 'lower'].includes(opts.quality)) throw new Error('--quality : flac, 320 ou lower');
   if (!config.PLEX_URL || !config.PLEX_TOKEN) throw new Error('Plex non configuré (PLEX_URL / PLEX_TOKEN) : ce script compare avec tes playlists Plex.');
 
   // 1. Playlists Deezer
-  console.log('1. Playlists Deezer…');
+  console.log(i18n.t('tools.1_deezer_playlists'));
   let playlists = [];
   for (const input of opts.inputs) {
     if (/^\d+$/.test(input)) {
       try {
         const list = await userPlaylists(input, opts.token, opts);
-        console.log(`   Profil ${input} : ${list.length} playlist(s) lisible(s).`);
+        console.log(`   ${i18n.t('tools.profile_x_x_readable_playlist_s', input, list.length)}`);
         playlists.push(...list);
       } catch (err) {
         throw new Error(`${err.message}. Vérifie l'identifiant du profil (et qu'il est public).`);
@@ -251,22 +252,24 @@ async function main() {
   if (!playlists.length) throw new Error('Aucune playlist à traiter (playlists privées ? Rends-les publiques sur Deezer, ou vérifie --only).');
 
   // 2. Bibliothèque et playlists Plex
-  console.log('2. Plex…');
+  console.log(i18n.t('tools.2_plex'));
   const sections = sectionIds();
   const library = await plexTracks(sections);
-  console.log(`   Bibliothèque${sections.length > 1 ? 's' : ''} ${sections.join(', ')} : ${library.length} morceau(x).`);
+  console.log(`   ${i18n.t('tools.library_x_x_x_track_s', sections.length > 1 ? 's' : '', sections.join(', '), library.length)}`);
   const index = buildIndex(library);
   const plexLists = await plexPlaylists();
   const machineId = opts.add ? (await plex('get', '/')).machineIdentifier : null;
   if (opts.add && !machineId) throw new Error('Plex n\'a pas donné son identifiant de serveur.');
 
   // 3. Chaque playlist
-  console.log(`3. Comparaison${opts.add ? ' et ajout aux playlists Plex' : ' (lecture seule : rien n\'est modifié)'}…\n`);
+  console.log(`${i18n.t('tools.3_comparison_x', opts.add ? ` ${i18n.t('tools.and_added_to_the_plex_playlists')}` : ` ${i18n.t('tools.read_only_nothing_is_changed')}`)}
+`);
   const missingAll = new Map(); // titre manquant (toutes playlists) -> entrée du fichier
   const totals = { tracks: 0, inPlaylist: 0, toAdd: 0, added: 0, missing: 0 };
   for (const pl of playlists) {
     let tracks;
-    try { tracks = await playlistTracks(pl.id, opts.token); } catch (err) { console.log(`⚠️ « ${pl.title} » : illisible (${err.message}) — playlist privée ?\n`); continue; }
+    try { tracks = await playlistTracks(pl.id, opts.token); } catch (err) { console.log(`${i18n.t('tools.x_unreadable_x_private_playlist', pl.title, err.message)}
+`); continue; }
     const target = plexLists.find((p) => p.title.toLocaleLowerCase('fr') === String(pl.title).toLocaleLowerCase('fr')) || null;
     const present = target ? await plexPlaylistKeys(target.id) : new Set();
     const inPlaylist = [];
@@ -280,23 +283,23 @@ async function main() {
     }
     const keys = [...new Set(toAdd.map((x) => x.key))];
 
-    console.log(`■ ${pl.title} — ${tracks.length} titre(s)${target ? '' : '   (pas de playlist Plex de ce nom' + (opts.add && keys.length ? ' : elle va être créée)' : ')')}`);
-    console.log(`   ✓ ${inPlaylist.length} déjà dans la playlist Plex   + ${keys.length} dans la bibliothèque, pas dans la playlist   ✗ ${missing.length} absent(s) de la bibliothèque`);
+    console.log(`${i18n.t('tools.x_x_track_s_x', pl.title, tracks.length, target ? '' : `   ${i18n.t('tools.no_plex_playlist_with_this_name')}` + (opts.add && keys.length ? ` ${i18n.t('tools.it_will_be_created')}` : ')'))}`);
+    console.log(`   ${i18n.t('tools.x_already_in_the_plex_playlist', inPlaylist.length, keys.length, missing.length)}`);
     if (opts.details) {
       toAdd.forEach((x) => console.log(`     + ${x.t.artist} — ${x.t.title}   ≈ ${x.label}`));
-      missing.forEach((t) => console.log(`     ✗ ${t.artist} — ${t.title}${t.readable ? '' : '   (retiré de Deezer)'}`));
+      missing.forEach((t) => console.log(`     ✗ ${t.artist} — ${t.title}${t.readable ? '' : `   ${i18n.t('tools.removed_from_deezer')}`}`));
     } else {
       missing.slice(0, 5).forEach((t) => console.log(`     ✗ ${t.artist} — ${t.title}`));
-      if (missing.length > 5) console.log(`     … et ${missing.length - 5} autre(s) (--details pour tout voir)`);
+      if (missing.length > 5) console.log(`     ${i18n.t('tools.and_x_more_details_to_see', missing.length - 5)}`);
     }
     if (opts.add && keys.length) {
       try {
         const id = await plexAdd(machineId, target, pl.title, keys);
-        console.log(`   → ${keys.length} ajouté(s) à la playlist Plex « ${pl.title} »${target ? '' : ' (créée)'}.`);
+        console.log(`   ${i18n.t('tools.x_added_to_the_plex_playlist', keys.length, pl.title, target ? '' : ` ${i18n.t('server.created')}`)}`);
         totals.added += keys.length;
         if (!target) plexLists.push({ id, title: pl.title }); // une autre playlist Deezer du même nom ne la recrée pas
       } catch (err) {
-        console.log(`   ⚠️ Ajout impossible : ${err.message}`);
+        console.log(`   ${i18n.t('tools.adding_impossible_x', err.message)}`);
       }
     }
     console.log('');
@@ -314,11 +317,12 @@ async function main() {
   fs.mkdirSync(path.dirname(opts.out), { recursive: true });
   fs.writeFileSync(opts.out, `${JSON.stringify(list, null, 2)}\n`);
 
-  console.log(`✅ ${playlists.length} playlist(s), ${totals.tracks} titre(s) : ${totals.inPlaylist} déjà dans les playlists Plex, ${totals.toAdd} présent(s) dans la bibliothèque mais pas dans la playlist, ${totals.missing} absent(s).`);
-  if (opts.add) console.log(`   ${totals.added} ajout(s) fait(s) aux playlists Plex.`);
-  else if (totals.toAdd) console.log(`   Relance avec --add pour ajouter ces ${totals.toAdd} titre(s) à leurs playlists Plex.`);
-  console.log(`\nFichier pour la page « Import par lot » : ${opts.out}  (${list.length} titre(s) à télécharger, sans doublon entre playlists)`);
-  if (list.length) console.log('Une fois les téléchargements terminés et Plex à jour, relance ce script avec --add pour les mettre dans les playlists.');
+  console.log(`${i18n.t('tools.x_playlist_s_x_track_s', playlists.length, totals.tracks, totals.inPlaylist, totals.toAdd, totals.missing)}`);
+  if (opts.add) console.log(`   ${i18n.t('tools.x_addition_s_made_to_the', totals.added)}`);
+  else if (totals.toAdd) console.log(`   ${i18n.t('tools.run_again_with_add_to_add', totals.toAdd)}`);
+  console.log(`
+${i18n.t('tools.file_for_the_batch_import_page', opts.out, list.length)}`);
+  if (list.length) console.log(i18n.t('tools.once_the_downloads_are_finished_and'));
 }
 
 if (require.main === module) {

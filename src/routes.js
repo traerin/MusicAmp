@@ -8,6 +8,7 @@
  *   Échecs (rien trouvé)  /api/failures  /api/failures/update  /api/failures/retry  /api/failures/remove  /api/failures/retry-selected  /api/failures/remove-many  /api/failures/quality-many  /api/failures/pause
  *   Import par lot        /api/batch  /api/batch/import  /api/batch/export  /api/batch/pause  /api/batch/resume  /api/batch/cancel  /api/batch/clear  /api/batch/retry-errors
  */
+const i18n = require('./i18n');
 const path = require('path');
 const fs = require('fs-extra');
 const crypto = require('crypto');
@@ -27,6 +28,8 @@ const libraryMove = require('./libraryMove');
 const history = require('./downloadHistory');
 const libraryStream = require('./libraryStream'); // écoute des morceaux de la bibliothèque
 const plexPlaylists = require('./plexPlaylists');
+const express = require('express');
+const localAi = require('./localAi'); // assistant local (optionnel)
 const mediaServer = require('./mediaServer'); // Plex ou Jellyfin, selon le profil de bibliothèque
 const jellyfin = require('./jellyfin');
 const navidrome = require('./navidrome');
@@ -42,6 +45,7 @@ const COVER_CACHE_SECONDS = 604800; // 7 jours
 const COVER_MAX_BYTES = 10 * 1024 * 1024; // une pochette plus lourde n'en est pas une
 
 fs.ensureDirSync(config.COVER_CACHE_DIR);
+require('./coverCleanup').moveOldCoverCache().catch(() => {}); // pochettes de l'ancien emplacement (src/cache/covers) → data/covers
 
 // =============================================================================
 // IMPORT PAR LOT : liste de recherches (texte ou lien) traitées plusieurs à la fois
@@ -57,7 +61,7 @@ const importSourcesRoute = (work) => async (req, res) => {
     res.json({ success: true, result: await work(req) });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ success: false, message: err.message });
-    log(`❌ Playlists et sets : ${err.message}`);
+    log(`${i18n.t('log.playlists_and_sets_x', err.message)}`);
     res.status(500).json({ success: false, message: err.message });
   }
 };
@@ -68,7 +72,7 @@ function batchImportRoute(req, res) {
     res.json({ success: true, ...result });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ success: false, message: err.message });
-    log(`❌ Import par lot : ${err.message}`);
+    log(`${i18n.t('log.batch_import_x_2', err.message)}`);
     res.status(500).json({ success: false, message: err.message });
   }
 }
@@ -203,7 +207,7 @@ async function fetchCover(imageUrl, cacheFile, metaFile) {
     const kind = error.code === 'ECONNABORTED' || /timeout/i.test(error.message) ? 'délai dépassé' : status ? `HTTP ${status}` : (error.code || 'erreur');
     perfLog.noteCover(imageUrl, 'error', Date.now() - started, kind);
     noteCoverMiss(imageUrl, status === 404 || status === 410 ? COVER_MISSING_MS : COVER_RETRY_MS);
-    log(`Erreur de cache d'image (${imageUrl}): ${error.message}`);
+    log(`${i18n.t('log.image_cache_error_x_x', imageUrl, error.message)}`);
     return { ok: false };
   } finally {
     perfLog.coverEnded();
@@ -356,7 +360,7 @@ async function previewProxyRoute(req, res) {
     return sendPreview(req, res, await getPreview(url));
   } catch (err) {
     const upstream = err.response?.status ? ` (HTTP ${err.response.status})` : '';
-    log(`⚠️ Erreur de Proxy Preview${upstream} : ${err.message} — ${url.slice(0, 120)}`);
+    log(`${i18n.t('log.preview_proxy_error_x_x_x', upstream, err.message, url.slice(0, 120))}`);
     if (!res.headersSent) {
       res.status(502).json({ error: "Impossible d'accéder à la prévisualisation audio" });
     }
@@ -410,7 +414,7 @@ async function soundCloudPreviewRoute(req, res) {
       ? mediaUrl
       : `${mediaUrl}${mediaUrl.includes('?') ? '&' : '?'}client_id=${clientId}`;
     const url = (await safeGet(target, { timeout: 10000, headers: SOUNDCLOUD_HEADERS })).data?.url;
-    if (!url) throw new HttpError(404, 'Flux audio SoundCloud non résolu');
+    if (!url) throw new HttpError(404, i18n.t('server.soundcloud_audio_stream_not_resolved'));
     return url;
   }, [401, 403, 404]);
 
@@ -425,7 +429,7 @@ async function soundCloudPreviewRoute(req, res) {
     const manifest = await safeGet(streamUrl, { responseType: 'text', timeout: 10000, maxContentLength: 2 * 1024 * 1024, headers: SOUNDCLOUD_HEADERS });
     // Diagnostic : on note si le flux est chiffré (ligne #EXT-X-KEY), cause possible d'un « keyLoadError » côté lecteur
     const keyLine = String(manifest.data).split('\n').find((line) => line.startsWith('#EXT-X-KEY'));
-    log(`🔎 Flux HLS SoundCloud : ${keyLine ? keyLine.slice(0, 200) : 'non chiffré'}`);
+    log(`${i18n.t('log.soundcloud_hls_stream_x', keyLine ? keyLine.slice(0, 200) : i18n.t('server.not_encrypted'))}`);
 
     sandboxProxied(res);
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl'); // requis par hls.js
@@ -434,7 +438,7 @@ async function soundCloudPreviewRoute(req, res) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
     const data = err.response?.data;
     const body = data ? ` — ${(typeof data === 'string' ? data : JSON.stringify(data)).slice(0, 200)}` : '';
-    log(`❌ Erreur Proxy SoundCloud : ${err.message} (${err.config?.url?.slice(0, 90) || '?'})${body}`);
+    log(`${i18n.t('log.soundcloud_proxy_error_x_x_x', err.message, err.config?.url?.slice(0, 90) || '?', body)}`);
     return res.status(502).json({ error: 'Erreur lors de la lecture du flux SoundCloud' });
   }
 }
@@ -453,7 +457,7 @@ async function searchRoute(req, res) {
 
   try {
     const { results, info, perf } = await catalog.smartSearch(q, { type, offset, sources, hint });
-    log(`✅ ${results.length} résultats renvoyés.`);
+    log(`${i18n.t('log.x_results_returned', results.length)}`);
     perfLog.logSearch(q, perf, results.length);
     // Server-Timing : visible dans les outils de développement du navigateur (onglet Réseau)
     if (perf) res.setHeader('Server-Timing', `sources;dur=${perf.sourcesMs}, merge;dur=${perf.mergeMs}, total;dur=${perf.serverMs}`);
@@ -462,7 +466,7 @@ async function searchRoute(req, res) {
     if (info) out.searchInfo = info;
     return res.json(out);
   } catch (err) {
-    log(`💥 Erreur globale lors de la recherche : ${err.message}`);
+    log(`${i18n.t('log.global_error_during_the_search_x', err.message)}`);
     return res.status(500).json({ error: 'Erreur lors de la recherche unifiée' });
   }
 }
@@ -471,10 +475,10 @@ async function searchRoute(req, res) {
 async function advancedSearchRoute(req, res) {
   try {
     const results = await searchAdvanced(req.query, ['album', 'track'].includes(req.query.type) ? req.query.type : 'all');
-    log(`✅ ${results.length} résultats (recherche avancée).`);
+    log(`${i18n.t('log.x_results_advanced_search', results.length)}`);
     return res.json({ results, hasMore: false });
   } catch (err) {
-    log(`💥 Erreur recherche avancée : ${err.message}`);
+    log(`${i18n.t('log.advanced_search_error_x', err.message)}`);
     return res.status(502).json({ error: 'MusicBrainz est injoignable, réessaie dans un instant' });
   }
 }
@@ -483,10 +487,10 @@ async function advancedSearchRoute(req, res) {
 async function electroSearchRoute(req, res) {
   try {
     const { results, info } = await searchElectro(req.query, ['album', 'track'].includes(req.query.type) ? req.query.type : 'all');
-    log(`✅ ${results.length} résultats (recherche électro).`);
+    log(`${i18n.t('log.x_results_electronic_search', results.length)}`);
     return res.json({ results, hasMore: false, electroInfo: info });
   } catch (err) {
-    log(`💥 Erreur recherche électro : ${err.message}`);
+    log(`${i18n.t('log.electronic_search_error_x', err.message)}`);
     return res.status(502).json({ error: 'Aucune source n\'a répondu, réessaie dans un instant' });
   }
 }
@@ -498,7 +502,7 @@ async function electroGenresRoute(req, res) {
     if (beatport && beatport.length) return res.json({ genres: beatport, source: 'beatport' });
     return res.json({ genres: await getGenres(), source: 'musicbrainz' });
   } catch (err) {
-    log(`⚠️ Erreur liste des genres (électro) : ${err.message}`);
+    log(`${i18n.t('log.genre_list_error_electronic_x', err.message)}`);
     return res.status(500).json({ error: 'Liste des genres indisponible' });
   }
 }
@@ -508,7 +512,7 @@ async function genresRoute(req, res) {
   try {
     return res.json({ genres: await getGenres() });
   } catch (err) {
-    log(`⚠️ Erreur liste des genres : ${err.message}`);
+    log(`${i18n.t('log.genre_list_error_x', err.message)}`);
     return res.status(500).json({ error: 'Liste des genres indisponible' });
   }
 }
@@ -518,7 +522,7 @@ async function metadataRoute(req, res) {
     return res.json(await resolveMetadata(req.query));
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    log(`⚠️ Erreur /api/metadata : ${err.message}`);
+    log(`${i18n.t('log.api_metadata_error_x', err.message)}`);
     return res.status(500).json({ error: 'Erreur lors de la récupération des métadonnées' });
   }
 }
@@ -561,7 +565,7 @@ async function albumFindRoute(req, res) {
     const id = await catalog.findAlbumId(artist, title);
     return id ? res.json({ id }) : res.status(404).json({ error: 'Album introuvable dans le catalogue' });
   } catch (err) {
-    log(`Erreur recherche d'album « ${artist} - ${title} » : ${err.message}`);
+    log(`${i18n.t('log.album_search_error_x_x_x', artist, title, err.message)}`);
     return res.status(500).json({ error: 'Recherche de l\'album impossible' });
   }
 }
@@ -586,7 +590,7 @@ async function albumRoute(req, res) {
   try {
     return res.json(await catalog.fetchAlbumDetails(req.params.id || req.params.mbid));
   } catch (error) {
-    log(`Erreur récupération détails album: ${error.message}`);
+    log(`${i18n.t('log.error_fetching_album_details_x', error.message)}`);
     return res.status(500).json({ error: 'Impossible de charger les détails de l\'album' });
   }
 }
@@ -619,7 +623,7 @@ async function slskdStatusRoute(req, res) {
       data: { username, instance: username }
     });
   } catch (err) {
-    log(`❌ API Slskd requêtée : Échec (${err.message})`);
+    log(`${i18n.t('log.slskd_api_queried_failed_x', err.message)}`);
     return res.json({ online: false, connected: false, success: false, status: 'error', error: err.message });
   }
 }
@@ -633,7 +637,7 @@ async function slskdConnectionRoute(req, res) {
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, activeDownloads: err.activeDownloads || 0 });
     const detail = err.response ? `slskd a répondu ${err.response.status}` : err.message;
-    log(`❌ Veille / réactivation de Slskd impossible : ${detail}`);
+    log(`${i18n.t('log.can_t_put_slskd_to_sleep', detail)}`);
     return res.status(502).json({ error: `Slskd n'a pas pu changer d'état (${detail}).` });
   }
 }
@@ -646,16 +650,16 @@ async function slskdSearchRoute(req, res) {
   }
 
   const searchText = plainSearchText(query);
-  log(`🔍 Lancement de la recherche Soulseek pour : "${searchText}"`);
+  log(`${i18n.t('log.starting_the_soulseek_search_for_x', searchText)}`);
 
   try {
     await downloader.prepareSoulseekWork(); // réveille slskd s'il dort à cause de la veille automatique
     const response = await downloader.slskdApi.post('/api/v0/searches', { searchText });
-    log(`✅ Recherche Soulseek initiée (ID: ${response.data?.id || 'Inconnu'})`);
+    log(`${i18n.t('log.soulseek_search_started_id_x', response.data?.id || i18n.t('server.unknown'))}`);
     return res.json({ success: true, search: response.data });
   } catch (err) {
     const errorMsg = err.response?.data?.message || err.message;
-    log(`❌ Erreur recherche Soulseek : ${errorMsg}`);
+    log(`${i18n.t('log.soulseek_search_error_x', errorMsg)}`);
     return res.status(err.response?.status || 500).json({ success: false, error: errorMsg });
   }
 }
@@ -667,14 +671,14 @@ async function slskdDownloadRoute(req, res) {
     return res.status(400).json({ success: false, error: 'Username et fichiers requis' });
   }
 
-  log(`📥 Demande de téléchargement (${files.length} fichier(s)) depuis ${username}...`);
+  log(`${i18n.t('log.download_request_x_file_s_from', files.length, username)}`);
 
   try {
     await downloader.startManualDownload(req.body);
-    log('✅ Fichiers ajoutés à la file Slskd et enregistrés dans le tracker.');
+    log(i18n.t('log.files_added_to_the_slskd_queue'));
     return res.json({ success: true });
   } catch (err) {
-    log(`❌ Erreur téléchargement Slskd : ${err.message}`);
+    log(`${i18n.t('log.slskd_download_error_x', err.message)}`);
     return res.status(500).json({ success: false, error: err.message });
   }
 }
@@ -688,7 +692,7 @@ async function deleteDownloadRoute(req, res) {
     return res.json({ success: true, ...result });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    log(`❌ Erreur suppression téléchargement : ${err.message}`);
+    log(`${i18n.t('log.download_deletion_error_x', err.message)}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -707,7 +711,7 @@ const playlistRoute = (fn) => async (req, res) => {
     return res.json({ success: true, ...(await fn(req)) });
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500;
-    if (status >= 500) log(`❌ Playlists : ${err.message}`);
+    if (status >= 500) log(`${i18n.t('log.playlists_x', err.message)}`);
     return res.status(status).json({ success: false, error: err instanceof HttpError ? err.message : 'Erreur inattendue' });
   }
 };
@@ -778,12 +782,13 @@ async function plexPlaylistAddRoute(req, res) {
     const files = typeof groupId === 'string'
       ? downloader.getLibraryFilesOfGroup(groupId)
       : (hasItems ? history.libraryFilesOfSelection(historyItems) : history.libraryFilesOf(historyIds));
-    if (files.length === 0) throw new HttpError(409, 'Emplacement des fichiers inconnu');
+    if (files.length === 0) throw new HttpError(409, i18n.t('server.file_location_unknown'));
     const result = await plexPlaylists.addFilesToPlaylist(files, { playlistId, title });
+    touchPlaylist('plex', result);
     return res.json({ success: true, ...result });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    log(`❌ Erreur ajout à une playlist (Plex, Jellyfin ou Navidrome) : ${err.message}`);
+    log(`${i18n.t('log.error_adding_to_a_playlist_plex', err.message)}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -819,7 +824,7 @@ async function mediaConnectRoute(req, res) {
   const token = String(body.token || '').trim();
   let parsed = null;
   try { parsed = new URL(url); } catch (e) { /* signalé ci-dessous */ }
-  const example = { plex: 'http://192.168.1.10:32400', jellyfin: 'http://192.168.1.10:8096', navidrome: 'http://192.168.1.10:4533' }[server];
+  const example = { plex: 'http://192.168.x.x:32400', jellyfin: 'http://192.168.x.x:8096', navidrome: 'http://192.168.x.x:4533' }[server];
   if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || url.length > 300) return res.status(400).json({ error: `Adresse de ${label} invalide (ex. ${example}).` });
   const user = String(body.user || '').trim();
   if (server === 'navidrome' && (!user || user.length > 100 || /[\r\n\0]/.test(user))) return res.status(400).json({ error: 'Identifiant Navidrome manquant.' });
@@ -842,18 +847,18 @@ async function mediaConnectRoute(req, res) {
         ({ data } = await axios.get(`${url}/library/sections`, { params: { 'X-Plex-Token': token }, headers: { Accept: 'application/json' }, timeout: 8000 }));
       } catch (err) {
         const status = err.response?.status;
-        throw new HttpError(502, status === 401 || status === 403 ? 'Plex a refusé ce token.' : `Plex ne répond pas correctement (${status ? `HTTP ${status}` : err.message}).`);
+        throw new HttpError(502, status === 401 || status === 403 ? i18n.t('server.plex_refused_this_token') : `${i18n.t('server.plex_does_not_answer_correctly_x', status ? `${i18n.t('home.http_x', status)}` : err.message)}`);
       }
       sections = (data?.MediaContainer?.Directory || []).filter((d) => d.type === 'artist')
         .map((d) => ({ id: String(d.key), title: d.title || `Bibliothèque ${d.key}`, locations: (d.Location || []).map((l) => l.path).filter(Boolean) }));
       settings.setCore({ plexUrl: url, plexToken: token });
     }
-    log(`🔌 ${label} connecté depuis les Réglages (${url}) : ${sections.length} bibliothèque(s) de musique.`);
+    log(`${i18n.t('log.x_connected_from_settings_x_x', label, url, sections.length)}`);
     return res.json({ success: true, server, serverLabel: label, configured: true, sections, ...(realPath ? { realPath } : {}), servers: mediaServer.statusView() });
   } catch (err) {
     if (err instanceof HttpError) return res.status(400).json({ error: err.message });
     if (err instanceof settings.SettingsError) return res.status(400).json({ error: err.message });
-    log(`❌ Connexion à ${label} : ${err.message}`);
+    log(`${i18n.t('log.connection_to_x_x', label, err.message)}`);
     return res.status(500).json({ error: 'Erreur interne, réessaie.' });
   }
 }
@@ -887,7 +892,7 @@ async function mediaPlaylistsRoute(req, res) {
   try {
     const files = selectionFiles(req.body);
     if (!files) return res.status(400).json({ error: 'Téléchargement requis' });
-    if (files.length === 0) throw new HttpError(409, 'Emplacement des fichiers inconnu');
+    if (files.length === 0) throw new HttpError(409, i18n.t('server.file_location_unknown'));
     const server = serverOfFiles(files);
     const base = { server, serverLabel: mediaServer.labelOf(server), envHint: mediaServer.backend(server).envHint };
     if (!mediaServer.isConfigured(server)) return res.json({ ...base, configured: false, playlists: [] });
@@ -899,6 +904,16 @@ async function mediaPlaylistsRoute(req, res) {
 }
 
 /** POST /api/media/playlist/add : comme /api/plex/playlist/add, sur le serveur (Plex ou Jellyfin) du profil qui contient ces fichiers. */
+/**
+ * Playlist créée ou complétée depuis le site (historique, téléchargements) : notée comme modifiée dans MusicAmp, pour qu'elle
+ * remonte en tête de « modifiées récemment » dans le lecteur (comme une modification faite depuis le lecteur).
+ */
+function touchPlaylist(server, result) {
+  const id = result && result.playlist && result.playlist.id;
+  if (!id || !(result.added > 0 || result.playlist.created)) return;
+  try { require('./playlistManager').touch(server, String(id)); } catch (e) { /* tri du lecteur : sans gravité */ }
+}
+
 async function mediaPlaylistAddRoute(req, res) {
   const { playlistId, title } = req.body || {};
   if ((playlistId != null && typeof playlistId !== 'string') || (title != null && typeof title !== 'string')) {
@@ -907,13 +922,14 @@ async function mediaPlaylistAddRoute(req, res) {
   try {
     const files = selectionFiles(req.body);
     if (!files) return res.status(400).json({ error: 'Téléchargement requis' });
-    if (files.length === 0) throw new HttpError(409, 'Emplacement des fichiers inconnu');
+    if (files.length === 0) throw new HttpError(409, i18n.t('server.file_location_unknown'));
     const server = serverOfFiles(files);
     const result = await mediaServer.backend(server).addFilesToPlaylist(files, { playlistId, title });
+    touchPlaylist(server, result);
     return res.json({ success: true, server, serverLabel: mediaServer.labelOf(server), ...result });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    log(`❌ Erreur ajout à une playlist : ${err.message}`);
+    log(`${i18n.t('log.error_adding_to_a_playlist_x', err.message)}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -950,7 +966,7 @@ async function historyDeleteRoute(req, res) {
     const result = bySelection ? await history.deleteSelection(req.body.items) : await history.deleteFiles(ids);
     return res.json({ success: true, ...result });
   } catch (err) {
-    log(`❌ Erreur suppression depuis l'historique : ${err.message}`);
+    log(`${i18n.t('log.error_deleting_from_the_history_x', err.message)}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -973,7 +989,7 @@ async function historyMoveRoute(req, res) {
     return res.json({ success: true, ...result });
   } catch (err) {
     if (err instanceof libraryProfiles.ProfileError) return res.status(400).json({ error: err.message });
-    log(`❌ Erreur changement de profil : ${err.message}`);
+    log(`${i18n.t('log.profile_switch_error_x', err.message)}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -986,7 +1002,7 @@ async function cancelDownloadRoute(req, res) {
     return res.json(await downloader.cancelDownloadGroup(id));
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    log(`❌ Erreur annulation téléchargement : ${err.message}`);
+    log(`${i18n.t('log.download_cancellation_error_x', err.message)}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -999,7 +1015,7 @@ function waitForeverRoute(req, res) {
     return res.json(downloader.waitForeverGroup(id));
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-    log(`❌ Erreur attente sans limite : ${err.message}`);
+    log(`${i18n.t('log.unlimited_wait_error_x', err.message)}`);
     return res.status(500).json({ error: err.message });
   }
 }
@@ -1010,7 +1026,7 @@ async function slskdAutoDownloadRoute(req, res) {
     return res.json(await downloader.autoDownloadWithFallback(req.params.id, req.body));
   } catch (err) {
     const errorMsg = err.response?.data?.message || err.message;
-    log(`❌ Erreur auto-download Slskd : ${errorMsg}`);
+    log(`${i18n.t('log.slskd_auto_download_error_x', errorMsg)}`);
     return res.status(500).json({ success: false, message: errorMsg });
   }
 }
@@ -1095,7 +1111,7 @@ function failuresRetryRoute(req, res) {
   const attempts = parseAttempts(req.body?.attempts);
   if (attempts === false) return res.status(400).json({ success: false, message: 'Nombre d\'essais invalide (1 à 50).' });
   if (attempts) failures.allowMoreAttempts(id, attempts);
-  downloader.retryFailure(id).catch((err) => log(`❌ Relance d'un échec : ${err.message}`));
+  downloader.retryFailure(id).catch((err) => log(`${i18n.t('log.failure_retry_x_2', err.message)}`));
   res.json({ success: true, message: attempts ? `Essai lancé, ${attempts} essai${attempts > 1 ? 's' : ''} au total.` : 'Essai lancé.' });
 }
 
@@ -1171,6 +1187,10 @@ function failuresRemoveManyRoute(req, res) {
 
 // =============================================================================
 
+// Whisper invente parfois une phrase de sous-titres sur un silence : retirée
+function whisperClean(t) {
+  return String(t || '').replace(/(sous-titr\S*|merci d'avoir regard\S*|amara\.org)[^.!?]*[.!?]?/gi, ' ').replace(/[«»"“”]/g, '').replace(/\s+/g, ' ').replace(/[.!?…]+$/, '').trim();
+}
 function registerRoutes(app) {
   app.get('/api/cover', coverRoute);
   app.get('/api/proxy/preview', previewProxyRoute);
@@ -1190,21 +1210,41 @@ function registerRoutes(app) {
   app.get('/api/album/find', albumFindRoute);
   app.post('/api/album/find-many', albumFindManyRoute);
   const playlistManager = require('./playlistManager');
+  const podcasts = require('./podcasts');
   app.get('/api/playlists', playlistRoute((req) => playlistManager.list(req.query.profile)));
   app.get('/api/playlists/search', playlistRoute((req) => playlistManager.search(req.query.q, req.query.profile)));
   app.get('/api/playlists/album', playlistRoute((req) => playlistManager.albumTracks(req.query.id, req.query.profile)));
   app.get('/api/playlists/items', playlistRoute((req) => playlistManager.items(req.query.id, req.query.profile)));
   app.post('/api/playlists/remove-entry', playlistRoute((req) => playlistManager.removeEntry(req.body || {})));
   // Écoute dans le lecteur du site : un morceau du serveur (outil Playlists), un fichier de l'historique des téléchargements
-  app.get('/api/playlists/stream', (req, res) => playlistManager.stream(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
+  app.get('/api/playlists/stream', (req, res) => {
+    // Épisode de podcast (« ep:<id> ») : relayé par podcasts.js, sans serveur multimédia ; même adresse que la musique,
+    // pour que le hors ligne du lecteur (service worker, contrôles) le traite de la même façon
+    if (String(req.query.id || '').startsWith('ep:')) return podcasts.stream(req, res, String(req.query.id).slice(3));
+    return playlistManager.stream(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); });
+  });
   app.get('/api/playlists/hls', (req, res) => playlistManager.plexHls(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 
   // Lecteur maison (/player) : parcourir la bibliothèque du serveur ; recherche, pochettes et lecture : adresses ci-dessus
   const playerLibrary = require('./playerLibrary');
+  const listens = require('./listens');
   // « Trouver en ligne » du lecteur : mêmes routes que l'API externe (/api/ext/v1 : search, requests, info), avec la session
   app.use('/api/player/online', require('./extApi').createRouter({ session: true }));
   app.get('/api/player/home', playlistRoute((req) => playerLibrary.home(req.query.profile)));
+  // Le lecteur vérifie que le serveur répond (après une coupure) : réponse minimale, sans rien demander au serveur de musique
+  podcasts.registerRoutes(app); // podcasts : /api/podcasts…
+  app.get('/api/player/ping', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true }); });
+  // MusicAmp avec ou sans serveur multimédia (profil actif) : le site et le lecteur montrent ou expliquent ce qui en dépend.
+  // Calculé à chaque demande : brancher un serveur dans les Réglages suffit, sans redémarrer ni réinstaller.
+  app.get('/api/library-status', (req, res) => {
+    const profile = libraryProfiles.current();
+    const server = mediaServer.serverOf(profile);
+    res.set('Cache-Control', 'no-store');
+    res.json({ hasServer: mediaServer.isConfigured(server), server, label: mediaServer.labelOf(server) });
+  });
   app.get('/api/player/track-info', playlistRoute((req) => playerLibrary.trackInfo(req.query.id, req.query.profile)));
+  app.get('/api/player/track-details', playlistRoute((req) => playerLibrary.trackDetails(req.query.id, req.query.profile)));
+  app.post('/api/player/smart-shuffle', playlistRoute((req) => playerLibrary.smartShuffle(req.body)));
   app.get('/api/player/autoplay', playlistRoute((req) => playerLibrary.autoplay(req.query)));
   app.post('/api/player/like', playlistRoute((req) => playerLibrary.like(req.body)));
   // Supprimer un titre ou un album (fichiers effacés du disque, entrée Beets retirée, rescan) : confirmation demandée par le lecteur
@@ -1213,6 +1253,7 @@ function registerRoutes(app) {
   app.get('/api/player/artists', playlistRoute((req) => playerLibrary.artists(req.query)));
   app.get('/api/player/tracks', playlistRoute((req) => playerLibrary.tracks(req.query)));
   app.get('/api/player/tracks/index', playlistRoute((req) => playerLibrary.tracksIndex(req.query)));
+  app.get('/api/player/artist/top', playlistRoute((req) => playerLibrary.artistTop(req.query.id, req.query.profile, req.query.fresh === '1')));
   app.get('/api/player/artist', playlistRoute((req) => playerLibrary.artist(req.query.id, req.query.profile)));
   app.get('/api/player/album', playlistRoute((req) => playerLibrary.album(req.query.id, req.query.profile)));
   app.get('/api/player/album/missing', playlistRoute((req) => playerLibrary.albumMissing(req.query.id, req.query.profile)));
@@ -1220,7 +1261,78 @@ function registerRoutes(app) {
   app.get('/api/player/playlist', playlistRoute((req) => playerLibrary.playlist(req.query.id, req.query.profile)));
   app.get('/api/player/covers', playlistRoute(() => playerLibrary.coverStats()));
   app.post('/api/player/covers/preload', playlistRoute((req) => playerLibrary.preloadCovers(req.body || {})));
-  app.post('/api/player/played', playlistRoute((req) => playerLibrary.played((req.body || {}).id, (req.body || {}).profile)));
+  // Écoute terminée : notée dans le journal de MusicAmp (statistiques, rangées de l'accueil), puis comptée par le serveur
+  app.post('/api/player/played', playlistRoute((req) => {
+    const b = req.body || {};
+    if (b.track && typeof b.track === 'object') listens.record({ ...b.track, id: b.id, at: b.at }, b.profile || '');
+    return playerLibrary.played(b.id, b.profile);
+  }));
+  // Dictée (playlist sur mesure) : reconnaissance vocale dans le navigateur (Vosk, open source) ; le serveur fournit
+  // la bibliothèque et le modèle de la langue (téléchargé une fois, gardé dans data/voice/)
+  const voiceModel = require('./voiceModel');
+  app.get('/api/voice/status', (req, res) => res.json(voiceModel.status(req.query.lang)));
+  app.post('/api/voice/prepare', (req, res) => voiceModel.prepare((req.body || {}).lang).then((st) => res.json(st)).catch((e) => res.status(500).json({ error: e.message })));
+  app.get('/api/voice/model/:lang', (req, res) => {
+    const lang = voiceModel.langOf(String(req.params.lang).replace(/\.tar\.gz$/, ''));
+    if (!lang || !voiceModel.status(lang).ready) return res.status(404).json({ error: i18n.t('server.model_not_ready_yet') });
+    res.set('Cache-Control', 'private, max-age=31536000');
+    res.sendFile(voiceModel.fileOf(lang));
+  });
+  app.get('/api/voice/vosk.js', (req, res) => { res.set({ 'Cache-Control': 'private, max-age=604800', 'Content-Type': 'application/javascript; charset=utf-8' }); res.send(voiceModel.voskAssets().main); });
+  app.get('/api/voice/vosk-worker.js', (req, res) => {
+    res.set({ 'Cache-Control': 'private, max-age=604800', 'Content-Type': 'application/javascript; charset=utf-8', 'Content-Security-Policy': voiceModel.WORKER_CSP });
+    res.removeHeader('Content-Security-Policy-Report-Only');
+    res.send(voiceModel.voskAssets().worker);
+  });
+  // Carnet de corrections de la dictée (« j'ai entendu X » → « je voulais dire Y »), commun à tous les appareils
+  const voiceCorrections = require('./voiceCorrections');
+  // Assistant local (optionnel) : installation, état, Whisper
+  app.get('/api/ai/status', (req, res) => res.json(localAi.status()));
+  app.post('/api/ai/install', async (req, res) => res.json(await localAi.install((req.body || {}).feature || undefined)));
+  app.post('/api/ai/uninstall', async (req, res) => { try { res.json(await localAi.uninstall((req.body || {}).feature)); } catch (e) { res.status(409).json({ error: e.message }); } });
+  app.post('/api/ai/whisper-size', async (req, res) => { try { res.json(await localAi.setWhisperSize(String((req.body || {}).size || ''))); } catch (e) { res.status(409).json({ error: e.message }); } });
+  app.post('/api/ai/enabled', (req, res) => res.json(localAi.setEnabled(Boolean((req.body || {}).enabled), (req.body || {}).feature)));
+  app.post('/api/voice/whisper', express.raw({ type: 'application/octet-stream', limit: '4mb' }), async (req, res) => {
+    try {
+      if (!localAi.isOn('whisper')) return res.status(409).json({ error: 'Dictée relue par Whisper non activée.' });
+      const raw = await localAi.transcribe(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), String(req.query.lang || 'fr'));
+      const w = whisperClean(raw); const v = String(req.query.vosk || '').slice(0, 500).trim();
+      // Les deux transcriptions sont analysées : on garde celle qui donne le plus de critères et le moins de mots
+      // incompris (à égalité : Whisper) ; l'autre est proposée sur la page
+      let pick = 'whisper';
+      if (v && w) { try { const sw = playerLibrary.promptScore(w, req.query.profile); const sv = playerLibrary.promptScore(v, req.query.profile); if (sv > sw) pick = 'vosk'; log(`${i18n.t('log.whisper_x_x_vosk_x_x', w.slice(0, 80), sw, v.slice(0, 80), sv, pick === 'vosk' ? i18n.t('server.vosk_kept') : i18n.t('server.whisper_kept'))}`); } catch (e) { /* choix impossible : Whisper */ } }
+      if (!w) pick = 'vosk';
+      res.json({ text: pick === 'whisper' ? w : v, other: pick === 'whisper' ? v : w, pick });
+    } catch (e) { log(`${i18n.t('log.whisper_reread_failed_x', e.message)}`); res.status(500).json({ error: e.message }); }
+  });
+  app.get('/api/voice/corrections', (req, res) => res.json({ items: voiceCorrections.list() }));
+  app.post('/api/voice/corrections', (req, res) => { try { res.json(voiceCorrections.add((req.body || {}).heard, (req.body || {}).meant)); } catch (e) { res.status(400).json({ error: e.message }); } });
+  app.delete('/api/voice/corrections', (req, res) => res.json(voiceCorrections.remove((req.body || {}).heard || req.query.heard)));
+  app.post('/api/player/prompt/parse', playlistRoute((req) => playerLibrary.promptParse(req.body)));
+  app.post('/api/player/prompt/suggest', playlistRoute((req) => playerLibrary.promptSuggest(req.body)));
+  app.post('/api/player/prompt/generate', playlistRoute((req) => playerLibrary.promptGenerate(req.body)));
+  app.get('/api/player/recap', playlistRoute((req) => playerLibrary.recap(req.query.year, req.query.profile)));
+  app.get('/api/player/home/mixes', playlistRoute((req) => playerLibrary.mixes(req.query.profile, req.query.all === '1')));
+  app.get('/api/player/mix', playlistRoute((req) => playerLibrary.mix(req.query.profile, req.query.id)));
+  app.get('/api/player/features-status', playlistRoute((req) => playerLibrary.featuresStatus(req.query.profile)));
+  app.get('/api/player/stats', async (req, res) => {
+    const d = listens.stats({ period: String(req.query.period || 'month'), profile: String(req.query.profile || '') });
+    try { await playerLibrary.statsArtists(d.artists, req.query.profile); } catch (e) { /* serveur injoignable : liens par le nom */ }
+    try { Object.assign(d, playerLibrary.stylesOf(d.ids || [], req.query.profile)); } catch (e) { d.styles = []; }
+    delete d.ids;
+    res.json(d);
+  });
+  app.get('/api/player/home/recommended', playlistRoute((req) => playerLibrary.recommended(req.query.profile, req.query.all === '1', req.query.mode === 'classic' ? 'classic' : 'varied')));
+  app.get('/api/player/home/recommended/measure', playlistRoute((req) => playerLibrary.recommendedMeasure(req.query.profile)));
+  // Mix personnalisés (rangée « Tes mixes ») : critères de la playlist sur mesure, recalculés à chaque lecture
+  const playerMixes = require('./playerMixes');
+  app.get('/api/player/mixes/edit', playlistRoute((req) => { const id = String(req.query.id || ''); const m = playerMixes.get(req.query.profile, id); if (m) return { id: m.id, name: m.name, criteria: m.criteria, replaces: m.replaces || null }; const c = playerLibrary.autoMixCriteria(id); if (!c) throw new Error('Mix introuvable'); return { id: null, replaces: id, name: String(req.query.title || ''), criteria: c }; }));
+  app.post('/api/player/mixes', playlistRoute((req) => ({ mix: playerMixes.put(req.query.profile, req.body || {}) })));
+  app.delete('/api/player/mixes/:id', playlistRoute((req) => ({ ok: playerMixes.remove(req.query.profile, req.params.id) })));
+  app.post('/api/player/mixes/hidden', playlistRoute((req) => playerMixes.setHidden(req.query.profile, String((req.body || {}).id || ''), Boolean((req.body || {}).hidden))));
+  app.get('/api/player/home/year-ago', playlistRoute((req) => playerLibrary.yearAgo(req.query.profile)));
+  app.get('/api/player/beatport-release/:id', playlistRoute(async (req) => require('./beatport').releaseDetails(req.params.id)));
+  app.get('/api/player/home/new-releases', playlistRoute((req) => playerLibrary.newReleases(req.query.profile, { full: req.query.full === '1' })));
   app.get('/api/history/cover', async (req, res) => {
     const file = history.fileOf(String(req.query.id || ''), req.query.i);
     if (!file || !libraryProfiles.ownerOf(file) || !(await fs.pathExists(file))) return res.status(404).end();
@@ -1232,6 +1344,7 @@ function registerRoutes(app) {
     if (!file || !libraryProfiles.ownerOf(file) || !(await fs.pathExists(file))) return res.status(404).end();
     return req.query.mp3 === '1' ? libraryStream.mp3(req, res, file) : libraryStream.file(req, res, file);
   });
+  app.get('/api/playlists/art-revs', (req, res) => { res.set('Cache-Control', 'no-store').json(playlistManager.artRevisions()); });
   app.get('/api/playlists/art', async (req, res) => {
     try {
       const img = await playlistManager.art(req.query.id, req.query.profile, ['big', 'card'].includes(req.query.size) ? req.query.size : 'small');
@@ -1290,6 +1403,13 @@ function registerRoutes(app) {
   app.post('/api/batch/import', batchImportRoute);
   // Onglet « Playlists et sets » (bêta) : lire un profil, une playlist ou la tracklist d'un set (voir importSources.js)
   // Chaque lien lu avec succès rejoint l'historique de la page (voir sourceHistory.js)
+  // Le même set sur d'autres plateformes : ses morceaux complètent la liste (voir importSources.relatedSets)
+  app.post('/api/import-sources/related', importSourcesRoute((req) => require('./importSources').relatedSets({
+    service: String(req.body?.service || ''), url: String(req.body?.url || ''), title: String(req.body?.title || ''), subtitle: String(req.body?.subtitle || ''), duration: Number(req.body?.duration) || null })));
+  // Exclure (ou rétablir) une version trouvée ailleurs : elle n'est plus proposée pour ce set
+  app.post('/api/import-sources/related/exclude', importSourcesRoute((req) => require('./importSources').excludeRelated(
+    { url: String(req.body?.origin?.url || ''), title: String(req.body?.origin?.title || ''), duration: Number(req.body?.origin?.duration) || 0 },
+    { url: String(req.body?.url || ''), title: String(req.body?.title || ''), service: String(req.body?.service || '') }, req.body?.excluded !== false)));
   app.post('/api/import-sources/inspect', importSourcesRoute(async (req) => {
     const result = await require('./importSources').inspect(req.body?.input);
     require('./sourceHistory').record(req.body?.input, 'inspect', result);
@@ -1305,6 +1425,26 @@ function registerRoutes(app) {
   // Reconnaissance audio d'un set SoundCloud (bêta) : voir src/setRecognition.js
   app.post('/api/import-sources/recognize', importSourcesRoute((req) => require('./setRecognition').start(req.body?.ref, { again: req.body?.again === true, deep: req.body?.deep !== false })));
   app.get('/api/import-sources/recognize', importSourcesRoute(() => require('./setRecognition').list()));
+  // Enregistrement d'un set envoyé depuis l'ordinateur (corps brut) : écrit dans data/set-uploads le temps de l'analyse, puis
+  // supprimé (voir setRecognition.startFile). 3 Go au plus ; formats audio courants seulement.
+  app.post('/api/import-sources/recognize-file', importSourcesRoute((req) => new Promise((resolve, reject) => {
+    const recognition = require('./setRecognition');
+    const name = decodeURIComponent(String(req.get('x-file-name') || 'set')).replace(/[\\/]/g, '_').slice(0, 200);
+    const ext = (/\.(mp3|flac|wav|aiff?|m4a|aac|ogg|opus|wma|webm|mp4)$/i.exec(name) || [])[1];
+    if (!ext) { req.resume(); reject(new HttpError(415, i18n.t('server.set_file_format_not_supported'))); return; }
+    const MAX = 3 * 1024 * 1024 * 1024;
+    if (Number(req.get('content-length')) > MAX) { req.resume(); reject(new HttpError(413, i18n.t('server.set_file_too_big'))); return; }
+    fs.mkdirSync(recognition.UPLOAD_DIR, { recursive: true });
+    const file = path.join(recognition.UPLOAD_DIR, `${crypto.randomBytes(8).toString('hex')}.${ext.toLowerCase()}`);
+    const out = fs.createWriteStream(file);
+    let size = 0; let failed = false;
+    const fail = (err) => { if (failed) return; failed = true; out.destroy(); fs.rm(file, { force: true }, () => {}); reject(err); };
+    req.on('data', (c) => { size += c.length; if (size > MAX) { req.unpipe(out); req.destroy(); fail(new HttpError(413, i18n.t('server.set_file_too_big'))); } });
+    req.on('aborted', () => fail(new HttpError(400, i18n.t('batch.upload_stopped'))));
+    out.on('error', (e) => fail(e));
+    out.on('finish', () => { if (!failed) recognition.startFile(file, name, { deep: req.query.deep !== '0' }).then(resolve, reject); });
+    req.pipe(out);
+  })));
   app.get('/api/import-sources/recognize/:id', importSourcesRoute((req) => require('./setRecognition').status(req.params.id)));
   app.post('/api/import-sources/recognize/:id/verdict', importSourcesRoute((req) => require('./setRecognition').setVerdict(req.params.id, { artist: String(req.body?.artist ?? ''), title: String(req.body?.title ?? ''), verdict: req.body?.verdict ?? null })));
   app.post('/api/import-sources/recognize/:id/cancel', importSourcesRoute((req) => require('./setRecognition').cancel(req.params.id)));

@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const path = require('path');
 const fuzzball = require('fuzzball');
 const config = require('../config');
@@ -150,7 +151,7 @@ const QUALITY_LABELS = { greater: 'Lossless', exact: 'MP3 320', lower: 'MP3 < 32
 
 /** Affiche le tableau des meilleurs candidats dans la console / les logs. */
 function reportCandidates(noun, total, rows) {
-  log(`📊 ${total} ${noun} candidat(s) trouvé(s) (Affichage des ${rows.length} meilleurs) :`);
+  log(`${i18n.t('log.x_x_candidate_s_found_showing', total, noun, rows.length)}`);
   console.log('\n'); // ligne vide : décale le tableau sous l'horodatage
   console.table(rows);
 }
@@ -206,7 +207,7 @@ function withQueueFallback(label, run, kind = 'direct') {
   const relaxed = run(limits.relaxed);
   if (relaxed.best) {
     const upTo = limits.relaxed === Infinity ? 'sans limite' : `jusqu'à ${limits.relaxed}`;
-    log(`⚠️ Aucune source avec moins de ${config.MAX_PEER_QUEUE} fichiers en attente pour ce ${label} : choix parmi les sources plus chargées (${upTo}${Number.isFinite(relaxed.best.queueLength) ? `, file de ${relaxed.best.queueLength}` : ''}), le début peut être long.`);
+    log(`${i18n.t('log.no_source_with_fewer_than_x', config.MAX_PEER_QUEUE, label, upTo, Number.isFinite(relaxed.best.queueLength) ? `, file de ${relaxed.best.queueLength}` : '')}`);
     activity.step({ tone: 'warn', text: 'Toutes les sources ont une longue file d\'attente', detail: `Aucune n'a moins de ${config.MAX_PEER_QUEUE} fichiers en attente : choix parmi les plus chargées (${upTo}), le début peut être long.` });
     return relaxed;
   }
@@ -323,7 +324,7 @@ const qualityChainOf = (payload, requested) => libraryProfiles.qualityChainFor(p
 
 /** Note un repli de qualité dans les logs et dans « Recherches en cours ». */
 function noteQualityFallback(requested, used, what) {
-  log(`↘️ Rien en ${QUALITY_LABELS[requested] || requested} : ${what} pris en ${QUALITY_LABELS[used] || used} (repli de qualité du profil, sans nouvelle recherche).`);
+  log(`${i18n.t('log.nothing_in_x_x_taken_in', QUALITY_LABELS[requested] || requested, what, QUALITY_LABELS[used] || used)}`);
   activity.step({ tone: 'info', text: `Repli de qualité : ${QUALITY_LABELS[used] || used}`, detail: `Rien en ${QUALITY_LABELS[requested] || requested} ; repli réglé dans le profil de bibliothèque.` });
 }
 

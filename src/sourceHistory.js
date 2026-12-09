@@ -2,17 +2,18 @@
  * Import par lot › Playlists et sets : historique des liens ouverts (profils, playlists, albums, sets), affiché sous le champ de
  * saisie avec l'état de l'analyse à l'écoute de chaque set (voir setRecognition.js).
  *
- * Gardé dans data/source-history.json (50 derniers) : il survit à un rafraîchissement de la page et à un redémarrage.
+ * Gardé dans data/source-history.json (sans limite pratique) : il survit à un rafraîchissement de la page et à un redémarrage.
  * Seuls le lien et ce qu'il faut pour l'afficher sont gardés (titre, source, pochette, nombre de morceaux) : la liste des
  * morceaux est relue quand on rouvre l'élément. Un élément n'est retiré que par le bouton de la page.
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const { log } = require('./logger');
 const { HttpError } = require('./helpers');
 
 const FILE = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'source-history.json');
-const MAX_ITEMS = 50;
+const MAX_ITEMS = 5000; // en pratique tout est gardé : une ligne ne part que par le bouton de la page
 
 let items = null; // [{ key, input, via, kind, service, title, subtitle, cover, count, audio, firstAt, lastAt }]
 
@@ -35,7 +36,7 @@ function saveSoon() {
       const tmp = `${FILE}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify({ items: load() }));
       fs.renameSync(tmp, FILE);
-    } catch (err) { log(`⚠️ Historique des playlists et sets impossible à enregistrer (${err.message}).`); }
+    } catch (err) { log(`${i18n.t('log.can_t_save_the_playlists_and', err.message)}`); }
   }, 1000);
   if (saveTimer.unref) saveTimer.unref();
 }
@@ -80,11 +81,13 @@ function record(input, via, result) {
 function list() {
   const recognition = require('./setRecognition');
   const jobs = recognition.list();
-  const byId = new Map(jobs.map((j) => [`soundcloud:track:${j.id}`, j]));
+  // Set SoundCloud : « soundcloud:track:<id> » ; enregistrement envoyé depuis l'ordinateur : « file:<id> » (pas de lien à relire)
+  const refOf = (j) => (/^\d+$/.test(String(j.id)) ? `soundcloud:track:${j.id}` : `file:${j.id}`);
+  const byId = new Map(jobs.map((j) => [refOf(j), j]));
   const rows = load().map((i) => ({ ...i, job: i.audio ? byId.get(i.audio) || null : null }));
   for (const [ref, job] of byId) {
     if (rows.some((r) => r.key === ref)) continue;
-    rows.push({ key: ref, input: job.url || '', via: 'inspect', kind: 'set', service: 'soundcloud', title: job.title, subtitle: job.subtitle || '',
+    rows.push({ key: ref, input: ref.startsWith('file:') ? '' : job.url || '', via: 'inspect', kind: 'set', service: ref.startsWith('file:') ? 'file' : 'soundcloud', title: job.title, subtitle: job.subtitle || '',
       cover: job.cover || null, count: 0, duration: job.duration || null, audio: ref, firstAt: job.queuedAt || 0, lastAt: job.queuedAt || job.endedAt || 0, job });
   }
   const rank = (r) => (r.job && r.job.status === 'running' ? 0 : r.job && r.job.status === 'queued' ? 1 : 2);
@@ -96,9 +99,9 @@ function remove(key) {
   const k = String(key || '');
   const list = load();
   const entry = list.find((i) => i.key === k);
-  const audio = entry ? entry.audio : (/^soundcloud:track:\d+$/.test(k) ? k : null);
+  const audio = entry ? entry.audio : (/^(soundcloud:track:\d+|file:file-[a-f0-9]{16})$/.test(k) ? k : null);
   if (audio) require('./setRecognition').remove(audio.split(':').pop()); // lève une erreur 409 si l'analyse tourne
-  if (!entry && !audio) throw new HttpError(404, 'Élément introuvable.');
+  if (!entry && !audio) throw new HttpError(404, i18n.t('server.item_not_found'));
   items = list.filter((i) => i.key !== k);
   saveSoon();
   return true;

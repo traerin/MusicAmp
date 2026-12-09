@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const i18n = require('../i18n');
 const path = require('path');
 const fs = require('fs-extra');
 const fuzzball = require('fuzzball');
@@ -53,7 +54,7 @@ function writePartials(all) {
     fs.writeFileSync(tmp, JSON.stringify(all, null, 2));
     fs.renameSync(tmp, PARTIAL_FILE);
   } catch (err) {
-    log(`⚠️ Pistes gardées : enregistrement impossible (${err.message})`);
+    log(`${i18n.t('log.kept_tracks_can_t_save_x', err.message)}`);
   }
 }
 function savePartial(key, job) {
@@ -201,7 +202,7 @@ function planAlbumPass(responses, { qualityMode, officialTracks, maxQueue, forma
     Format: formatQuality(part), Tracks: part.tracks.length, Score: part.score
   }));
   if (parts.length > 1) {
-    log(`🧩 Personne n'a l'album en entier : il sera réuni à partir de ${parts.length} sources (parmi les ${pool.length} meilleures) :`);
+    log(`${i18n.t('log.nobody_has_the_whole_album_it', parts.length, pool.length)}`);
     console.log('\n');
     console.table(rows);
   } else {
@@ -270,6 +271,7 @@ async function startAlbumJob({ plan, pool, officialTracks, meta, qualityMode, se
     meta: { ...meta, tracks: officialTracks },
     officialTracks,
     qualityMode,
+    ...((payload.requestedQuality || payload.qualityMode) && (payload.requestedQuality || payload.qualityMode) !== qualityMode ? { requestedQuality: payload.requestedQuality || payload.qualityMode } : {}), // repli : qualité demandée au départ
     failureKey: payload.failureKey,
     profileId: payload.profileId,
     queueKind: queueKindOf(payload),
@@ -291,7 +293,7 @@ async function startAlbumJob({ plan, pool, officialTracks, meta, qualityMode, se
   let launched = 0;
   for (const part of plan.parts) if (await launchPart(job, part)) launched++;
   const sources = plan.parts.map((p) => p.username).join(', ');
-  if (plan.parts.length) log(`🚀 Album « ${jobLabel(job)} » : ${officialTracks.length - have.size} piste(s) demandée(s) chez ${sources}${have.size - fromLibrary.size ? ` (${have.size - fromLibrary.size} déjà reçue(s) lors d'un essai précédent)` : ''}${fromLibrary.size ? ` (${fromLibrary.size} déjà dans la bibliothèque)` : ''}${plan.parts.length > 1 ? ` — album réuni à partir de ${plan.parts.length} sources` : ''}.`);
+  if (plan.parts.length) log(`${i18n.t('log.album_x_x_track_s_requested', jobLabel(job), officialTracks.length - have.size, sources, have.size - fromLibrary.size ? ` ${i18n.t('server.x_already_received_during_a_previous', have.size - fromLibrary.size)}` : '', fromLibrary.size ? ` ${i18n.t('server.x_already_in_the_library', fromLibrary.size)}` : '', plan.parts.length > 1 ? ` — ${i18n.t('server.album_combined_from_x_sources', plan.parts.length)}` : '')}`);
   if (plan.parts.length) {
     const plural = (n) => `${n} piste${n > 1 ? 's' : ''}`;
     activity.step(plan.parts.length > 1
@@ -311,7 +313,7 @@ function scheduleReplacement(job, i, reason) {
   const chain = (jobChains.get(job) || Promise.resolve())
     .then(() => activity.run({ label: `${jobLabel(job)} — piste ${slot.index} (${slot.title})`, labelFixed: true, kind: 'Piste d\'album', mode: 'track' },
       () => replaceSlot(job, i, reason)))
-    .catch((err) => { log(`⚠️ Remplacement de la piste ${slot.index} impossible : ${err.message}`); markMissing(job, i); });
+    .catch((err) => { log(`${i18n.t('log.can_t_replace_track_x_x', slot.index, err.message)}`); markMissing(job, i); });
   jobChains.set(job, chain);
 }
 
@@ -322,7 +324,7 @@ async function handleJobTrackFailure(key, tracked, reason) {
   activeDownloadsTracker.delete(key);
   if (job.cancelled || job.finished || !job.slots[slotIndex]) return;
   if (!isPeerBlacklisted(tracked.username)) blacklistPeer(tracked.username, reason);
-  log(`⚠️ Album « ${jobLabel(job)} » : la piste ${job.slots[slotIndex].index} (« ${job.slots[slotIndex].title} ») a échoué chez ${tracked.username} (${reason}) ; les autres pistes continuent.`);
+  log(`${i18n.t('log.album_x_track_x_x_failed', jobLabel(job), job.slots[slotIndex].index, job.slots[slotIndex].title, tracked.username, reason)}`);
   // Le transfert et son fichier partiel sont retirés en arrière-plan (sans bloquer la surveillance)
   (async () => {
     try { await cancelSlskdTransfers(tracked.username, [tracked]); await sleep(1500); await removeTemporaryFiles([tracked]); } catch (e) { /* sans importance */ }
@@ -358,7 +360,7 @@ async function replaceSlot(job, i, reason) {
   for (const c of fromPool) {
     if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
     const part = { username: c.username, folderName: c.folderName, codec: c.codec, isLossless: c.isLossless, bitrate: c.bitrate, tracks: [{ slot: i, file: c.files[i] }] };
-    log(`↪️ Piste ${slot.index} (« ${slot.title} ») : essai chez ${c.username}, sans nouvelle recherche.`);
+    log(`${i18n.t('log.track_x_x_trying_at_x', slot.index, slot.title, c.username)}`);
     activity.step({ tone: 'info', text: `Essai chez ${c.username}`, detail: 'Une autre source de l\'album a cette piste : pas besoin de nouvelle recherche.', facts: [obtainedQuality(c)] });
     if (await launchPart(job, part)) return { success: true, message: `Piste ${slot.index} relancée chez ${c.username}, sans nouvelle recherche.` };
     tried.add(String(c.username).toLowerCase());
@@ -367,7 +369,7 @@ async function replaceSlot(job, i, reason) {
   // 2. Recherche de cette seule piste
   const artist = job.meta?.artist || '';
   const query = `${/^(various|divers|va)\b/i.test(artist) ? '' : artist} ${slot.title}`.trim();
-  log(`🔎 Piste ${slot.index} (« ${slot.title} ») de « ${jobLabel(job)} » : recherche de cette seule piste (« ${query} »).`);
+  log(`${i18n.t('log.track_x_x_of_x_searching', slot.index, slot.title, jobLabel(job), query)}`);
   activity.step({ tone: 'search', text: 'Recherche de cette seule piste', detail: `« ${query} »` });
   setPlaceholder(job, i, `${String(slot.index).padStart(2, '0')} - ${slot.title} (recherche d'une autre source…)`);
   emitProgress();
@@ -383,16 +385,16 @@ async function replaceSlot(job, i, reason) {
   // ni un autre morceau dont le titre contient celui-ci (« Fou d'ivresse, ivre de folie » pour « FOLIE »)
   const all = best ? [best, ...alternatives] : [];
   const candidates = all.filter((c) => !hasExtraVersion(slot.title, c.cleanFilename || c.rawFilename) && titleFitsTrack(slot.title, c.cleanFilename || c.rawFilename));
-  if (candidates.length < all.length) log(`🚫 Piste ${slot.index} (« ${slot.title} ») : ${all.length - candidates.length} fichier(s) écarté(s), autre version ou autre morceau (${all.filter((c) => !candidates.includes(c)).map((c) => c.cleanFilename).slice(0, 3).join(' ; ')}).`);
+  if (candidates.length < all.length) log(`${i18n.t('log.track_x_x_x_file_s', slot.index, slot.title, all.length - candidates.length, all.filter((c) => !candidates.includes(c)).map((c) => c.cleanFilename).slice(0, 3).join(' ; '))}`);
   for (const c of candidates) {
     if (job.cancelled || job.finished) return { success: false, message: 'Album annulé ou déjà terminé.' };
     const part = { username: c.username, folderName: c.parentDir, codec: c.codec, isLossless: c.isLossless, bitrate: c.bitrate,
       tracks: [{ slot: i, file: { filename: c.rawFilename, cleanName: c.cleanFilename, size: c.size } }] };
-    log(`↪️ Piste ${slot.index} (« ${slot.title} ») trouvée chez ${c.username} : téléchargement.`);
+    log(`${i18n.t('log.track_x_x_found_at_x', slot.index, slot.title, c.username)}`);
     activity.step({ tone: 'info', text: `Source choisie : ${c.username}`, detail: c.cleanFilename, facts: sourceFacts(c) });
     if (await launchPart(job, part)) return { success: true, message: `Piste ${slot.index} trouvée chez ${c.username} : téléchargement lancé.` };
   }
-  log(`❌ Piste ${slot.index} (« ${slot.title} ») de « ${jobLabel(job)} » introuvable ailleurs.`);
+  log(`${i18n.t('log.track_x_x_of_x_not', slot.index, slot.title, jobLabel(job))}`);
   markMissing(job, i);
   return { success: false, message: `Piste ${slot.index} introuvable ailleurs.`, finalText: 'Piste introuvable' };
 }
@@ -401,7 +403,7 @@ function markMissing(job, i) {
   transition('albumTrack', job.slots[i], 'missing');
   clearPlaceholder(job, i);
   emitProgress();
-  checkJobState(job).catch((err) => log(`⚠️ Album « ${jobLabel(job)} » : ${err.message}`));
+  checkJobState(job).catch((err) => log(`${i18n.t('log.album_x_x', jobLabel(job), err.message)}`));
 }
 
 /** Entrées du tracker de cet album (sans les entrées de remplacement en cours). */
@@ -439,14 +441,14 @@ async function finalizeJob(job, missing) {
   }
   const present = job.slots.map((s, i) => ({ s, i })).filter(({ s }) => s.status === 'completed' && s.localPath);
   const lost = job.slots.filter((s) => s.status === 'completed' && !s.localPath);
-  if (lost.length) log(`⚠️ Album « ${jobLabel(job)} » : ${lost.length} piste(s) terminée(s) introuvable(s) dans le dossier de téléchargement.`);
+  if (lost.length) log(`${i18n.t('log.album_x_x_finished_track_s', jobLabel(job), lost.length)}`);
 
   let imported;
   const first = tracks[0] || { mode: 'album', meta: job.meta, albumMetadata: job, parentDir: job.parentDir };
   const singleFolder = new Set(present.map(({ s }) => path.dirname(s.localPath))).size === 1;
   if (!job.multiSource && !missing.length && !lost.length && singleFolder) {
     // Cas habituel : tout vient d'un même dossier chez une même source -> comme avant (le dossier est rangé tel quel)
-    log(`💿 Tous les morceaux de l'album (${job.parentDir}) sont téléchargés ! Lancement de Beets...`);
+    log(`${i18n.t('log.all_the_album_s_tracks_x', job.parentDir)}`);
     imported = await processWithBeets({ ...first, parentDir: path.basename(path.dirname(present[0].s.localPath)) });
   } else {
     // Album réuni / pistes remplacées / pistes gardées d'un essai précédent : un seul dossier, tags d'album officiels
@@ -476,7 +478,7 @@ async function finalizeJob(job, missing) {
         s.localPath = dest;
         if (!applyAlbumTags(dest, { album: job.meta?.title, albumArtist: job.meta?.artist, year: job.meta?.year, track: s.index, trackCount: job.slots.length, title: s.title, artist: job.meta?.artist })) untagged.push(s);
       } catch (err) {
-        log(`⚠️ Album « ${jobLabel(job)} » : fichier ${s.localPath} non déplacé (${err.message}).`);
+        log(`${i18n.t('log.album_x_file_x_not_moved', jobLabel(job), s.localPath, err.message)}`);
       }
     }
     // Beets (import « tel quel ») prend le nom d'album, l'année… du PREMIER fichier du dossier : un fichier aux tags non réécrits
@@ -484,11 +486,11 @@ async function finalizeJob(job, missing) {
     if (untagged.length && untagged.length < present.length) {
       for (const s of untagged) {
         const last = path.join(path.dirname(s.localPath), `~${path.basename(s.localPath)}`);
-        try { await fs.move(s.localPath, last, { overwrite: false }); s.localPath = last; } catch (err) { log(`⚠️ ${path.basename(s.localPath)} non renommé (${err.message}).`); }
+        try { await fs.move(s.localPath, last, { overwrite: false }); s.localPath = last; } catch (err) { log(`${i18n.t('log.x_not_renamed_x', path.basename(s.localPath), err.message)}`); }
       }
-      log(`⚠️ Album « ${jobLabel(job)} » : ${untagged.length} piste(s) aux tags non réécrits, placée(s) en fin de dossier pour que Beets prenne le nom d'album officiel.`);
+      log(`${i18n.t('log.album_x_x_track_s_with', jobLabel(job), untagged.length)}`);
     }
-    log(`💿 Album « ${jobLabel(job)} » réuni (${present.length}/${job.slots.length} pistes${missing.length ? `, ${missing.length} manquante(s)` : ''}) : tags d'album alignés sur la liste officielle, lancement de Beets...`);
+    log(`${i18n.t('log.album_x_put_together_x_x', jobLabel(job), present.length, job.slots.length, missing.length ? `, ${missing.length} manquante(s)` : '')}`);
     // Pistes venues de la bibliothèque : leurs lignes Beets sont retirées d'abord (sinon Beets prendrait l'album pour un doublon)
     const originals = job.slots.filter((s) => s.fromLibrary && s.libraryOriginal).map((s) => s.libraryOriginal);
     const albumProfile = libraryProfiles.byId(job.profileId) || libraryProfiles.current();
@@ -498,16 +500,16 @@ async function finalizeJob(job, missing) {
     if (originals.length) {
       const lookup = require('../libraryLookup');
       if (imported?.imported) {
-        log(`📚 Album « ${jobLabel(job)} » : ${originals.length} piste(s) qui étai(en)t déjà dans la bibliothèque l'ont rejoint (pas de doublon).`);
+        log(`${i18n.t('log.album_x_x_track_s_already', jobLabel(job), originals.length)}`);
         for (const file of originals) await lookup.cleanupOldFolder(file, albumProfile).catch(() => {});
       } else {
         // Album non rangé : chaque piste venue de la bibliothèque retrouve sa place d'origine
         for (const s of job.slots.filter((x) => x.fromLibrary && x.libraryOriginal)) {
           if (await fs.pathExists(s.localPath) && !(await fs.pathExists(s.libraryOriginal))) {
-            await fs.move(s.localPath, s.libraryOriginal).catch((err) => log(`⚠️ ${s.libraryOriginal} non remis en place : ${err.message} (fichier dans ${s.localPath}).`));
+            await fs.move(s.localPath, s.libraryOriginal).catch((err) => log(`${i18n.t('log.x_not_put_back_x_file', s.libraryOriginal, err.message, s.localPath)}`));
           }
         }
-        log(`⚠️ Album « ${jobLabel(job)} » non rangé : les ${originals.length} piste(s) qui étai(en)t déjà dans la bibliothèque y sont remises (absentes de la base de Beets jusqu'au prochain import).`);
+        log(`${i18n.t('log.album_x_not_filed_the_x', jobLabel(job), originals.length)}`);
       }
     }
   }
@@ -528,10 +530,10 @@ async function finalizeJob(job, missing) {
       const artist = job.meta?.artist || '';
       const meta = { artist, title: slotState.title, album: job.meta?.title || '', year: job.meta?.year || null,
         albumSlot: { album: job.meta?.title || '', albumArtist: artist, year: job.meta?.year || null, track: slotState.index, trackCount: job.slots.length, albumDir } };
-      const request = describeRequest({ mode: 'track', qualityMode: job.qualityMode, profileId: job.profileId, origin: job.origin, meta }, `${artist} ${slotState.title}`.trim());
+      const request = describeRequest({ mode: 'track', qualityMode: job.requestedQuality || job.qualityMode, profileId: job.profileId, origin: job.origin, meta }, `${artist} ${slotState.title}`.trim());
       failures.record(request, { message: `Piste ${slotState.index} manquante de l'album « ${job.meta?.title || ''} » (rangé sans elle) : introuvable chez les autres sources.`, code: 'ALBUM_TRACK_MISSING' });
     }
-    log(`📋 Album « ${jobLabel(job)} » rangé sans ${missing.length} piste(s) : elle(s) attend(ent) dans « Échecs ».`);
+    log(`${i18n.t('log.album_x_filed_without_x_track', jobLabel(job), missing.length)}`);
   }
   emitProgress();
 }
@@ -552,13 +554,13 @@ async function failIncompleteJob(job, missing) {
   const names = missing.map((i) => `${job.slots[i].index}. ${job.slots[i].title}`);
   const kept = job.slots.filter((s) => s.status === 'completed' && s.localPath).length;
   const message = `Piste(s) introuvable(s) : ${names.join(', ')}. ${kept} piste(s) déjà reçue(s) gardée(s) : la relance ne cherchera que ce qui manque.`;
-  log(`📋 Album « ${jobLabel(job)} » incomplet : ${message}`);
+  log(`${i18n.t('log.album_x_incomplete_x', jobLabel(job), message)}`);
 
   const meta = job.meta || {};
-  const request = describeRequest({ mode: 'album', qualityMode: job.qualityMode, profileId: job.profileId, origin: job.origin, telegramChatId: job.telegramChatId,
+  const request = describeRequest({ mode: 'album', qualityMode: job.requestedQuality || job.qualityMode, profileId: job.profileId, origin: job.origin, telegramChatId: job.telegramChatId,
     meta: { ...meta, album: meta.album || meta.title || '' } }, job.searchQuery || `${meta.artist || ''} ${meta.title || ''}`.trim());
-  const existing = failures.findByKey(job.failureKey || failures.keyOf(request));
-  const entry = failures.record(request, { message, code: 'ALBUM_INCOMPLETE', retryOf: existing ? existing.id : null });
+  const existing = (job.failureKey && failures.findDownloading(job.failureKey)) || failures.findByKey(failures.keyOf(request));
+  const entry = failures.record(request, { message, code: 'ALBUM_INCOMPLETE', retryOf: existing ? existing.id : null, usedQuality: job.qualityMode });
   emitDownloadEvent('failed', job.failureKey, { reason: message });
   // Aucune piste reçue lors de cet essai (celles déjà dans la bibliothèque ne comptent pas) : toutes les sources de cette qualité ont
   // échoué. Repli de qualité tout de suite si le profil en a un ; jamais un album à moitié Lossless, à moitié MP3.

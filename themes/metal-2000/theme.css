@@ -152,6 +152,7 @@ html[data-ui-theme] input[type="password"],
 html[data-ui-theme] input[type="number"],
 html[data-ui-theme] input[type="url"],
 html[data-ui-theme] select,
+html[data-ui-theme] .nf-combo,
 html[data-ui-theme] textarea {
   background-color: rgb(var(--screen-bg)) !important;
   color: rgb(var(--screen-fg)) !important;

@@ -110,13 +110,16 @@
       var next = { on: patch.on != null ? Boolean(patch.on) : a.on, day: hhmm(patch.day) || a.day, night: hhmm(patch.night) || a.night };
       if (a.on && !next.on) put(key('theme', scope), shown); // en coupant l'automatique, on garde le mode affiché
       put(key('theme-auto', scope), JSON.stringify(next));
-      apply(true); push(); modeChanged();
+      apply(false); push(); modeChanged(); // choix fait à la main : tout de suite (le fondu est pour le passage à l'heure)
     },
     /** Cadenas du lecteur : ouvert, le lecteur part des réglages du site puis a les siens ; fermé, il reprend ceux du site. */
     setLock: function (open) {
       if (open) {
         put('player-theme', manual('site')); put('player-theme-auto', JSON.stringify(auto('site')));
         put('player-theme-lock', 'open');
+        // Thème du lecteur enregistré tout de suite (celui du site à cet instant) : sinon, sans thème propre enregistré,
+        // chaque relecture des réglages lui redonnait celui du site
+        if (!get('player-look-id') && window.UiStyle) { var t = UiStyle.storedTheme('site'); put('player-look-id', t ? 'theme:' + t.slug : (UiStyle.stored('site') || UiStyle.DEFAULT)); }
       } else {
         put('player-theme-lock', null); put('player-theme', null); put('player-theme-auto', null); put('player-look-id', null);
       }
@@ -140,7 +143,8 @@
         put('player-look-id', (look.player && look.player.style) || null);
         if (window.UiStyle && UiStyle.setLook) {
           if (playerLook && playerLook.style) UiStyle.setLook(playerLook.style, playerLook.theme || null, 'player');
-          else UiStyle.setLook(UiStyle.stored('site') || UiStyle.DEFAULT, UiStyle.storedTheme('site'), 'player');
+          // Pas de thème du lecteur dans la réponse : celui déjà en place est gardé (seul un lecteur jamais réglé part du site)
+          else if (!UiStyle.stored('player')) UiStyle.setLook(UiStyle.stored('site') || UiStyle.DEFAULT, UiStyle.storedTheme('site'), 'player');
         }
       } else if (get('player-theme-lock') === 'open') {
         put('player-theme-lock', null); put('player-theme', null); put('player-theme-auto', null); put('player-look-id', null);

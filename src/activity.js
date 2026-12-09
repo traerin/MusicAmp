@@ -10,6 +10,7 @@
  * pas de doublon). Une demande sans source reste affichée 30 secondes avec la raison, puis disparaît (elle est dans « Échecs »).
  */
 const crypto = require('crypto');
+const i18n = require('./i18n');
 const { transition } = require('./stateMachines'); // états : voir src/stateMachines.js
 const { AsyncLocalStorage } = require('async_hooks');
 
@@ -172,7 +173,7 @@ function finish(a, result) {
   // Dernière étape : le résultat
   addStep(a, a.status === 'started'
     // (sans détail quand l'étape précédente indique déjà la source choisie)
-    ? { tone: 'ok', text: r.finalText || 'Téléchargement lancé', detail: a.steps[a.steps.length - 1]?.tone === 'info' || /^Téléchargement lancé/.test(a.result) ? '' : a.result }
+    ? { tone: 'ok', text: r.finalText || 'Téléchargement lancé', detail: a.steps[a.steps.length - 1]?.tone === 'info' || i18n.allValues('Téléchargement lancé').some((x) => String(a.result).startsWith(x)) ? '' : a.result }
     : a.status === 'failed'
       ? { tone: 'fail', text: 'Ajouté aux échecs', detail: a.result }
       : { tone: 'fail', text: r.finalText || 'Demande arrêtée', detail: a.result });

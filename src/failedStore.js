@@ -9,6 +9,7 @@
  * Le prochain essai n'est pas enregistré : il est CALCULÉ (dernier essai + délai des réglages), donc un changement de réglage
  * s'applique tout de suite à toutes les entrées.
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -40,7 +41,7 @@ function load() {
       })
       : [];
   } catch (err) {
-    if (err.code !== 'ENOENT') log(`⚠️ Liste des échecs ignorée : ${FAILURES_FILE} illisible (${err.message}).`);
+    if (err.code !== 'ENOENT') log(`${i18n.t('log.failures_list_ignored_x_can_t', FAILURES_FILE, err.message)}`);
     return [];
   }
 }
@@ -52,7 +53,7 @@ function persist() {
     fs.writeFileSync(tmp, JSON.stringify(entries, null, 2));
     fs.renameSync(tmp, FAILURES_FILE); // écriture atomique
   } catch (err) {
-    log(`⚠️ Liste des échecs : enregistrement impossible (${err.message})`);
+    log(`${i18n.t('log.failures_list_can_t_save_x', err.message)}`);
   }
   listeners.forEach((fn) => { try { fn(); } catch (e) { /* un écouteur fautif ne doit pas bloquer */ } });
 }
@@ -77,7 +78,7 @@ function persistResolved() {
     fs.writeFileSync(tmp, JSON.stringify(resolvedLog, null, 2));
     fs.renameSync(tmp, RESOLVED_FILE);
   } catch (err) {
-    log(`⚠️ Historique des échecs résolus : enregistrement impossible (${err.message})`);
+    log(`${i18n.t('log.resolved_failures_history_can_t_save', err.message)}`);
   }
 }
 
@@ -114,7 +115,7 @@ function slimMeta(meta = {}) {
  * - `retryOf` = id de l'entrée réessayée : on compte l'essai en plus ;
  * - sinon, nouvelle demande : si la même existe déjà, elle repart de 1 essai avec le nouveau texte.
  */
-function record(request, { message = '', code = '', retryOf = null, available } = {}) {
+function record(request, { message = '', code = '', retryOf = null, available, usedQuality = '' } = {}) {
   const now = Date.now();
   const key = keyOf(request);
   const query = String(request.query || '').trim().slice(0, MAX_QUERY_LENGTH);
@@ -150,13 +151,15 @@ function record(request, { message = '', code = '', retryOf = null, available } 
         attempts: 1
       };
       entries.push(entry);
-      log(`📝 Nouvel échec enregistré : ${describe(entry)}${entries.some((e) => e !== entry && e.mode === entry.mode && norm(e.artist) === norm(entry.artist) && norm(e.title) === norm(entry.title)) ? ' — la même demande existe aussi dans une autre qualité' : ''}.`);
+      log(`${i18n.t('log.new_failure_recorded_x_x', describe(entry), entries.some((e) => e !== entry && e.mode === entry.mode && norm(e.artist) === norm(entry.artist) && norm(e.title) === norm(entry.title)) ? ` — ${i18n.t('server.the_same_request_also_exists_in')}` : '')}`);
       if (entries.length > MAX_ENTRIES) entries = entries.slice(-MAX_ENTRIES);
     }
   }
   entry.lastAttemptAt = now;
   // Qualité de ce dernier essai, si un repli automatique l'a changée pour cet essai seulement (la qualité demandée ne bouge pas)
-  if (request.qualityMode && request.qualityMode !== entry.qualityMode) entry.lastQuality = request.qualityMode; else delete entry.lastQuality;
+  // usedQuality : qualité réellement essayée quand la demande (request.qualityMode) garde la qualité demandée au départ
+  const tried = usedQuality || request.qualityMode;
+  if (tried && tried !== entry.qualityMode) entry.lastQuality = tried; else delete entry.lastQuality;
   entry.lastMessage = String(message || '').slice(0, 300);
   entry.code = code;
   // Qualités trouvées au dernier essai (['greater','exact','lower'] ; [] = rien ; absent = inconnu) : filtres de la page Échecs
@@ -252,7 +255,7 @@ const get = (id) => entries.find((e) => e.id === id) || null;
 function remove(id) {
   const before = entries.length;
   const gone = entries.find((e) => e.id === id);
-  if (gone) log(`🗑️ Échec retiré de la liste : ${describe(gone)}.`);
+  if (gone) log(`${i18n.t('log.failure_removed_from_the_list_x', describe(gone))}`);
   entries = entries.filter((e) => e.id !== id);
   if (entries.length !== before) persist();
   return entries.length !== before;
@@ -286,7 +289,7 @@ function updateQuality(id, qualityMode) {
   const key = keyOf({ ...entry, qualityMode });
   const twin = entries.find((e) => e.id !== id && e.key === key);
   if (twin) return mergeInto(twin, entry);
-  log(`🎚️ Échec ${describe(entry)} : prochains essais en ${QUALITY_LABELS[qualityMode]}.`);
+  log(`${i18n.t('log.failure_x_next_attempts_in_x', describe(entry), QUALITY_LABELS[qualityMode])}`);
   entry.qualityMode = qualityMode;
   entry.key = key; // la clé contient la qualité : sinon un nouvel échec créerait une seconde entrée
   persist();
@@ -310,7 +313,7 @@ function mergeInto(keep, gone) {
   if (!keep.profileId && gone.profileId) keep.profileId = gone.profileId;
   if (!keep.telegramChatId && gone.telegramChatId) keep.telegramChatId = gone.telegramChatId;
   entries = entries.filter((e) => e !== gone);
-  log(`🔗 Échecs réunis : ${describe(gone)} retiré, ${describe(keep)} gardé (même demande, dans la qualité choisie).`);
+  log(`${i18n.t('log.failures_merged_x_removed_x_kept', describe(gone), describe(keep))}`);
   persist();
   return { merged: keep };
 }
@@ -369,7 +372,7 @@ function removeMany(ids) {
   const busy = (e) => e.status === 'retrying' || e.status === 'downloading';
   const toRemove = entries.filter((e) => wanted.has(e.id) && !busy(e));
   if (toRemove.length) {
-    toRemove.forEach((e) => log(`🗑️ Échec retiré de la liste : ${describe(e)}.`));
+    toRemove.forEach((e) => log(`${i18n.t('log.failure_removed_from_the_list_x', describe(e))}`));
     const gone = new Set(toRemove);
     entries = entries.filter((e) => !gone.has(e));
     persist();
@@ -455,4 +458,4 @@ function list() {
 
 const count = () => entries.length;
 
-module.exports = { FAILURES_FILE, resolvedSince, allowMoreAttempts, updateQualityMany, availableOf, removeMany, onChange, keyOf, findByKey, markDownloading, finishDownloading, releaseStuckDownloads, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };
+module.exports = { FAILURES_FILE, resolvedSince, allowMoreAttempts, updateQualityMany, availableOf, removeMany, onChange, keyOf, findByKey, findDownloading, markDownloading, finishDownloading, releaseStuckDownloads, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };

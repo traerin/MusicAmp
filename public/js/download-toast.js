@@ -38,7 +38,7 @@
 
   // Message de fin : PlexAmp pour un profil Plex, Jellyfin ou Navidrome sinon (serveur du profil actif, lu une fois,
   // au premier toast de la page : voir mediaServerOnce)
-  const FINAL_MESSAGES = { plex: 'Fichiers déplacés et disponibles sur PlexAmp !', jellyfin: 'Fichiers déplacés et disponibles sur Jellyfin !', navidrome: 'Fichiers déplacés et disponibles sur Navidrome !' };
+  const FINAL_MESSAGES = { plex: I18N.t('site.files_moved_and_available_on_plexamp'), jellyfin: I18N.t('site.files_moved_and_available_on_jellyfin'), navidrome: I18N.t('site.files_moved_and_available_on_navidrome') };
   let mediaServer = 'plex';
   let mediaServerAsked = false;
   function mediaServerOnce() {
@@ -50,7 +50,7 @@
       .catch(() => { /* PlexAmp par défaut */ });
   }
   const finalMessage = () => FINAL_MESSAGES[mediaServer] || FINAL_MESSAGES.plex;
-  const SEARCHING_MESSAGE = 'Recherche de peer en cours...';
+  const SEARCHING_MESSAGE = I18N.t('site.searching_for_a_peer');
   const FAILED_STATUSES = ['errored', 'failed', 'stalled', 'cancelled', 'error'];
 
   /** toasts affichés, retrouvés par identifiant (albumId, titre nettoyé ou id de recherche Slskd) */
@@ -239,7 +239,7 @@
           <div class="toast-title"></div>
           <div class="toast-sub"></div>
         </a>
-        <button class="toast-close" type="button" aria-label="Masquer">&times;</button>
+        <button class="toast-close" type="button" aria-label="${I18N.ta('common.hide')}">&times;</button>
       `;
       el.querySelector('.toast-close').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -250,11 +250,11 @@
       container.appendChild(el);
     }
     el.dataset.count = String(count);
-    el.querySelector('.toast-title').textContent = `${count} autre${count > 1 ? 's' : ''} téléchargement${count > 1 ? 's' : ''}`;
+    el.querySelector('.toast-title').textContent = `${I18N.t('site.x_other_download_x', count, count > 1 ? 's' : '', count > 1 ? 's' : '')}`;
     const parts = [];
-    if (active) parts.push(`${active} en cours`);
-    if (queued) parts.push(`${queued} en file d'attente`);
-    el.querySelector('.toast-sub').textContent = `${parts.join(' · ')} — voir la page Téléchargements`;
+    if (active) parts.push(`${I18N.t('stored.x_in_progress', active)}`);
+    if (queued) parts.push(`${I18N.t('site.x_queued', queued)}`);
+    el.querySelector('.toast-sub').textContent = `${I18N.t('site.x_see_the_downloads_page', parts.join(' · '))}`;
   }
 
   /** Sur mobile, les toasts sont masqués derrière un bouton rond avec un compteur. */
@@ -263,7 +263,7 @@
     if (!btn && document.body) {
       btn = document.createElement('button');
       btn.id = 'mobile-toast-toggle';
-      btn.setAttribute('aria-label', 'Téléchargements');
+      btn.setAttribute('aria-label', I18N.t('common.downloads'));
       btn.innerHTML = `
         <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"></path>
@@ -305,9 +305,9 @@
       container.classList.remove('mobile-hidden');
       isMobilePanelOpen = true;
 
-      const noticeToast = window.showToast('Aucun téléchargement en cours', 'info');
+      const noticeToast = window.showToast(I18N.t('site.no_downloads_in_progress'), 'info');
       noticeToast.dataset.notice = 'true';
-      window.updateToast(noticeToast, 'Aucun téléchargement en cours', '', 'info', true, ICONS.info);
+      window.updateToast(noticeToast, I18N.t('site.no_downloads_in_progress'), '', 'info', true, ICONS.info);
       updateMobileBadge();
 
       setTimeout(() => {
@@ -364,8 +364,8 @@
   /** Vitesse lisible : octets par seconde -> « 2,3 Mo/s » ou « 850 Ko/s ». */
   function formatSpeed(bytesPerSecond) {
     const mb = bytesPerSecond / (1024 * 1024);
-    if (mb >= 1) return `${mb.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo/s`;
-    return `${Math.max(1, Math.round(bytesPerSecond / 1024))} Ko/s`;
+    if (mb >= 1) return `${I18N.t('common.x_mb_s', mb.toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { maximumFractionDigits: 1 }))}`;
+    return `${I18N.t('common.x_kb_s', Math.max(1, Math.round(bytesPerSecond / 1024)))}`;
   }
 
   /**
@@ -629,7 +629,7 @@
     try {
       const searchData = await postJson('/api/slskd/search', { query });
       if (!searchData.success || !searchData.search?.id) {
-        throw new Error(searchData.error || 'Échec de la recherche Slskd');
+        throw new Error(searchData.error || I18N.t('site.slskd_search_failed'));
       }
 
       const searchId = String(searchData.search.id);
@@ -643,7 +643,7 @@
         setTimeout(restoreButton, AUTO_CLOSE_MS);
       } else {
         removeToastState(primaryId);
-        window.updateToast(toast, displayLabel, downloadData.message || 'Aucun peer valide trouvé.', 'warning', true);
+        window.updateToast(toast, displayLabel, downloadData.message || I18N.t('site.no_valid_peer_found'), 'warning', true);
         restoreButton();
       }
     } catch (err) {
@@ -652,7 +652,7 @@
         return;
       }
       removeToastState(primaryId);
-      window.updateToast(toast, displayLabel, err.message || 'Erreur lors du traitement', 'error', true);
+      window.updateToast(toast, displayLabel, err.message || I18N.t('site.error_while_processing'), 'error', true);
       restoreButton();
     }
   };
@@ -800,8 +800,8 @@
         : (album.completedTracks || 0);
 
       const baseSubtitle = totalTracks > 0
-        ? `${completedTracks} / ${totalTracks} téléchargé(s)`
-        : `Téléchargement en cours (${progressPercent}%)`;
+        ? I18N.t('site.x_of_y_downloaded', completedTracks, totalTracks)
+        : `${I18N.t('site.downloading_x', progressPercent)}`;
       // Vitesse du téléchargement (somme des fichiers en cours), seulement tant qu'il avance
       const speedText = status !== 'completed' && album.speed > 0 ? formatSpeed(album.speed) : '';
       const subtitle = speedText ? `${baseSubtitle} · ${speedText}` : baseSubtitle;
@@ -868,7 +868,7 @@
     const toast = getOrCreateToastForAlbum(primaryId, displayLabel);
     if (toast.dataset.completed === 'true' || toast.dataset.postProcessTimer === 'true') return;
 
-    window.updateToast(toast, displayLabel, 'Problème sur le téléchargement : la demande est dans la liste des échecs', 'error', false, ICONS.error);
+    window.updateToast(toast, displayLabel, I18N.t('site.problem_with_the_download_the_request'), 'error', false, ICONS.error);
     toastKeys(toast, [primaryId]).forEach(removeToastState); // pas restauré à 0 % pendant les 6 s d'affichage
     toast.dataset.failedAt = String(Date.now());
     // Fermé après quelques secondes (avant : il restait jusqu'à un clic sur la croix)
@@ -890,7 +890,7 @@
     // Ni fermeture d'échec ni fermeture « orphelin » pendant la bascule (le nouveau transfert apparaît au message suivant)
     if (toast.dataset.timerId) { clearTimeout(Number(toast.dataset.timerId)); delete toast.dataset.timerId; }
     if (toast.dataset.orphanTimer) { clearTimeout(Number(toast.dataset.orphanTimer)); delete toast.dataset.orphanTimer; }
-    const message = `Source indisponible : essai avec une autre source${data.left ? ` (${data.left} de secours restante${data.left > 1 ? 's' : ''})` : ''}`;
+    const message = `${I18N.t('site.source_unavailable_trying_another_source_x', data.left ? ` ${I18N.t('site.x_backup_x_left', data.left, data.left > 1 ? 's' : '')}` : '')}`;
     setToastData(toast, displayLabel, message, 'spinner');
     saveToastState(toast.dataset.primaryId || primaryId, { displayLabel, subtitle: message, mode: 'spinner' });
   });
@@ -905,7 +905,7 @@
     if (!toast || toast.dataset.completed === 'true') return;
 
     removeToastState(primaryId);
-    window.updateToast(toast, displayLabel, 'Aucun résultat disponible pour cette recherche.', 'warning', true, ICONS.warning);
+    window.updateToast(toast, displayLabel, I18N.t('site.no_results_available_for_this_search'), 'warning', true, ICONS.warning);
 
     // Fermeture après 5 s ; l'id du minuteur est gardé pour pouvoir l'annuler dans dismissToast
     toast.dataset.timerId = setTimeout(() => window.dismissToast(primaryId), 5000);
@@ -919,7 +919,7 @@
     if (!toast || toast.dataset.completed === 'true') return;
 
     const displayLabel = window.formatDownloadLabel(data.query, meta);
-    const message = `Nouvel essai avec : « ${data.newQuery} »`;
+    const message = `${I18N.t('site.new_attempt_with_x', data.newQuery)}`;
     setToastData(toast, displayLabel, message, 'spinner');
     saveToastState(primaryId, { displayLabel, subtitle: message, mode: 'spinner' });
   });

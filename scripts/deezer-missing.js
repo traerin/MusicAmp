@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 'use strict';
 /**
  * Titres « likés » sur Deezer qui ne sont PAS dans la bibliothèque -> fichier JSON pour la page « Import par lot ».
@@ -136,7 +137,7 @@ function beetsTracks(configPath) {
   return new Promise((resolve) => {
     if (!configPath || !fs.existsSync(configPath)) return resolve([]);
     execFile('beet', ['-c', configPath, 'ls', '-f', '$artist\u001f$albumartist\u001f$title'], { maxBuffer: 256 * 1024 * 1024, timeout: 300000 }, (err, stdout) => {
-      if (err) { console.log(`   ⚠️ Beets (${configPath}) : ${err.message.split('\n')[0]}`); return resolve([]); }
+      if (err) { console.log(`   ${i18n.t('tools.beets_x_x', configPath, err.message.split('\n')[0])}`); return resolve([]); }
       resolve(stdout.split('\n').filter(Boolean).map((l) => { const [artist, albumArtist, title] = l.split('\u001f'); return { artist, albumArtist, title }; }));
     });
   });
@@ -167,20 +168,20 @@ function parseArgs(argv) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!/^\d+$/.test(opts.user || '')) {
-    console.log('Usage : node scripts/deezer-missing.js <id_deezer> [--source plex|beets|both] [--quality flac|320|lower] [--out fichier.json] [--details] [--urls auto|all|none]');
-    console.log("L'identifiant est le nombre dans l'adresse de ton profil Deezer : https://www.deezer.com/fr/profile/123456789");
+    console.log(i18n.t('tools.usage_node_scripts_deezer_missing_js'));
+    console.log(i18n.t('tools.the_id_is_the_number_in'));
     process.exit(1);
   }
   if (!['plex', 'beets', 'both'].includes(opts.source)) throw new Error('--source : plex, beets ou both');
   if (!['auto', 'all', 'none'].includes(opts.urls)) throw new Error('--urls : auto, all ou none');
   if (opts.quality && !['flac', '320', 'lower'].includes(opts.quality)) throw new Error('--quality : flac, 320 ou lower');
 
-  console.log(`1. Titres likés sur Deezer (profil ${opts.user})…`);
+  console.log(`${i18n.t('tools.1_tracks_liked_on_deezer_profile', opts.user)}`);
   const liked = await deezerFavorites(opts.user, opts.token);
   console.log(`   ${liked.length} titre(s).`);
-  if (!liked.length) console.log('   (aucun : profil privé ou favoris vides ? Vérifie que tes favoris sont publics, ou utilise --token)');
+  if (!liked.length) console.log(`   ${i18n.t('tools.none_private_profile_or_empty_favorites')}`);
 
-  console.log('2. Bibliothèque…');
+  console.log(i18n.t('tools.2_library'));
   const profiles = libraryProfiles();
   let library = [];
   if (opts.source !== 'beets') {
@@ -188,26 +189,26 @@ async function main() {
       const sections = [...new Set(profiles.map((p) => String(p.sectionId || '')).filter(Boolean))];
       try {
         const t = await plexTracks(sections);
-        console.log(`   Plex (bibliothèque${sections.length > 1 ? 's' : ''} ${sections.join(', ')}) : ${t.length} morceau(x).`);
+        console.log(`   ${i18n.t('tools.plex_library_x_x_x_track', sections.length > 1 ? 's' : '', sections.join(', '), t.length)}`);
         library = library.concat(t);
       } catch (err) {
-        console.log(`   ⚠️ Plex injoignable (${err.message}).`);
+        console.log(`   ${i18n.t('tools.plex_unreachable_x', err.message)}`);
         if (opts.source === 'plex') throw err;
       }
     } else if (opts.source === 'plex') throw new Error('Plex non configuré (PLEX_URL / PLEX_TOKEN).');
-    else console.log('   Plex non configuré : lecture de Beets uniquement.');
+    else console.log(`   ${i18n.t('tools.plex_not_configured_reading_beets_only')}`);
   }
   if (opts.source !== 'plex') {
     const configs = [...new Set(profiles.map((p) => p.beetsConfig).filter(Boolean))];
     for (const c of configs) {
       const t = await beetsTracks(c);
-      console.log(`   Beets (${c}) : ${t.length} morceau(x).`);
+      console.log(`   ${i18n.t('tools.beets_x_x_track_s', c, t.length)}`);
       library = library.concat(t);
     }
   }
   if (!library.length) throw new Error('Bibliothèque vide ou illisible : rien à comparer (vérifie Plex / Beets).');
 
-  console.log('3. Comparaison…');
+  console.log(i18n.t('tools.3_comparison'));
   const index = buildIndex(library);
   const missing = [];
   let found = 0;
@@ -225,12 +226,14 @@ async function main() {
   fs.mkdirSync(path.dirname(opts.out), { recursive: true });
   fs.writeFileSync(opts.out, `${JSON.stringify(json, null, 2)}\n`);
 
-  console.log(`\n✅ ${liked.length} titres likés : ${found} déjà dans la bibliothèque, ${missing.length} manquant(s).`);
+  console.log(`
+${i18n.t('tools.x_liked_tracks_x_already_in', liked.length, found, missing.length)}`);
   missing.slice(0, 15).forEach((t) => console.log(`   - ${t.artist} — ${t.title}`));
-  if (missing.length > 15) console.log(`   … et ${missing.length - 15} autre(s).`);
-  console.log(`\nFichier : ${opts.out}`);
-  if (removed) console.log(`${removed} titre(s) manquant(s) ne sont plus disponibles sur Deezer : ${opts.urls === 'all' ? 'leur lien est mort' : 'ils seront cherchés par artiste + titre'}.`);
-  console.log('À charger dans la page « Import par lot ».');
+  if (missing.length > 15) console.log(`   ${i18n.t('log.and_x_more_2', missing.length - 15)}`);
+  console.log(`
+${i18n.t('tools.file_x', opts.out)}`);
+  if (removed) console.log(`${i18n.t('tools.x_missing_track_s_are_no', removed, opts.urls === 'all' ? i18n.t('tools.their_link_is_dead') : i18n.t('tools.they_will_be_searched_by_artist'))}`);
+  console.log(i18n.t('tools.to_load_in_the_batch_import'));
 }
 
 if (require.main === module) {

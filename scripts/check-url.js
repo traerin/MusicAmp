@@ -9,6 +9,7 @@
  * Les liens d'exemple sont indicatifs : si l'un d'eux est « ÉCHEC », essaie-en un autre de la même plateforme
  * avant de conclure à un bug.
  */
+const i18n = require('../src/i18n');
 const { resolveMetadata } = require('../src/metadata');
 
 const EXAMPLES = [
@@ -40,12 +41,13 @@ const searchQueryOf = (meta) => (meta.artist && meta.title
   for (const [label, url] of list) {
     try {
       const meta = await resolveMetadata({ url });
-      console.log(`OK     ${label}\n         plateforme: ${meta.platform}  artiste: "${meta.artist}"  titre: "${meta.title}"\n         recherche : "${searchQueryOf(meta)}"`);
+      console.log(`${i18n.t('tools.ok_x_platform_x_artist_x', label, meta.platform, meta.artist, meta.title, searchQueryOf(meta))}`);
     } catch (err) {
       failures++;
-      console.log(`ÉCHEC  ${label}\n         ${err.message}`);
+      console.log(`${i18n.t('tools.failure_x_x_2', label, err.message)}`);
     }
   }
-  console.log(`\n${list.length - failures}/${list.length} liens compris.`);
+  console.log(`
+${i18n.t('tools.x_x_links_understood', list.length - failures, list.length)}`);
   process.exit(failures ? 1 : 0);
 })();

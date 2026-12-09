@@ -50,9 +50,9 @@
 
   /** Boutons de téléchargement verticaux (PC) : Lossless / 320k / 128k. */
   const DESKTOP_BUTTONS = {
-    greater: { label: 'Lossless', title: 'DL Lossless (sans perte)', colors: 'bg-indigo-600 hover:bg-indigo-500 text-onink' },
-    exact: { label: '320k', title: 'DL 320kbps', colors: 'bg-emerald-600 hover:bg-emerald-500 text-onacc' },
-    lower: { label: '128k', title: 'DL < 320kbps', colors: 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700' }
+    greater: { label: I18N.t('common.lossless'), title: I18N.t('site.dl_lossless_2'), colors: 'bg-indigo-600 hover:bg-indigo-500 text-onink' },
+    exact: { label: '320k', title: I18N.t('site.dl_320kbps_2'), colors: 'bg-emerald-600 hover:bg-emerald-500 text-onacc' },
+    lower: { label: '128k', title: I18N.t('site.dl_320kbps'), colors: 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700' }
   };
 
   function desktopButtonsHtml() {
@@ -79,14 +79,14 @@
 
     playerEl.innerHTML = `
       <!-- Croix en haut à droite : ferme la barre et arrête la lecture -->
-      <button type="button" id="player-close-btn" class="player-close-btn" aria-label="Fermer le lecteur" title="Fermer">
+      <button type="button" id="player-close-btn" class="player-close-btn" aria-label="${I18N.ta('site.close_the_player')}" title="${I18N.ta('common.close')}">
         <i class="fa-solid fa-xmark"></i>
       </button>
 
       <div class="player-container flex items-center justify-between w-full h-full px-4 gap-4">
         <!-- Pochette + titre -->
         <div class="player-track-info flex items-center gap-3 min-w-[180px] max-w-[250px]">
-          <img id="player-cover" src="" alt="Cover" class="player-cover-img w-12 h-12 object-cover rounded flex-shrink-0" />
+          <img id="player-cover" src="" alt="${I18N.ta('site.cover')}" class="player-cover-img w-12 h-12 object-cover rounded flex-shrink-0" />
           <div class="player-text overflow-hidden">
             <div id="player-title" class="player-title text-white font-medium text-sm truncate">--</div>
             <div id="player-artist" class="player-artist text-zinc-400 text-xs truncate">--</div>
@@ -96,7 +96,7 @@
         <!-- Lecture + barre de progression -->
         <div class="player-controls flex flex-col items-center justify-center gap-1.5 flex-grow max-w-xl h-full">
           <div class="flex items-center gap-4">
-            <button id="player-play-btn" class="player-btn-main text-onacc text-lg" aria-label="Lecture/Pause">
+            <button id="player-play-btn" class="player-btn-main text-onacc text-lg" aria-label="${I18N.ta('site.play_pause')}">
               <i class="fa-solid fa-play"></i>
             </button>
           </div>
@@ -112,7 +112,7 @@
           <div id="player-desktop-downloads" class="hidden md:flex flex-col gap-0.5">${desktopButtonsHtml()}</div>
           <div class="hidden md:block h-8 w-[1px] bg-zinc-700"></div>
           <div class="hidden md:flex items-center gap-2">
-            <button type="button" id="player-volume-btn" class="player-btn text-slate-400 hover:text-white w-4 text-xs focus:outline-none cursor-pointer" title="Couper le son">
+            <button type="button" id="player-volume-btn" class="player-btn text-slate-400 hover:text-white w-4 text-xs focus:outline-none cursor-pointer" title="${I18N.ta('common.mute')}">
               <i class="fa-solid fa-volume-high"></i>
             </button>
             <input type="range" id="player-volume" class="player-volume-bar accent-emerald-500 cursor-pointer w-16 md:w-20" min="0" max="1" step="0.01" value="${audio.volume}" />
@@ -121,7 +121,7 @@
 
         <!-- Mobile : un seul bouton qui ouvre un menu (géré par common.js) -->
         <div class="relative flex md:hidden items-center ml-auto track-dl-dropdown">
-          <button id="player-mobile-download-btn" type="button" class="btn-track-dl-toggle player-btn text-zinc-300 hover:text-white p-2 text-base focus:outline-none cursor-pointer" title="Télécharger">
+          <button id="player-mobile-download-btn" type="button" class="btn-track-dl-toggle player-btn text-zinc-300 hover:text-white p-2 text-base focus:outline-none cursor-pointer" title="${I18N.ta('common.download')}">
             <i class="fa-solid fa-download"></i>
           </button>
           <div id="player-mobile-menu" class="track-dl-menu hidden absolute bottom-full right-0 mb-2 w-48 bg-zinc-900 border border-zinc-700 rounded-lg shadow-xl py-1 z-50 text-xs">
@@ -150,7 +150,7 @@
     function refreshVolumeIcon() {
       const icon = volumeBtn.querySelector('i');
       icon.className = 'fa-solid ' + (audio.volume === 0 ? 'fa-volume-xmark' : (audio.volume < 0.5 ? 'fa-volume-low' : 'fa-volume-high'));
-      volumeBtn.title = audio.volume === 0 ? 'Rétablir le son' : 'Couper le son';
+      volumeBtn.title = audio.volume === 0 ? I18N.t('site.unmute') : I18N.t('common.mute');
     }
 
     volumeSlider.addEventListener('input', (e) => {
@@ -295,7 +295,7 @@
 
     hlsInstance.loadSource(data.url);
     hlsInstance.attachMedia(audio);
-    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => playAudio('HLS'));
+    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => playAudio(I18N.t('site.hls')));
 
     const hls = hlsInstance;
     let mediaRecoveries = 0;
@@ -407,8 +407,8 @@
     const coverImg = document.getElementById('player-cover');
     coverImg.onerror = () => { coverImg.onerror = null; coverImg.src = NOTE_ICON(44); }; // pochette introuvable : la note
     coverImg.src = data.cover || NOTE_ICON(44);
-    document.getElementById('player-title').textContent = data.title || 'Titre inconnu';
-    document.getElementById('player-artist').textContent = data.artist || 'Artiste inconnu';
+    document.getElementById('player-title').textContent = data.title || I18N.t('common.unknown_title');
+    document.getElementById('player-artist').textContent = data.artist || I18N.t('common.unknown_artist');
   }
 
   // ===========================================================================
@@ -438,8 +438,8 @@
 
     const { primary, fallback } = pickPreviewUrls(track);
     const cover = coverUrl || track.album?.cover_medium || NOTE_ICON(40);
-    const title = track.title || 'Titre inconnu';
-    const artist = artistName || track.artist?.name || 'Artiste inconnu';
+    const title = track.title || I18N.t('common.unknown_title');
+    const artist = artistName || track.artist?.name || I18N.t('common.unknown_artist');
 
     // Données lues par le gestionnaire de clic délégué (data-play-track)
     const playData = {
@@ -455,12 +455,12 @@
 
     return `
       <div class="track-cover-container">
-        <img src="${escapeHtml(cover)}" class="track-cover-img" alt="Pochette" />
+        <img src="${escapeHtml(cover)}" class="track-cover-img" alt="${I18N.ta('common.cover')}" />
         ${primary ? `
           <button class="preview-play-btn"
                   data-preview-url="${escapeHtml(primary)}"
                   data-play-track="${escapeHtml(JSON.stringify(playData))}"
-                  title="Écouter un extrait">
+                  title="${I18N.ta('common.play_a_preview')}">
             <i class="fa-solid fa-play"></i>
           </button>` : ''}
       </div>`;

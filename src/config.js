@@ -15,7 +15,7 @@ module.exports = {
   AUTH_USER: (env.AUTH_USER || '').trim(),         // identifiant de connexion (vide = pas d'authentification)
   AUTH_PASSWORD: env.AUTH_PASSWORD || '',          // mot de passe de connexion
   // Récupération d'accès (mot de passe oublié) : tant que AUTH_RESET=true, les identifiants enregistrés dans la page
-  // Réglages sont IGNORÉS (pas effacés) et seuls AUTH_USER / AUTH_PASSWORD du docker-compose servent. Voir SECURITE.md.
+  // Réglages sont IGNORÉS (pas effacés) et seuls AUTH_USER / AUTH_PASSWORD du docker-compose servent. Voir SECURITY.md.
   AUTH_RESET: /^(1|true|oui|yes)$/i.test(String(env.AUTH_RESET || '').trim()),
   AUTH_SECRET: env.AUTH_SECRET || '',              // secret qui signe les défis anti-robot de la page de connexion (optionnel : sinon créé automatiquement et gardé dans data/settings.json). Les sessions, elles, sont enregistrées dans data/sessions.json
   TRUST_PROXY: env.TRUST_PROXY || '',              // ex. « 1 » derrière un reverse proxy (pour voir la vraie IP des visiteurs)
@@ -53,7 +53,10 @@ module.exports = {
   MUSIC_DIR: env.MUSIC_DIR || '/NAS/Musique',           // bibliothèque finale
   BEETS_CONFIG: env.BEETS_CONFIG || '/app/beets-config.yaml', // dans Docker : /app ; sans Docker : chemin du beets-config.yaml (voir la page d'installation)
   PUBLIC_DIR: path.join(__dirname, '../public'),
-  COVER_CACHE_DIR: path.join(__dirname, 'cache', 'covers'),
+  // Pochettes gardées sur le serveur : dans data/ (conservé par les mises à jour, comme le reste des données).
+  // Avant : src/cache/covers, perdu à chaque mise à jour du conteneur → Plex devait refaire toutes les pochettes.
+  COVER_CACHE_DIR: env.COVER_CACHE_DIR || path.join(path.dirname(env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'covers'),
+  OLD_COVER_CACHE_DIR: path.join(__dirname, 'cache', 'covers'),
 
   // --- Téléchargements ---
   DOWNLOAD_TIMEOUT_MS: 90 * 1000,          // inactivité max d'un transfert avant échec

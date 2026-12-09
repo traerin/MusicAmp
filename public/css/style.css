@@ -205,8 +205,10 @@ a.dl-tab { text-decoration: none; }
 .tl-console { background: rgb(var(--n-950)); }
 .tl-con-out { height: 26rem; color: rgb(var(--n-300)); background: rgb(var(--n-950)); }
 .tl-con-out:empty::before { content: 'La sortie des outils s\2019 affiche ici.'; color: rgb(var(--n-500)); }
+html[lang="en"] .tl-con-out:empty::before { content: "The tools' output is shown here."; } /* texte de la langue choisie (voir lang/) */
 .tl-con-out .tl-l-head { color: rgb(var(--fg)); font-weight: 600; }
 .tl-con-out .tl-l-warn { color: rgb(var(--amber-400)); }
+.tl-con-out .tl-l-progress { color: rgb(var(--acc-300)); white-space: pre-wrap; } /* compteur réécrit sur place */
 .tl-con-out .tl-l-ok { color: rgb(var(--green-400)); }
 .tl-con-bar { width: 0; background: rgb(var(--acc-500)); }
 .tl-con-bar.running { width: 35%; animation: tl-bar 1.4s ease-in-out infinite; }
@@ -329,3 +331,14 @@ a.dl-tab { text-decoration: none; }
 @media (hover: hover) { .tl-plrow:hover .tl-plplay-no .tl-plno, .tl-plplay-no.is-active .tl-plno { visibility: hidden; } }
 .tl-plplay-no.is-active > i { color: rgb(45 212 191); }
 @media (hover: none) { .tl-plplay-no .tl-plno { visibility: hidden; } .tl-plplay-no > i { opacity: 1; } }
+
+/* Téléphone et tablette : pas de zoom automatique de Safari en touchant un champ (il zoome sous 16 px), pas de zoom au
+   double appui ; le pincement pour agrandir reste possible (accessibilité). */
+html { touch-action: manipulation; }
+@media (pointer: coarse) {
+  input[type="search"], input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="url"], input:not([type]), select, textarea { font-size: 16px; }
+}
+/* Sans serveur multimédia : accès au lecteur grisé (le lien mène à une page qui explique quoi brancher) */
+a.needs-library { opacity: .5; }
+.only-without-library { display: none !important; }
+html[data-library="none"] .only-without-library { display: block !important; }

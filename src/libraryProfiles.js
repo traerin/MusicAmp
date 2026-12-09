@@ -32,6 +32,7 @@
  *
  * Stockage : data/library-profiles.json (à côté de settings.json). Relu à chaque changement, jamais besoin de redémarrer.
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -98,7 +99,7 @@ function readFile() {
     if (parsed.envOptions && typeof parsed.envOptions === 'object') out.envOptions = parsed.envOptions;
     return out;
   } catch (err) {
-    if (err.code !== 'ENOENT') log(`⚠️ Profils de bibliothèque ignorés (${PROFILES_FILE} illisible : ${err.message})`);
+    if (err.code !== 'ENOENT') log(`${i18n.t('log.library_profiles_ignored_x_can_t', PROFILES_FILE, err.message)}`);
     return { active: ENV_ID, items: [] };
   }
 }
@@ -124,7 +125,7 @@ function envProfile() {
   const server = mediaServer.normalize(config.MEDIA_SERVER);
   return {
     id: ENV_ID,
-    name: 'Par défaut (.env)',
+    name: i18n.t('server.default_profile_env'),
     server,
     sectionId: server === 'jellyfin' ? mediaServer.cleanLibraryId('jellyfin', config.JELLYFIN_LIBRARY_ID)
       : server === 'navidrome' ? mediaServer.cleanLibraryId('navidrome', config.NAVIDROME_LIBRARY_ID) : String(config.PLEX_SECTION_ID || ''),
@@ -255,7 +256,7 @@ function setPaths(text, paths) {
   }
   let body = lines.slice(block.start + 1, block.end);
   if (/^paths:\s*\S/.test(lines[block.start])) {
-    throw new ProfileError('Dans beets-config.yaml, « paths » est écrit sur une seule ligne : écris-le en bloc (une ligne par format, avec « default: », « singleton: », « comp: ») pour pouvoir personnaliser les formats d\'un profil.');
+    throw new ProfileError(i18n.t('server.in_beets_config_yaml_paths_is'));
   }
   const done = new Set();
   body = body.map((line) => {
@@ -273,7 +274,7 @@ function writeBeetsConfig(profile) {
   try {
     base = fs.readFileSync(config.BEETS_CONFIG, 'utf8');
   } catch (err) {
-    throw new ProfileError(`beets-config.yaml introuvable (${config.BEETS_CONFIG}) : impossible de créer la configuration Beets du profil.`);
+    throw new ProfileError(`${i18n.t('server.beets_config_yaml_not_found_x', config.BEETS_CONFIG)}`);
   }
   const dir = path.join(BEETS_DIR, profile.id);
   const set = (text, key, value) => {
@@ -311,27 +312,27 @@ function inPlaceConfig(profile) {
 
 function clean(input, existingId) {
   const name = String(input.name || '').replace(/\s+/g, ' ').trim();
-  if (!name) throw new ProfileError('Donne un nom au profil.');
-  if (name.length > NAME_MAX) throw new ProfileError(`Nom trop long (${NAME_MAX} caractères maximum).`);
+  if (!name) throw new ProfileError(i18n.t('server.give_the_profile_a_name'));
+  if (name.length > NAME_MAX) throw new ProfileError(`${i18n.t('server.name_too_long_x_characters_maximum', NAME_MAX)}`);
   if (list().some((p) => p.id !== existingId && p.name.toLocaleLowerCase('fr') === name.toLocaleLowerCase('fr'))) {
-    throw new ProfileError('Un profil porte déjà ce nom.');
+    throw new ProfileError(i18n.t('server.a_profile_already_has_this_name'));
   }
 
   const server = mediaServer.normalize(input.server);
   const sectionId = mediaServer.cleanLibraryId(server, input.sectionId);
-  if (!sectionId) throw new ProfileError(`Choisis la bibliothèque ${mediaServer.labelOf(server)} du profil.`);
+  if (!sectionId) throw new ProfileError(`${i18n.t('server.choose_the_profile_s_x_library', mediaServer.labelOf(server))}`);
   const sectionTitle = String(input.sectionTitle || '').replace(/\s+/g, ' ').trim().slice(0, 120);
 
   const musicDir = String(input.musicDir || '').trim().replace(/[\\/]+$/, '') || '';
-  if (!musicDir || !path.isAbsolute(musicDir)) throw new ProfileError('Le dossier doit être un chemin complet (ex. /NAS/Musique), tel que l\'application le voit.');
-  if (path.resolve(musicDir) === path.resolve(config.DOWNLOADS_DIR)) throw new ProfileError('Le dossier ne peut pas être celui des téléchargements.');
+  if (!musicDir || !path.isAbsolute(musicDir)) throw new ProfileError(i18n.t('server.the_folder_must_be_a_full'));
+  if (path.resolve(musicDir) === path.resolve(config.DOWNLOADS_DIR)) throw new ProfileError(i18n.t('server.the_folder_cannot_be_the_downloads'));
   let st;
   try { st = fs.statSync(musicDir); } catch (err) {
-    throw new ProfileError('Dossier introuvable pour l\'application. Avec Docker, il doit être monté dans le conteneur.');
+    throw new ProfileError(i18n.t('server.folder_not_found_for_the_application'));
   }
-  if (!st.isDirectory()) throw new ProfileError('Ce chemin n\'est pas un dossier.');
+  if (!st.isDirectory()) throw new ProfileError(i18n.t('server.this_path_is_not_a_folder'));
   try { fs.accessSync(musicDir, fs.constants.W_OK); } catch (err) {
-    throw new ProfileError('Dossier en lecture seule pour l\'application (droits d\'écriture manquants).');
+    throw new ProfileError(i18n.t('server.folder_read_only_for_the_application'));
   }
   return { name, server, sectionId, sectionTitle, musicDir, paths: cleanPaths(input.paths) };
 }
@@ -361,12 +362,12 @@ function cleanPaths(input) {
   for (const key of PATH_KEYS) {
     const value = String(given[key] == null ? '' : given[key]).trim();
     if (!value || value === base[key]) continue;
-    if (value.length > PATH_MAX) throw new ProfileError(`${PATH_LABELS[key]} : format trop long (${PATH_MAX} caractères maximum).`);
-    if (/[\u0000-\u001f\u007f]/.test(value)) throw new ProfileError(`${PATH_LABELS[key]} : le format ne peut pas contenir de retour à la ligne.`);
-    if (/^[\\/]/.test(value) || /^[A-Za-z]:/.test(value)) throw new ProfileError(`${PATH_LABELS[key]} : le format est relatif au dossier de la bibliothèque (ne commence pas par « / »).`);
-    if (value.split(/[\\/]/).some((part) => part.trim() === '..')) throw new ProfileError(`${PATH_LABELS[key]} : « .. » n'est pas permis dans un format.`);
+    if (value.length > PATH_MAX) throw new ProfileError(`${i18n.t('server.x_format_too_long_x_characters', PATH_LABELS[key], PATH_MAX)}`);
+    if (/[\u0000-\u001f\u007f]/.test(value)) throw new ProfileError(`${i18n.t('server.x_the_format_cannot_contain_a', PATH_LABELS[key])}`);
+    if (/^[\\/]/.test(value) || /^[A-Za-z]:/.test(value)) throw new ProfileError(`${i18n.t('server.x_the_format_is_relative_to', PATH_LABELS[key])}`);
+    if (value.split(/[\\/]/).some((part) => part.trim() === '..')) throw new ProfileError(`${i18n.t('server.x_is_not_allowed_in_a', PATH_LABELS[key])}`);
     if (!/\$(\{title\}|title\b)/.test(value)) {
-      throw new ProfileError(`${PATH_LABELS[key]} : le format doit contenir $title (sinon des morceaux porteraient le même nom et s'écraseraient).`);
+      throw new ProfileError(`${i18n.t('server.x_the_format_must_contain_title', PATH_LABELS[key])}`);
     }
     out[key] = value;
   }
@@ -374,7 +375,7 @@ function cleanPaths(input) {
 }
 
 function create(input) {
-  if (store.items.length >= MAX_PROFILES) throw new ProfileError(`Maximum ${MAX_PROFILES} profils.`);
+  if (store.items.length >= MAX_PROFILES) throw new ProfileError(`${i18n.t('server.maximum_x_profiles', MAX_PROFILES)}`);
   const data = clean(input, null);
   // Un nouveau profil démarre avec la couleur et le nom du profil par défaut (Réglages > Apparence) ; il les change ensuite une fois actif
   const general = require('./settingsStore');
@@ -382,13 +383,13 @@ function create(input) {
   writeBeetsConfig(profile); // d'abord : si la configuration Beets ne peut pas être créée, le profil n'existe pas
   store = { ...store, items: [...store.items, profile] };
   writeFile();
-  log(`📚 Profil de bibliothèque créé : « ${profile.name} » (${mediaServer.labelOf(profile.server)} ${profile.sectionTitle || profile.sectionId}, ${profile.musicDir})`);
+  log(`${i18n.t('log.library_profile_created_x_x_x', profile.name, mediaServer.labelOf(profile.server), profile.sectionTitle || profile.sectionId, profile.musicDir)}`);
   return view();
 }
 
 function update(id, input) {
   const idx = store.items.findIndex((p) => p.id === id);
-  if (idx < 0) throw new ProfileError(id === ENV_ID ? 'Le profil par défaut vient du .env : crée un profil pour changer de bibliothèque.' : 'Profil introuvable.');
+  if (idx < 0) throw new ProfileError(id === ENV_ID ? i18n.t('server.the_default_profile_comes_from_the') : i18n.t('server.profile_not_found_2'));
   const old = store.items[idx];
   // couleur et nom : réglés dans Apparence ; options : « Réglages du profil » (voir setOptions)
   const profile = { id, ...clean(input, id), accent: old.accent || '', appName: old.appName || '', ...(old.uiStyle ? { uiStyle: old.uiStyle } : {}), ...(old.options ? { options: old.options } : {}) };
@@ -397,7 +398,7 @@ function update(id, input) {
   items[idx] = profile;
   store = { ...store, items };
   writeFile();
-  log(`📚 Profil de bibliothèque modifié : « ${profile.name} »`);
+  log(`${i18n.t('log.library_profile_changed_x', profile.name)}`);
   return view();
 }
 
@@ -407,13 +408,13 @@ function update(id, input) {
  */
 function setLook(id, patch) {
   const idx = store.items.findIndex((p) => p.id === id);
-  if (idx < 0) throw new ProfileError('Profil introuvable.');
+  if (idx < 0) throw new ProfileError(i18n.t('server.profile_not_found_2'));
   const next = { ...store.items[idx] };
   if (patch.accent !== undefined) {
     if (patch.accent === null) next.accent = DEFAULT_ACCENT;
     else {
       const hex = cleanAccent(patch.accent);
-      if (!hex) throw new ProfileError('Couleur invalide : saisis un code comme #FF6A1F (6 chiffres ou lettres de A à F).');
+      if (!hex) throw new ProfileError(i18n.t('server.invalid_color_enter_a_code_like'));
       next.accent = hex;
     }
   }
@@ -421,7 +422,7 @@ function setLook(id, patch) {
     if (patch.appName === null) next.appName = DEFAULT_APP_NAME;
     else {
       const name = cleanAppName(patch.appName);
-      if (!name) throw new ProfileError(`Nom invalide : saisis entre 1 et ${APP_NAME_MAX} caractères.`);
+      if (!name) throw new ProfileError(`${i18n.t('server.invalid_name_enter_between_1_and', APP_NAME_MAX)}`);
       next.appName = name;
     }
   }
@@ -438,17 +439,17 @@ function setLook(id, patch) {
   items[idx] = next;
   store = { ...store, items };
   writeFile();
-  log(`📚 Profil « ${next.name} » : apparence modifiée`);
+  log(`${i18n.t('log.profile_x_appearance_changed', next.name)}`);
 }
 
 function remove(id) {
-  if (id === ENV_ID) throw new ProfileError('Le profil par défaut ne peut pas être supprimé.');
+  if (id === ENV_ID) throw new ProfileError(i18n.t('server.the_default_profile_cannot_be_deleted'));
   const target = store.items.find((p) => p.id === id);
-  if (!target) throw new ProfileError('Profil introuvable.');
+  if (!target) throw new ProfileError(i18n.t('server.profile_not_found_2'));
   store = { ...store, active: store.active === id ? ENV_ID : store.active, items: store.items.filter((p) => p.id !== id) };
   writeFile();
   try { fs.rmSync(path.join(BEETS_DIR, id), { recursive: true, force: true }); } catch (err) { /* sans importance */ }
-  log(`📚 Profil de bibliothèque supprimé : « ${target.name} » (les fichiers de la bibliothèque ne sont pas touchés)`);
+  log(`${i18n.t('log.library_profile_deleted_x_the_library', target.name)}`);
   return view();
 }
 
@@ -461,30 +462,30 @@ const OPTION_LABELS = { missing: 'compléter les tags manquants', request: 'rang
  * @param {{lossless?: string[], tagging?: string, defaultQuality?: string}} patch
  */
 function setOptions(id, patch) {
-  if (!patch || typeof patch !== 'object') throw new ProfileError('Demande invalide.');
+  if (!patch || typeof patch !== 'object') throw new ProfileError(i18n.t('server.invalid_request'));
   const profile = byId(id);
-  if (!profile) throw new ProfileError('Profil introuvable.');
+  if (!profile) throw new ProfileError(i18n.t('server.profile_not_found_2'));
   const next = { ...profile.options };
   if (patch.lossless !== undefined) {
-    if (!Array.isArray(patch.lossless)) throw new ProfileError('Demande invalide.');
+    if (!Array.isArray(patch.lossless)) throw new ProfileError(i18n.t('server.invalid_request'));
     const picked = LOSSLESS_FORMATS.filter((f) => patch.lossless.includes(f));
-    if (!picked.length) throw new ProfileError('Coche au moins un format sans perte (sinon, choisis plutôt la qualité MP3 par défaut).');
+    if (!picked.length) throw new ProfileError(i18n.t('server.check_at_least_one_lossless_format'));
     next.lossless = picked;
   }
   if (patch.tagging !== undefined) {
-    if (!TAGGING_MODES.includes(patch.tagging)) throw new ProfileError('Demande invalide.');
+    if (!TAGGING_MODES.includes(patch.tagging)) throw new ProfileError(i18n.t('server.invalid_request'));
     next.tagging = patch.tagging;
   }
   if (patch.defaultQuality !== undefined) {
-    if (!QUALITY_MODES.includes(patch.defaultQuality)) throw new ProfileError('Demande invalide.');
+    if (!QUALITY_MODES.includes(patch.defaultQuality)) throw new ProfileError(i18n.t('server.invalid_request'));
     next.defaultQuality = patch.defaultQuality;
   }
   if (patch.qualityFallback !== undefined) {
-    if (!Object.prototype.hasOwnProperty.call(FALLBACK_CHAINS, patch.qualityFallback)) throw new ProfileError('Demande invalide.');
+    if (!Object.prototype.hasOwnProperty.call(FALLBACK_CHAINS, patch.qualityFallback)) throw new ProfileError(i18n.t('server.invalid_request'));
     next.qualityFallback = patch.qualityFallback;
   }
   if (patch.qualityFallbackWhen !== undefined) {
-    if (!FALLBACK_WHEN.includes(patch.qualityFallbackWhen)) throw new ProfileError('Demande invalide.');
+    if (!FALLBACK_WHEN.includes(patch.qualityFallbackWhen)) throw new ProfileError(i18n.t('server.invalid_request'));
     next.qualityFallbackWhen = patch.qualityFallbackWhen;
   }
   if (id === ENV_ID) {
@@ -496,7 +497,7 @@ function setOptions(id, patch) {
     store = { ...store, items };
   }
   writeFile();
-  log(`📚 Profil « ${profile.name} » : formats sans perte ${next.lossless.map((f) => f.toUpperCase()).join(', ')} · tags : ${OPTION_LABELS[next.tagging]} · qualité par défaut : ${OPTION_LABELS[next.defaultQuality]} · repli : ${OPTION_LABELS[next.qualityFallback || 'none']}${next.qualityFallback && next.qualityFallback !== 'none' ? (next.qualityFallbackWhen === 'retries' ? ' (seulement pour les relances)' : ' (dès le premier téléchargement)') : ''}`);
+  log(`${i18n.t('log.profile_x_lossless_formats_x_tags', profile.name, next.lossless.map((f) => f.toUpperCase()).join(', '), OPTION_LABELS[next.tagging], OPTION_LABELS[next.defaultQuality], OPTION_LABELS[next.qualityFallback || 'none'], next.qualityFallback && next.qualityFallback !== 'none' ? (next.qualityFallbackWhen === 'retries' ? ` ${i18n.t('server.only_for_retries')}` : ` ${i18n.t('server.from_the_first_download')}`) : '')}`);
   return view();
 }
 
@@ -526,10 +527,10 @@ function losslessFormatsFor(profileId) {
 }
 
 function setActive(id) {
-  if (!list().some((p) => p.id === id)) throw new ProfileError('Profil introuvable.');
+  if (!list().some((p) => p.id === id)) throw new ProfileError(i18n.t('server.profile_not_found_2'));
   store = { ...store, active: id };
   writeFile();
-  log(`📚 Profil de bibliothèque actif : « ${current().name} »`);
+  log(`${i18n.t('log.active_library_profile_x', current().name)}`);
   return view();
 }
 

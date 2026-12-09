@@ -15,6 +15,7 @@
  *
  * Aucune donnée personnelle : le texte recherché est tronqué à 60 caractères, l'appareil est réduit à son type et son navigateur.
  */
+const i18n = require('./i18n');
 const { log } = require('./logger');
 
 /** 850 → « 850 ms » ; 2340 → « 2,3 s ». */
@@ -82,7 +83,7 @@ function logSearch(query, perf, resultCount) {
     return `${head} ${ms(round.ms)}${slowest && round.sources.length > 1 ? `, la plus lente : ${slowest.label}` : ''} — ${parts.join(' · ')}`;
   });
   const dns = (perf.dns || []).slice(0, 8).map((d) => `${d.host} ${ms(d.max)}${d.n > 1 ? ` (×${d.n})` : ''}${d.errors ? ` ${d.errors} échec(s)` : ''}`);
-  log(`⏱️ Recherche « ${short(query)} » : ${resultCount} résultat(s) en ${ms(perf.serverMs)} côté serveur (regroupement ${ms(perf.mergeMs)}) ; ${rounds.join(' ; ')}${dns.length ? ` ; DNS : ${dns.join(' · ')}` : ' ; DNS : aucune résolution (connexions déjà ouvertes)'}`);
+  log(`${i18n.t('log.search_x_x_result_s_in', short(query), resultCount, ms(perf.serverMs), ms(perf.mergeMs), rounds.join(' ; '), dns.length ? ` ; ${i18n.t('server.dns_x', dns.join(' · '))}` : ` ; ${i18n.t('server.dns_no_resolution_connections_already_open')}`)}`);
 }
 
 /** Version courte pour la page : total serveur, regroupement, et chaque source (premier tour, puis tours suivants). */
@@ -151,7 +152,7 @@ function flushCovers() {
   const hosts = Object.entries(s.byHost)
     .sort((a, b) => b[1].ms.length - a[1].ms.length)
     .map(([host, h]) => `${host} ${h.ok + h.errors} (moy. ${ms(avg(h.ms))}, max ${ms(max(h.ms))}${h.errors ? `, ${Object.entries(h.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}` : ''})`);
-  log(`🖼️ Pochettes (1 min) : ${s.total} demande(s) — ${s.cache} déjà en cache, ${s.missing} connue(s) introuvable(s), ${s.shared} déjà en cours, ${s.slow} remplacée(s) après 3 s d'attente, ${s.ok} téléchargée(s) (moy. ${ms(avg(s.okMs))}, max ${ms(max(s.okMs))}), ${s.errors} erreur(s), jusqu'à ${s.maxInFlight} téléchargement(s) en même temps${hosts.length ? ` ; par site : ${hosts.join(' · ')}` : ''}`);
+  log(`${i18n.t('log.covers_1_min_x_request_s', s.total, s.cache, s.missing, s.shared, s.slow, s.ok, ms(avg(s.okMs)), ms(max(s.okMs)), s.errors, s.maxInFlight, hosts.length ? ` ; ${i18n.t('server.by_site_x', hosts.join(' · '))}` : '')}`);
 }
 
 // =============================================================================
@@ -174,7 +175,7 @@ function logClient(body = {}) {
   const covers = t.covers != null
     ? ` · pochettes visibles chargées en ${ms(t.covers)}${num(body.coversPending, 1000) ? ` (${num(body.coversPending, 1000)} encore en attente)` : ''}${num(body.coversFailed, 1000) ? `, ${num(body.coversFailed, 1000)} en échec` : ''}`
     : '';
-  log(`⏱️ Affichage [${device} · ${browser}] « ${short(clean(body.query, 80))} » : ${num(body.results, 100000) ?? '?'} résultat(s) — réponse reçue en ${ms(t.response)}${t.server != null ? ` (serveur ${ms(t.server)}, réseau et attente ${ms(network)})` : ''}, rendu ${ms(t.render)}, total ${ms(t.total)}${covers}`);
+  log(`${i18n.t('log.display_x_x_x_x_result', device, browser, short(clean(body.query, 80)), num(body.results, 100000) ?? '?', ms(t.response), t.server != null ? ` ${i18n.t('server.server_x_network_and_waiting_x', ms(t.server), ms(network))}` : '', ms(t.render), ms(t.total), covers)}`);
   return true;
 }
 

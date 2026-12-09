@@ -1,4 +1,5 @@
 'use strict';
+const i18n = require('./i18n');
 /**
  * Authentification automatique à l'API Beatport v4 (usage personnel, non officiel).
  *
@@ -33,7 +34,7 @@ function readFileToken() {
 function saveRefresh(refresh) {
   if (!refresh) return;
   try { fs.mkdirSync(path.dirname(TOKEN_FILE()), { recursive: true }); fs.writeFileSync(TOKEN_FILE(), JSON.stringify({ refresh_token: refresh, saved: new Date().toISOString() }), { mode: 0o600 }); }
-  catch (e) { console.warn('[beatportAuth] impossible d\'écrire', TOKEN_FILE(), '-', e.code || e.message); }
+  catch (e) { console.warn(i18n.t('log.beatportauth_can_t_write'), TOKEN_FILE(), '-', e.code || e.message); }
 }
 function store(data, source) {
   if (!data || !data.access_token) throw new Error('Réponse sans access_token');

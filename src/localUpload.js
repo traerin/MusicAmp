@@ -9,6 +9,7 @@
  * processWithBeets() (file d'attente unique, déplacement de secours, scan Plex : tout est réutilisé).
  * Aucune dépendance supplémentaire : pas de « multipart », le corps de la requête EST le fichier.
  */
+const i18n = require('./i18n');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs-extra');
@@ -176,7 +177,7 @@ async function receiveFile(id, rawName, req) {
   s.lastActivity = Date.now();
   // Vitesse réelle de réception, pour comprendre un envoi lent (réseau, disque…)
   const secs = Math.max(0.001, (Date.now() - startedAt) / 1000);
-  log(`📥 Envoi reçu : « ${path.basename(target)} » (${(written / 1048576).toFixed(1)} Mo en ${secs < 10 ? secs.toFixed(1) : Math.round(secs)} s, ${(written / 1048576 / secs).toFixed(1)} Mo/s)`);
+  log(`${i18n.t('log.upload_received_x_x_mb_in', path.basename(target), (written / 1048576).toFixed(1), secs < 10 ? secs.toFixed(1) : Math.round(secs), (written / 1048576 / secs).toFixed(1))}`);
 
   s.files++;
   let g = s.groups.get(parsed.group);
@@ -197,7 +198,7 @@ function finish(id) {
     return { ok: false, status: 400, error: 'Aucun fichier reçu.' };
   }
   transition('upload', s, 'queued');
-  runImport(s).catch((err) => { transition('upload', s, 'error'); log(`❌ Import d'envoi ${id} : ${err.message}`); });
+  runImport(s).catch((err) => { transition('upload', s, 'error'); log(`${i18n.t('log.upload_import_x_x', id, err.message)}`); });
   return { ok: true, session: publicView(s) };
 }
 
@@ -213,7 +214,7 @@ async function cancel(id) {
   if (s.req) { try { s.req.destroy(); } catch (e) { /* déjà fermée */ } }
   await new Promise((r) => setTimeout(r, 300)); // laisse le fichier en cours se fermer
   await fs.remove(path.join(stagingRoot(), id)).catch(() => {});
-  log(`🛑 Envoi annulé (${s.files} fichier(s) déjà reçu(s), effacés).`);
+  log(`${i18n.t('log.upload_cancelled_x_file_s_already', s.files)}`);
   return { ok: true, session: publicView(s) };
 }
 
@@ -226,7 +227,7 @@ async function runImport(s) {
     if (!(await fs.pathExists(dir))) { transition('uploadFolder', g, 'error'); g.message = 'Dossier introuvable.'; failures++; continue; }
     // Seuls des fichiers de pochette, sans audio : rien à importer
     if (!(await hasAudio(dir))) { transition('uploadFolder', g, 'error'); g.message = 'Aucun fichier audio.'; failures++; await fs.remove(dir).catch(() => {}); continue; }
-    log(`📤 Import des fichiers envoyés : « ${g.name} » (${g.files} fichier(s))`);
+    log(`${i18n.t('log.import_of_uploaded_files_x_x', g.name, g.files)}`);
     // Même chemin que pour un téléchargement terminé : tri par les tags (Beets), secours manuel, scan Plex
     const result = await processWithBeets({
       mode: 'album',
@@ -269,11 +270,11 @@ async function cleanupStale() {
       const st = await fs.stat(full).catch(() => null);
       if (st && Date.now() - st.mtimeMs > STALE_MS) {
         await fs.remove(full);
-        log(`🧹 Envoi abandonné effacé : ${name}`);
+        log(`${i18n.t('log.abandoned_upload_deleted_x', name)}`);
       }
     }
   } catch (err) {
-    log(`⚠️ Nettoyage des envois : ${err.message}`);
+    log(`${i18n.t('log.uploads_cleanup_x', err.message)}`);
   }
 }
 

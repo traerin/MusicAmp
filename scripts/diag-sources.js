@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 /**
  * Diagnostic des sources « Bandcamp » et « Beatport » : fait la même requête que l'application, puis dit ce qui se passe
  * (réponse du site, page reconnue ou non, résultats lus). Ne modifie rien.
@@ -38,12 +39,12 @@ function report(name, html) {
     /id=["']__NEXT_DATA__["']/.test(html) && 'contient __NEXT_DATA__',
     /searchresult/.test(html) && 'contient « searchresult »'
   ].filter(Boolean);
-  console.log(`  taille de la page : ${html.length} octets | titre : « ${title || '(aucun)'} »`);
-  if (flags.length) console.log(`  repères : ${flags.join(' ; ')}`);
+  console.log(`  ${i18n.t('tools.page_size_x_bytes_title_x', html.length, title || '(aucun)')}`);
+  if (flags.length) console.log(`  ${i18n.t('tools.markers_x', flags.join(' ; '))}`);
   const { items, detail } = SOURCES[name].parse(html);
-  console.log(`  analyse : ${detail}`);
+  console.log(`  ${i18n.t('tools.analysis_x', detail)}`);
   items.slice(0, 3).forEach((it, i) => console.log(`   ${i + 1}. ${it.artist} — ${it.title}${it.album ? ` (${it.album})` : ''}`));
-  if (!items.length) console.log(`  début du texte de la page : ${clean(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ')).slice(0, 300) || '(vide)'}`);
+  if (!items.length) console.log(`  ${i18n.t('tools.start_of_the_page_text_x', clean(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ')).slice(0, 300) || i18n.t('setup.empty'))}`);
 }
 
 async function main() {
@@ -51,13 +52,14 @@ async function main() {
   const fileIdx = args.indexOf('--file');
   if (fileIdx >= 0) {
     const [file, name] = [args[fileIdx + 1], args[fileIdx + 2]];
-    if (!file || !SOURCES[name]) { console.log('Usage : --file <page.html> bandcamp|beatport'); process.exit(1); }
-    console.log(`Analyse de ${file} (${name})`);
+    if (!file || !SOURCES[name]) { console.log(i18n.t('tools.usage_file_page_html_bandcamp_beatport')); process.exit(1); }
+    console.log(`${i18n.t('tools.analysis_of_x_x', file, name)}`);
     report(name, fs.readFileSync(file, 'utf8'));
     return;
   }
   const q = clean(args.join(' ')) || 'daft punk';
-  console.log(`Recherche de test : « ${q} »\n`);
+  console.log(`${i18n.t('tools.test_search_x', q)}
+`);
   for (const name of Object.keys(SOURCES)) {
     console.log(`== ${name} ==`);
     try {
@@ -66,13 +68,13 @@ async function main() {
         transformResponse: (b) => b, maxContentLength: 5 * 1024 * 1024, validateStatus: () => true
       });
       const html = typeof res.data === 'string' ? res.data : '';
-      console.log(`  HTTP ${res.status}${res.status >= 400 ? '  <-- le site refuse la requête' : ''}`);
+      console.log(`  ${i18n.t('setup.http_x_x', res.status, res.status >= 400 ? `  ${i18n.t('tools.the_site_refuses_the_request')}` : '')}`);
       const out = path.join('/tmp', `diag-${name}.html`);
-      try { fs.writeFileSync(out, html); console.log(`  page enregistrée : ${out}`); } catch (e) { /* écriture impossible : sans importance */ }
+      try { fs.writeFileSync(out, html); console.log(`  ${i18n.t('tools.page_saved_x', out)}`); } catch (e) { /* écriture impossible : sans importance */ }
       report(name, html);
     } catch (err) {
-      console.log(`  ÉCHEC avant toute réponse : ${err.code || ''} ${err.message}`);
-      console.log('  (pas de connexion vers ce site depuis ici : DNS, pare-feu, proxy ?)');
+      console.log(`  ${i18n.t('tools.failure_before_any_response_x_x', err.code || '', err.message)}`);
+      console.log(`  ${i18n.t('tools.no_connection_to_this_site_from')}`);
     }
     console.log('');
   }

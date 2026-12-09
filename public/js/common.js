@@ -84,7 +84,7 @@
         exact: 'bg-emerald-600 hover:bg-emerald-500 text-onacc',
         lower: 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
       },
-      label: { greater: 'DL Lossless', exact: 'DL 320kbps', lower: 'DL &lt; 320kbps' }
+      label: { greater: I18N.t('site.dl_lossless'), exact: I18N.t('site.dl_320kbps_2'), lower: 'DL &lt; 320kbps' }
     },
     inline: {
       order: ['greater', 'exact', 'lower'],
@@ -96,7 +96,7 @@
         lower: 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
       },
       label: {
-        greater: '<span class="hidden sm:inline">Lossless</span>',
+        greater: `<span class="hidden sm:inline">${I18N.t('common.lossless')}</span>`,
         exact: '<span class="hidden sm:inline">320k</span>',
         lower: '<span class="hidden sm:inline">&lt; 320k</span>'
       }
@@ -110,8 +110,8 @@
         exact: 'bg-emerald-600 hover:bg-emerald-500 text-onacc',
         lower: 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60'
       },
-      label: { greater: '<span>Lossless</span>', exact: '<span>320k</span>', lower: '<span>&lt;320k</span>' },
-      title: { greater: 'Lossless (sans perte)', exact: 'MP3 320kbps', lower: '&lt; 320kbps' }
+      label: { greater: `<span>${I18N.t('common.lossless')}</span>`, exact: '<span>320k</span>', lower: '<span>&lt;320k</span>' },
+      title: { greater: I18N.t('common.lossless_2'), exact: I18N.t('site.mp3_320kbps'), lower: '&lt; 320kbps' }
     }
   };
 
@@ -139,8 +139,8 @@
 
   /** Entrées du menu de téléchargement mobile (partagées avec le lecteur). */
   const MENU_ITEMS = {
-    greater: { icon: 'fa-gem text-indigo-400', label: 'Lossless', extra: '' },
-    exact: { icon: 'fa-download text-emerald-400', label: 'MP3 320kbps', extra: '' },
+    greater: { icon: 'fa-gem text-indigo-400', label: I18N.t('common.lossless'), extra: '' },
+    exact: { icon: 'fa-download text-emerald-400', label: I18N.t('site.mp3_320kbps'), extra: '' },
     lower: { icon: 'fa-bolt text-slate-400', label: '&lt; 320kbps', extra: ' border-t border-zinc-800' }
   };
 
@@ -163,7 +163,7 @@
       <div class="hidden md:flex items-center gap-1.5">${downloadButtons('row', data)}</div>
 
       <div class="relative inline-block text-left track-dl-dropdown md:hidden">
-        <button type="button" class="btn-track-dl-toggle bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white p-2 rounded-lg text-xs transition border border-slate-700/60 inline-flex items-center justify-center cursor-pointer" title="Options de téléchargement">
+        <button type="button" class="btn-track-dl-toggle bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white p-2 rounded-lg text-xs transition border border-slate-700/60 inline-flex items-center justify-center cursor-pointer" title="${I18N.ta('site.download_options')}">
           <i class="fa-solid fa-download"></i>
         </button>
         <div class="track-dl-menu hidden absolute right-0 bottom-full mb-2 w-44 bg-zinc-900 border border-zinc-700 rounded-lg shadow-2xl py-1 z-50 text-xs">${menu}</div>
@@ -192,8 +192,8 @@
           <div class="w-9 h-9 sm:w-12 sm:h-12 relative rounded-lg overflow-hidden bg-slate-700 flex-shrink-0">${coverHtml}</div>
 
           <div class="min-w-0 flex-1">
-            <p class="font-semibold text-white text-xs sm:text-sm truncate" title="${escapeHtml(featuring ? `${title} ${featuring}` : title)}">${escapeHtml(title)}${featuring ? ` <span class="text-slate-400 font-normal text-[11px] sm:text-xs">${escapeHtml(featuring)}</span>` : ''}</p>
-            ${subtitle ? `<p class="text-[11px] sm:text-xs text-slate-400 truncate">${escapeHtml(subtitle)}</p>` : ''}
+            <p class="font-semibold text-white text-xs sm:text-sm truncate" translate="no" title="${escapeHtml(featuring ? `${title} ${featuring}` : title)}">${escapeHtml(title)}${featuring ? ` <span class="text-slate-400 font-normal text-[11px] sm:text-xs" translate="no">${escapeHtml(featuring)}</span>` : ''}</p>
+            ${subtitle ? `<p class="text-[11px] sm:text-xs text-slate-400 truncate" translate="no">${escapeHtml(subtitle)}</p>` : ''}
           </div>
         </div>
 
@@ -234,4 +234,20 @@
     trackRowHtml,
     pluginActions
   };
+})();
+
+// MusicAmp sans serveur multimédia (Plex, Jellyfin, Navidrome) : la recherche et les téléchargements fonctionnent ;
+// les liens vers le lecteur restent visibles mais grisés, avec la raison (le lecteur l'explique aussi en détail).
+// Redemandé à chaque ouverture du site : brancher un serveur dans les Réglages suffit.
+(() => {
+  fetch('/api/library-status', { cache: 'no-store', headers: { Accept: 'application/json' } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((st) => {
+      if (!st) return;
+      document.documentElement.dataset.library = st.hasServer ? 'ready' : 'none';
+      if (st.hasServer) return;
+      const why = window.I18N ? window.I18N.t('common.player_needs_media_server') : '';
+      document.querySelectorAll('a[href="/player"]').forEach((a) => { a.classList.add('needs-library'); a.title = why; });
+    })
+    .catch(() => { /* hors connexion : rien à changer */ });
 })();

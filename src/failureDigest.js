@@ -6,6 +6,7 @@
  * dernier résumé étant signalées. Envoi par SMTP (mailer.js) et/ou par le bot Telegram (aux comptes autorisés cochés), à la
  * fréquence choisie ; le compte à rebours est vérifié chaque minute.
  */
+const i18n = require('./i18n');
 const failures = require('./failedStore');
 const settings = require('./settingsStore');
 const mailer = require('./mailer');
@@ -19,17 +20,19 @@ let timer = null;
 let sending = false;
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtDate = (ms) => new Date(ms).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: process.env.TZ || undefined });
+const fmtDate = (ms) => new Date(ms).toLocaleString(i18n.localeOf(i18n.current()), { dateStyle: 'short', timeStyle: 'short', timeZone: process.env.TZ || undefined });
 
 function labelOf(f) {
   const name = f.mode === 'album' ? (f.album || f.title) : f.title;
-  const main = [f.artist, name].filter(Boolean).join(' – ') || f.query || '(sans titre)';
-  return `${f.mode === 'album' ? 'Album' : 'Titre'} : ${main}`;
+  return [f.artist, name].filter(Boolean).join(' – ') || f.query || i18n.t('digest.untitled');
+}
+function labelWithKind(f) {
+  return i18n.t(f.mode === 'album' ? 'digest.album_x' : 'digest.track_x', labelOf(f));
 }
 
 const QUALITY_NAMES = { greater: 'FLAC', exact: '320 kbps', lower: '< 320 kbps' };
 const qualityOf = (f) => QUALITY_NAMES[f.qualityMode] || f.qualityMode || '?';
-const triesText = (n) => `${n} essai${n > 1 ? 's' : ''}`;
+const triesText = (n) => i18n.n('digest.count_attempts', n);
 
 /**
  * Profils de bibliothèque : avec un seul profil, le résumé reste tel quel ; avec plusieurs, il est regroupé par profil
@@ -98,71 +101,70 @@ function collect(since = 0) {
 /** Détails d'une ligne : [{ k: libellé, v: valeur }]. */
 function detailsOf(kind, f) {
   if (kind === 'resolved') {
-    return [`téléchargé en ${f.quality || qualityOf(f)}`, `après ${triesText(f.attempts || 1)}`, `le ${fmtDate(f.resolvedAt)}`];
+    return [i18n.t('digest.downloaded_in_x', f.quality || qualityOf(f)), i18n.t('digest.after_x', triesText(f.attempts || 1)), i18n.t('digest.on_x', fmtDate(f.resolvedAt))];
   }
-  const bits = [`qualité demandée : ${qualityOf(f)}`];
-  if (kind === 'exhausted') bits.push(`${f.attempts}/${f.maxAttempts} essais`);
+  const bits = [i18n.t('digest.requested_quality_x', qualityOf(f))];
+  if (kind === 'exhausted') bits.push(i18n.t('digest.x_of_y_attempts', f.attempts, f.maxAttempts));
   else {
-    bits.push(`essai ${Math.min(f.attempts, f.maxAttempts)}/${f.maxAttempts}`);
-    if (f.status === 'downloading') bits.push('source trouvée, téléchargement en cours');
-    else if (f.nextAttemptAt) bits.push(`prochain essai ${fmtDate(f.nextAttemptAt)}`);
+    bits.push(i18n.t('digest.attempt_x_of_y', Math.min(f.attempts, f.maxAttempts), f.maxAttempts));
+    if (f.status === 'downloading') bits.push(i18n.t('digest.source_found_downloading'));
+    else if (f.nextAttemptAt) bits.push(i18n.t('digest.next_attempt_x', fmtDate(f.nextAttemptAt)));
   }
-  if (f.lastMessage && f.status !== 'downloading') bits.push(`${kind === 'exhausted' ? 'dernière erreur' : 'erreur'} : ${f.lastMessage}`);
+  if (f.lastMessage && f.status !== 'downloading') bits.push(i18n.t(kind === 'exhausted' ? 'digest.last_error_x' : 'digest.error_x', i18n.tr(f.lastMessage)));
   return bits;
 }
 
 /** Construit le mail : sujet, texte brut et version HTML (mise en page à tableaux et styles en ligne, lisible dans tous les clients mail). */
 function build(groups, appName, accentValue) {
   const accent = /^#[0-9a-f]{6}$/i.test(accentValue || '') ? accentValue : '#ff6a1f';
-  const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const parts = [];
-  if (groups.resolved.length) parts.push(plural(groups.resolved.length, 'téléchargé', 'téléchargés'));
-  if (groups.waiting.length) parts.push(`${groups.waiting.length} en attente de relance`);
-  if (groups.exhausted.length) parts.push(plural(groups.exhausted.length, 'abandonné', 'abandonnés'));
-  const subject = groups.total ? `[${appName}] Demandes en échec : ${parts.join(', ')}` : `[${appName}] Aucune demande en échec`;
+  if (groups.resolved.length) parts.push(i18n.n('digest.count_downloaded', groups.resolved.length));
+  if (groups.waiting.length) parts.push(i18n.t('digest.x_waiting_retry', groups.waiting.length));
+  if (groups.exhausted.length) parts.push(i18n.n('digest.count_abandoned', groups.exhausted.length));
+  const subject = groups.total ? i18n.t('digest.subject_x_failed_x', appName, parts.join(', ')) : i18n.t('digest.subject_x_none', appName);
 
   const sections = sectionsFor(groups, [
-    { kind: 'resolved', title: 'Téléchargés', hint: 'enfin trouvés', color: '#059669', bg: '#ecfdf5' },
-    { kind: 'waiting', title: 'En attente de relance', hint: '', color: '#d97706', bg: '#fffbeb' },
-    { kind: 'exhausted', title: 'Abandonnés', hint: 'plus de relance automatique', color: '#dc2626', bg: '#fef2f2' }
+    { kind: 'resolved', title: i18n.t('digest.downloaded'), hint: i18n.t('digest.finally_found'), color: '#059669', bg: '#ecfdf5' },
+    { kind: 'waiting', title: i18n.t('digest.waiting_retry'), hint: '', color: '#d97706', bg: '#fffbeb' },
+    { kind: 'exhausted', title: i18n.t('digest.abandoned'), hint: i18n.t('digest.no_more_auto_retry'), color: '#dc2626', bg: '#fef2f2' }
   ]);
 
   // Le bilan chiffré est déjà donné par l'objet, les compteurs et les titres de blocs : on ne dit un mot que s'il n'y a rien
-  const intro = groups.total ? '' : 'Aucune demande en échec ni nouveau téléchargement : tout est à jour.';
+  const intro = groups.total ? '' : i18n.t('digest.all_up_to_date');
 
   // --- texte brut ---
   let budget = MAX_LINES;
-  const text = [`${appName} — résumé des demandes en échec`, '='.repeat(40), ...(intro ? [intro] : [])];
+  const text = [i18n.t('digest.text_title_x', appName), '='.repeat(40), ...(intro ? [intro] : [])];
   const rendered = sections.map((sec, i) => {
     const shown = sec.list.slice(0, Math.max(0, budget));
     budget -= shown.length;
     const newProfile = sec.profile && sec.profile !== sections[i - 1]?.profile;
     if (newProfile) text.push('', `### ${sec.profile} ###`);
     text.push('', `${sec.title.toUpperCase()} (${sec.list.length})${sec.hint ? ` — ${sec.hint}` : ''}`);
-    shown.forEach((f) => text.push(`- ${f.isNew ? '[nouveau] ' : ''}${labelOf(f)}`, `    ${detailsOf(sec.kind, f).join(' ; ')}`));
-    if (shown.length < sec.list.length) text.push(`… et ${sec.list.length - shown.length} autre(s).`);
+    shown.forEach((f) => text.push(`- ${f.isNew ? `[${i18n.t('digest.new')}] ` : ''}${labelWithKind(f)}`, `    ${detailsOf(sec.kind, f).join(' ; ')}`));
+    if (shown.length < sec.list.length) text.push(i18n.t('digest.and_x_more', sec.list.length - shown.length));
     return { ...sec, shown, newProfile };
   });
-  text.push('', '—', 'Message automatique. Fréquence, format et destinataires : Réglages > Téléchargements > Résumé des échecs.');
+  text.push('', '—', i18n.t('digest.footer'));
 
   // --- HTML ---
   const pill = (n, label, color, bg) => `<td style="padding:0 6px 6px 0"><div style="background:${bg};border-radius:10px;padding:10px 14px;text-align:center;min-width:92px"><div style="font-size:22px;font-weight:700;color:${color};line-height:1.1">${n}</div><div style="font-size:11px;color:#6b7280;margin-top:2px">${label}</div></div></td>`;
-  const stats = [pill(groups.resolved.length, 'téléchargés', '#059669', '#ecfdf5'), pill(groups.waiting.length, 'en attente', '#d97706', '#fffbeb'), pill(groups.exhausted.length, 'abandonnés', '#dc2626', '#fef2f2')].join('');
+  const stats = [pill(groups.resolved.length, i18n.t('digest.pill_downloaded'), '#059669', '#ecfdf5'), pill(groups.waiting.length, i18n.t('digest.pill_waiting'), '#d97706', '#fffbeb'), pill(groups.exhausted.length, i18n.t('digest.pill_abandoned'), '#dc2626', '#fef2f2')].join('');
   const rows = rendered.map((sec) => {
-    const items = sec.shown.map((f) => `<tr><td style="padding:10px 14px;border-top:1px solid #f1f5f9"><div style="font-size:14px;color:#111827;font-weight:600">${f.isNew ? `<span style="background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:700;border-radius:4px;padding:2px 6px;margin-right:6px;vertical-align:1px">NOUVEAU</span>` : ''}${esc(labelOf(f))}</div><div style="font-size:12px;color:#6b7280;margin-top:3px;line-height:1.5">${detailsOf(sec.kind, f).map(esc).join(' &middot; ')}</div></td></tr>`).join('');
-    const more = sec.shown.length < sec.list.length ? `<tr><td style="padding:8px 14px;font-size:12px;color:#6b7280;border-top:1px solid #f1f5f9">… et ${sec.list.length - sec.shown.length} autre(s).</td></tr>` : '';
+    const items = sec.shown.map((f) => `<tr><td style="padding:10px 14px;border-top:1px solid #f1f5f9"><div style="font-size:14px;color:#111827;font-weight:600">${f.isNew ? `<span style="background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:700;border-radius:4px;padding:2px 6px;margin-right:6px;vertical-align:1px">${esc(i18n.t('digest.new').toUpperCase())}</span>` : ''}${esc(labelWithKind(f))}</div><div style="font-size:12px;color:#6b7280;margin-top:3px;line-height:1.5">${detailsOf(sec.kind, f).map(esc).join(' &middot; ')}</div></td></tr>`).join('');
+    const more = sec.shown.length < sec.list.length ? `<tr><td style="padding:8px 14px;font-size:12px;color:#6b7280;border-top:1px solid #f1f5f9">${esc(i18n.t('digest.and_x_more', sec.list.length - sec.shown.length))}</td></tr>` : '';
     const head = sec.newProfile ? `<div style="margin:26px 0 0;font-size:16px;font-weight:700;color:#111827">&#127925; ${esc(sec.profile)}</div>` : '';
     return `${head}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:${sec.newProfile ? 10 : 18}px 0 0;border:1px solid #e5e7eb;border-radius:12px;border-collapse:separate;overflow:hidden"><tr><td style="background:${sec.bg};padding:10px 14px;font-size:13px;font-weight:700;color:${sec.color}">${esc(sec.title)} (${sec.list.length})${sec.hint ? `<span style="font-weight:400;color:#6b7280"> &middot; ${esc(sec.hint)}</span>` : ''}</td></tr>${items}${more}</table>`;
   }).join('');
-  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f3f4f6">
+  const html = `<!DOCTYPE html><html lang="${esc(i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f3f4f6">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f4f6"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif">
-<tr><td style="background:${esc(accent)};padding:20px 24px"><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.85)">${esc(appName)}</div><div style="font-size:20px;font-weight:700;color:#ffffff;margin-top:2px">Résumé des demandes en échec</div></td></tr>
+<tr><td style="background:${esc(accent)};padding:20px 24px"><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.85)">${esc(appName)}</div><div style="font-size:20px;font-weight:700;color:#ffffff;margin-top:2px">${esc(i18n.t('digest.html_title'))}</div></td></tr>
 <tr><td style="padding:22px 24px 24px">
 ${intro ? `<p style="margin:0 0 16px;font-size:14px;color:#374151;line-height:1.5">${esc(intro)}</p>` : ''}
 ${groups.total ? `<table role="presentation" cellspacing="0" cellpadding="0"><tr>${stats}</tr></table>` : '<div style="font-size:40px;text-align:center;padding:12px 0;color:#059669">&#10003;</div>'}
 ${rows}
-<p style="margin:22px 0 0;font-size:11px;color:#9ca3af;line-height:1.5">Message automatique. Fréquence, format et destinataires : Réglages &rsaquo; Téléchargements &rsaquo; Résumé des échecs.</p>
+<p style="margin:22px 0 0;font-size:11px;color:#9ca3af;line-height:1.5">${esc(i18n.t('digest.footer'))}</p>
 </td></tr></table></td></tr></table></body></html>`;
   return { subject, text: text.join('\n'), html };
 }
@@ -174,22 +176,22 @@ ${rows}
  */
 function buildTelegram(groups, appName) {
   const sections = sectionsFor(groups, [
-    { kind: 'resolved', icon: '✅', title: 'Téléchargés' },
-    { kind: 'waiting', icon: '⏳', title: 'En attente de relance' },
-    { kind: 'exhausted', icon: '⛔', title: 'Abandonnés' }
+    { kind: 'resolved', icon: '✅', title: i18n.t('digest.downloaded') },
+    { kind: 'waiting', icon: '⏳', title: i18n.t('digest.waiting_retry') },
+    { kind: 'exhausted', icon: '⛔', title: i18n.t('digest.abandoned') }
   ]);
 
-  const lines = [`<b>${esc(appName)} — échecs</b>`];
-  if (!groups.total) lines.push('', 'Rien en échec. ✓');
+  const lines = [`<b>${esc(i18n.t('digest.tg_title_x', appName))}</b>`];
+  if (!groups.total) lines.push('', esc(i18n.t('digest.nothing_failed')));
   sections.forEach((sec, i) => {
     if (sec.profile && sec.profile !== sections[i - 1]?.profile) lines.push('', `🎵 <b><u>${esc(sec.profile)}</u></b>`);
     const shown = sec.list.slice(0, TG_PER_SECTION);
     lines.push('', `${sec.icon} <b>${esc(sec.title)} (${sec.list.length})</b>`);
     for (const f of shown) {
       const quality = sec.kind === 'resolved' ? (f.quality || qualityOf(f)) : qualityOf(f);
-      lines.push(`• ${esc(labelOf(f).replace(/^(Album|Titre) : /, ''))} · ${esc(quality)}`);
+      lines.push(`• ${esc(labelOf(f))} · ${esc(quality)}`);
     }
-    if (shown.length < sec.list.length) lines.push(`… et ${sec.list.length - shown.length} autre(s)`);
+    if (shown.length < sec.list.length) lines.push(esc(i18n.t('digest.and_x_more', sec.list.length - shown.length)));
   });
 
   // Découpage par lignes entières
@@ -233,7 +235,7 @@ async function sendDigest({ test = false } = {}) {
       if (cfg.format === 'text') delete mail.html; // « mail brut » : texte seul
       if (test) mail.subject = `[Test] ${mail.subject}`;
       await mailer.sendMail({ to, ...mail });
-      log(`✉️ Résumé des échecs envoyé à ${to.join(', ')} (${groups.total} demande(s)).`);
+      log(`${i18n.t('log.failures_summary_sent_to_x_x', to.join(', '), groups.total)}`);
     } catch (err) {
       to = [];
       errors.push(`Mail : ${err.message}`);
@@ -255,11 +257,11 @@ async function sendDigest({ test = false } = {}) {
         errors.push(`Telegram (${chatId}) : ${/chat not found|bot was blocked|user is deactivated/i.test(why) ? `${why} — cette personne doit d'abord écrire au bot (ou l'a bloqué)` : why}`);
       }
     }
-    if (telegram.length) log(`✈️ Résumé des échecs envoyé par Telegram à ${telegram.length} destinataire(s) (${groups.total} demande(s)).`);
+    if (telegram.length) log(`${i18n.t('log.failures_summary_sent_by_telegram_to', telegram.length, groups.total)}`);
   }
 
   if (!to.length && !telegram.length) throw new Error(errors.join(' · ') || 'Rien n\'a pu être envoyé.');
-  if (errors.length) log(`⚠️ Résumé des échecs : envoi partiel (${errors.join(' · ')}).`);
+  if (errors.length) log(`${i18n.t('log.failures_summary_partially_sent_x', errors.join(' · '))}`);
   if (!test) settings.setDigestLastSent(Date.now());
   return { sent: true, to, telegram, errors };
 }
@@ -278,7 +280,7 @@ async function tick() {
     if (!result.sent) settings.setDigestLastSent(Date.now()); // rien à signaler : on attend la prochaine échéance
   } catch (err) {
     // Échec d'envoi : nouvel essai dans ~15 min (sans réécrire le dernier envoi, pour ne pas décaler les échéances ensuite)
-    log(`⚠️ Résumé des échecs non envoyé : ${err.message}`);
+    log(`${i18n.t('log.failures_summary_not_sent_x', err.message)}`);
     nextRetryAt = Date.now() + 15 * 60 * 1000;
   } finally {
     sending = false;

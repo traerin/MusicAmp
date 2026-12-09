@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-# MusicAmp — installation automatique (nouvelle installation)
+# MusicAmp — automatic install (new installation)
 #
-#   ./installer.sh            pose 2 questions (port du site, dossier de la bibliothèque), crée le docker-compose.yml
-#                             de ce dossier, lance MusicAmp + slskd, puis affiche l'adresse et le code d'installation.
-#   ./installer.sh --force    remplace un docker-compose.yml / slskd.yml existant (l'ancien est gardé en copie datée)
+#   ./installer.sh            asks 2 questions (site port, music library folder), writes the docker-compose.yml
+#                             in this folder, starts MusicAmp + slskd, then shows the address and the installation code.
+#   ./installer.sh --force    replaces an existing docker-compose.yml / slskd.yml (the old one is kept as a dated copy)
 #
-# Le reste (compte du site, compte Soulseek, serveur multimédia Plex / Jellyfin / Navidrome, Telegram…) se règle ensuite dans le navigateur.
-# Ne touche à rien en dehors de ce dossier : un docker-compose « principal » ailleurs (ex. /opt/docker) n'est jamais lu ni modifié.
+# Everything else (site account, Soulseek account, Plex / Jellyfin / Navidrome, Telegram…) is set up afterwards in the browser.
+# Touches nothing outside this folder: a "main" docker-compose elsewhere (e.g. /opt/docker) is never read or changed.
 # =============================================================================
 set -euo pipefail
 
@@ -19,7 +19,7 @@ for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
-    *) echo "Option inconnue : $arg (voir ./installer.sh --help)"; exit 1 ;;
+    *) echo "Unknown option: $arg (see ./installer.sh --help)"; exit 1 ;;
   esac
 done
 
@@ -29,101 +29,101 @@ SLSKD_CONTAINER="musicamp-slskd"
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '  ✓ %s\n' "$*"; }
 die()  { printf '\n❌ %s\n' "$*" >&2; exit 1; }
-ask()  { local prompt="$1" default="${2:-}" answer; if [ -n "$default" ]; then read -r -p "$prompt [$default] : " answer || true; else read -r -p "$prompt : " answer || true; fi; printf '%s' "${answer:-$default}"; }
+ask()  { local prompt="$1" default="${2:-}" answer; if [ -n "$default" ]; then read -r -p "$prompt [$default]: " answer || true; else read -r -p "$prompt: " answer || true; fi; printf '%s' "${answer:-$default}"; }
 random_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
-# Port déjà utilisé sur ce serveur ? (ss, sinon netstat ; sans ces outils, on ne peut pas vérifier : on considère libre)
+# Port already in use on this server? (ss, otherwise netstat; without either we can't tell, so we assume it's free)
 port_busy() {
   local p="$1"
   if command -v ss >/dev/null 2>&1 && ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${p}$"; then return 0; fi
   if command -v netstat >/dev/null 2>&1 && netstat -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${p}$"; then return 0; fi
-  # Dernier recours (sans ss ni netstat) : un service répond-il sur ce port ?
+  # Last resort (no ss or netstat): does anything answer on this port?
   (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null && return 0
   return 1
 }
 
 say ""
 say "🎵  MusicAmp — installation"
-say "    Dossier : $PROJECT_DIR"
+say "    Folder: $PROJECT_DIR"
 say ""
 
-# --- 1. Prérequis -------------------------------------------------------------
-command -v docker >/dev/null 2>&1 || die "Docker n'est pas installé (https://docs.docker.com/engine/install/)."
-docker compose version >/dev/null 2>&1 || die "« docker compose » est introuvable : il faut Docker Compose v2 (plugin « docker compose »)."
-docker info >/dev/null 2>&1 || die "Impossible de parler à Docker : lance ce script avec sudo, ou ajoute ton utilisateur au groupe « docker »."
-[ -f Dockerfile ] && [ -f package.json ] || die "Lance ce script depuis le dossier du projet MusicAmp (Dockerfile et package.json introuvables ici)."
-ok "Docker et Docker Compose disponibles"
+# --- 1. Requirements -----------------------------------------------------------
+command -v docker >/dev/null 2>&1 || die "Docker is not installed (https://docs.docker.com/engine/install/)."
+docker compose version >/dev/null 2>&1 || die "\"docker compose\" not found: Docker Compose v2 is required (the \"docker compose\" plugin)."
+docker info >/dev/null 2>&1 || die "Can't talk to Docker: run this script with sudo, or add your user to the \"docker\" group."
+[ -f Dockerfile ] && [ -f package.json ] || die "Run this script from the MusicAmp project folder (no Dockerfile or package.json here)."
+ok "Docker and Docker Compose available"
 
-# --- 2. Ne rien écraser -----------------------------------------------------------
+# --- 2. Never overwrite anything ---------------------------------------------------
 EXISTING="$(docker ps -a --format '{{.Names}}')"
 for c in "$APP_CONTAINER" "$SLSKD_CONTAINER"; do
   if printf '%s\n' "$EXISTING" | grep -qx "$c"; then
-    die "Un conteneur « $c » existe déjà sur ce serveur : rien n'a été modifié.
-   S'il s'agit d'une ancienne installation de ce script : docker rm -f $c   puis relance ./installer.sh --force"
+    die "A container named \"$c\" already exists on this server: nothing was changed.
+   If it comes from an earlier run of this script: docker rm -f $c   then run ./installer.sh --force"
   fi
 done
-# Installation faite avant la 2.0 (conteneurs « music-app ») : ne pas en créer une deuxième à côté (même port, deux slskd)
+# Install from before 2.0 ("music-app" containers): don't create a second one next to it (same port, two slskd)
 for c in music-app music-app-slskd; do
   if printf '%s\n' "$EXISTING" | grep -qx "$c"; then
-    die "Une installation d'avant la 2.0 existe déjà sur ce serveur (conteneur « $c ») : rien n'a été modifié.
-   Pour la mettre à jour, inutile de relancer ce script : dans son dossier, docker compose up -d --build
-   (elle garde ses noms « music-app », tout fonctionne pareil)."
+    die "An install from before 2.0 already exists on this server (container \"$c\"): nothing was changed.
+   To update it, no need to run this script: in its folder, run docker compose up -d --build
+   (it keeps its \"music-app\" names and works the same)."
   fi
 done
 STAMP="$(date +%Y%m%d-%H%M%S)"
 for f in docker-compose.yml slskd/slskd.yml; do
   if [ -e "$f" ]; then
     if [ "$FORCE" = 1 ]; then
-      cp -p "$f" "$f.bak-$STAMP"; ok "$f existant gardé en copie : $f.bak-$STAMP"
+      cp -p "$f" "$f.bak-$STAMP"; ok "existing $f kept as a copy: $f.bak-$STAMP"
     else
-      die "$f existe déjà dans ce dossier : rien n'a été modifié.
-   Si MusicAmp est déjà installé ici, il suffit de faire : docker compose up -d
-   Pour repartir de zéro en gardant une copie de l'ancien fichier : ./installer.sh --force"
+      die "$f already exists in this folder: nothing was changed.
+   If MusicAmp is already installed here, just run: docker compose up -d
+   To start over and keep a copy of the old file: ./installer.sh --force"
     fi
   fi
 done
 
-ok "Aucun fichier ni conteneur existant n'est concerné"
+ok "No existing file or container is affected"
 
 # --- 3. Questions ---------------------------------------------------------------------
 say ""
 while :; do
-  PORT="$(ask "Port du site (adresse http://serveur:PORT)" 3000)"
-  if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then say "  → un nombre entre 1 et 65535."; continue; fi
-  if port_busy "$PORT"; then say "  → le port $PORT est déjà utilisé sur ce serveur, choisis-en un autre."; continue; fi
+  PORT="$(ask "Site port (address http://server:PORT)" 3000)"
+  if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then say "  → a number between 1 and 65535."; continue; fi
+  if port_busy "$PORT"; then say "  → port $PORT is already in use on this server, pick another one."; continue; fi
   break
 done
 
 while :; do
-  MUSIC="$(ask "Dossier de ta bibliothèque musicale sur ce serveur (ex. /NAS/Musique)")"
+  MUSIC="$(ask "Your music library folder on this server (e.g. /NAS/Music)")"
   MUSIC="${MUSIC%/}"
-  if [ -z "$MUSIC" ] || [ "${MUSIC#/}" = "$MUSIC" ]; then say "  → chemin complet attendu, commençant par / (ex. /NAS/Musique)."; continue; fi
-  case "$MUSIC" in *:*|*\"*|*\'*|*'$'*|*'`'*) say "  → ce chemin contient un caractère non pris en charge (: \" ' \$ \`)."; continue ;; esac
+  if [ -z "$MUSIC" ] || [ "${MUSIC#/}" = "$MUSIC" ]; then say "  → a full path is expected, starting with / (e.g. /NAS/Music)."; continue; fi
+  case "$MUSIC" in *:*|*\"*|*\'*|*'$'*|*'`'*) say "  → this path contains an unsupported character (: \" ' \$ \`)."; continue ;; esac
   if [ ! -d "$MUSIC" ]; then
-    CREATE="$(ask "  « $MUSIC » n'existe pas. Le créer ? (o/n)" n)"
-    case "$CREATE" in o|O|oui|y|Y) mkdir -p "$MUSIC" || { say "  → création impossible."; continue; } ;; *) continue ;; esac
+    CREATE="$(ask "  \"$MUSIC\" doesn't exist. Create it? (y/n)" n)"
+    case "$CREATE" in o|O|oui|y|Y) mkdir -p "$MUSIC" || { say "  → could not create it."; continue; } ;; *) continue ;; esac
   fi
-  [ -w "$MUSIC" ] || say "  ⚠️  « $MUSIC » n'est pas inscriptible par l'utilisateur actuel : vérifie les droits si l'import échoue."
+  [ -w "$MUSIC" ] || say "  ⚠️  \"$MUSIC\" is not writable by the current user: check permissions if imports fail."
   break
 done
 
-# Port Soulseek (connexions entrantes des autres utilisateurs) : 50300, ou le suivant de libre
+# Soulseek port (incoming connections from other users): 50300, or the next free one
 SLSK_PORT=50300
 while port_busy "$SLSK_PORT" && [ "$SLSK_PORT" -lt 50320 ]; do SLSK_PORT=$((SLSK_PORT + 1)); done
 
-# Fuseau horaire et propriétaire des dossiers (slskd tourne sous cet utilisateur)
+# Time zone and folder owner (slskd runs as this user)
 TZ_VALUE="$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --value 2>/dev/null || echo Europe/Paris)"
 OWNER_UID="$(stat -c %u "$PROJECT_DIR")"
 OWNER_GID="$(stat -c %g "$PROJECT_DIR")"
 
-# --- 4. Fichiers ------------------------------------------------------------------------
+# --- 4. Files ---------------------------------------------------------------------------
 say ""
 mkdir -p data downloads slskd
 API_KEY="$(random_hex 32)"
 WEB_PASS="$(random_hex 12)"
 
 cat > slskd/slskd.yml <<EOF
-# Généré par installer.sh. Le compte Soulseek est ajouté par l'assistant d'installation de MusicAmp.
+# Generated by installer.sh. The Soulseek account is added by the MusicAmp setup wizard.
 web:
   authentication:
     username: slskd
@@ -138,12 +138,12 @@ soulseek:
 EOF
 chmod 600 slskd/slskd.yml
 
-mkdir -p themes # thèmes de l'interface (le modèle _exemple.css y est déjà s'il vient du projet)
-# Thème par défaut de l'application (Nuit violette, couleur #E6B6FF) : fourni dans themes/nuit-violette
-[ -f themes/nuit-violette/theme.css ] || say "  ⚠️  Thème par défaut absent (themes/nuit-violette/theme.css) : l'interface utilisera le style Apple. Copie le dossier themes/ du projet pour l'avoir."
+mkdir -p themes # interface themes (the _exemple.css template is already there if it came with the project)
+# Default theme (Nuit violette, colour #E6B6FF): shipped in themes/nuit-violette
+[ -f themes/nuit-violette/theme.css ] || say "  ⚠️  Default theme missing (themes/nuit-violette/theme.css): the interface will use the Apple style. Copy the project's themes/ folder to get it."
 cat > docker-compose.yml <<EOF
-# Généré par installer.sh le $(date '+%d/%m/%Y à %H:%M'). Projet Docker séparé (« musicamp ») : n'interfère avec aucun autre compose.
-# Pour changer le port ou le dossier de la bibliothèque : modifie les lignes marquées ◀, puis « docker compose up -d ».
+# Generated by installer.sh on $(date '+%Y-%m-%d at %H:%M'). Separate Docker project ("musicamp"): doesn't interfere with any other compose.
+# To change the port or the library folder: edit the lines marked ◀, then run "docker compose up -d".
 name: musicamp
 
 services:
@@ -152,12 +152,12 @@ services:
     container_name: $APP_CONTAINER
     restart: unless-stopped
     ports:
-      - "$PORT:3000"                       # ◀ port du site
+      - "$PORT:3000"                       # ◀ site port
     environment:
       - PORT=3000
       - TZ=$TZ_VALUE
       - MUSICAMP_MANAGED=1
-      - MUSIC_HOST_PATH=$MUSIC             # ◀ (affichage) dossier de la bibliothèque sur le serveur
+      - MUSIC_HOST_PATH=$MUSIC             # ◀ (display only) library folder on the server
       - SLSKD_URL=http://slskd:5030
       - SLSKD_API_KEY=$API_KEY
       - SLSKD_CONFIG_FILE=/slskd/slskd.yml
@@ -169,8 +169,8 @@ services:
       - ./data:/app/data
       - ./slskd:/slskd
       - ./downloads:/downloads
-      - ./themes:/app/themes               # thèmes de l'interface (Réglages > Apparence) : ajoutés sans reconstruire l'image
-      - "$MUSIC:/music"                    # ◀ dossier de la bibliothèque sur le serveur
+      - ./themes:/app/themes               # interface themes (Settings > Appearance): added without rebuilding the image
+      - "$MUSIC:/music"                    # ◀ library folder on the server
     depends_on:
       - slskd
 
@@ -183,22 +183,23 @@ services:
       - PGID=$OWNER_GID
       - TZ=$TZ_VALUE
     ports:
-      - "$SLSK_PORT:$SLSK_PORT"             # connexions Soulseek entrantes (à ouvrir sur ta box pour de meilleurs résultats)
+      - "$SLSK_PORT:$SLSK_PORT"             # incoming Soulseek connections (open it on your router for better results)
     volumes:
       - ./slskd:/app
       - ./downloads:/downloads
 EOF
 chown -R "$OWNER_UID:$OWNER_GID" slskd downloads data 2>/dev/null || true
-ok "docker-compose.yml et slskd/slskd.yml créés"
+ok "docker-compose.yml and slskd/slskd.yml created"
 
-# --- 5. Lancement -----------------------------------------------------------------------
+# --- 5. Start ---------------------------------------------------------------------------
 say ""
-say "⏳ Construction et démarrage (la première fois peut prendre quelques minutes)…"
+say "⏳ Building and starting (the first time can take a few minutes)…"
 docker compose up -d --build
 
 CODE=""
 for _ in $(seq 1 60); do
-  CODE="$(docker logs "$APP_CONTAINER" 2>&1 | grep -o "Code d'installation : [A-Z0-9-]*" | tail -1 | awk '{print $NF}')" || true
+  # The log line follows the install language: "Installation code: X" or "Code d'installation : X"
+  CODE="$(docker logs "$APP_CONTAINER" 2>&1 | grep -oE "(Installation code|Code d'installation) ?: [A-Z0-9-]+" | tail -1 | awk '{print $NF}')" || true
   [ -n "$CODE" ] && break
   sleep 2
 done
@@ -206,16 +207,16 @@ done
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say ""
 say "============================================================"
-say "✅ MusicAmp est lancé."
+say "✅ MusicAmp is running."
 say ""
-say "   Ouvre :  http://${IP:-IP-DU-SERVEUR}:$PORT"
+say "   Open:  http://${IP:-SERVER-IP}:$PORT"
 if [ -n "$CODE" ]; then
-  say "   Code d'installation :  $CODE"
+  say "   Installation code:  $CODE"
 else
-  say "   Code d'installation : pas encore affiché. Récupère-le avec :"
-  say "      docker logs $APP_CONTAINER | grep \"Code d'installation\""
+  say "   Installation code: not shown yet. Get it with:"
+  say "      docker logs $APP_CONTAINER | grep -i \"installation code\\|code d'installation\""
 fi
 say ""
-say "   Bibliothèque : $MUSIC   ·   Port Soulseek : $SLSK_PORT"
-say "   (le code change à chaque redémarrage tant que l'installation n'est pas terminée)"
+say "   Library: $MUSIC   ·   Soulseek port: $SLSK_PORT"
+say "   (the code changes at every restart until setup is finished)"
 say "============================================================"

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const i18n = require('../src/i18n');
 /**
  * Diagnostic réseau des recherches, depuis le conteneur (ne modifie rien) :
  *   docker exec musicamp node scripts/diag-reseau.js
@@ -67,8 +68,9 @@ function timedGet(host, path) {
 (async () => {
   let resolvConf = '';
   try { resolvConf = fs.readFileSync('/etc/resolv.conf', 'utf8').split('\n').filter((l) => /^nameserver/.test(l)).join(', '); } catch (e) { /* illisible */ }
-  console.log(`Résolveur DNS du conteneur : ${resolvConf || 'inconnu'}`);
-  console.log('Colonnes : DNS local (3 essais) | DNS public 1.1.1.1 | requête HTTPS : DNS, connexion, TLS, 1re réponse, total\n');
+  console.log(`${i18n.t('tools.container_dns_resolver_x', resolvConf || 'inconnu')}`);
+  console.log(`${i18n.t('tools.columns_local_dns_3_attempts_public')}
+`);
   for (const [label, host, path] of HOSTS) {
     const local = [];
     for (let i = 0; i < 3; i++) local.push(await lookupLocal(host));
@@ -78,7 +80,7 @@ function timedGet(host, path) {
     const reqTxt = req.err && req.firstByte == null
       ? `ERREUR ${req.err} après ${ms(req.total)}`
       : `DNS ${ms(req.dns)}, connexion ${ms(req.connect)}, TLS ${ms(req.tls)}, réponse ${ms(req.firstByte)} (HTTP ${req.status}), total ${ms(req.total)}`;
-    console.log(`${pad(label, 24)} ${pad(localTxt, 26)} | public ${pad(pub.err ? pub.err : ms(pub.ms), 9)} | ${reqTxt}`);
+    console.log(`${i18n.t('tools.x_x_public_x_x', pad(label, 24), pad(localTxt, 26), pad(pub.err ? pub.err : ms(pub.ms), 9), reqTxt)}`);
   }
   // Rafale : 60 résolutions en même temps (comme une recherche et ses pochettes), sans le cache DNS de l'application
   const names = HOSTS.map((h) => h[1]);
@@ -86,8 +88,10 @@ function timedGet(host, path) {
   const times = await Promise.all(Array.from({ length: 60 }, (_, i) => new Promise((r) => {
     const t = Date.now(); dns.lookup(names[i % names.length], () => { const d = Date.now() - t; if (d > 1000) slow++; r(d); });
   })));
-  console.log(`\nRafale de 60 résolutions simultanées : ${ms(Date.now() - t0)} au total, ${slow} de plus d'1 s, la plus lente ${ms(Math.max(...times))}.`);
-  console.log('(Avec un DNS sain : moins d\'1 s au total et 0 lente. Des pertes donnent des paliers de 4 s.)');
-  console.log('\nÀ lire : un DNS local nettement plus lent que le DNS public (surtout au 1er essai), ou des erreurs, montrent un souci de DNS.');
-  console.log('Une « réponse » longue avec un DNS rapide montre un site lent, pas un souci de réseau local.');
+  console.log(`
+${i18n.t('tools.burst_of_60_simultaneous_resolutions_x', ms(Date.now() - t0), slow, ms(Math.max(...times)))}`);
+  console.log(i18n.t('tools.with_a_healthy_dns_under_1'));
+  console.log(`
+${i18n.t('tools.how_to_read_a_local_dns')}`);
+  console.log(i18n.t('tools.a_long_response_with_a_fast'));
 })();

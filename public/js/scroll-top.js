@@ -11,8 +11,8 @@
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'scroll-top-btn';
-    btn.title = 'Remonter en haut de la page';
-    btn.setAttribute('aria-label', 'Remonter en haut de la page');
+    btn.title = I18N.t('site.back_to_the_top_of_the');
+    btn.setAttribute('aria-label', I18N.t('site.back_to_the_top_of_the'));
     btn.innerHTML = '<i class="fa-solid fa-arrow-up" aria-hidden="true"></i>';
     var content = function () { return document.getElementById('app-content'); };
     var position = function () {

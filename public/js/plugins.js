@@ -80,7 +80,7 @@
 
   /** Lien de menu : sur ordinateur dans la barre (avant la plume « Version légère »), sur mobile dans le menu (avant « Réglages »). */
   function addMenuLink(plugin, { href, label, icon }) {
-    if (!href || !label) throw new Error('addMenuLink : href et label sont obligatoires.');
+    if (!href || !label) throw new Error(I18N.t('site.plugin_error_menu_link'));
     const desktop = document.createElement('a');
     desktop.href = href; desktop.title = label; desktop.setAttribute('aria-label', label); desktop.dataset.link = ''; desktop.dataset.plugin = plugin;
     desktop.className = 'px-3 py-2 rounded-lg text-sm font-medium text-zinc-300 hover:text-white hover:bg-zinc-800/60 transition-all flex items-center gap-2';
@@ -143,7 +143,7 @@
     let item = {};
     try { item = JSON.parse(button.dataset.pluginItem || '{}'); } catch (e) { /* données illisibles : objet vide */ }
     button.closest('.track-dl-menu')?.classList.add('hidden');
-    Promise.resolve().then(() => action.onClick(item, { button })).catch((err) => report(action.plugin, `bouton « ${action.label} »`, err));
+    Promise.resolve().then(() => action.onClick(item, { button })).catch((err) => report(action.plugin, `${I18N.t('site.x_button', action.label)}`, err));
   }, true);
 
   // ===========================================================================
@@ -192,7 +192,7 @@
       },
 
       addPage(path, { render } = {}) {
-        if (!/^\/[\w\-/]*$/.test(path || '') || window.MusicAppCoreRoutes?.includes(path)) throw new Error(`addPage : chemin « ${path} » invalide ou déjà pris par l'application.`);
+        if (!/^\/[\w\-/]*$/.test(path || '') || window.MusicAppCoreRoutes?.includes(path)) throw new Error(I18N.t('site.plugin_error_page_path', path));
         if (typeof render !== 'function') throw new Error('addPage : render(root) manque.');
         pages.set(path, { render, plugin }); // lien direct vers cette page : le routeur attend MusicApp.ready avant d'afficher
       },
@@ -209,13 +209,13 @@
       /** Un bouton sur chaque élément d'un endroit (ACTION_PLACES). */
       addItemAction({ label, icon, where = ['result'], kinds, onClick, isVisible } = {}) {
         const places = (Array.isArray(where) ? where : [where]).filter((w) => ACTION_PLACES.includes(w));
-        if (!label || typeof onClick !== 'function' || !places.length) throw new Error(`addItemAction : label, onClick et where (${ACTION_PLACES.join(', ')}) sont obligatoires.`);
+        if (!label || typeof onClick !== 'function' || !places.length) throw new Error(I18N.t('site.plugin_error_item_action', ACTION_PLACES.join(', ')));
         itemActions.push({ id: `${plugin}:${actionCount++}`, plugin, label: String(label), icon, where: places, kinds: Array.isArray(kinds) ? kinds : null, onClick, isVisible: typeof isVisible === 'function' ? isVisible : null });
       },
 
       /** Réagir à un événement en direct (EVENTS). */
       on(event, fn) {
-        if (!EVENTS.includes(event)) throw new Error(`on : événement « ${event} » inconnu (connus : ${EVENTS.join(', ')}).`);
+        if (!EVENTS.includes(event)) throw new Error(I18N.t('site.plugin_error_unknown_event', event, EVENTS.join(', ')));
         if (typeof fn !== 'function') throw new Error('on(événement, fonction) : la fonction manque.');
         if (!listeners.has(event)) listeners.set(event, []);
         listeners.get(event).push({ fn, plugin });
@@ -226,7 +226,7 @@
       download({ artist = '', title = '', album = '', kind = 'track', quality = 'greater', query = '', cover = '', id = null } = {}) {
         const type = kind === 'album' ? 'album' : 'track';
         const text = query || [artist, type === 'album' ? (album || title) : title].filter(Boolean).join(' ');
-        if (!text) throw new Error('download : il faut au moins query, ou artist et title.');
+        if (!text) throw new Error(I18N.t('site.download_at_least_query_or_artist'));
         const button = document.createElement('button');
         button.dataset.query = text;
         button.dataset.type = type;
@@ -246,7 +246,7 @@
       async settings() {
         const res = await fetch(`/api/plugins/${plugin}/settings`);
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+        if (!res.ok) throw new Error(data.error || `${I18N.t('common.error_x', res.status)}`);
         return data.values || {};
       },
 
@@ -258,7 +258,7 @@
           body: body !== undefined ? JSON.stringify(body) : undefined
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+        if (!res.ok) throw new Error(data.error || `${I18N.t('common.error_x', res.status)}`);
         return data;
       },
 

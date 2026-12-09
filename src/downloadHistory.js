@@ -16,6 +16,7 @@
  *   removeMany(ids)              idem pour plusieurs entrées
  *   deleteFiles(ids)             poubelle : supprime les fichiers de la bibliothèque PUIS enlève l'entrée (une ou plusieurs)
  */
+const i18n = require('./i18n');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs-extra');
@@ -39,7 +40,7 @@ function load() {
       // Fichier illisible : on le met de côté pour ne pas l'écraser, et on repart d'une liste vide
       const backup = `${HISTORY_FILE}.illisible-${Date.now()}`;
       try { fs.copyFileSync(HISTORY_FILE, backup); } catch (e) { /* copie impossible : sans importance */ }
-      log(`⚠️ Historique des téléchargements ignoré : ${HISTORY_FILE} illisible (${err.message}). Copie conservée : ${backup}`);
+      log(`${i18n.t('log.download_history_ignored_x_can_t', HISTORY_FILE, err.message, backup)}`);
     }
   }
   return items;
@@ -55,7 +56,7 @@ function save() {
       await fs.writeFile(tmp, snapshot, { mode: 0o600 });
       await fs.rename(tmp, HISTORY_FILE);
     } catch (err) {
-      log(`⚠️ Historique des téléchargements non enregistré : ${err.message}`);
+      log(`${i18n.t('log.download_history_not_saved_x', err.message)}`);
       fs.remove(tmp).catch(() => {});
     }
   });
@@ -169,13 +170,13 @@ async function deleteFiles(ids) {
       result.filesDeleted += r.deleted;
       done.push(entry.id);
     } catch (err) {
-      log(`❌ Suppression de « ${entry.title} » impossible : ${err.message}`);
+      log(`${i18n.t('log.can_t_delete_x_x_2', entry.title, err.message)}`);
       result.kept.push({ id: entry.id, title: entry.title, reason: err.message });
     }
   }
 
   result.removed = removeMany(done);
-  if (result.removed > 0) log(`🗑️ Historique : ${result.removed} téléchargement(s) supprimé(s) de la bibliothèque (${result.filesDeleted} fichier(s)).`);
+  if (result.removed > 0) log(`${i18n.t('log.history_x_download_s_deleted_from', result.removed, result.filesDeleted)}`);
   return result;
 }
 
@@ -268,7 +269,7 @@ async function deleteSelection(items) {
       notify();
       result.partial = (result.partial || 0) + 1;
     } catch (err) {
-      log(`❌ Suppression partielle de « ${entry.title} » impossible : ${err.message}`);
+      log(`${i18n.t('log.can_t_partially_delete_x_x', entry.title, err.message)}`);
       result.kept.push({ id: entry.id, title: entry.title, reason: err.message });
     }
   }

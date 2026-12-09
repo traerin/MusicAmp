@@ -8,6 +8,7 @@
  *   - seule la première page est lue ; pas d'extrait audio (il faudrait ouvrir la page de chaque morceau).
  * Désactivable dans Réglages > Sources de recherche.
  */
+const i18n = require('./i18n');
 const cheerio = require('cheerio');
 const { getCachedCoverUrl } = require('./helpers');
 const axios = require('axios');
@@ -26,7 +27,7 @@ const BLOCKED_PAUSE_MS = 30 * 60 * 1000;
 let blockedUntil = 0;
 const isChallenge = (body) => typeof body === 'string' && /client challenge|_fs-ch-|just a moment|verify you are human/i.test(body);
 function markBlocked() {
-  if (Date.now() >= blockedUntil) scraper.warn('Bandcamp refuse les accès automatiques depuis ce serveur (vérification anti-robot « Client Challenge »). Source mise en pause 30 min ; tu peux la décocher dans Réglages > Sources de recherche.');
+  if (Date.now() >= blockedUntil) scraper.warn(i18n.t('log.bandcamp_refuses_automated_access_from_this'));
   blockedUntil = Date.now() + BLOCKED_PAUSE_MS;
 }
 
@@ -242,7 +243,7 @@ async function searchBandcamp(q, offset = 0) {
       } catch (err) {
         const status = err.response?.status;
         bravePausedUntil = Date.now() + BRAVE_PAUSE_MS;
-        log(`⚠️ Bandcamp via Brave Search : ${status === 401 || status === 403 ? 'clé refusée' : status === 429 ? 'quota ou débit dépassé' : status === 402 ? 'abonnement requis' : (status ? `HTTP ${status}` : err.message)} (pause 10 min).`);
+        log(`${i18n.t('log.bandcamp_via_brave_search_x_paused', status === 401 || status === 403 ? i18n.t('server.key_refused') : status === 429 ? i18n.t('server.quota_or_rate_exceeded') : status === 402 ? 'abonnement requis' : (status ? `${i18n.t('home.http_x', status)}` : err.message))}`);
       }
     }
     if (Date.now() < blockedUntil) return [];
@@ -251,13 +252,13 @@ async function searchBandcamp(q, offset = 0) {
       if (fromApi.length > 0) return fromApi;
     } catch (err) {
       if (err.blocked) { markBlocked(); return []; } // la page est protégée de la même façon : inutile de la demander aussi
-      scraper.warn(`API de recherche indisponible (${err.response?.status ? `HTTP ${err.response.status}` : err.message}), lecture de la page à la place.`);
+      scraper.warn(`${i18n.t('log.search_api_unavailable_x_reading_the', err.response?.status ? `${i18n.t('home.http_x', err.response.status)}` : err.message)}`);
     }
     const html = await scraper.getHtml(SEARCH_URL, { q: text, item_type: 't' });
     if (isChallenge(html)) { markBlocked(); return []; }
     const { items, rows } = parseBandcampSearch(html);
     if (rows === 0 && !/no results|aucun résultat/i.test(html) && html.length > 2000) {
-      scraper.warn('la page reçue ne contient aucun résultat reconnaissable (Bandcamp a peut-être changé sa page, ou demande une vérification).');
+      scraper.warn(i18n.t('log.the_page_received_contains_no_recognizable'));
     }
     return items;
   });

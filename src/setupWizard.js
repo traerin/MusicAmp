@@ -12,6 +12,7 @@
  * Installation « gérée » (installer.sh, MUSICAMP_MANAGED=1 ; MUSIC_APP_MANAGED=1 avant la 2.0) : slskd et les dossiers sont déjà reliés par le docker-compose
  * généré ; l'assistant demande seulement le compte Soulseek, qu'il écrit dans slskd.yml (rechargé à chaud par slskd).
  */
+const i18n = require('./i18n');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -49,9 +50,9 @@ function logCode() {
   if (!setupCode) setupCode = newCode();
   const line = '='.repeat(62);
   log(line);
-  log('🛠️  INSTALLATION : ouvre le site dans ton navigateur pour configurer MusicAmp.');
-  log(`🔑 Code d'installation : ${setupCode}`);
-  log('   (à saisir dans la page d\'installation ; un nouveau code est créé à chaque redémarrage)');
+  log(i18n.t('log.installation_open_the_site_in_your'));
+  log(`${i18n.t('log.installation_code_x', setupCode)}`);
+  log(`   ${i18n.t('log.to_enter_on_the_installation_page')}`);
   log(line);
 }
 
@@ -72,8 +73,8 @@ function gate(req, res, next) {
     if (p === '/setup' || p === '/setup.html') return res.redirect('/');
     return next();
   }
-  if (p === '/setup' || p === '/setup.html') return res.sendFile(SETUP_PAGE);
-  if (p.startsWith('/api/setup/') || PUBLIC_ASSET.test(p) || p === '/favicon.ico') return next();
+  if (p === '/setup' || p === '/setup.html') { if (!require('./staticGzip').sendHtml(req, res, SETUP_PAGE)) res.sendFile(SETUP_PAGE); return undefined; } // dans la langue choisie
+  if (p.startsWith('/api/setup/') || PUBLIC_ASSET.test(p) || p === '/favicon.ico' || p === '/i18n.js') return next(); // /i18n.js : langue de la page d'installation
   // Icônes dans la couleur par défaut (logo de la page d'installation) : cette couleur seulement, pas n'importe laquelle
   if (p.startsWith(`/api/icons/${settings.getAccent().slice(1)}/`)) return next();
   if (p.startsWith('/api/')) return res.status(503).json({ error: 'Installation à terminer : ouvre le site pour la faire.', setupRequired: true });
@@ -92,16 +93,16 @@ function httpUrl(value, label) {
   const v = text(value).replace(/\/+$/, '');
   if (!v) return '';
   let u;
-  try { u = new URL(v); } catch (e) { throw new SetupError(`${label} : adresse invalide (ex. http://192.168.1.10:5030).`); }
-  if (!['http:', 'https:'].includes(u.protocol)) throw new SetupError(`${label} : l'adresse doit commencer par http:// ou https://.`);
+  try { u = new URL(v); } catch (e) { throw new SetupError(`${i18n.t('server.x_invalid_address_e_g_http', label)}`); }
+  if (!['http:', 'https:'].includes(u.protocol)) throw new SetupError(`${i18n.t('server.x_the_address_must_start_with', label)}`);
   return v;
 }
 
 function absDir(value, label) {
   const raw = text(value);
-  if (!raw || !raw.startsWith('/')) throw new SetupError(`${label} : chemin absolu attendu (ex. /NAS/Musique).`);
+  if (!raw || !raw.startsWith('/')) throw new SetupError(`${i18n.t('setup.x_absolute_path_expected_e_g', label)}`);
   const v = path.posix.normalize(raw).replace(/\/+$/, '') || '/';
-  if (v.split('/').includes('..')) throw new SetupError(`${label} : « .. » interdit.`);
+  if (v.split('/').includes('..')) throw new SetupError(`${i18n.t('setup.x_not_allowed', label)}`);
   return v;
 }
 
@@ -121,15 +122,15 @@ function netError(err) {
 async function testSlskd({ url, apiKey }) {
   const base = httpUrl(url, 'Adresse de slskd');
   const key = text(apiKey, 255);
-  if (!base) throw new SetupError('Adresse de slskd manquante.');
-  if (key.length < 16) throw new SetupError('Clé d\'API trop courte (16 caractères minimum).');
+  if (!base) throw new SetupError(i18n.t('setup.slskd_address_missing'));
+  if (key.length < 16) throw new SetupError(i18n.t('setup.api_key_too_short_16_characters'));
   try {
     const { data } = await axios.get(`${base}/api/v0/options`, { headers: { 'X-API-KEY': key, Accept: 'application/json' }, timeout: 8000 });
     const username = data?.soulseek?.username || '';
     const downloads = data?.directories?.downloads || '';
     return { ok: true, username, instance: data?.instanceName || '', downloads };
   } catch (err) {
-    throw new SetupError(`slskd ne répond pas correctement : ${netError(err)}.`);
+    throw new SetupError(`${i18n.t('setup.slskd_isn_t_answering_correctly_x', netError(err))}`);
   }
 }
 
@@ -171,26 +172,26 @@ function testDirs({ downloadsDir, musicDir, create }) {
 async function testPlex({ url, token }) {
   const base = httpUrl(url, 'Adresse de Plex');
   const t = text(token, 200);
-  if (!base || !t) throw new SetupError('Adresse et token Plex nécessaires.');
+  if (!base || !t) throw new SetupError(i18n.t('setup.plex_address_and_token_required'));
   try {
     const { data } = await axios.get(`${base}/library/sections`, { params: { 'X-Plex-Token': t }, headers: { Accept: 'application/json' }, timeout: 8000 });
     const dirs = data?.MediaContainer?.Directory || [];
     const sections = dirs.map((x) => ({ id: String(x.key), title: x.title, type: x.type })).filter((x) => x.id);
     return { ok: true, sections, music: sections.filter((x) => x.type === 'artist') };
   } catch (err) {
-    throw new SetupError(`Plex ne répond pas correctement : ${netError(err)}.`);
+    throw new SetupError(`${i18n.t('setup.plex_isn_t_answering_correctly_x', netError(err))}`);
   }
 }
 
 async function testJellyfin({ url, apiKey }) {
   const base = httpUrl(url, 'Adresse de Jellyfin');
   const key = text(apiKey, 200);
-  if (!base || !key) throw new SetupError('Adresse et clé d\'API Jellyfin nécessaires.');
+  if (!base || !key) throw new SetupError(i18n.t('setup.jellyfin_address_and_api_key_required'));
   try {
     const r = await require('./jellyfin').testConnection({ url: base, apiKey: key });
     return { ok: true, ...r };
   } catch (err) {
-    throw new SetupError(/refusé/.test(err.message) ? `${err.message}.` : `Jellyfin ne répond pas correctement (${err.message}).`);
+    throw new SetupError(err.refused || /refusé/.test(err.message) ? `${err.message}.` : `${i18n.t('setup.jellyfin_isn_t_answering_correctly_x', err.message)}`);
   }
 }
 
@@ -198,23 +199,23 @@ async function testNavidrome({ url, user, password }) {
   const base = httpUrl(url, 'Adresse de Navidrome');
   const u = text(user, 100);
   const pass = String(password ?? '').slice(0, 200);
-  if (!base || !u || !pass) throw new SetupError('Adresse, identifiant et mot de passe Navidrome nécessaires.');
+  if (!base || !u || !pass) throw new SetupError(i18n.t('setup.navidrome_address_username_and_password_required'));
   try {
     const r = await require('./navidrome').testConnection({ url: base, user: u, password: pass });
     return { ok: true, ...r };
   } catch (err) {
-    throw new SetupError(/refusé/.test(err.message) ? `${err.message}.` : `Navidrome ne répond pas correctement (${err.message}).`);
+    throw new SetupError(err.refused || /refusé/.test(err.message) ? `${err.message}.` : `${i18n.t('setup.navidrome_isn_t_answering_correctly_x', err.message)}`);
   }
 }
 
 async function testTelegram({ token }) {
   const t = text(token, 200);
-  if (!/^\d+:[\w-]{20,}$/.test(t)) throw new SetupError('Token Telegram invalide (forme attendue : 123456789:AA…).');
+  if (!/^\d+:[\w-]{20,}$/.test(t)) throw new SetupError(i18n.t('setup.invalid_telegram_token_expected_form_123456789'));
   try {
     const { data } = await axios.get(`https://api.telegram.org/bot${t}/getMe`, { timeout: 8000 });
     return { ok: true, username: data?.result?.username || '' };
   } catch (err) {
-    throw new SetupError(`Telegram refuse ce token : ${netError(err)}.`);
+    throw new SetupError(`${i18n.t('setup.telegram_refuses_this_token_x', netError(err))}`);
   }
 }
 
@@ -267,13 +268,13 @@ async function soulseekState() {
 }
 
 async function connectSoulseek({ username, password }) {
-  if (!MANAGED || !SLSKD_CONFIG_FILE) throw new SetupError('Réglage réservé à l\'installation automatique (installer.sh).');
+  if (!MANAGED || !SLSKD_CONFIG_FILE) throw new SetupError(i18n.t('setup.setting_reserved_for_the_automatic_install'));
   const user = text(username, 30);
   const pass = String(password ?? '');
-  if (!user) throw new SetupError('Pseudo Soulseek manquant.');
-  if (!pass || pass.length > 100 || /[\r\n\0]/.test(pass)) throw new SetupError('Mot de passe Soulseek manquant ou invalide.');
+  if (!user) throw new SetupError(i18n.t('setup.soulseek_nickname_missing'));
+  if (!pass || pass.length > 100 || /[\r\n\0]/.test(pass)) throw new SetupError(i18n.t('setup.soulseek_password_missing_or_invalid'));
   try { await slskdHttp().get('/api/v0/options'); } catch (err) {
-    throw new SetupError(`slskd ne répond pas (${netError(err)}). Vérifie qu'il tourne : docker ps (conteneur musicamp-slskd).`);
+    throw new SetupError(`${i18n.t('setup.slskd_isn_t_answering_x_check', netError(err))}`);
   }
   try { if (fs.existsSync(SLSKD_CONFIG_FILE)) fs.copyFileSync(SLSKD_CONFIG_FILE, `${SLSKD_CONFIG_FILE}.bak`); } catch (e) { /* copie facultative */ }
   fs.writeFileSync(SLSKD_CONFIG_FILE, slskdYaml({ username: user, password: pass }));
@@ -289,7 +290,7 @@ async function connectSoulseek({ username, password }) {
     if (last && last.connected && last.loggedIn) { pending.soulseekUser = user; return { ok: true, username: user }; }
     await sleep(1500);
   }
-  throw new SetupError(`slskd n'arrive pas à se connecter à Soulseek avec ce compte${last?.state ? ` (état : ${last.state})` : ''}. Pseudo déjà pris avec un autre mot de passe, mot de passe faux, ou réseau bloqué : réessaie, ou choisis un autre pseudo.`);
+  throw new SetupError(`${i18n.t('setup.slskd_can_t_connect_to_soulseek', last?.state ? ` ${i18n.t('setup.status_x', last.state)}` : '')}`);
 }
 
 // -----------------------------------------------------------------------------
@@ -357,24 +358,24 @@ async function finish(body) {
   else {
     const user = text(admin.user, 64);
     const password = String(admin.password ?? '');
-    if (!user) throw new SetupError('Compte administrateur : identifiant manquant.');
-    if (password.length < 8) throw new SetupError('Compte administrateur : mot de passe de 8 caractères minimum.');
+    if (!user) throw new SetupError(i18n.t('setup.administrator_account_username_missing'));
+    if (password.length < 8) throw new SetupError(i18n.t('setup.administrator_account_password_of_8_characters'));
     authPatch = { user, password };
   }
   // 2. slskd (testé de nouveau) ; mode géré : le compte Soulseek doit être connecté
   let slskd;
   if (MANAGED) {
     let st = null;
-    try { st = await soulseekState(); } catch (err) { throw new SetupError(`slskd ne répond pas (${netError(err)}).`); }
-    if (!(st.connected && st.loggedIn)) throw new SetupError('Connecte d\'abord ton compte Soulseek (étape « Soulseek »).');
+    try { st = await soulseekState(); } catch (err) { throw new SetupError(`${i18n.t('setup.slskd_isn_t_answering_x', netError(err))}`); }
+    if (!(st.connected && st.loggedIn)) throw new SetupError(i18n.t('setup.first_connect_your_soulseek_account_soulseek'));
     slskd = { username: pending.soulseekUser || currentSoulseekUser() };
   } else {
     slskd = await testSlskd(b.slskd || {});
   }
   // 3. Dossiers (mode géré : fixés par le docker-compose généré)
   const dirs = testDirs(MANAGED ? { downloadsDir: config.DOWNLOADS_DIR, musicDir: config.MUSIC_DIR, create: true } : { ...(b.dirs || {}), create: true });
-  if (!dirs.downloads.writable) throw new SetupError(`Dossier des téléchargements inaccessible en écriture : ${dirs.downloads.path}`);
-  if (!dirs.music.writable) throw new SetupError(`Bibliothèque musicale inaccessible en écriture : ${dirs.music.path}`);
+  if (!dirs.downloads.writable) throw new SetupError(`${i18n.t('setup.downloads_folder_not_writable_x', dirs.downloads.path)}`);
+  if (!dirs.music.writable) throw new SetupError(`${i18n.t('setup.music_library_not_writable_x', dirs.music.path)}`);
   // 4. Serveur multimédia (facultatif) : Plex, Jellyfin ou Navidrome
   const wantsJellyfin = b.mediaServer === 'jellyfin';
   const wantsNavidrome = b.mediaServer === 'navidrome';
@@ -385,7 +386,7 @@ async function finish(body) {
     const tested = await testNavidrome(ndIn);
     const sectionId = require('./navidrome').normId(ndIn.sectionId);
     const section = tested.music.find((x) => x.id === sectionId);
-    if (!section) throw new SetupError('Navidrome : choisis la bibliothèque musicale.');
+    if (!section) throw new SetupError(i18n.t('setup.navidrome_choose_the_music_library'));
     nd = { url: httpUrl(ndIn.url, 'Adresse de Navidrome'), user: text(ndIn.user, 100), password: String(ndIn.password).slice(0, 200), sectionId, title: section.title };
   }
   let plex = null;
@@ -394,7 +395,7 @@ async function finish(body) {
   if (text(jfIn.url) || text(jfIn.apiKey)) {
     const tested = await testJellyfin(jfIn);
     const sectionId = require('./jellyfin').normId(jfIn.sectionId);
-    if (!sectionId || !tested.music.some((x) => x.id === sectionId)) throw new SetupError('Jellyfin : choisis la bibliothèque musicale.');
+    if (!sectionId || !tested.music.some((x) => x.id === sectionId)) throw new SetupError(i18n.t('setup.jellyfin_choose_the_music_library'));
     const userId = require('./jellyfin').normId(jfIn.userId);
     jf = { url: httpUrl(jfIn.url, 'Adresse de Jellyfin'), apiKey: text(jfIn.apiKey, 200), sectionId, title: tested.music.find((x) => x.id === sectionId).title,
       userId: userId && (tested.users || []).some((u) => u.id === userId) ? userId : '' };
@@ -402,7 +403,7 @@ async function finish(body) {
   if (text(plexIn.url) || text(plexIn.token)) {
     const tested = await testPlex(plexIn);
     const sectionId = text(plexIn.sectionId, 12);
-    if (!/^\d+$/.test(sectionId) || !tested.sections.some((x) => x.id === sectionId)) throw new SetupError('Plex : choisis la bibliothèque musicale.');
+    if (!/^\d+$/.test(sectionId) || !tested.sections.some((x) => x.id === sectionId)) throw new SetupError(i18n.t('setup.plex_choose_the_music_library'));
     plex = { url: httpUrl(plexIn.url, 'Adresse de Plex'), token: text(plexIn.token, 200), sectionId };
   }
   // 5. Options
@@ -412,13 +413,14 @@ async function finish(body) {
   const chatIds = text(opt.telegramChatIds, 500);
   const beatportUsername = text(opt.beatportUsername, 200);
   const beatportPassword = String(opt.beatportPassword ?? '').slice(0, 200);
-  if (Boolean(beatportUsername) !== Boolean(beatportPassword)) throw new SetupError('Beatport : identifiant ET mot de passe, ou aucun des deux.');
+  if (Boolean(beatportUsername) !== Boolean(beatportPassword)) throw new SetupError(i18n.t('setup.beatport_username_and_password_or_neither'));
   const braveKey = text(opt.braveKey, 200);
 
   // --- Tout est valide : on enregistre ---
   const patch = { auth: authPatch };
   if (chatIds) patch.telegramChatIds = chatIds;
   if (braveKey) patch.braveSearchKey = braveKey;
+  if (b.language && require('./i18n').has(String(b.language))) patch.language = String(b.language); // langue choisie à la première étape
   settings.update(patch); // valide aussi (identifiant, liste Telegram, clé Brave) : une erreur ici n'a encore rien écrit d'autre
   settings.setCore({
     ...(MANAGED ? {} : {
@@ -440,7 +442,7 @@ async function finish(body) {
 
   // Services relancés avec les nouveaux réglages
   try { await require('./downloader').checkSlskdConnection(); } catch (e) { /* journalisé par la fonction */ }
-  if (telegramToken) { try { await require('./telegramBot').restartTelegramBot(); } catch (e) { log(`⚠️ Bot Telegram : ${e.message}`); } }
+  if (telegramToken) { try { await require('./telegramBot').restartTelegramBot(); } catch (e) { log(`${i18n.t('log.telegram_bot_x', e.message)}`); } }
   if (nd) require('./navidrome').checkRealPath().catch(() => {}); // résultat gardé pour Réglages › Bibliothèque
 
   const summary = [
@@ -451,7 +453,7 @@ async function finish(body) {
     nd ? `Navidrome : bibliothèque « ${nd.title} »` : jf ? `Jellyfin : bibliothèque « ${jf.title} »` : plex ? `Plex : bibliothèque n° ${plex.sectionId}` : 'Plex / Jellyfin / Navidrome : non configuré',
     telegramToken ? 'Bot Telegram activé' : 'Bot Telegram : non configuré'
   ];
-  log(`✅ Installation terminée depuis l'assistant : ${summary.join(' · ')}.`);
+  log(`${i18n.t('log.installation_finished_from_the_wizard_x', summary.join(' · '))}`);
   return { ok: true, summary, auth: authPatch.enabled !== false };
 }
 
@@ -504,7 +506,7 @@ function registerSetupRoutes(app) {
       res.json(await handler(req.body || {}));
     } catch (err) {
       if (err instanceof SetupError || err instanceof settings.SettingsError) return res.status(400).json({ error: err.message });
-      log(`❌ Assistant d'installation : ${err.message}`);
+      log(`${i18n.t('log.setup_wizard_x', err.message)}`);
       res.status(500).json({ error: 'Erreur interne, réessaie.' });
     }
   };
@@ -521,7 +523,7 @@ function registerSetupRoutes(app) {
     if (!ok) {
       const count = (f && f.until > Date.now() ? 0 : (f?.count || 0)) + 1;
       codeFailures.set(ip, { count, until: count >= MAX_CODE_FAILURES ? Date.now() + LOCK_MS : 0 });
-      log(`🚫 Assistant d'installation : code incorrect depuis ${ip}.`);
+      log(`${i18n.t('log.setup_wizard_wrong_code_from_x', ip)}`);
       return res.status(403).json({ error: 'Code incorrect. Il est dans les logs du conteneur : docker logs musicamp' });
     }
     codeFailures.delete(ip);

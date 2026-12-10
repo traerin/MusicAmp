@@ -223,3 +223,26 @@ html[data-ui-theme] .eq b { background: linear-gradient(0deg, rgb(var(--edge-a))
 html[data-ui-theme] .np-art img { box-shadow: 0 0 calc(var(--glow) * 40px) rgb(var(--edge-b) / 0.45), 0 20px 60px rgb(0 0 0 / .5); }
 html[data-ui-theme] input[type="range"]:hover { --fill-c: rgb(var(--edge-c)); }
 @media (max-width: 899px) { html[data-ui-theme] #main { border: 0; background: transparent !important; box-shadow: none !important; } }
+
+
+/* ==================================================================================================================
+ * COULEUR D'ACCENTUATION DU THÈME (boutons, onglets, liens, curseurs) : choisie pour aller avec ses fonds, une en sombre
+ * (#22e1ff) et une en clair (#7a3bff). Les nuances de texte sont assez contrastées sur le fond de la page.
+ * La couleur choisie dans Réglages › Apparence ne colore que le logo (js/accent.js).
+ * ================================================================================================================== */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --acc-300: 127 238 255;
+  --acc-400: 78 231 255;
+  --acc-500: 69 230 255;
+  --acc-600: 34 225 255;
+  --acc-700: 30 198 224;
+  --onacc: 22 23 25;
+}
+html:root[data-ui-theme][data-theme="light"] {
+  --acc-300: 93 45 194;
+  --acc-400: 122 59 255;
+  --acc-500: 143 90 255;
+  --acc-600: 122 59 255;
+  --acc-700: 107 52 224;
+  --onacc: 250 250 250;
+}

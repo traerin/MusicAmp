@@ -112,7 +112,7 @@ Send a link or "artist title" to the bot, pick the result and the quality, and t
 - Login page, per-device sessions (list and remote sign-out), anti-bot check after repeated failures, Telegram allow-list, security policy.
 - Cover cache, source selection, failure retries, e-mail digest (built-in SMTP client, no extra dependency).
 - slskd sleep mode: disconnects from Soulseek when nobody is using the site, reconnects when someone comes back.
-- Look: accent color, app name, bundled themes, and your own themes dropped into `themes/` without rebuilding anything.
+- Look: bundled themes, each with its own accent color for light and dark mode, your own themes dropped into `themes/` without rebuilding anything, a logo color per library profile, and the app name.
 - Light, dark, or **automatic by time of day**: light from 7:00 to 20:00 by default (you pick the hours), with a slow fade between the two. The choice follows you on every device, and the player can have its own.
 - Interface in **English** or **French**. Adding a language is documented in [docs/ADDING-A-LANGUAGE.md](docs/ADDING-A-LANGUAGE.md).
 

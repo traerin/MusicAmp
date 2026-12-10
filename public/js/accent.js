@@ -1,13 +1,13 @@
 /**
- * Couleur d'accentuation (le orange) : réglable dans Réglages > Apparence.
+ * Couleur du profil (Réglages › Apparence, une par profil de bibliothèque) : elle colore le LOGO (en-tête, page de connexion,
+ * lecteur, icônes de l'onglet et de l'écran d'accueil), pour reconnaître d'un coup d'œil dans quelle bibliothèque on est.
  *
- * Le thème (css/theme.css) définit la couleur vive par les variables --acc-300…700 et --onacc, pour le thème sombre et le
- * thème clair. Ce script en CALCULE de nouvelles à partir d'une seule couleur choisie, les écrit dans une feuille de style
- * qui prend le pas sur celles du thème (attribut data-accent), et la retire pour revenir à l'orange d'origine.
+ * La couleur d'accentuation de l'interface (boutons, liens, onglets : --acc-300…700 et --onacc) appartient au thème :
+ * css/theme.css pour le thème d'origine, et chaque thème installé (themes/…) a la sienne en clair et en sombre, choisie
+ * pour aller avec ses fonds. Ce script n'y touche plus.
  *
- *   --acc-600   la couleur choisie (boutons, anneaux)           --acc-500 / 700   un peu plus claire / plus foncée (survol, appui)
- *   --acc-400 / 300   texte coloré : éclairci en thème sombre, assombri en thème clair jusqu'à rester lisible (contraste)
- *   --onacc     texte posé sur la couleur : sombre ou blanc, selon ce qui se lit le mieux
+ * À partir de la couleur choisie, il écrit --brand-500 / 600 / 700 (un peu plus claire, la couleur, un peu plus foncée)
+ * dans une feuille de style (attribut data-accent). Sans couleur choisie, le logo prend l'accent du thème.
  *
  * Le choix est enregistré sur le serveur (data/settings.json, donc le même sur tous les appareils) et gardé en cache dans
  * localStorage pour être appliqué AVANT l'affichage, sans flash. Chargé en tête de index.html.
@@ -73,9 +73,8 @@
     };
   }
 
-  function block(vars, onacc) {
-    return Object.keys(vars).sort().map(function (k) { return '--acc-' + k + ': ' + triplet(vars[k]) + ';'; }).join(' ')
-      + ' --onacc: ' + triplet(onacc) + ';';
+  function block(vars) {
+    return [500, 600, 700].map(function (k) { return '--brand-' + k + ': ' + triplet(vars[k]) + ';'; }).join(' ');
   }
 
   var root = document.documentElement;
@@ -100,7 +99,7 @@
 
   function apply(value) {
     var hex = normalize(value);
-    if (!hex || hex === DEFAULT) { clear(); return hex === DEFAULT; }
+    if (!hex) { clear(); return false; }
     var p = palette(hex);
     var style = document.getElementById('accent-style');
     if (!style) {
@@ -108,10 +107,10 @@
       style.id = 'accent-style';
       document.head.appendChild(style);
     }
-    // Spécificité plus forte que celle de theme.css (attribut data-accent en plus) : la feuille du thème n'a pas besoin d'être modifiée
+    // Couleur du logo seulement (--brand-…) : l'accent de l'interface reste celui du thème
     style.textContent =
-      ':root[data-accent]:not([data-theme="light"]) { ' + block(p.dark, p.onacc) + ' }\n' +
-      ':root[data-accent][data-theme="light"] { ' + block(p.light, p.onacc) + ' }';
+      ':root[data-accent]:not([data-theme="light"]) { ' + block(p.dark) + ' }\n' +
+      ':root[data-accent][data-theme="light"] { ' + block(p.light) + ' }';
     root.setAttribute('data-accent', hex);
     if (hex === stored()) setIcons(hex); // aperçu non enregistré (Réglages) : les icônes gardent la couleur enregistrée
     return true;

@@ -12,7 +12,7 @@
 const OFFLINE_CACHE = 'lecteur-hors-ligne';
 const ART_CACHE = 'lecteur-pochettes-2'; // -2 : pochettes gardées avant les numéros de version (2.1), effacées par activate
 const ART_MAX = 4000;
-const CACHE = 'lecteur-v169';
+const CACHE = 'lecteur-v170';
 const SHELL = ['/player', '/player/player.css?v=107', '/player/player.js?v=107', '/css/theme.css', '/css/fonts.css', '/css/apple.css', '/js/accent.js', '/js/ui-style.js', '/js/theme-mode.js', '/js/tutorial.js', '/css/tutorial.css', '/i18n.js',
   '/vendor/fontawesome/css/all.min.css', '/js/hls.min.js', '/player/icons/icon-192.png'];
 

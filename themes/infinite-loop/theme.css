@@ -1,0 +1,398 @@
+/*
+ * @name        Infinite Loop
+ * @author      MusicAmp
+ * @description Rétro-futuriste et chic : platine et ivoire le jour, bleu minuit la nuit, titres en Instrument Serif, filet arc-en-ciel
+ * @base        apple
+ */
+
+/* ==================================================================================================================
+ * L'idée : l'élégance des ordinateurs de la fin des années 70 et 80, revue avec la sobriété d'aujourd'hui.
+ *   - Les six couleurs de 1977 servent de structure : chaque rubrique a la sienne (menus, icônes de sections), un bandeau
+ *     aux six couleurs sous l'en-tête et sur la barre de lecture, un petit repère vertical devant les titres du lecteur.
+ *   - Le « Platine » des Macintosh : panneaux et boutons en léger relief (lumière en haut à gauche, ombre en bas à droite),
+ *     angles plus nets, fines rayures de fond, menus en petites capitales à chasse fixe comme sur un écran d'époque.
+ *   Clair  « Platine » : ivoire chaud et gris platine, encre bleu nuit (ni blanc pur, ni noir)
+ *   Sombre « Minuit »  : bleu nuit profond et indigo, texte crème (pas de noir)
+ * Polices (fournies dans fonts/, licence SIL Open Font License) :
+ *   Instrument Serif  titres : une serif condensée et fine, dans l'esprit des Garamond étroits de l'époque
+ *   Instrument Sans   texte : une linéale nette et chaleureuse, très lisible en petit
+ *   Space Mono        repères : durées, étiquettes, petites capitales, comme sur un écran d'ordinateur ancien
+ * ================================================================================================================== */
+
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/instrument-serif-latin-ext-400-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/instrument-serif-latin-400-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/instrument-serif-latin-ext-400-italic.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/instrument-serif-latin-400-italic.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Instrument Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url(fonts/instrument-sans-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Instrument Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url(fonts/instrument-sans-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Space Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/space-mono-latin-ext-400-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Space Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(fonts/space-mono-latin-400-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Space Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(fonts/space-mono-latin-ext-700-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Space Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(fonts/space-mono-latin-700-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * COMMUN : polices, arrondis, filet aux six couleurs
+ * ------------------------------------------------------------------------------------------------------------------ */
+html:root[data-ui-theme] {
+  --font-sans: 'Instrument Sans Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --font-mono: 'Space Mono', 'IBM Plex Mono', ui-monospace, monospace;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 10px;
+  --r-2xl: 12px;
+  --r-3xl: 16px;
+  /* Filet aux six couleurs (vert, jaune, orange, rouge, violet, bleu), à bords nets */
+  --loop-stripe: linear-gradient(90deg,
+    #61bb46 0 16.66%, #fdb827 16.66% 33.33%, #f5821f 33.33% 50%,
+    #e03a3e 50% 66.66%, #963d97 66.66% 83.33%, #009ddc 83.33% 100%);
+  --loop-stripe-v: linear-gradient(180deg,
+    #61bb46 0 16.66%, #fdb827 16.66% 33.33%, #f5821f 33.33% 50%,
+    #e03a3e 50% 66.66%, #963d97 66.66% 83.33%, #009ddc 83.33% 100%);
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * SOMBRE « MINUIT » : bleu nuit profond, verre indigo, texte crème
+ * ------------------------------------------------------------------------------------------------------------------ */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --n-50: 250 246 238;
+  --n-100: 240 235 224;
+  --n-200: 226 220 208;
+  --n-300: 202 196 188;
+  --n-400: 160 158 170;
+  --n-500: 116 120 145;
+  --n-600: 78 84 113;
+  --n-700: 58 65 97;
+  --n-800: 43 49 78;
+  --n-900: 31 36 61;
+  --n-950: 22 26 45;
+  --fg: 243 237 225;
+  --sep: 72 78 108;
+
+  --ink-500: 243 237 225;
+  --ink-600: 228 221 207;
+  --ink-700: 210 202 186;
+  --onink: 22 25 42;
+
+  --red-400: 245 110 112;  --red-500: 224 58 62;   --red-600: 214 52 58;
+  --amber-400: 253 184 39; --amber-500: 245 130 31;
+  --blue-400: 92 190 236;  --blue-500: 0 157 220;  --blue-600: 0 140 200;
+  --green-400: 132 206 108; --green-500: 97 187 70;
+
+  --shadow: 0 18px 44px rgb(5 7 18 / 0.55);
+  --material: rgb(33 38 64 / 0.70);
+  --glass-edge: inset 1px 1px 0 rgb(243 237 225 / 0.10), inset -1px -1px 0 rgb(5 7 18 / 0.40), 0 0 0 1px rgb(5 7 18 / 0.40);
+  --glass-shadow: 0 14px 40px rgb(5 7 18 / 0.45);
+  --card: rgb(36 42 70 / 0.68);
+  --card-hover: rgb(47 54 87 / 0.80);
+  /* Relief « Platine » : lumière en haut à gauche, ombre en bas à droite, contour fin */
+  --card-edge: inset 1px 1px 0 rgb(243 237 225 / 0.09), inset -1px -1px 0 rgb(5 7 18 / 0.45), 0 0 0 1px rgb(5 7 18 / 0.45);
+  --card-shadow: 0 2px 0 rgb(5 7 18 / 0.35), 0 12px 28px rgb(5 7 18 / 0.30);
+  --c1: 132 206 108; --c2: 253 196 70; --c3: 248 150 70; --c4: 240 96 98; --c5: 196 120 200; --c6: 70 186 236;
+  --seg-glass: rgb(243 237 225 / 0.12);
+  --seg-glass-edge: inset 0 0 0 1px rgb(243 237 225 / 0.12), inset 0 1px 0 rgb(243 237 225 / 0.18), 0 4px 14px rgb(5 7 18 / 0.35);
+  --seg-thumb: 64 70 102;
+  /* Lueurs du fond : les couleurs du thème (bleu ciel, orange de coucher de soleil), à peine teintées par l'accent ;
+     le fond reste bleu nuit quelle que soit la couleur d'accentuation choisie */
+  --ambient-1: rgb(var(--acc-600) / 0.05);
+  --ambient-2: rgb(245 130 31 / 0.06);
+  --ambient-3: rgb(0 157 220 / 0.10);
+  --loop-grain: rgb(243 237 225 / 0.02);
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * CLAIR « PLATINE » : ivoire chaud, gris platine, encre bleu nuit
+ * ------------------------------------------------------------------------------------------------------------------ */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 20 23 38;
+  --n-100: 31 35 54;
+  --n-200: 46 50 70;
+  --n-300: 70 72 86;
+  --n-400: 104 101 100;
+  --n-500: 140 134 124;
+  --n-600: 184 176 162;
+  --n-700: 210 203 190;
+  --n-800: 224 218 206;
+  --n-900: 246 242 234;
+  --n-950: 233 228 218;
+  --fg: 28 31 50;
+  --sep: 122 112 96;
+
+  --ink-500: 58 63 96;
+  --ink-600: 36 41 68;
+  --ink-700: 24 28 48;
+  --onink: 247 242 232;
+
+  --red-400: 186 36 46;   --red-500: 224 58 62;   --red-600: 192 40 48;
+  --amber-400: 168 86 8;  --amber-500: 245 130 31;
+  --blue-400: 0 112 166;  --blue-500: 0 157 220;  --blue-600: 0 118 176;
+  --green-400: 56 128 38; --green-500: 97 187 70;
+
+  --shadow: 0 14px 36px rgb(60 48 30 / 0.12);
+  --material: rgb(241 236 227 / 0.74);
+  --glass-edge: inset 1px 1px 0 rgb(255 255 255 / 0.9), inset -1px -1px 0 rgb(120 104 78 / 0.18), 0 0 0 1px rgb(120 104 78 / 0.22);
+  --glass-shadow: 0 12px 32px rgb(60 48 30 / 0.12);
+  --card: rgb(247 243 236 / 0.78);
+  --card-hover: rgb(251 248 242 / 0.94);
+  --card-edge: inset 1px 1px 0 rgb(255 255 255 / 0.95), inset -1px -1px 0 rgb(120 104 78 / 0.20), 0 0 0 1px rgb(120 104 78 / 0.24);
+  --card-shadow: 0 2px 0 rgb(120 104 78 / 0.10), 0 12px 26px rgb(60 48 30 / 0.07);
+  /* Les six couleurs, un peu plus foncées pour rester lisibles sur l'ivoire */
+  --c1: 64 150 44; --c2: 196 140 10; --c3: 214 102 16; --c4: 200 44 50; --c5: 134 52 136; --c6: 0 128 182;
+  --seg-glass: rgb(252 249 243 / 0.96);
+  --seg-glass-edge: inset 0 0 0 1px rgb(255 252 246 / 0.9), 0 0 0 0.5px rgb(60 48 30 / 0.10), 0 3px 10px rgb(60 48 30 / 0.12);
+  --seg-thumb: 252 249 243;
+  --ambient-1: rgb(var(--acc-600) / 0.05);
+  --ambient-2: rgb(245 130 31 / 0.08);
+  --ambient-3: rgb(0 157 220 / 0.06);
+  --loop-grain: rgb(60 48 30 / 0.035);
+}
+
+
+/* ==================================================================================================================
+ * SITE
+ * ================================================================================================================== */
+
+/* Fines rayures horizontales sous la page, à peine visibles : le « papier » des interfaces de l'époque */
+html[data-ui-theme] body {
+  background-image: repeating-linear-gradient(0deg, var(--loop-grain) 0 1px, transparent 1px 4px) !important;
+  background-attachment: fixed;
+}
+
+/* Titres : serif condensée, en poids normal (elle n'a pas de gras), un peu plus grande pour garder sa présence */
+html[data-ui-theme] h1,
+html[data-ui-theme] .section-title,
+html[data-ui-theme] #app-name {
+  font-family: var(--font-display) !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+}
+html[data-ui-theme] h1 { font-size: 2.15em; line-height: 1.1; }
+html[data-ui-theme] .section-title { font-size: 1.45rem !important; }
+html[data-ui-theme] .section-title > i:not(.section-chevron) { color: rgb(var(--acc-500)) !important; font-size: 0.75em; }
+html[data-ui-theme] #app-name { font-style: italic; font-size: 2.35rem !important; }
+
+/* Petites étiquettes (TRACK, ALBUM, SOULSEEK, badges d'état) : capitales en Space Mono */
+html[data-ui-theme] :is(.badge, .pill, .type-badge, [class*="uppercase"]) {
+  font-family: var(--font-mono);
+  letter-spacing: 0.06em;
+}
+html[data-ui-theme] :is(.tabular-nums, .font-mono) { font-family: var(--font-mono); }
+
+/* Champs : creusés très légèrement, comme gravés dans le boîtier */
+html[data-ui-theme] :is(input:not([type]), input[type="text"], input[type="search"], input[type="password"], select, textarea, .nf-combo) {
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.10), inset 0 0 0 0.5px rgb(0 0 0 / 0.08) !important;
+}
+html:root[data-ui-theme]:not([data-theme="light"]) :is(input:not([type]), input[type="text"], input[type="search"], input[type="password"], select, textarea, .nf-combo) {
+  box-shadow: inset 0 1px 3px rgb(5 7 18 / 0.45), inset 0 0 0 0.5px rgb(243 237 225 / 0.06) !important;
+}
+
+html[data-ui-theme] ::selection { background: rgb(var(--acc-500) / 0.35); }
+
+
+/* ==================================================================================================================
+ * LECTEUR (/player)
+ * Repères : #side (colonne de gauche), #main (contenu), #queue (file d'attente), #bar (barre de lecture),
+ * .bar-track (titre en cours), #np (écran « En cours »), .btn-play / .ctl-play / .card-play (boutons ▶).
+ * ================================================================================================================== */
+
+/* Titres du lecteur en serif ; le nom de l'application en italique */
+html[data-ui-theme] :is(h1.page, .greeting, .hero-title, .np-title, .best-title, .section-head h2, .pod-genre-head h2) {
+  font-family: var(--font-display) !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+}
+html[data-ui-theme] :is(h1.page, .greeting) { font-size: 40px; line-height: 1.05; }
+html[data-ui-theme] .section-head h2 { font-size: 27px; }
+html[data-ui-theme] .side-logo { font-family: var(--font-display) !important; font-style: italic; font-weight: 400 !important; letter-spacing: 0; }
+html[data-ui-theme] .side-logo > span:not(.two) { font-size: 27px !important; }
+
+/* Durées, compteurs et petites capitales en Space Mono */
+html[data-ui-theme] :is(.time, .np-times, .side-title, .tracks-head, .np-from span, .on-badge, .rc-kicker, .cm-label) {
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+}
+html[data-ui-theme] .time { font-size: 11px; }
+
+/* Le même filet sous le nom de l'application, en haut de la colonne de gauche */
+html[data-ui-theme] .side-logo > span {
+  background: var(--loop-stripe) no-repeat left bottom / 40px 3px;
+  padding-bottom: 7px;
+}
+
+/* Boutons ▶ : pastille pleine, avec un reflet en haut comme un bouton moulé */
+html[data-ui-theme] :is(.btn-play, .ctl-play, .card-play) {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0) 60%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 6px 16px rgb(5 7 18 / 0.22);
+}
+
+/* Curseurs (lecture, volume) : partie remplie à la couleur d'accentuation, toujours visible */
+html[data-ui-theme] input[type="range"] { --fill-c: var(--acc); }
+
+
+/* ==================================================================================================================
+ * LES SIX COULEURS COMME STRUCTURE
+ * ================================================================================================================== */
+
+/* Bandeau aux six couleurs sous l'en-tête du site (ordinateur ; sur téléphone l'en-tête est une gélule en bas) */
+@media (min-width: 640px) {
+  html[data-ui-theme] #app-header::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+    background: var(--loop-stripe); pointer-events: none;
+  }
+}
+
+/* Une couleur par rubrique dans le menu du site, libellés en petites capitales à chasse fixe */
+html[data-ui-theme] #app-header nav a[href="/player"] > i   { color: rgb(var(--c1)) !important; }
+html[data-ui-theme] #app-header nav a[href="/download"] > i { color: rgb(var(--c2)) !important; }
+html[data-ui-theme] #app-header nav a[href="/import"] > i   { color: rgb(var(--c3)) !important; }
+html[data-ui-theme] #app-header nav a[href="/tools"] > i    { color: rgb(var(--c4)) !important; }
+html[data-ui-theme] #app-header nav a[href="/lite/"] i      { color: rgb(var(--c5)) !important; }
+html[data-ui-theme] #app-header nav #settings-link i        { color: rgb(var(--c6)) !important; }
+@media (min-width: 640px) {
+  html[data-ui-theme] #app-header nav a > span {
+    font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px;
+  }
+}
+
+/* Sections (Réglages, Outils…) : leurs icônes prennent les six couleurs tour à tour */
+html[data-ui-theme] section:nth-of-type(6n+1) > div:first-child h2 > i:first-child { color: rgb(var(--c1)) !important; }
+html[data-ui-theme] section:nth-of-type(6n+2) > div:first-child h2 > i:first-child { color: rgb(var(--c2)) !important; }
+html[data-ui-theme] section:nth-of-type(6n+3) > div:first-child h2 > i:first-child { color: rgb(var(--c3)) !important; }
+html[data-ui-theme] section:nth-of-type(6n+4) > div:first-child h2 > i:first-child { color: rgb(var(--c4)) !important; }
+html[data-ui-theme] section:nth-of-type(6n+5) > div:first-child h2 > i:first-child { color: rgb(var(--c5)) !important; }
+html[data-ui-theme] section:nth-of-type(6n+6) > div:first-child h2 > i:first-child { color: rgb(var(--c6)) !important; }
+
+/* Lecteur : une couleur par rubrique de la colonne de gauche ; la rubrique active prend une pastille de sa couleur */
+html[data-ui-theme] .side-nav a[data-nav="home"]     { --nav-c: var(--c1); }
+html[data-ui-theme] .side-nav a[data-nav="search"]   { --nav-c: var(--c2); }
+html[data-ui-theme] .side-nav a[data-nav="library"]  { --nav-c: var(--c3); }
+html[data-ui-theme] .side-nav a[data-nav="podcasts"] { --nav-c: var(--c4); }
+html[data-ui-theme] .side-nav a[data-nav="offline"]  { --nav-c: var(--c5); }
+html[data-ui-theme] .side-nav a[data-nav="stats"]    { --nav-c: var(--c6); }
+html[data-ui-theme] .side-nav a i { color: rgb(var(--nav-c, var(--n-400))); }
+html[data-ui-theme] .side-nav a.is-active { background: rgb(var(--nav-c, var(--n-700)) / 0.14); box-shadow: inset 3px 0 0 rgb(var(--nav-c, var(--n-400))); }
+
+/* Lecteur : petit repère vertical aux six couleurs devant chaque titre de rangée */
+html[data-ui-theme] .section-head h2 { display: flex; align-items: center; gap: 12px; }
+html[data-ui-theme] .section-head h2::before {
+  content: ''; flex: none; width: 5px; height: 0.8em; border-radius: 2px; background: var(--loop-stripe-v);
+}
+
+/* Lecteur, ordinateur : le bandeau aux six couleurs sur le bord haut de la barre de lecture */
+@media (min-width: 900px) {
+  html[data-ui-theme] #bar::before {
+    content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px;
+    background: var(--loop-stripe); pointer-events: none;
+  }
+}
+
+
+/* ==================================================================================================================
+ * PLATINE : boutons moulés en léger relief
+ * ================================================================================================================== */
+html[data-ui-theme] :is(.filter-btn, .raw-mode-btn, .btn-download, button[class*="bg-slate-8"], button[class*="bg-zinc-8"]) {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 70%) !important;
+  box-shadow: inset 1px 1px 0 rgb(255 255 255 / 0.55), inset -1px -1px 0 rgb(120 104 78 / 0.22), 0 0 0 1px rgb(120 104 78 / 0.22), 0 1px 0 rgb(120 104 78 / 0.12) !important;
+}
+html:root[data-ui-theme]:not([data-theme="light"]) :is(.filter-btn, .raw-mode-btn, .btn-download, button[class*="bg-slate-8"], button[class*="bg-zinc-8"]) {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0) 70%) !important;
+  box-shadow: inset 1px 1px 0 rgb(243 237 225 / 0.10), inset -1px -1px 0 rgb(5 7 18 / 0.45), 0 0 0 1px rgb(5 7 18 / 0.45) !important;
+}
+/* Pastilles « Album » / « Titre » des résultats : à chasse fixe, comme des étiquettes d'appareil */
+html[data-ui-theme] span.absolute.top-2.left-2 { border-radius: 4px !important; letter-spacing: 0.1em !important; }
+
+
+/* ==================================================================================================================
+ * COULEUR D'ACCENTUATION DU THÈME (boutons, onglets, liens, curseurs) : choisie pour aller avec ses fonds, une en sombre
+ * (#f59a45) et une en clair (#d45f1e). Les nuances de texte sont assez contrastées sur le fond de la page.
+ * La couleur choisie dans Réglages › Apparence ne colore que le logo (js/accent.js).
+ * ================================================================================================================== */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --acc-300: 249 196 147;
+  --acc-400: 247 174 106;
+  --acc-500: 247 170 99;
+  --acc-600: 245 154 69;
+  --acc-700: 216 136 61;
+  --onacc: 22 23 25;
+}
+html:root[data-ui-theme][data-theme="light"] {
+  --acc-300: 119 53 17;
+  --acc-400: 161 72 23;
+  --acc-500: 219 121 66;
+  --acc-600: 212 95 30;
+  --acc-700: 187 84 26;
+  --onacc: 22 23 25;
+}

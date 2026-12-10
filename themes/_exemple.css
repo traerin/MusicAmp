@@ -26,8 +26,12 @@
  *   Exemple : 255 106 31 (orange). Pour convertir un code #ff6a1f : ff = 255, 6a = 106, 1f = 31.
  *   (Les autres valeurs — ombres, verre — s'écrivent en CSS normal, comme indiqué à chaque fois.)
  *
- * LA COULEUR D'ACCENTUATION (boutons, liens, liserés) ne se règle pas ici : elle reste au choix dans Réglages › Apparence,
- * pour chaque profil. Ne mets pas de --acc-… dans un thème.
+ * LA COULEUR D'ACCENTUATION (boutons, liens, onglets, curseurs) appartient au thème : une pour le sombre, une pour le
+ * clair, dans les blocs plus bas (--acc-300 à --acc-700 et --onacc). Sans elles, le thème garde l'orange d'origine.
+ * La couleur choisie dans Réglages › Apparence (une par profil) ne colore que le logo.
+ *   --acc-600 la couleur elle-même · --acc-500 / 700 un peu plus claire / plus foncée (survol, appui)
+ *   --acc-400 / 300 texte coloré : il doit se lire sur le fond de la page (contraste d'au moins 4,5 / 7)
+ *   --onacc texte posé sur la couleur (foncé ou blanc, celui qui se lit le mieux)
  *
  * LES TROIS BLOCS ci-dessous : ce qui est COMMUN (polices, arrondis), puis le thème SOMBRE et le thème CLAIR (le bouton
  * soleil / lune de l'en-tête passe de l'un à l'autre). Garde leurs sélecteurs tels quels : ils sont écrits pour passer
@@ -112,7 +116,7 @@ html:root[data-ui-theme]:not([data-theme="light"]) {
   --seg-thumb: 99 99 102;
 
   /* --- FOND D'AMBIANCE (style de départ apple) : trois grandes taches de couleur floues, fixes derrière la page ----
-   * en haut à gauche, à droite, en bas. « transparent » pour en retirer une. La 1re suit la couleur d'accentuation. */
+   * en haut à gauche, à droite, en bas. « transparent » pour en retirer une. La 1re suit la couleur d'accentuation du thème. */
   --ambient-1: rgb(var(--acc-600) / 0.28);
   --ambient-2: rgb(10 132 255 / 0.22);
   --ambient-3: rgb(175 82 222 / 0.18);

@@ -5,6 +5,15 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **The accent color now belongs to the theme.** Each bundled theme has its own accent, one for light mode and one for
+  dark mode, chosen to read well on its backgrounds (buttons, links, tabs, sliders). The color chosen per library
+  profile in Settings › Appearance now only colors the logo (header, player, login page, browser tab and home-screen
+  icon), so you still see at a glance which library you are in. Themes without an accent keep the original orange.
+- **New theme, "Infinite Loop":** retro-futuristic and understated. Warm ivory and platinum in light mode, deep
+  midnight blue in dark mode (no pure white or black), condensed Instrument Serif titles, Instrument Sans text,
+  Space Mono for times and labels. The six 1977 colours give it its structure (one per menu section, a band under the
+  header and on the player bar, markers before titles), and panels and buttons have a light "Platinum" bevel.
+  Fonts are bundled (SIL OFL).
 - **Archives in file uploads:** Import › Upload files now takes .zip, .tar and .tar.gz archives. Each one is unpacked on
   the server and handled like the folder inside it (one import per album folder, CD1/CD2 subfolders kept); only audio
   files and cover art are kept, and the archive is deleted afterwards. Password-protected, damaged or oversized archives

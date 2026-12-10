@@ -47,7 +47,7 @@ img { display: block; }
 /* Colonne de gauche */
 #side { display: flex; flex-direction: column; padding: 18px 10px 12px; overflow: hidden; }
 .side-logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; padding: 0 12px 18px; }
-.side-logo i { color: var(--acc); }
+.side-logo i { color: rgb(var(--brand-600, var(--acc-600))); } /* couleur du profil (js/accent.js), sinon l'accent du thème */
 .side-nav { display: flex; flex-direction: column; gap: 2px; }
 .side-nav a { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 8px; color: var(--muted); font-weight: 600; transition: color .15s, background .15s; }
 .side-nav a i { width: 20px; text-align: center; font-size: 17px; }

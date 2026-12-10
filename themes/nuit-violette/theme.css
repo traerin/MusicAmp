@@ -63,3 +63,26 @@ html[data-ui-theme] :is(.card-cover, .hero-art, .np-art img) { border-radius: va
 html[data-ui-theme] :is(.btn-play, .card-play) { box-shadow: 0 8px 22px rgb(var(--acc-600) / 0.45) !important; }
 html[data-ui-theme] .side-thumb.is-liked { box-shadow: 0 1px 3px rgb(var(--acc-600) / 0.35) !important; } /* petite vignette de la colonne : ombre courte (la grande débordait dessous) */
 html[data-ui-theme] .bar-cover { border-radius: var(--r-lg); }
+
+
+/* ==================================================================================================================
+ * COULEUR D'ACCENTUATION DU THÈME (boutons, onglets, liens, curseurs) : choisie pour aller avec ses fonds, une en sombre
+ * (#e6b6ff) et une en clair (#8e3fd6). Les nuances de texte sont assez contrastées sur le fond de la page.
+ * La couleur choisie dans Réglages › Apparence ne colore que le logo (js/accent.js).
+ * ================================================================================================================== */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --acc-300: 241 213 255;
+  --acc-400: 235 197 255;
+  --acc-500: 234 194 255;
+  --acc-600: 230 182 255;
+  --acc-700: 202 160 224;
+  --onacc: 22 23 25;
+}
+html:root[data-ui-theme][data-theme="light"] {
+  --acc-300: 102 45 154;
+  --acc-400: 136 60 205;
+  --acc-500: 160 94 221;
+  --acc-600: 142 63 214;
+  --acc-700: 125 55 188;
+  --onacc: 250 250 250;
+}

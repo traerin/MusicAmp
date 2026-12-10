@@ -15,19 +15,18 @@ A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slsk
 
 </div>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/search-dark.png">
-    <img src="docs/screenshots/search-light.png" alt="Search: pick a track or album and a quality" width="100%">
-  </picture>
-</p>
+<table>
+  <tr>
+    <td width="50%"><a href="docs/screenshots/search-light.png"><img src="docs/screenshots/search-light.png" alt="Search, light theme"></a></td>
+    <td width="50%"><a href="docs/screenshots/search-dark.png"><img src="docs/screenshots/search-dark.png" alt="Search, dark theme"></a></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/screenshots/player-light.png"><img src="docs/screenshots/player-light.png" alt="Player, light theme"></a></td>
+    <td width="50%"><a href="docs/screenshots/player-dark.png"><img src="docs/screenshots/player-dark.png" alt="Player, dark theme"></a></td>
+  </tr>
+</table>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/player-dark.png">
-    <img src="docs/screenshots/player-light.png" alt="The built-in player" width="100%">
-  </picture>
-</p>
+<p align="center"><sub>Click a screenshot to see it full size.</sub></p>
 
 ## Contents
 

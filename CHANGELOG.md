@@ -3,6 +3,19 @@
 Notes for each release. Up to 2.0 the changelog was kept in French; those entries are summarised below, and the full
 French text is still available in the Git history.
 
+## Next version (unreleased)
+
+- **Card size slider** next to Grid / List on the home page, and in the player's Library (it also sets the size of the
+  cards on the player's home rows). Smaller cards fit more per row. Remembered on each device; double-click to go back
+  to the original size. Computer and tablet only: phones keep two columns.
+- "Néon de nuit" theme: the player's progress and volume bars are always magenta, not only on hover.
+- On a wide screen, the notifications button now sits just left of the page content, and the "back to top" button
+  just right of it, instead of at the far edges of the screen.
+- **Missing tracks that were downloaded are now linked.** On an album page or in an artist's popular tracks, a track
+  downloaded on its own often lands in another album of the library (a single, a compilation, another edition, or
+  credited "Artist feat. …"). It used to stay greyed out as missing, even after a restart. MusicAmp now looks for it in
+  all of the artist's tracks, and the row becomes a normal, playable track as soon as the media server has it.
+
 ## 2.1 — 9 December 2026
 
 ### Works without a media server

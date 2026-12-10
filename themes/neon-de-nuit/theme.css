@@ -219,7 +219,8 @@ html[data-ui-theme] :is(.btn-play, .side-thumb.is-liked, .ctl-play, .card-play) 
 html[data-ui-theme] .chip.is-on { background: rgb(var(--neon-1)); color: rgb(var(--n-950)); box-shadow: 0 0 calc(var(--glow) * 10px) rgb(var(--neon-1) / 0.6); }
 html[data-ui-theme] :is(.card-cover, .hero-art, .tile, .chip, .lib-filter input, .select) { border-radius: 0 !important; }
 html[data-ui-theme] .card:hover .card-cover { box-shadow: 0 0 calc(var(--glow) * 14px) rgb(var(--neon-1) / 0.55); }
-html[data-ui-theme] input[type="range"]:hover { --fill-c: rgb(var(--neon-2)); }
+/* Curseurs (lecture, volume…) : partie remplie toujours en magenta (le style classique la laisse blanche hors survol) */
+html[data-ui-theme] input[type="range"] { --fill-c: rgb(var(--neon-2)); }
 html[data-ui-theme] .eq b { background: rgb(var(--neon-2)); }
 html[data-ui-theme] #np { background: rgb(var(--n-950)) !important; }
 html[data-ui-theme] .np-art img { border: 1px solid rgb(var(--neon-1)); box-shadow: 0 0 calc(var(--glow) * 24px) rgb(var(--neon-1) / 0.45); border-radius: 0; }

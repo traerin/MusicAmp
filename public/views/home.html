@@ -192,6 +192,13 @@
             </button>
           </div>
 
+          <div class="flex items-center gap-3 flex-shrink-0">
+          <!-- Taille des cartes (grille, à partir de 640 px de large) : plus petites = plus de cartes par ligne. Retenue sur cet appareil. -->
+          <label id="card-size" class="card-size" title="{{home.card_size}}">
+            <i class="fa-solid fa-table-cells" aria-hidden="true"></i>
+            <input type="range" id="card-size-range" min="140" max="360" step="10" aria-label="{{home.card_size}}">
+            <i class="fa-solid fa-table-cells-large" aria-hidden="true"></i>
+          </label>
           <div class="view-seg flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 flex-shrink-0" role="tablist" aria-label="{{home.results_display}}">
             <button type="button" id="btn-view-grid" role="tab" aria-selected="true" title="{{home.grid_view}}" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-onacc transition">
               <i class="fa-solid fa-border-all sm:mr-1"></i><span class="hidden sm:inline"> {{home.grid}}</span>
@@ -199,6 +206,7 @@
             <button type="button" id="btn-view-list" role="tab" aria-selected="false" title="{{home.list_view}}" class="px-1.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">
               <i class="fa-solid fa-list sm:mr-1"></i><span class="hidden sm:inline"> {{common.list}}</span>
             </button>
+          </div>
           </div>
         </div>
       </div>
@@ -987,6 +995,28 @@
       if (currentQuery) search(currentQuery, currentType, true);
     }
 
+    // --- Taille des cartes (vue en grille) ---------------------------------------------------------------------------
+    // Rien de choisi : la grille d'origine (2 à 5 colonnes selon la largeur). Sinon une largeur minimale de carte
+    // (--card-min, voir .cards-sized dans css/style.css) : autant de colonnes que la largeur en permet.
+    const cardSizeRange = $('card-size-range');
+    function applyCardSize(px) {
+      const holder = resultsContainer.parentElement;
+      if (px) { holder.classList.add('cards-sized'); holder.style.setProperty('--card-min', `${px}px`); } else holder.classList.remove('cards-sized');
+    }
+    function syncCardSizeRange() {
+      $('card-size').hidden = currentView !== 'grid';
+      const saved = Number(getPref('grid_card_min', 0));
+      if (saved) { cardSizeRange.value = saved; return; }
+      // Position de départ : la largeur actuelle d'une carte
+      const first = resultsContainer.firstElementChild;
+      const w = first && !first.classList.contains('col-span-full') ? first.getBoundingClientRect().width : 0;
+      cardSizeRange.value = w ? Math.round(w / 10) * 10 : 300;
+    }
+    applyCardSize(Number(getPref('grid_card_min', 0)));
+    cardSizeRange.addEventListener('input', () => { applyCardSize(Number(cardSizeRange.value)); setPref('grid_card_min', cardSizeRange.value); });
+    // Double-clic : retour à la grille d'origine
+    cardSizeRange.addEventListener('dblclick', () => { try { localStorage.removeItem('grid_card_min'); } catch (e) { /* ignoré */ } applyCardSize(0); syncCardSizeRange(); });
+
     function applyViewMode(view, save = false) {
       currentView = view;
       if (save) setPref('preferred_view_mode', view);
@@ -1000,6 +1030,7 @@
       // On ne redessine que s'il y a quelque chose à montrer : cela préserve le message d'accueil
       const items = getActiveItems();
       if (items.length > 0 || currentQuery) renderResults(items);
+      syncCardSizeRange();
     }
 
     // =========================================================================
@@ -1323,6 +1354,7 @@
       resultsContainer.className = isGrid ? GRID_CLASS : LIST_CLASS;
       resultsContainer.innerHTML = rawCard + items.map((item) => (isGrid ? gridCardHtml : listRowHtml)(buildItemModel(item))).join('');
       resolveAlbumLinks();
+      if (!getPref('grid_card_min', '')) syncCardSizeRange(); // curseur placé sur la taille actuelle des cartes
     }
 
     /** Bandeau du mode électro : morceaux masqués faute d'info, et sources qui n'ont pas répondu. */

@@ -91,6 +91,19 @@ async function merge({ artist, title }, lib) {
   return { missing: tracks.filter((t) => t.missing).length, source: { id: ref.id, url: ref.url, title: ref.title }, tracks: [...tracks, ...extra] };
 }
 
+/**
+ * Même morceau, rangé ailleurs dans la bibliothèque ? `cands` : les morceaux de l'artiste (tous albums confondus).
+ * Titre identique (sans « feat. », « Remastered »…), ou titre sans parenthèses si la durée est proche (± 6 s) :
+ * « Titre (Live) » ne remplace pas « Titre » d'une durée différente.
+ */
+function findSame(want, cands, skip = new Set()) {
+  const ok = (t) => t && t.id && !skip.has(t.id);
+  const exact = cands.find((t) => ok(t) && songKey(t.title) === songKey(want.title));
+  if (exact) return exact;
+  const close = (t) => !want.duration || !t.duration || Math.abs(Number(t.duration) - Number(want.duration)) <= 6;
+  return cands.find((t) => ok(t) && loose(t.title) && loose(t.title) === loose(want.title) && close(t)) || null;
+}
+
 /** Libellé d'une ligne de l'Import par lot pour un morceau (le même que celui de la file : « Artiste – Titre »). */
 const labelOf = (artist, title) => `${String(artist || '').trim()} – ${String(title || '').trim()}`;
 
@@ -115,4 +128,4 @@ function statuses(list) {
   return { paused: st.paused, statuses: out };
 }
 
-module.exports = { merge, statuses, labelOf };
+module.exports = { merge, statuses, labelOf, findSame, _songKey: songKey };

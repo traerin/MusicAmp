@@ -183,3 +183,10 @@
 @media (hover: hover) { .toast-close:hover {
   color: rgb(var(--fg));
 } }
+
+/* Ordinateur : le bouton et les notifications se placent juste à gauche du contenu de la page quand il y a la place
+   (sur un grand écran, plutôt qu'au bord gauche) ; --dock-left est calculé par js/dock-edges.js */
+@media (min-width: 769px) {
+  #mobile-toast-toggle { left: var(--dock-left, 1rem); }
+  #download-toasts-container { left: var(--dock-left, 1rem); }
+}

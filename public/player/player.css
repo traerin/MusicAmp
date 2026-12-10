@@ -94,9 +94,9 @@ h1.page { font-size: 30px; font-weight: 700; margin: 6px 0 18px; letter-spacing:
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Rangées qui défilent à l'horizontale (accueil) */
-.shelf { display: grid; grid-auto-flow: column; grid-auto-columns: 180px; gap: 16px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 8px; scrollbar-width: none; margin: 0 -6px; padding-left: 6px; padding-right: 6px; }
+.shelf { display: grid; grid-auto-flow: column; grid-auto-columns: var(--card-min, 180px); /* taille des cartes : curseur de la Bibliothèque */ gap: 16px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 8px; scrollbar-width: none; margin: 0 -6px; padding-left: 6px; padding-right: 6px; }
 .shelf::-webkit-scrollbar { display: none; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 18px 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 170px), 100%), 1fr)); gap: 18px 16px; }
 
 /* Cartes (album, artiste, playlist) */
 .card { position: relative; padding: 10px; border-radius: 10px; cursor: pointer; scroll-snap-align: start; transition: background .2s; min-width: 0; }
@@ -1433,3 +1433,12 @@ body.is-episode [data-act="shuffle"], body.is-episode [data-act="repeat"], body.
 .pod-ep [data-ep-keep] .fa-trash-can { color: var(--muted); }
 @media (hover: hover) { .pod-ep [data-ep-keep]:hover .fa-trash-can { color: #e5484d; } }
 .pod-more { padding: 12px 0; } .pod-count { font-size: 12.5px; margin: 10px 0 0; }
+
+/* Taille des cartes (Bibliothèque, à côté du tri) : ordinateur seulement ; sur téléphone, les grilles gardent 2 colonnes */
+.card-size { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.card-size input[type="range"] { width: 110px; accent-color: rgb(var(--acc-500)); cursor: pointer; }
+/* Toujours visible (les autres curseurs du lecteur ne montrent leur bouton qu'au survol) : partie remplie et bouton */
+.card-size input[type="range"] { --fill-c: var(--acc); }
+.card-size input[type="range"]::-webkit-slider-thumb { opacity: 1; }
+.card-size input[type="range"]::-moz-range-thumb { opacity: 1; }
+@media (max-width: 899px) { .card-size { display: none; } }

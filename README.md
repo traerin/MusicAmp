@@ -16,11 +16,17 @@ A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slsk
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/search.png" alt="Search: pick a track or album and a quality" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/search-dark.png">
+    <img src="docs/screenshots/search-light.png" alt="Search: pick a track or album and a quality" width="100%">
+  </picture>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/player.png" alt="The built-in player" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/player-dark.png">
+    <img src="docs/screenshots/player-light.png" alt="The built-in player" width="100%">
+  </picture>
 </p>
 
 ## Contents
@@ -94,7 +100,8 @@ A full music player at `/player`, for your Plex, Jellyfin or Navidrome library.
 - Switches between server and device copies on its own when the network drops and comes back, without losing your place.
 - Shows the quality of what's actually playing (device copy, server transcode or original file), and a "Track info" panel with tags, file details and locations.
 - "Find online" to grab a track that isn't in your library yet.
-- **Podcasts** (see below).
+- Artist pages show the full discography, including albums you don't have yet; missing tracks can be downloaded in one tap.
+- **Podcasts**: search by show or host, 19 categories to browse, resume where you stopped, episodes kept offline.
 - A **Diagnostics** page that measures playback and slow pages, useful when something stalls.
 
 ### Telegram bot
@@ -106,8 +113,13 @@ Send a link or "artist title" to the bot, pick the result and the quality, and t
 - Login page, per-device sessions (list and remote sign-out), anti-bot check after repeated failures, Telegram allow-list, security policy.
 - Cover cache, source selection, failure retries, e-mail digest (built-in SMTP client, no extra dependency).
 - slskd sleep mode: disconnects from Soulseek when nobody is using the site, reconnects when someone comes back.
-- Look: accent color, app name, light / dark theme.
+- Look: accent color, app name, bundled themes, and your own themes dropped into `themes/` without rebuilding anything.
+- Light, dark, or **automatic by time of day**: light from 7:00 to 20:00 by default (you pick the hours), with a slow fade between the two. The choice follows you on every device, and the player can have its own.
 - Interface in **English** or **French**. Adding a language is documented in [docs/ADDING-A-LANGUAGE.md](docs/ADDING-A-LANGUAGE.md).
+
+### Plugins
+
+Add pages, buttons, Telegram commands or tools, react to downloads, or restyle the site, without touching MusicAmp's code: plugins live in their own folder and survive updates. See [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ## What's new in 2.1
 

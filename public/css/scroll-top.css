@@ -9,7 +9,7 @@
   #scroll-top-btn {
     display: flex;
     position: fixed;
-    right: 1rem;
+    right: var(--dock-right, 1rem); /* à droite du contenu de la page quand il y a la place (js/dock-edges.js) */
     bottom: 1rem;
     width: 48px;
     height: var(--dock-h, 48px); /* même hauteur que le bouton des téléchargements (et la barre du lecteur) */

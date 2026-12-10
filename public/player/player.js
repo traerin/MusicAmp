@@ -31,6 +31,22 @@
     get(k, d) { try { const v = localStorage.getItem(`player-${k}`); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(`player-${k}`, JSON.stringify(v)); } catch (e) { /* stockage plein ou indisponible */ } }
   };
+  /** Taille des cartes (curseur de la Bibliothèque) : largeur minimale des cartes des grilles et des rangées, sur ordinateur. */
+  const CardSize = {
+    apply(px) { if (px) document.documentElement.style.setProperty('--card-min', `${px}px`); else document.documentElement.style.removeProperty('--card-min'); },
+    html() {
+      const v = Number(store.get('card-min', 0)) || 170;
+      return `<label class="card-size" title="${I18N.ta('player.card_size')}"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><input type="range" id="card-size-range" min="120" max="300" step="10" value="${v}" aria-label="${I18N.ta('player.card_size')}"><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i></label>`;
+    },
+    bind() {
+      const r = document.getElementById('card-size-range'); if (!r) return;
+      const fill = () => r.style.setProperty('--fill', `${((Number(r.value) - Number(r.min)) / (Number(r.max) - Number(r.min))) * 100}%`);
+      fill();
+      r.addEventListener('input', () => { store.set('card-min', Number(r.value)); CardSize.apply(Number(r.value)); fill(); });
+      r.addEventListener('dblclick', () => { store.set('card-min', 0); CardSize.apply(0); r.value = 170; fill(); });
+    }
+  };
+  CardSize.apply(Number(store.get('card-min', 0)));
   /**
    * Journal de lecture (diagnostic, page /player/diagnostics) : ce qui a demandé chaque lecture, les sources choisies,
    * les événements de l'élément audio, du réseau et de la page. Seulement noté : rien ici ne change la lecture.
@@ -3284,11 +3300,12 @@
           <input type="search" id="lib-q" value="${esc(q)}" placeholder="${I18N.ta(`player.filter_${what}`)}" autocomplete="off" enterkeyhint="search" aria-label="${I18N.ta(`player.filter_${what}`)}">
           <button type="button" class="clear" id="lib-q-clear" aria-label="${I18N.ta('common.clear_the_filter')}"${q ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
         ${sorts.length > 1 ? `<select class="select" id="lib-sort" aria-label="${I18N.ta(`player.sort_${what}`)}">${sorts.map(([k, l]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
-        ${tab === 'tracks' ? offlineToggleHtml() : ''}
+        ${tab === 'tracks' ? offlineToggleHtml() : CardSize.html()}
       </div>
       <div class="grid" id="lib-grid"></div><div class="sentinel" id="lib-more"></div><div id="lib-status">${loading()}</div>`;
     const sel = $('#lib-sort');
     if (sel) sel.addEventListener('change', () => go(urlOf({ sort: sel.value }), { replace: true }));
+    CardSize.bind();
     // Filtre : la liste est relue au serveur (elle n'est chargée qu'en partie), sauf pour les playlists
     const input = $('#lib-q'); let timer = null;
     const apply = () => { const v = input.value.trim(); if (v === q) return; go(urlOf({ q: v }), { replace: true, keepFocus: true }); };

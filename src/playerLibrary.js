@@ -383,10 +383,48 @@ async function album(id, profileId) {
   return r;
 }
 
+/**
+ * Tous les morceaux d'un artiste dans la bibliothèque, quel que soit l'album : un morceau téléchargé seul (depuis la page
+ * d'un album ou les titres populaires) est souvent rangé par Beets dans un autre album (single, compilation, autre
+ * édition) ou crédité « Artiste feat. … ». Sans cette recherche, il restait grisé comme manquant alors qu'on l'a.
+ * Mêmes candidats que le filtre de la bibliothèque, puis seulement les morceaux dont l'artiste contient ce nom. Gardé
+ * 20 s seulement : la page d'un album relit la liste pendant qu'un téléchargement arrive.
+ */
+const anywhereCache = new Map();
+async function artistTracksAnywhere(name, profileId) {
+  const f = fold(name);
+  if (f.length < 2) return [];
+  const t = target(profileId);
+  const key = `${t.server}|${t.profile || ''}|${sectionOf(t)}|${f}`;
+  const hit = anywhereCache.get(key);
+  if (hit && Date.now() - hit.at < 20000) return hit.list;
+  const all = await OPS[t.server].candidates(sectionOf(t), 'tracks', String(name).slice(0, 100)).catch(() => []);
+  const list = all.filter((x) => x.id && (fold(x.artist).includes(f) || fold(x.albumArtist).includes(f)));
+  if (anywhereCache.size > 50) anywhereCache.delete(anywhereCache.keys().next().value);
+  anywhereCache.set(key, { at: Date.now(), list });
+  return list;
+}
+
 /** Album avec ses morceaux manquants (liste officielle Deezer) : voir src/albumMissing.js. */
 async function albumMissing(id, profileId) {
   const r = await album(id, profileId);
-  const m = await require('./albumMissing').merge({ artist: r.album.artist, title: r.album.title }, r.tracks);
+  const AM = require('./albumMissing');
+  const m = await AM.merge({ artist: r.album.artist, title: r.album.title }, r.tracks);
+  if (m.missing > 0) {
+    // Un morceau « manquant » rangé dans un autre album de la bibliothèque : on le relie (lecture, infos) au lieu de le griser
+    const cands = await artistTracksAnywhere(r.album.artist, profileId);
+    const skip = new Set(r.tracks.map((x) => x.id));
+    if (cands.length) {
+      m.tracks = m.tracks.map((x) => {
+        if (!x.missing) return x;
+        const hit = AM.findSame(x, cands, skip);
+        if (!hit) return x;
+        skip.add(hit.id);
+        return { ...hit, pos: x.pos, elsewhere: true };
+      });
+      m.missing = m.tracks.filter((x) => x.missing).length;
+    }
+  }
   return { album: r.album, ...m };
 }
 
@@ -1471,7 +1509,17 @@ const topCache = new Map();
 async function artistTop(id, profileId, fresh) {
   const key = `${profileId || ''}|${id}`;
   const hit = topCache.get(key);
-  if (hit && !fresh && Date.now() - hit.at < 30 * 60 * 1000) return hit.data;
+  if (hit && !fresh && Date.now() - hit.at < 30 * 60 * 1000) {
+    // Titres manquants gardés en cache : relus (un téléchargement a pu arriver depuis), sans relire tous les albums
+    const want = (hit.data.tracks || []).filter((t) => !t.lib);
+    if (want.length && hit.data.artistName && Date.now() - (hit.checked || hit.at) > 60000) {
+      hit.checked = Date.now();
+      const anywhere = await artistTracksAnywhere(hit.data.artistName, profileId).catch(() => []);
+      const AM = require('./albumMissing');
+      for (const t of want) t.lib = AM.findSame({ title: t.title, duration: t.duration }, anywhere) || null;
+    }
+    return hit.data;
+  }
   const d = await artist(id, profileId);
   const prof = await catalog.getArtistProfileByName(d.artist.name).catch(() => null);
   const top = ((prof && prof.topTracks) || []).slice(0, 10);
@@ -1486,7 +1534,19 @@ async function artistTop(id, profileId, fresh) {
     const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[([]\s*(feat|ft|featuring)\b[^)\]]*[)\]]/g, ' ').replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     const loose = (x) => norm(String(x || '').replace(/\s*[([][^)\]]*[)\]]/g, ' ').replace(/\s+-\s+.*$/, ''));
     const find = (t) => lib.find((x) => norm(x.title) === norm(t.title)) || lib.find((x) => loose(x.title) && loose(x.title) === loose(t.title));
-    data = { artist: (prof.artist && prof.artist.name) || d.artist.name, tracks: top.map((t) => ({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, preview: t.preview || '', album: t.albumTitle || '', cover: t.cover || '', lib: find(t) || null })) };
+    // Pas dans ses albums : peut-être rangé ailleurs (single, compilation, « feat. »), voir artistTracksAnywhere
+    const AM = require('./albumMissing');
+    let anywhere = null;
+    const findAnywhere = async (t) => {
+      anywhere = anywhere || await artistTracksAnywhere(d.artist.name, profileId);
+      return AM.findSame({ title: t.title, duration: t.duration }, anywhere);
+    };
+    const tracks = [];
+    for (const t of top) {
+      const lib = find(t) || await findAnywhere(t);
+      tracks.push({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, preview: t.preview || '', album: t.albumTitle || '', cover: t.cover || '', lib: lib || null });
+    }
+    data = { artist: (prof.artist && prof.artist.name) || d.artist.name, artistName: d.artist.name, tracks };
   }
   topCache.set(key, { at: Date.now(), data });
   if (topCache.size > 200) topCache.delete(topCache.keys().next().value);

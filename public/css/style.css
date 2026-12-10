@@ -342,3 +342,13 @@ html { touch-action: manipulation; }
 a.needs-library { opacity: .5; }
 .only-without-library { display: none !important; }
 html[data-library="none"] .only-without-library { display: block !important; }
+
+/* Accueil : taille des cartes en vue grille (curseur à côté de Grille / Liste ; views/home.html). Ordinateur et
+   tablette seulement : sur téléphone, la grille garde ses 2 colonnes. */
+.card-size { display: none; align-items: center; gap: 0.5rem; color: rgb(var(--n-400)); font-size: 0.75rem; }
+.card-size input[type="range"] { width: 7rem; accent-color: rgb(var(--acc-500)); cursor: pointer; }
+@media (min-width: 640px) {
+  .card-size { display: flex; }
+  .card-size[hidden] { display: none; }
+  .cards-sized #results-container.grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 220px), 100%), 1fr)) !important; }
+}

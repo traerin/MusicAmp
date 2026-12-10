@@ -337,7 +337,7 @@
           <label for="up-files" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-file-audio mr-1"></i>{{batch.choose_files}}</label>
           <label for="up-folder" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition"><i class="fa-solid fa-folder-open mr-1"></i>{{batch.choose_a_folder}}</label>
         </div>
-        <input id="up-files" type="file" multiple accept=".mp3,.flac,.wav,.aif,.aiff,.m4a,.aac,.ogg,.opus,.wma,audio/*" class="sr-only">
+        <input id="up-files" type="file" multiple accept=".mp3,.flac,.wav,.aif,.aiff,.m4a,.aac,.ogg,.opus,.wma,.zip,.tar,.tgz,.gz,audio/*,application/zip" class="sr-only">
         <input id="up-folder" type="file" webkitdirectory multiple class="sr-only">
       </div>
       <p class="text-xs text-slate-500 mt-3 mb-0">{{batch.an_uploaded_folder_is_imported_as}}</p>
@@ -2108,6 +2108,7 @@
   // ===========================================================================
   const AUDIO_RE = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg|opus|wma)$/i;
   const COVER_RE = /\.(jpe?g|png)$/i;
+  const ARCHIVE_RE = /\.(zip|tar|tgz|tar\.gz)$/i; // extraites par le serveur à l'arrivée (src/uploadArchive.js)
   const MAX_UP_FILES = 2000;
   /*
    * État de l'envoi gardé AU NIVEAU DE LA FENÊTRE (et non de la page) : l'envoi continue quand on va sur une autre page de
@@ -2134,7 +2135,7 @@
   function addFiles(list) {
     let skipped = 0, dup = 0;
     for (const { file, rel } of list) {
-      if (!AUDIO_RE.test(file.name) && !(rel.includes('/') && COVER_RE.test(file.name))) { skipped++; continue; }
+      if (!AUDIO_RE.test(file.name) && !ARCHIVE_RE.test(file.name) && !(rel.includes('/') && COVER_RE.test(file.name))) { skipped++; continue; }
       if (U.ups.some((u) => u.rel === rel && u.file.size === file.size)) { dup++; continue; }
       if (U.ups.length >= MAX_UP_FILES) { skipped++; continue; }
       U.ups.push({ file, rel, state: 'wait', msg: '' });
@@ -2153,7 +2154,7 @@
     $('up-summary').textContent = `${U.ups.length} fichier(s) · ${fmtSize(total)}`;
     const ICON = { wait: '', sending: '<i class="fa-solid fa-spinner fa-spin text-teal-400"></i>', ok: '<i class="fa-solid fa-check text-emerald-400"></i>', error: '<i class="fa-solid fa-triangle-exclamation text-red-400"></i>' };
     $('up-rows').innerHTML = U.ups.map((u, i) => `<tr class="border-b border-slate-800/80 last:border-0">
-      <td class="px-3 py-1.5 break-words" style="overflow-wrap:anywhere">${escapeHtml(u.rel)}${u.msg ? `<div class="text-xs text-red-400">${escapeHtml(u.msg)}</div>` : ''}</td>
+      <td class="px-3 py-1.5 break-words" style="overflow-wrap:anywhere">${ARCHIVE_RE.test(u.rel) ? '<i class="fa-solid fa-file-zipper text-slate-500 mr-1.5" aria-hidden="true"></i>' : ''}${escapeHtml(u.rel)}${u.msg ? `<div class="text-xs text-red-400">${escapeHtml(u.msg)}</div>` : ''}${u.note ? `<div class="text-xs text-slate-400">${escapeHtml(u.note)}</div>` : ''}</td>
       <td class="px-2 py-1.5 text-xs text-slate-500 whitespace-nowrap text-right">${fmtSize(u.file.size)}</td>
       <td class="pl-1 pr-3 py-1.5 w-8 text-center">${U.busy || u.state !== 'wait' ? ICON[u.state] : `<button type="button" data-up-remove="${i}" class="text-slate-500 [@media(hover:hover)]:hover:text-red-400" title="${I18N.ta('common.remove')}"><i class="fa-solid fa-xmark"></i></button>`}</td>
     </tr>`).join('');
@@ -2213,7 +2214,7 @@
   const currentTab = () => (['list', 'sources', 'upload'].find((n) => $('tabbtn-' + n).getAttribute('aria-selected') === 'true') || 'list');
   function showOverlay(e) {
     // Le type des fichiers n'est connu qu'au dépôt ; pendant le glisser, seul le type MIME (souvent vide) l'est
-    const audio = [...(e.dataTransfer?.items || [])].some((it) => it.kind === 'file' && /^audio\//.test(it.type || ''));
+    const audio = [...(e.dataTransfer?.items || [])].some((it) => it.kind === 'file' && /^audio\/|zip|x-tar|gzip/.test(it.type || ''));
     const upload = audio || currentTab() === 'upload';
     overlay.querySelector('.page-drop-title').textContent = upload ? I18N.t('batch.drop_your_tracks_here') : I18N.t('batch.drop_your_list_here');
     overlay.querySelector('.page-drop-text').textContent = upload
@@ -2231,7 +2232,7 @@
     hideOverlay();
     const entries = [...(e.dataTransfer.items || [])].map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean);
     const files = [...(e.dataTransfer.files || [])];
-    const forUpload = entries.some((en) => en.isDirectory) || files.some((f) => AUDIO_RE.test(f.name));
+    const forUpload = entries.some((en) => en.isDirectory) || files.some((f) => AUDIO_RE.test(f.name) || ARCHIVE_RE.test(f.name));
     if (forUpload) {
       if (U.busy) { window.showToast?.(I18N.t('batch.an_upload_is_already_in_progress'), 'error'); return; }
       showTab('upload');
@@ -2280,7 +2281,14 @@
       xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded); };
       xhr.onload = () => {
         if (xhr.status === 429 && attempt < 3) return setTimeout(() => sendOne(id, u, onProgress, attempt + 1).then(resolve), 5000); // trop de requêtes : on patiente
-        if (xhr.status >= 200 && xhr.status < 300) return resolve(null);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          // Archive : ce qui a été extrait, affiché sous sa ligne
+          try {
+            const x = JSON.parse(xhr.responseText).extracted;
+            if (x) u.note = [I18N.n('batch.archive_x_tracks_extracted', x.audio), x.folders.length > 1 ? I18N.n('batch.archive_x_albums', x.folders.length) : '', x.ignored ? I18N.n('batch.archive_x_ignored', x.ignored) : ''].filter(Boolean).join(' · ');
+          } catch (e) { /* réponse sans détail */ }
+          return resolve(null);
+        }
         let msg = I18N.t('batch.upload_failed');
         try { msg = JSON.parse(xhr.responseText).error || msg; } catch (err) { /* réponse non JSON */ }
         resolve(msg);
@@ -2311,7 +2319,9 @@
           const pct = Math.min(100, Math.round(((doneBytes + loaded) / totalBytes) * 100));
           const secs = (Date.now() - t0) / 1000;
           const speed = secs > 2 ? ` · ${fmtSize((doneBytes + loaded) / secs)}/s` : '';
-          setProgress(pct, `${I18N.t('batch.upload_x_x_x_x', i + 1, todo.length, pct, speed)}`);
+          // Archive entièrement envoyée : le serveur l'ouvre (peut prendre un moment pour un gros album)
+          if (ARCHIVE_RE.test(u.rel) && loaded >= u.file.size) setProgress(pct, I18N.t('batch.archive_extracting_x', u.file.name));
+          else setProgress(pct, `${I18N.t('batch.upload_x_x_x_x', i + 1, todo.length, pct, speed)}`);
         });
         doneBytes += u.file.size;
         if (err === 'Envoi annulé') { U.abort = true; U.cancelled = true; u.state = 'wait'; break; } // annulé (ici ou depuis un autre appareil)

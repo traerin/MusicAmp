@@ -86,6 +86,7 @@ async function describeAll() {
       defaults: { coverMaxAgeDays: 30, cleanupIntervalHours: 24 }
     },
     peers: state.peers,
+    uploads: state.uploads,
     retry: state.retry,
     youtube: state.youtube,
     queueLimit: state.queueLimit,
@@ -291,6 +292,15 @@ function registerSettingsRoutes(app) {
     const changed = settings.update({ retry: body.retry });
     log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  // Taille maximale des fichiers envoyés depuis l'ordinateur (Import › Envoyer des fichiers) ; null = valeur par défaut
+  app.post('/api/settings/uploads', limiter, guarded(async (req, res) => {
+    const body = req.body || {};
+    if (body.uploadMaxMb === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
+    const changed = settings.update({ uploadMaxMb: body.uploadMaxMb });
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));
 

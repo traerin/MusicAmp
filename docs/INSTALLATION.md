@@ -368,7 +368,7 @@ MusicAmp turns on Navidrome's "Report Real Path" setting for itself (real file p
 | Variable | | Default | Purpose |
 |---|---|---|---|
 | `SLSKD_AUTOSLEEP_GRACE_MS` | 🔧 | `180000` | Time (ms) with no visitor before slskd goes to sleep |
-| `UPLOAD_MAX_MB` | 🔧 | `2048` | Maximum size of a file uploaded from your computer |
+| `UPLOAD_MAX_MB` | 🔧 | (empty) | Maximum size of a file or archive uploaded from your computer, in MB. Usually chosen in the setup wizard or in Settings › Downloads (512 MB to 8 GB); when this variable is set, it takes priority and the setting is locked |
 | `SETTINGS_FILE`, `DOWNLOAD_HISTORY_FILE`, `FAILURES_FILE`, `FAILURES_RESOLVED_FILE`, `LIBRARY_PROFILES_FILE`, `BATCH_FILE` | 🔧 | `data/…` | Data file locations |
 | `PODCASTS_FILE` | 🔧 | `data/podcasts.json` | Podcast subscriptions (episodes go in `podcast-episodes/`, covers in `podcast-art/`, next to it) |
 

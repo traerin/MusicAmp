@@ -421,6 +421,8 @@ async function finish(body) {
   if (chatIds) patch.telegramChatIds = chatIds;
   if (braveKey) patch.braveSearchKey = braveKey;
   if (b.language && require('./i18n').has(String(b.language))) patch.language = String(b.language); // langue choisie à la première étape
+  // Taille maximale des fichiers envoyés depuis l'ordinateur (étape « Dossiers ») : une des valeurs proposées, sinon rien
+  if (settings.UPLOAD_MAX_CHOICES.includes(Number(b.uploadMaxMb))) patch.uploadMaxMb = Number(b.uploadMaxMb);
   settings.update(patch); // valide aussi (identifiant, liste Telegram, clé Brave) : une erreur ici n'a encore rien écrit d'autre
   settings.setCore({
     ...(MANAGED ? {} : {
@@ -484,6 +486,7 @@ function registerSetupRoutes(app) {
       managed: MANAGED,
       musicHostPath: MANAGED ? (process.env.MUSIC_HOST_PATH || '') : '',
       soulseekUser: MANAGED ? currentSoulseekUser() : '',
+      uploads: { ...settings.getUploadMaxMb(), choices: settings.UPLOAD_MAX_CHOICES }, // taille maximale des envois (étape « Dossiers »)
       defaults: {
         slskdUrl: core.slskdUrl.value || 'http://172.17.0.1:5030',
         downloadsDir: core.downloadsDir.value ? path.posix.normalize(core.downloadsDir.value) : '/NAS/downloads',

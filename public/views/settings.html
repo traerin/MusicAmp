@@ -460,6 +460,21 @@
       <p id="dl-dir-msg" class="text-sm mt-3" style="display:none"></p>
     </section>
 
+    <!-- Taille maximale des fichiers envoyés depuis l'ordinateur (Import › Envoyer des fichiers) -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-cloud-arrow-up text-sky-400 text-sm"></i>{{settings.upload_max_size}}</h2>
+        <span id="upmax-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">{{settings.upload_max_size_lead}}</p>
+      <select id="s-upmax" style="max-width:16rem" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500"></select>
+      <p id="upmax-env" class="text-xs text-amber-400 mt-2" style="display:none">{{settings.upload_max_size_env}}</p>
+      <div class="flex flex-wrap items-center gap-2 mt-3">
+        <button type="button" id="upmax-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">{{common.save}}</button>
+        <span id="upmax-msg" class="text-sm"></span>
+      </div>
+    </section>
+
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-rotate-right text-amber-400 text-sm"></i>{{settings.failure_retries}}</h2>
@@ -1575,6 +1590,18 @@
       $('s-retry-max').disabled = !on || $('s-retry-unlimited').checked;
     }
 
+    function renderUploads() {
+      const u = state.uploads;
+      if (!u) return;
+      const label = (mb) => (mb >= 1024 ? I18N.t('setup.x_gb', mb / 1024) : I18N.t('setup.x_mb', mb));
+      const env = u.source === 'environnement';
+      $('s-upmax').innerHTML = (env ? [u.maxMb] : u.choices).map((mb) => `<option value="${mb}"${mb === u.maxMb ? ' selected' : ''}>${label(mb)}${mb === u.defaultMb && !env ? ` (${I18N.t('settings.upload_default')})` : ''}</option>`).join('');
+      $('s-upmax').disabled = env;
+      $('upmax-save').disabled = env;
+      show($('upmax-env'), env, 'block');
+      setBadge('upmax-badge', env ? I18N.t('settings.upload_max_size_badge_env') : (u.source === 'interface' ? I18N.t('settings.set_here_3') : I18N.t('settings.default_values')), env ? 'warn' : (u.source === 'interface' ? 'ok' : 'off'));
+    }
+
     function renderRetry() {
       const retry = state.retry;
       $('s-retry-enabled').checked = retry.enabled;
@@ -2030,6 +2057,7 @@
       renderUiStyle();
       renderPeers();
       renderRetry();
+      renderUploads();
       renderYoutube();
       renderSearchSources();
       renderTelegram();
@@ -2352,6 +2380,12 @@
     }
     for (const id of ['s-retry-enabled', 's-retry-interval']) $(id).addEventListener('input', renderRetryHint);
     for (const id of ['s-retry-enabled', 's-retry-schedule', 's-retry-unlimited']) $(id).addEventListener('change', renderRetryHint);
+    $('upmax-save').addEventListener('click', () => save($('upmax-save'), 'upmax-msg', async () => {
+      const data = await api('POST', '/api/settings/uploads', { uploadMaxMb: Number($('s-upmax').value) });
+      state = data.settings;
+      render();
+      return data.message;
+    }));
     $('retry-save').addEventListener('click', () => save($('retry-save'), 'retry-msg', async () => {
       // Désactivée, les deux nombres sont grisés mais restent enregistrés (ils servent à la réactivation)
       await postRetry({ retry: { enabled: $('s-retry-enabled').checked, intervalMinutes: $('s-retry-interval').value, maxAttempts: $('s-retry-max').value, schedule: $('s-retry-schedule').value, unlimited: $('s-retry-unlimited').checked } });

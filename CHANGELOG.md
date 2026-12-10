@@ -5,6 +5,13 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Archives in file uploads:** Import › Upload files now takes .zip, .tar and .tar.gz archives. Each one is unpacked on
+  the server and handled like the folder inside it (one import per album folder, CD1/CD2 subfolders kept); only audio
+  files and cover art are kept, and the archive is deleted afterwards. Password-protected, damaged or oversized archives
+  (more than twice the upload size limit once unpacked) are refused with a clear message.
+- **Upload size limit as a setting:** chosen in the setup wizard (Folders step) and in Settings › Downloads, from 512 MB to
+  8 GB (2 GB by default). The `UPLOAD_MAX_MB` variable still works and takes priority when set.
+- The accepted formats now say that .m4a covers both AAC and ALAC (it always did).
 - **Card size slider** next to Grid / List on the home page, and in the player's Library (it also sets the size of the
   cards on the player's home rows). Smaller cards fit more per row. Remembered on each device; double-click to go back
   to the original size. Computer and tablet only: phones keep two columns.

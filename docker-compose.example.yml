@@ -42,6 +42,7 @@ services:
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
       - SMTP_FROM=${SMTP_FROM:-}
+      - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-}  # optional: upload size limit in MB; leave empty to choose it in Settings › Downloads
       - TZ=${TZ:-Europe/Paris}
     volumes:
       - ${NAS_PATH}:/NAS

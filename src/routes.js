@@ -107,7 +107,7 @@ const uploadFileRoute = async (req, res) => {
       req.resume(); // on vide le reste du corps pour pouvoir répondre proprement
       return res.status(out.status).json({ error: out.error });
     }
-    res.json({ success: true, name: out.name });
+    res.json({ success: true, name: out.name, extracted: out.extracted || null });
   } catch (err) {
     if (!res.headersSent) res.status(500).json({ error: err.message });
   }

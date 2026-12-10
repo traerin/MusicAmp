@@ -164,6 +164,9 @@
     <div class="status" id="s-music"></div>
     <div class="status" id="s-beets"></div>
     <label class="check"><input type="checkbox" id="f-mkdir" checked><span>{{setup.create_the_folders_if_they_don}}</span></label>
+    <label for="f-upload-max">{{setup.upload_max_size}}</label>
+    <select id="f-upload-max"></select>
+    <p class="hint" id="h-upload-max">{{setup.upload_max_size_hint}}</p>
     <div class="msg" id="m-dirs"></div>
     <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><div class="row" style="flex:0"><button class="btn" id="b-test-dirs" type="button">{{common.check}}</button><button class="btn primary" data-next="dirs">{{setup.continue}}</button></div></div>
   </section>
@@ -318,6 +321,16 @@
     const d = s.defaults || {};
     $('f-slskd-url').value = d.slskdUrl || '';
     $('f-dl').value = d.downloadsDir || '';
+    // Taille maximale des envois depuis l'ordinateur : liste de choix (en Mo côté serveur, affichée en Mo / Go)
+    const up = s.uploads || { mb: 2048, choices: [512, 1024, 2048, 4096, 8192] };
+    const sizeLabel = (mb) => (mb >= 1024 ? I18N.t('setup.x_gb', mb / 1024) : I18N.t('setup.x_mb', mb));
+    $('f-upload-max').innerHTML = up.choices.map((mb) => `<option value="${mb}"${mb === up.mb ? ' selected' : ''}>${esc(sizeLabel(mb))}</option>`).join('');
+    if (up.source === 'environnement') {
+      // Fixée par UPLOAD_MAX_MB dans le docker-compose : affichée, pas modifiable ici
+      $('f-upload-max').innerHTML = `<option value="">${esc(sizeLabel(up.mb))}</option>`;
+      $('f-upload-max').disabled = true;
+      $('h-upload-max').textContent = I18N.t('setup.upload_max_size_env');
+    }
     $('f-music').value = d.musicDir || '';
     $('f-plex-url').value = d.plexUrl || '';
     $('f-jf-url').value = d.jellyfinUrl || '';
@@ -553,6 +566,7 @@
       admin: $('f-noauth').checked ? { skip: true } : { user: $('f-user').value.trim(), password: $('f-pass').value },
       slskd: { url: $('f-slskd-url').value.trim(), apiKey: $('f-slskd-key').value.trim() },
       dirs: { downloadsDir: $('f-dl').value.trim(), musicDir: $('f-music').value.trim() },
+      uploadMaxMb: $('f-upload-max').disabled ? undefined : Number($('f-upload-max').value),
       mediaServer: server,
       plex: plexOn ? { url: $('f-plex-url').value.trim(), token: $('f-plex-token').value.trim(), sectionId: $('f-plex-section').value } : null,
       jellyfin: jfOn ? { url: $('f-jf-url').value.trim(), apiKey: $('f-jf-key').value.trim(), sectionId: $('f-jf-section').value, userId: $('f-jf-user').value || '' } : null,
@@ -570,6 +584,7 @@
       [I18N.t('setup.soulseek_slskd'), state.managed ? `${I18N.t('setup.account_x', state.soulseekUser || $('f-slsk-user').value.trim())}` : p.slskd.url],
       [I18N.t('common.downloads'), p.dirs.downloadsDir],
       [I18N.t('common.library'), p.dirs.musicDir],
+      [I18N.t('setup.upload_max_size'), $('f-upload-max').selectedOptions[0]?.textContent || ''],
       p.navidrome
         ? [I18N.t('common.navidrome'), `${I18N.t('setup.x_account_x_library_x', p.navidrome.url, p.navidrome.user, ((state.ndSections || []).find((s) => s.id === p.navidrome.sectionId) || {}).title || '')}`]
         : p.jellyfin

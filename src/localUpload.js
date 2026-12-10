@@ -21,10 +21,13 @@ const { processWithBeets } = require('./postProcess');
 // Lu à chaque usage : le dossier des téléchargements peut changer à chaud (assistant d'installation)
 const stagingRoot = () => path.join(config.DOWNLOADS_DIR, '_uploads');
 
-const AUDIO_RE = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg|opus|wma)$/i; // formats acceptés
+const AUDIO_RE = /\.(mp3|flac|wav|aiff?|m4a|aac|ogg|opus|wma)$/i; // formats acceptés (.m4a : AAC ou ALAC)
+const { ARCHIVE_RE } = require('./uploadArchive');                 // .zip, .tar, .tar.gz : extraites à l'arrivée
 const COVER_RE = /\.(jpe?g|png)$/i;                                 // pochettes d'un dossier d'album (facultatif)
-const MAX_FILE_BYTES = (Number(process.env.UPLOAD_MAX_MB) || 2048) * 1024 * 1024;
+// Lue à chaque envoi : réglable dans l'assistant d'installation et dans Réglages › Téléchargements (UPLOAD_MAX_MB l'emporte)
+const maxFileBytes = () => require('./settingsStore').getUploadMaxMb().mb * 1024 * 1024;
 const MAX_FILES_PER_SESSION = 2000;
+const archiveMaxBytes = () => 2 * maxFileBytes(); // taille d'une archive une fois décompressée (garde-fou « archive bombe »)
 const STALE_MS = 24 * 3600 * 1000;      // une session abandonnée est effacée après 24 h
 const KEEP_SESSIONS = 30;               // sessions gardées en mémoire (pour l'affichage)
 const LOOSE_GROUP = 'Fichiers envoyés'; // dossier des fichiers envoyés sans dossier
@@ -62,6 +65,7 @@ function parseName(raw) {
   const parts = decoded.split(/[\\/]+/).map(cleanSegment).filter(Boolean);
   if (!parts.length) return { error: 'nom de fichier vide' };
   const file = parts[parts.length - 1];
+  if (ARCHIVE_RE.test(file)) return { archive: true, file };
   if (!AUDIO_RE.test(file) && !COVER_RE.test(file)) return { error: 'format non accepté (audio uniquement)' };
   const dirs = parts.slice(0, -1);
   const group = dirs.length ? dirs[0] : LOOSE_GROUP;
@@ -131,10 +135,12 @@ async function receiveFile(id, rawName, req) {
   if (parsed.error) return { ok: false, status: 415, error: parsed.error };
 
   const declared = Number(req.headers['content-length']);
+  const MAX_FILE_BYTES = maxFileBytes();
   if (declared > MAX_FILE_BYTES) return { ok: false, status: 413, error: `Fichier trop gros (maximum ${Math.round(MAX_FILE_BYTES / 1048576)} Mo).` };
 
-  const groupDir = path.join(stagingRoot(), id, parsed.group);
-  const target = await freePath(path.join(groupDir, ...parsed.rel));
+  // Archive : reçue à part (dossier caché de la session), puis extraite dans la session (voir plus bas)
+  const groupDir = parsed.archive ? path.join(stagingRoot(), id, '.incoming') : path.join(stagingRoot(), id, parsed.group);
+  const target = await freePath(parsed.archive ? path.join(groupDir, parsed.file) : path.join(groupDir, ...parsed.rel));
   // Garde-fou : on reste forcément dans le dossier de la session
   if (!path.resolve(target).startsWith(path.resolve(stagingRoot(), id) + path.sep)) return { ok: false, status: 400, error: 'Chemin refusé.' };
   await fs.ensureDir(path.dirname(target));
@@ -172,7 +178,36 @@ async function receiveFile(id, rawName, req) {
     const status = err.code === 'TOO_BIG' ? 413 : (err.code === 'EMPTY' ? 400 : 500);
     return { ok: false, status, error: err.message };
   }
-  s.current = null; s.req = null;
+  s.req = null;
+  if (parsed.archive) {
+    // Extraction tout de suite : une archive sans audio, abîmée ou protégée est signalée sur sa ligne, comme un fichier refusé
+    s.current = { name: path.basename(target), received: written, total: written, startedAt, extracting: true };
+    let x;
+    try {
+      x = await require('./uploadArchive').extract({
+        file: target, destRoot: path.join(stagingRoot(), id), clean: cleanSegment, freePath,
+        maxBytes: archiveMaxBytes(), maxFiles: Math.max(0, MAX_FILES_PER_SESSION - s.files)
+      });
+    } catch (err) {
+      s.current = null;
+      await fs.remove(path.dirname(target)).catch(() => {});
+      log(`${i18n.t('log.upload_archive_refused_x_x', path.basename(target), err.message)}`);
+      return { ok: false, status: err.user ? 422 : 500, error: err.user ? err.message : i18n.t('batch.archive_unreadable') };
+    }
+    await fs.remove(path.dirname(target)).catch(() => {}); // .incoming : l'archive (un fichier à la fois)
+    s.current = null;
+    s.bytes = (s.bytes || 0) + written;
+    s.lastActivity = Date.now();
+    s.files += x.files;
+    for (const [name, n] of x.groups) {
+      let g = s.groups.get(name);
+      if (!g) { g = { name, files: 0, status: 'waiting' }; s.groups.set(name, g); }
+      g.files += n;
+    }
+    log(`${i18n.t('log.upload_archive_extracted_x_x_x', path.basename(target), x.audio, x.groups.size)}`);
+    return { ok: true, name: path.basename(target), extracted: { audio: x.audio, folders: [...x.groups.keys()], ignored: x.ignored } };
+  }
+  s.current = null;
   s.bytes = (s.bytes || 0) + written;
   s.lastActivity = Date.now();
   // Vitesse réelle de réception, pour comprendre un envoi lent (réseau, disque…)

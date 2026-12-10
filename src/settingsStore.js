@@ -347,6 +347,20 @@ const numberFromEnv = (name, fallback) => {
 };
 
 /** Nettoyage du cache des pochettes : { coverMaxAgeDays (0 = jamais), cleanupIntervalHours }. */
+/**
+ * Taille maximale d'un fichier (ou d'une archive) envoyé depuis l'ordinateur, en Mo. Choisie dans l'assistant d'installation
+ * ou dans Réglages › Téléchargements, parmi UPLOAD_MAX_CHOICES ; la variable d'environnement UPLOAD_MAX_MB, si elle est
+ * définie, l'emporte (installations qui la mettaient déjà dans leur docker-compose).
+ */
+const UPLOAD_MAX_CHOICES = [512, 1024, 2048, 4096, 8192];
+const UPLOAD_MAX_DEFAULT = 2048;
+function getUploadMaxMb() {
+  const env = Number(process.env.UPLOAD_MAX_MB);
+  if (Number.isFinite(env) && env > 0) return { mb: Math.round(env), source: 'environnement' };
+  if (UPLOAD_MAX_CHOICES.includes(data.uploadMaxMb)) return { mb: data.uploadMaxMb, source: 'interface' };
+  return { mb: UPLOAD_MAX_DEFAULT, source: 'défaut' };
+}
+
 function getCacheSettings() {
   const stored = data.cache && typeof data.cache === 'object' ? data.cache : {};
   return {
@@ -876,6 +890,10 @@ const SETTING_UPDATERS = [
   },
   { key: 'proxyHosts', label: 'sites autorisés', apply: set('proxyHosts', parseHosts) },
   {
+    key: 'uploadMaxMb', label: 'taille maximale des envois',
+    apply: set('uploadMaxMb', (value) => { const n = Number(value); if (!UPLOAD_MAX_CHOICES.includes(n)) throw new SettingsError(i18n.t('server.invalid_request')); return n; })
+  },
+  {
     key: 'cache', label: 'cache',
     apply: set('cache', (value) => ({
       coverMaxAgeDays: parseWholeNumber(value.coverMaxAgeDays, 'Durée avant suppression', 0, 3650),
@@ -1072,6 +1090,7 @@ function describe() {
       // Thèmes installés (dossier themes/) : relus à chaque ouverture des Réglages
       installedThemes: require('./themes').scan()
     },
+    uploads: { maxMb: getUploadMaxMb().mb, source: getUploadMaxMb().source, choices: UPLOAD_MAX_CHOICES, defaultMb: UPLOAD_MAX_DEFAULT },
     retry: {
       ...getRetrySettings(),
       defaults: { ...RETRY_DEFAULTS },
@@ -1210,6 +1229,8 @@ function findApiKey(raw) {
 
 module.exports = {
   SettingsError,
+  getUploadMaxMb,
+  UPLOAD_MAX_CHOICES,
   getLanguage,
   listApiKeys,
   createApiKey,

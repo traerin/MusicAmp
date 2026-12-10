@@ -78,7 +78,7 @@ A media server is optional. Without one, MusicAmp still downloads, tags and file
 - Failure digest by e-mail and/or Telegram.
 - **List import**: a list of searches (CSV, JSON or plain text) processed a few at a time, even with the page closed.
 - **Playlists and sets**: paste a playlist, album, profile or DJ set link and pick the tracks to import (see [What's new](#whats-new-in-21)).
-- **File upload** from your computer: files go through Beets and land in the library like a download.
+- **File upload** from your computer (tracks, album folders, or .zip / .tar archives): files go through Beets and land in the library like a download.
 - **API for other apps**: with a key (Settings › Security), another app on your server can search and request downloads, for example [fadarr](https://github.com/mauvestudio/fadarr) and its "Find online" button.
 
 ### Library

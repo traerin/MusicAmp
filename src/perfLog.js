@@ -79,10 +79,10 @@ function logSearch(query, perf, resultCount) {
       .sort((a, b) => b.ms - a.ms)
       .map((s) => `${s.label} ${ms(s.ms)}${s.error ? ` (${s.error})` : ` (${s.count})`}`);
     const slowest = round.sources.reduce((a, b) => (b.ms > (a ? a.ms : -1) ? b : a), null);
-    const head = i === 0 ? 'sources' : `2e tour sur « ${short(round.text)} »`;
-    return `${head} ${ms(round.ms)}${slowest && round.sources.length > 1 ? `, la plus lente : ${slowest.label}` : ''} — ${parts.join(' · ')}`;
+    const head = i === 0 ? i18n.t('log.perf_sources') : i18n.t('log.perf_second_round_x', short(round.text));
+    return `${head} ${ms(round.ms)}${slowest && round.sources.length > 1 ? `, ${i18n.t('log.perf_slowest_x', slowest.label)}` : ''} — ${parts.join(' · ')}`;
   });
-  const dns = (perf.dns || []).slice(0, 8).map((d) => `${d.host} ${ms(d.max)}${d.n > 1 ? ` (×${d.n})` : ''}${d.errors ? ` ${d.errors} échec(s)` : ''}`);
+  const dns = (perf.dns || []).slice(0, 8).map((d) => `${d.host} ${ms(d.max)}${d.n > 1 ? ` (×${d.n})` : ''}${d.errors ? ` ${i18n.t('log.perf_failures_x', d.errors)}` : ''}`);
   log(`${i18n.t('log.search_x_x_result_s_in', short(query), resultCount, ms(perf.serverMs), ms(perf.mergeMs), rounds.join(' ; '), dns.length ? ` ; ${i18n.t('server.dns_x', dns.join(' · '))}` : ` ; ${i18n.t('server.dns_no_resolution_connections_already_open')}`)}`);
 }
 
@@ -151,7 +151,7 @@ function flushCovers() {
   const max = (list) => (list.length ? Math.max(...list) : 0);
   const hosts = Object.entries(s.byHost)
     .sort((a, b) => b[1].ms.length - a[1].ms.length)
-    .map(([host, h]) => `${host} ${h.ok + h.errors} (moy. ${ms(avg(h.ms))}, max ${ms(max(h.ms))}${h.errors ? `, ${Object.entries(h.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}` : ''})`);
+    .map(([host, h]) => `${host} ${h.ok + h.errors} (${i18n.t('log.perf_avg_x', ms(avg(h.ms)))}, max ${ms(max(h.ms))}${h.errors ? `, ${Object.entries(h.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}` : ''})`);
   log(`${i18n.t('log.covers_1_min_x_request_s', s.total, s.cache, s.missing, s.shared, s.slow, s.ok, ms(avg(s.okMs)), ms(max(s.okMs)), s.errors, s.maxInFlight, hosts.length ? ` ; ${i18n.t('server.by_site_x', hosts.join(' · '))}` : '')}`);
 }
 
@@ -164,8 +164,8 @@ const clean = (v, max = 40) => String(v || '').replace(/[^\p{L}\p{N} .,:()/_+-]/
 
 /** Ligne de log pour les temps envoyés par la page. Données vérifiées (nombres bornés, textes nettoyés). */
 function logClient(body = {}) {
-  const device = body.device === 'mobile' ? 'mobile' : 'ordinateur';
-  const browser = clean(body.browser, 30) || 'navigateur ?';
+  const device = body.device === 'mobile' ? i18n.t('log.perf_mobile') : i18n.t('log.perf_desktop');
+  const browser = clean(body.browser, 30) || i18n.t('log.perf_browser_unknown');
   const t = {
     response: num(body.responseMs), server: num(body.serverMs), render: num(body.renderMs),
     total: num(body.totalMs), covers: num(body.coversMs)

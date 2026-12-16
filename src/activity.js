@@ -73,9 +73,11 @@ function addStep(a, { tone = 'info', text, detail = '', facts = [], key = null }
   const s = {
     at: Date.now(),
     tone: TONES.has(tone) ? tone : 'info',
-    text: clip(text, 200),
-    detail: clip(detail, 300),
-    facts: (Array.isArray(facts) ? facts : []).filter(Boolean).slice(0, 6).map((f) => clip(f, 40))
+    // Textes encore écrits en français dans le moteur : traduits dans la langue de l'installation (i18n.tr, sans effet sur
+    // un texte déjà traduit ou inconnu)
+    text: clip(i18n.tr(text), 200),
+    detail: clip(i18n.tr(detail), 300),
+    facts: (Array.isArray(facts) ? facts : []).filter(Boolean).slice(0, 6).map((f) => clip(i18n.tr(f), 40))
   };
   const last = a.steps[a.steps.length - 1];
   // Même clé que l'étape précédente (ex. résultats d'une recherche qui arrivent) : l'étape est mise à jour au lieu d'être répétée
@@ -168,7 +170,7 @@ function finish(a, result) {
   if (a.endedAt) return;
   const r = result || {};
   transition('activity', a, r.success ? 'started' : (r.failureId || r.inFailures ? 'failed' : 'error'));
-  a.result = clip(r.message || (r.success ? 'Téléchargement lancé.' : 'Aucune source.'), 300);
+  a.result = clip(i18n.tr(r.message || (r.success ? 'Téléchargement lancé.' : 'Aucune source.')), 300);
   if (r.nextAttemptAt) a.nextAttemptAt = r.nextAttemptAt;
   // Dernière étape : le résultat
   addStep(a, a.status === 'started'

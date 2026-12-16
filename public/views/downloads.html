@@ -1282,6 +1282,36 @@
     }
     const HIST_PLAY_CLASS = 'hist-play w-8 h-8 flex items-center justify-center rounded-full border border-teal-500/40 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/15 transition active:scale-95';
 
+    /** « Ce n'est pas le bon morceau » : écarte le fichier de cette source, met le morceau de côté et le redemande. */
+    function wrongBtnHtml(item, i, busy, name, extra = '') {
+      return `<button type="button" data-action="wrong" data-id="${escapeHtml(item.id)}" data-i="${i}" ${busy ? 'disabled' : ''}
+                      title="${I18N.ta('downloads.wrong_track_title')}" aria-label="${I18N.ta('downloads.wrong_track_x', escapeHtml(name))}"
+                      class="${extra} w-8 h-8 shrink-0 flex items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''}">
+                <i class="fa-solid fa-thumbs-down text-xs"></i>
+              </button>`;
+    }
+
+    async function wrongHistoryTrack(id, i) {
+      const item = historyItems.find((x) => x.id === id);
+      if (!item || historyBusy) return;
+      const file = itemFiles(item)[i];
+      const name = itemFiles(item).length > 1 ? baseName(file || '') : historyTitle(item);
+      if (!(await confirmDialog(I18N.t('downloads.wrong_track_confirm_x', name), I18N.t('downloads.wrong_track_confirm_note'), 'fa-thumbs-down'))) return;
+      historyBusy = true; busyIds.add(id); renderHistory();
+      try {
+        const res = await fetch('/api/downloads/history/wrong', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, i }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || I18N.t('downloads.wrong_track_failed'));
+        const who = (data.sources || []).map((x) => x.username).filter(Boolean);
+        window.showToast?.(who.length ? I18N.t('downloads.wrong_track_done_x', who.join(', ')) : I18N.t('downloads.wrong_track_done_unknown'), 'success');
+      } catch (err) {
+        window.showToast?.(err.message, 'error');
+      } finally {
+        historyBusy = false; busyIds.delete(id);
+        await loadHistory();
+      }
+    }
+
     function historyRowHtml(item) {
       const key = historyKey(item);
       const isOpen = openAccordions.has(key);
@@ -1304,6 +1334,7 @@
                    aria-label="${I18N.ta('downloads.select_x', escapeHtml(baseName(file)))}" ${selFiles.has(fileKey(item.id, file)) ? 'checked' : ''}>
             ${item.imported ? `<button type="button" data-action="play" ${histPlayAttr(item, i)} class="${HIST_PLAY_CLASS} shrink-0" title="${I18N.ta('common.listen')}" aria-label="${I18N.ta('common.listen_to_x', escapeHtml(baseName(file)))}"><i class="fa-solid fa-play text-[11px]"></i></button>` : ''}
             <span class="track-name">${item.imported ? '' : '🎵 '}${escapeHtml(baseName(file))}</span>
+            ${item.imported && files.length > 1 ? wrongBtnHtml(item, i, busy, baseName(file), 'ml-auto') : ''}
           </label>`).join('')
         : (item.tracks || []).map((name) => `
           <div class="track-row"><span class="track-name">🎵 ${escapeHtml(name)}</span></div>`).join('');
@@ -1333,6 +1364,7 @@
                       class="w-8 h-8 flex items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/10 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/25 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''} ${item.canDelete ? '' : 'opacity-40 cursor-not-allowed'}">
                 <i class="fa-solid fa-right-left text-xs"></i>
               </button>` : ''}
+              ${item.imported && files.length === 1 ? wrongBtnHtml(item, 0, busy, historyTitle(item)) : ''}
               <button type="button" data-action="remove" data-id="${escapeHtml(item.id)}" ${busy ? 'disabled' : ''}
                       title="${I18N.ta('downloads.remove_from_the_history_the_files')}" aria-label="${I18N.ta('common.remove_from_the_history')}"
                       class="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-700/60 bg-slate-800 text-slate-300 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95 ${busy ? 'opacity-50 cursor-wait' : ''}">
@@ -1624,6 +1656,9 @@
         } else if (action === 'delete') {
           event.stopPropagation();
           deleteHistoryItems([{ id }]);
+        } else if (action === 'wrong') {
+          event.stopPropagation(); event.preventDefault(); // dans une ligne de case à cocher : ne pas cocher
+          wrongHistoryTrack(id, Number(target.dataset.i) || 0);
         } else if (action === 'toggle') {
           window.toggleAccordion(key);
         }
@@ -2292,7 +2327,7 @@
     function nextAttemptText(ms) {
       const d = new Date(ms);
       const hm = d.toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' });
-      return d.toDateString() === new Date().toDateString() ? `à ${hm}` : `${I18N.t('common.on_x_at_x', d.toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit' }), hm)}`;
+      return d.toDateString() === new Date().toDateString() ? I18N.t('downloads.at_x', hm) : `${I18N.t('common.on_x_at_x', d.toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit' }), hm)}`;
     }
 
     function activityCardHtml(a) {

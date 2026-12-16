@@ -13,16 +13,19 @@
 (function () {
   'use strict';
   var D = window.__I18N || { lang: 'fr', locale: 'fr-FR', dict: {}, langs: [] };
-  var keys = D.dict || {}; // clé → texte de la langue (manques remplis par l'anglais puis le français)
-  // Transition : texte français pas encore remplacé par sa clé → texte de la langue (via fr.json)
-  var dict = {};
-  if (D.fr) Object.keys(D.fr).forEach(function (k) { if (keys[k] && dict[D.fr[k]] === undefined) dict[D.fr[k]] = keys[k]; });
-  var SOURCE = D.lang === 'fr';
+  var keys; var dict; var SOURCE; var byWord; // voir setup (refait par I18N.switchTo, changement de langue sans rechargement)
   var norm = function (s) { return String(s).replace(/\s+/g, ' ').trim(); };
+  var esc = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+  function setup(data) {
+  D = data;
+  keys = D.dict || {}; // clé → texte de la langue (manques remplis par l'anglais puis le français)
+  // Transition : texte français pas encore remplacé par sa clé → texte de la langue (via fr.json)
+  dict = {};
+  if (D.fr) Object.keys(D.fr).forEach(function (k) { if (keys[k] && dict[D.fr[k]] === undefined) dict[D.fr[k]] = keys[k]; });
+  SOURCE = D.lang === 'fr';
 
   // Modèles « {0} titres » → expression régulière, rangés par leur mot fixe le plus long (recherche rapide)
-  var byWord = Object.create(null);
-  var esc = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+  byWord = Object.create(null);
   Object.keys(dict).forEach(function (k) {
     if (!/\{\d+\}/.test(k)) return;
     var order = [];
@@ -36,6 +39,10 @@
     var anchor = words.sort(function (a, b) { return b.length - a.length; })[0];
     (byWord[anchor] = byWord[anchor] || []).push({ re: re, order: order, to: dict[k], weight: k.replace(/\{\d+\}/g, '').length, open: /^\{\d+\}/.test(k) && /\{\d+\}$/.test(k) });
   });
+  try { rules = new Intl.PluralRules(D.locale || D.lang); } catch (e) { rules = null; }
+  }
+  var rules = null;
+  setup(D);
   var fill = function (text, vals) { return text.replace(/\{(\d+)\}/g, function (m, i) { return vals[i] !== undefined ? vals[i] : m; }); };
 
   // Plusieurs modèles possibles (« Thème {0} » et « Thème : {0} — cliquer pour : {1} ») : celui qui a le plus de texte fixe
@@ -108,8 +115,6 @@
    * Nombre + mot accordé selon la règle de la langue : n('common.count_tracks', 3) → « 3 titres », « 3 tracks ».
    * Clés « .one » et « .other » (et « .zero », « .few », « .many » si la langue en a besoin : Intl.PluralRules).
    */
-  var rules = null;
-  try { rules = new Intl.PluralRules(D.locale || D.lang); } catch (e) { rules = null; }
   function n(key, count) {
     var cat = rules ? rules.select(Number(count) || 0) : (Number(count) > 1 ? 'other' : 'one');
     var k = keys[key + '.' + cat] !== undefined ? key + '.' + cat : key + '.other';
@@ -173,7 +178,22 @@
   var api = {
     lang: D.lang, locale: D.locale || 'fr-FR', langs: D.langs || [], t: t, ta: ta, n: n, tr: tr,
     /** Traduit tout de suite un morceau de page (rarement utile : la page est suivie d'elle-même). */
-    apply: function (root) { doTree(root || document.documentElement); }
+    apply: function (root) { doTree(root || document.documentElement); },
+    /**
+     * Changement de langue sans recharger la page (lecteur : la musique ne doit pas s'arrêter). data : ce que /i18n.json
+     * renvoie. Les textes fixes marqués data-i18n (texte) et data-i18n-a (« attribut:clé;… ») sont réécrits ; le reste de
+     * la page est redessiné par le code qui l'a écrit (il rappelle t()).
+     */
+    switchTo: function (data) {
+      setup(data);
+      api.lang = D.lang; api.locale = D.locale || 'fr-FR'; api.langs = D.langs || api.langs;
+      document.documentElement.setAttribute('lang', D.lang);
+      document.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
+      document.querySelectorAll('[data-i18n-a]').forEach(function (el) {
+        el.getAttribute('data-i18n-a').split(';').forEach(function (pair) { var i = pair.indexOf(':'); if (i > 0) el.setAttribute(pair.slice(0, i), t(pair.slice(i + 1))); });
+      });
+      if (SOURCE) { if (obs) obs.disconnect(); observing = false; } else startObserver();
+    }
   };
   window.I18N = api;
   window.t = t;
@@ -191,8 +211,11 @@
   var first = function () { doTree(document.documentElement); shown(); };
   if (SOURCE) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', first); else first(); return; }
 
-  var busy = false;
-  var obs = new MutationObserver(function (records) {
+  var busy = false; var obs = null; var observing = false;
+  function startObserver() {
+  if (observing) return;
+  observing = true;
+  obs = obs || new MutationObserver(function (records) {
     if (busy) return;
     busy = true;
     try {
@@ -205,6 +228,8 @@
     } finally { obs.takeRecords(); busy = false; } // nos propres changements ne repassent pas
   });
   obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  }
+  startObserver();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', first); else first();
 
   // Boîtes du navigateur (transition : texte français encore écrit dans le code)

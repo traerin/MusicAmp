@@ -339,10 +339,42 @@ async function search(query, profileId) {
   if (q.length < 2) return { tracks: [], albums: [] };
   const t = target(profileId);
   const r = await OPS[t.server].search(q, t.sectionId);
+  // Plusieurs mots (« orelsan sale pute ») : le serveur multimédia cherche la phrase entière dans un seul champ, et ne
+  // trouve pas un titre dont l'artiste et le titre se partagent les mots. On cherche aussi chaque mot (les 3 plus longs),
+  // puis on garde ce qui contient TOUS les mots, répartis entre titre, artiste et album.
+  const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const words = [...new Set(fold(q).split(/[^a-z0-9]+/).filter((w) => w.length >= 2))];
+  if (words.length >= 2) {
+    const probes = words.slice().sort((a, b) => b.length - a.length).slice(0, 3);
+    const extra = await Promise.all(probes.map((w) => OPS[t.server].search(w, t.sectionId).catch(() => ({ tracks: [], albums: [], artists: [] }))));
+    const hasAll = (...fields) => { const text = fold(fields.join(' ')); return words.every((w) => text.includes(w)); };
+    for (const x of extra) {
+      r.tracks = [...(r.tracks || []), ...(x.tracks || []).filter((tr) => hasAll(tr.title, tr.artist, tr.album, tr.albumArtist))];
+      r.albums = [...(r.albums || []), ...(x.albums || []).filter((al) => hasAll(al.title, al.artist))];
+    }
+  }
   const uniq = (list) => { const seen = new Set(); return list.filter((x) => x.id && !seen.has(x.id) && seen.add(x.id)); };
   const tracks = uniq(r.tracks).sort((a, b) => a.artist.localeCompare(b.artist, 'fr', { sensitivity: 'base' }) || (a.year || 0) - (b.year || 0) || a.album.localeCompare(b.album, 'fr', { sensitivity: 'base' }) || a.disc - b.disc || a.no - b.no);
   const albums = uniq(r.albums).sort((a, b) => a.artist.localeCompare(b.artist, 'fr', { sensitivity: 'base' }) || (a.year || 0) - (b.year || 0) || a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }));
-  const artists = uniq(r.artists || []).map((a) => ({ ...a, albums: albums.filter((x) => x.artist.toLocaleLowerCase('fr') === a.name.toLocaleLowerCase('fr')).length }));
+  // Même artiste en deux graphies (« Orelsan » / « OrelSan ») : une seule entrée (sa page réunit les deux, voir playerLibrary.artist)
+  const sameName = new Set();
+  const artists = uniq(r.artists || []).filter((a) => { const k = String(a.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); return !sameName.has(k) && sameName.add(k); })
+    .map((a) => ({ ...a, albums: albums.filter((x) => x.artist.toLocaleLowerCase('fr') === a.name.toLocaleLowerCase('fr')).length }));
+  // Ordre des artistes (le premier est le « Meilleur résultat ») : le serveur multimédia rend une recherche approchée, où
+  // « alpha wa » met « Alpha Blondy » avant « Alpha Wann ». On classe par ressemblance avec ce qui est tapé : nom identique,
+  // nom qui commence par la saisie, chaque mot tapé au début d'un mot du nom, chaque mot contenu, puis le reste.
+  const fq = fold(q).trim();
+  const qWords = fq.split(/[^a-z0-9]+/).filter(Boolean);
+  const relevance = (name) => {
+    const n = fold(name).trim(); const tokens = n.split(/[^a-z0-9]+/).filter(Boolean);
+    if (n === fq) return 5;
+    if (n.startsWith(fq)) return 4;
+    if (qWords.length && qWords.every((w) => tokens.some((tk) => tk.startsWith(w)))) return 3;
+    if (qWords.length && qWords.every((w) => n.includes(w))) return 2;
+    return qWords.some((w) => tokens.some((tk) => tk.startsWith(w))) ? 1 : 0;
+  };
+  artists.forEach((a, i) => { a.relevance = relevance(a.name); a._i = i; });
+  artists.sort((a, b) => b.relevance - a.relevance || a._i - b._i).forEach((a) => { delete a._i; });
   return { tracks: tracks.slice(0, MAX_TRACKS), albums, artists, more: Math.max(0, tracks.length - MAX_TRACKS) };
 }
 
@@ -536,7 +568,7 @@ async function stream(req, res) {
   const t = target(req.query.profile); const id = ids([req.query.id])[0];
   if (!id) return res.status(400).end();
   let src;
-  try { src = await OPS[t.server].source(id); } catch (err) { return res.status(err instanceof HttpError ? err.status : 502).end(); }
+  try { src = await OPS[t.server].source(id); } catch (err) { return res.status(err.upstream === 404 ? 404 : err instanceof HttpError ? err.status : 502).end(); }
   if (req.query.mp3 === '1') {
     if (src.mp3.ffmpeg) return libraryStream.mp3(req, res, src.mp3.ffmpeg);
     return libraryStream.proxy(req, res, src.mp3.url, src.mp3.headers || {}, { name: 'x.mp3' });

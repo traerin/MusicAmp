@@ -956,6 +956,18 @@ function historyRemoveRoute(req, res) {
 }
 
 /** POST /api/downloads/history/delete { ids } : supprime de la bibliothèque les fichiers de ces lignes, puis les retire de l'historique. */
+/** « Ce n'est pas le bon morceau » depuis l'historique : { id, i } (ligne, n° du fichier). Voir wrongTrack.js. */
+async function historyWrongRoute(req, res) {
+  const id = req.body?.id; const i = Number(req.body?.i) || 0;
+  if (typeof id !== 'string' || !id || i < 0 || i > 500) return res.status(400).json({ error: i18n.t('server.invalid_request') });
+  try {
+    return res.json({ success: true, ...(await require('./wrongTrack').fromHistory(id, i)) });
+  } catch (err) {
+    log(i18n.t('log.wrong_track_failed_x', err.message));
+    return res.status(err.status || 500).json({ error: err.message });
+  }
+}
+
 async function historyDeleteRoute(req, res) {
   const ids = req.body?.ids;
   const bySelection = validSelection(req.body?.items);
@@ -1249,6 +1261,10 @@ function registerRoutes(app) {
   app.post('/api/player/like', playlistRoute((req) => playerLibrary.like(req.body)));
   // Supprimer un titre ou un album (fichiers effacés du disque, entrée Beets retirée, rescan) : confirmation demandée par le lecteur
   app.post('/api/player/delete', playlistRoute((req) => playerLibrary.deleteFiles(req.body || {})));
+  app.post('/api/player/edit-tags', playlistRoute((req) => playerLibrary.editTags(req.body || {})));
+  app.post('/api/player/wrong-track', playlistRoute((req) => playerLibrary.wrongTrack(req.body || {})));
+  app.get('/api/player/relocate', playlistRoute((req) => playerLibrary.relocate(req.query || {})));
+  app.get('/api/player/artist-suggest', playlistRoute((req) => playerLibrary.artistSuggest(req.query.q, req.query.profile)));
   app.get('/api/player/albums', playlistRoute((req) => playerLibrary.albums(req.query)));
   app.get('/api/player/artists', playlistRoute((req) => playerLibrary.artists(req.query)));
   app.get('/api/player/tracks', playlistRoute((req) => playerLibrary.tracks(req.query)));
@@ -1384,6 +1400,7 @@ function registerRoutes(app) {
   app.post('/api/library-profiles/scan', profilesScanRoute);
   app.post('/api/downloads/history/remove', historyRemoveRoute);
   app.post('/api/downloads/history/delete', historyDeleteRoute);
+  app.post('/api/downloads/history/wrong', historyWrongRoute);
   app.post('/api/downloads/history/move', historyMoveRoute);
   app.post('/api/slskd/search/:id/auto-download', slskdAutoDownloadRoute);
   app.get('/api/failures', failuresListRoute);

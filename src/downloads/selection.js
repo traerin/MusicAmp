@@ -16,6 +16,7 @@ const activity = require('../activity'); // « Recherches en cours » de la page
 const { norm } = require('../trackNames');
 const { AUDIO_EXTENSIONS, LOSSLESS_EXTENSIONS, MB, activeDownloadsTracker } = require('./core');
 const { getFiles } = require('./search');
+const rejected = require('../rejectedSources');
 
 // SÉLECTION DU MEILLEUR MORCEAU / ALBUM
 // =============================================================================
@@ -107,6 +108,8 @@ function* iterateAudioFiles(responses, maxQueue = config.MAX_PEER_QUEUE) {
       const normalizedPath = normalizePath(rawPath);
       const ext = path.extname(normalizedPath).toLowerCase();
       if (!AUDIO_EXTENSIONS.has(ext)) continue;
+      // Fichier signalé « Ce n'est pas le bon morceau » : jamais repris (voir rejectedSources.js)
+      if (rejected.isRejected(resp.username, rawPath, file.size || file.length || 0)) continue;
 
       const bitrate = file.bitRate || file.bitrate || file.bit_rate || file.BitRate || 0;
       // ALAC (sans perte) est dans un .m4a comme l'AAC (avec perte) : on le reconnaît à la profondeur de bits indiquée (16/24 bits)
@@ -364,7 +367,7 @@ function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWo
 
   candidates.sort((a, b) => b.score - a.score);
 
-  reportCandidates('morceau(x)', candidates.length, candidates.slice(0, 10).map((c) => ({
+  reportCandidates(i18n.t('log.noun_tracks'), candidates.length, candidates.slice(0, 10).map((c) => ({
     ' ': '          ', // colonne vide : aligne le tableau sous l'heure
     User: c.username,
     FreeSlot: c.hasFreeSlot,
@@ -503,7 +506,7 @@ function selectBestAlbumByWordsPass(responses, { qualityMode, words, maxQueue, f
   valid.forEach((v) => { v.score = scorePeer(v.candidate); v.usual = v.candidate.files.length === usual ? 1 : 0; });
   valid.sort((a, b) => b.usual - a.usual || b.ratio - a.ratio || b.score - a.score);
 
-  reportCandidates('album(s) (sans liste officielle)', valid.length, valid.slice(0, 5).map(({ candidate: c, ratio, score }) => ({
+  reportCandidates(i18n.t('log.noun_albums_no_list'), valid.length, valid.slice(0, 5).map(({ candidate: c, ratio, score }) => ({
     ' ': '          ',
     User: c.username,
     Folder: path.basename(c.parentDir),
@@ -554,7 +557,7 @@ function selectBestAlbumPass(responses, { qualityMode, officialTracks, onMismatc
 
   valid.sort((a, b) => b.score - a.score);
 
-  reportCandidates('album(s)', valid.length, valid.slice(0, 5).map(({ candidate: c, matchedFiles, score }) => ({
+  reportCandidates(i18n.t('log.noun_albums'), valid.length, valid.slice(0, 5).map(({ candidate: c, matchedFiles, score }) => ({
     ' ': '          ',
     User: c.username,
     Folder: path.basename(c.parentDir),

@@ -45,7 +45,8 @@ async function plex(method, route, params = {}) {
     return res.data?.MediaContainer || {};
   } catch (err) {
     if (err.response?.status === 401) throw new HttpError(502, i18n.t('server.plex_refused_the_token_plex_token'));
-    if (err.response) throw new HttpError(502, `${i18n.t('server.plex_answered_x', err.response.status)}`);
+    // upstream : réponse de Plex (le lecteur distingue un morceau qui n'existe plus, 404, d'une panne)
+    if (err.response) throw Object.assign(new HttpError(502, `${i18n.t('server.plex_answered_x', err.response.status)}`), { upstream: err.response.status });
     throw new HttpError(502, `${i18n.t('server.plex_unreachable_x', err.message)}`);
   }
 }

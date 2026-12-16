@@ -27,6 +27,85 @@ French text is still available in the Git history.
 - "Néon de nuit" theme: the player's progress and volume bars are always magenta, not only on hover.
 - On a wide screen, the notifications button now sits just left of the page content, and the "back to top" button
   just right of it, instead of at the far edges of the screen.
+- **Edit track and album info from the player:** a pencil in "Track info" (… menu) and "Edit album info" in an album's
+  … menu. Title, artist, album artist, album, year, track and disc numbers, genre. Beets rewrites the tags (always written
+  to the files, even when the Beets config says `write: no`) and files the music, the media server is rescanned and asked to re-read the edited track or album (Plex keeps what it already
+  knows about a file otherwise), and the page reloads once it has caught up. Artist fields suggest the artists
+  already in the library as you type (arrow keys, Enter or click), to keep exactly the same spelling. The exact name
+  comes first, and names that differ only by case ("Orelsan", "OrelSan") are both listed.
+- **Changing the language no longer stops the music.** While a track plays, the player switches language in place
+  (menus, current page, playback bar, settings) without reloading; the page quietly reloads later, only once nothing is
+  playing (paused for 20 s, or paused and in the background), so the last few texts kept in memory follow. When nothing
+  plays, it reloads right away as before. Queue, track and position are kept in every case.
+- **Resuming after a reload is checked.** Some browsers (Safari, iOS) accepted the jump back to the saved position
+  before the sound started and then played from the start, with the progress bar elsewhere and no move to the next
+  track at the end. The position is now checked once the sound really plays and set again if needed; the bar shows
+  where playback will resume. The position is saved every second (and when the app goes to the background) instead of
+  every 5 s.
+- **Music comes back after a phone call.** A pause nobody asked for (call, voice message, another app taking the sound)
+  is told apart from a pause made with the button, the lock screen, headphones, the sleep timer or another tab. If the
+  app went to the background right after it and you come back within 10 minutes, playback resumes at the same place;
+  when the browser refuses (often on iPhone), a short message says to press ▶. A pause you made yourself never restarts
+  on its own, nor does unplugging headphones with the app open, or a change of audio output at that moment. When the
+  phone resumes the sound itself (Android), the player follows instead of thinking it is paused.
+- **A track that ends without saying so still moves on.** If a track stops at its very end without the browser's end
+  signal (seen on phones after an interruption), the player now goes to the next track.
+- **Player title bar on iPhone:** the album or playlist name shown at the top when scrolling is drawn sharp (it could
+  stay blurry after its fade-in).
+- **The player finds failures requested anywhere in MusicAmp.** A track or album that failed after being requested from
+  the site's search, a batch import, Telegram or the player now shows "In failures · next attempt at 14:05" on its
+  player card or greyed row (search results, discography, popular tracks, missing album tracks). Clicking a quality
+  retries that Failures entry instead of starting a separate request: no duplicate request, no second Failures line,
+  and the progress shows everywhere. Matching is strict: the same catalog id, or the same type, artist and exact title
+  (case, accents and punctuation ignored, version words such as "Remix" or "Live" kept; a different album rules a track
+  out). When several entries match, a short list lets you pick one, or make a new request. When the existing request
+  is in another quality, you choose between the two before anything starts. Requests now remember which catalog their
+  id comes from.
+- **Player cards follow retries made elsewhere.** A track or album waiting in Failures keeps being followed (every 20
+  to 30 s) on the player's pages, so when it is retried, automatically or from the Failures page, its card switches
+  back to searching, then downloading, then to the library, without reloading. Waiting cards now also show the quality
+  buttons, to retry right away.
+- **Asking again for something that is waiting in Failures retries it right away.** From the player's "Find online",
+  a track or album that found no source used to show the same "No source: will try again later" when clicked again,
+  until the automatic retry. The click now relaunches its Failures entry immediately (like its Retry button).
+- **Player search: better top result.** Artists are ranked by how well their name matches what you typed, so
+  "alpha wa" puts Alpha Wann first instead of Alpha Blondy. When no artist name matches, a matching album comes first.
+- **No more French in an English interface** on Downloads › Searches in progress ("New search: title only",
+  "12 files found at 9 sources", the result line and the next attempt time) and in a few log lines (quality fallback,
+  candidate tables, search timings, cover statistics, the player's requests).
+- **Playback keeps going when a track's file has moved.** After an edit, a Beets move or a rescan, the media server
+  gives the track a new number and the old one answers 404. The player used to treat that as an unreadable file, try
+  the converted versions, skip to the next track, and stop after three. It now looks the track up again by title,
+  artist and album, waits up to two minutes for the rescan if needed, and resumes at the same position. Media server
+  errors (5xx) now pause and retry the same track instead of skipping it.
+- **"Not the right track".** When a download finishes fine but the audio is another song (a mislabeled file on
+  Soulseek), report it from the player (track "…" menu) or from Downloads › History (a thumbs-down button on a single
+  track, or on each track of an album). That exact file is never picked again: from the same source, and from any other
+  source sharing the same file name with the same size. The rest of that person's files stay usable. The wrong file
+  goes to `.a-supprimer` at the root of the music folder (nothing is erased, see Tools › "Empty .a-supprimer"), is
+  removed from Beets, and the track is requested again right away, with the artist and title of the original request
+  (not those of the wrong file, whose tags belong to the other song). Downloads now remember the exact source file;
+  older history lines are matched by source and file name.
+- **Downloads filed by MusicAmp itself are now in the Beets database.** When Beets leaves a download where it is (a
+  duplicate it skipped, for instance), MusicAmp files it in the music folder as before, and now also registers it in
+  Beets without moving or retagging it. Same for a missing track added to an album folder that is already filed.
+  Until now these files existed in the library but not in Beets, so their info could not be edited. Files filed that
+  way by an older version are registered the first time you edit them from the player.
+- **Edited single-track downloads move with their album artist.** A track that is alone in its album (a single found
+  online) gets its album artist, album, year and genre changed on the album, so Beets files it in the right folder.
+- **Player search with several words:** "orelsan sale pute" now finds the track even though the words are split between
+  the artist and the title (the media server only matched the whole phrase inside one field).
+- **Same artist, two spellings:** when the library has the same artist under names that differ only by case or accents
+  ("Orelsan" / "OrelSan"), the artist page shows the albums of both, and search lists the artist once.
+- "Find online" requests interrupted by a server restart are released after 3 minutes (instead of 10) if their
+  transfer does not come back, and a failed or interrupted request shows the quality buttons again to retry it.
+- **Discography filter by release type:** on an artist page (library or catalog), chips next to "Discography" show
+  All, Albums, EPs, Singles and Compilations, with their counts (only the types the artist has).
+- **The player updates itself when a download arrives.** On an artist page, an album downloaded from the discography
+  shows "Arriving in your library…", then joins the albums you own as soon as the media server has it, and the
+  popular tracks it contains become normal, playable rows, without reloading the page. A release opened from the
+  catalog shows a link to the library album once it is there. The server also forgets its cached library lists for a
+  few minutes after each scan, so nothing stale is served in the meantime.
 - **Missing tracks that were downloaded are now linked.** On an album page or in an artist's popular tracks, a track
   downloaded on its own often lands in another album of the library (a single, a compilation, another edition, or
   credited "Artist feat. …"). It used to stay greyed out as missing, even after a restart. MusicAmp now looks for it in

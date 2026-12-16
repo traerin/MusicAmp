@@ -265,10 +265,10 @@ const TRACK_ORDER = {
 const filterCache = new Map(); // clé -> { at, list } : les pages suivantes d'un même filtre ne refont pas les requêtes
 const FILTER_TTL = 2 * 60 * 1000;
 /** Résultat filtré, trié et mis en cache : le texte (sans accents ni casse) dans le titre, l'artiste ou l'album. */
-async function filtered(t, kind, sort, q) {
+async function filtered(t, kind, sort, q, fresh = false) {
   const key = `${t.server}|${t.profile || ''}|${sectionOf(t)}|${kind}|${sort}|${fold(q)}`;
   const hit = filterCache.get(key);
-  if (hit && Date.now() - hit.at < FILTER_TTL) return hit.list;
+  if (hit && !fresh && Date.now() - hit.at < FILTER_TTL) return hit.list;
   const f = fold(q);
   const seen = new Set();
   let list = (await OPS[t.server].candidates(sectionOf(t), kind, q)).filter((x) => x.id && !seen.has(x.id) && seen.add(x.id))
@@ -281,8 +281,8 @@ async function filtered(t, kind, sort, q) {
   filterCache.set(key, { at: Date.now(), list });
   return list;
 }
-const filteredPage = async (t, kind, sort, q, p) => {
-  const list = await filtered(t, kind, sort, q);
+const filteredPage = async (t, kind, sort, q, p, fresh = false) => {
+  const list = await filtered(t, kind, sort, q, fresh);
   return { items: list.slice(p.start, p.start + p.size), total: list.length, sorted: true };
 };
 
@@ -315,7 +315,8 @@ const withMore = (r, p, server) => ({ ...r, server, sorted: r.sorted !== false, 
 async function albums(q) {
   const t = target(q.profile); const sort = SORTS.includes(q.sort) ? q.sort : 'recent'; const p = page(q.start, q.size);
   const f = filterOf(q.q);
-  return withMore(f ? await filteredPage(t, 'albums', sort, f, p) : await OPS[t.server].albums(sectionOf(t), sort, p.start, p.size, ''), p, t.server);
+  // fresh=1 : relu sur le serveur (page d'un artiste qui guette l'arrivée d'un téléchargement)
+  return withMore(f ? await filteredPage(t, 'albums', sort, f, p, q.fresh === '1') : await OPS[t.server].albums(sectionOf(t), sort, p.start, p.size, ''), p, t.server);
 }
 
 /** Artistes, de A à Z ou de Z à A ; `q` : filtre sur le nom. */
@@ -375,7 +376,28 @@ async function tracksIndex(q) {
   return { letters }; // dans l'ordre de la liste : # A … Z, ou Z … A #
 }
 
-async function artist(id, profileId) { const t = target(profileId); return OPS[t.server].artist(oneId(id, 'Artiste')); }
+/**
+ * Fiche d'un artiste. Le même artiste peut exister plusieurs fois sur le serveur sous des graphies qui ne diffèrent que par
+ * la casse ou les accents (« Orelsan » et « OrelSan » : Beets prend la graphie officielle, d'anciens fichiers en avaient une
+ * autre) : leurs albums sont réunis sur une même page, quel que soit celui qu'on ouvre.
+ */
+async function artist(id, profileId) {
+  const t = target(profileId);
+  const r = await OPS[t.server].artist(oneId(id, 'Artiste'));
+  const name = fold(r.artist && r.artist.name);
+  if (!name) return r;
+  try {
+    const same = ((await OPS[t.server].artists(sectionOf(t), 'name', 0, 20, r.artist.name)).items || [])
+      .filter((x) => String(x.id) !== String(r.artist.id) && fold(x.name) === name);
+    const seen = new Set(r.albums.map((x) => String(x.id)));
+    for (const other of same.slice(0, 5)) {
+      const o = await OPS[t.server].artist(other.id).catch(() => null);
+      for (const al of (o && o.albums) || []) if (!seen.has(String(al.id))) { seen.add(String(al.id)); r.albums.push(al); }
+    }
+    if (same.length) r.albums.sort((x, y) => (y.year || 0) - (x.year || 0));
+  } catch (e) { /* recherche impossible : la fiche seule */ }
+  return r;
+}
 
 async function album(id, profileId) {
   const t = target(profileId); const r = await OPS[t.server].album(oneId(id, 'Album'));
@@ -1133,6 +1155,30 @@ const FILES = {
     return x ? [{ id: String(x.id), title: x.title || '', files: [x.path].filter(Boolean) }] : [];
   }
 };
+/**
+ * Demander au serveur multimédia de relire les tags d'un morceau ou d'un album modifié. Un simple scan ne suffit pas
+ * toujours : Plex, notamment, garde les informations qu'il connaît d'un fichier déjà vu. Morceau : on actualise aussi
+ * son album. Navidrome relit de lui-même un fichier modifié au scan.
+ */
+const REFRESH = {
+  async plex(kind, id) {
+    const ids = [id];
+    if (kind === 'track') {
+      const m = ((await P.plex('get', `/library/metadata/${id}`).catch(() => ({}))).Metadata || [])[0];
+      if (m && m.parentRatingKey) ids.push(String(m.parentRatingKey));
+    }
+    for (const x of ids) await P.plex('put', `/library/metadata/${x}/refresh`, { force: 1 }).catch(() => {});
+  },
+  async jellyfin(kind, id) {
+    const userId = await J.playlistUserId();
+    const ids = [id];
+    if (kind === 'track') { const m = await J.jf('get', `/Users/${userId}/Items/${id}`).catch(() => ({})); if (m && m.AlbumId) ids.push(nid(m.AlbumId)); }
+    const params = { Recursive: true, MetadataRefreshMode: 'FullRefresh', ImageRefreshMode: 'Default', ReplaceAllMetadata: false, ReplaceAllImages: false };
+    for (const x of ids) await J.jf('post', `/Items/${x}/Refresh`, { params }).catch(() => {});
+  },
+  async navidrome() { /* le scan suffit */ }
+};
+
 /** Fichier du serveur → fichier vu par MusicAmp, dans le dossier de musique du profil (ou null). */
 function localFile(serverPath, musicDir) {
   const raw = String(serverPath || '');
@@ -1163,6 +1209,84 @@ async function albumDirs({ id, profile }) {
   }
   if (!counts.size) throw new HttpError(409, `${i18n.t('server.file_not_found_in_musicamp_s', prof.musicDir, lost.slice(0, 5).join(', '), lost.length > 5 ? '…' : '')}`);
   return { profile: prof.id, dirs: [...counts].sort((a, b) => b[1] - a[1]).map(([dir, count]) => ({ dir, count })) };
+}
+
+/**
+ * Modifier les informations d'un morceau ou d'un album (lecteur, menu « … » › Informations › Modifier) : fichiers retrouvés
+ * comme pour la suppression, modifiés par Beets (src/tagEditor.js), puis scan du serveur multimédia.
+ */
+async function editTags({ kind, id, changes, profile }) {
+  const what = kind === 'album' ? 'album' : 'track';
+  const t = target(profile);
+  const prof = (profile && libraryProfiles.byId(String(profile))) || libraryProfiles.current();
+  const items = await FILES[t.server](what, String(ids([id])[0] || ''));
+  if (!items.length) throw new HttpError(404, what === 'album' ? i18n.t('server.unknown_album') : i18n.t('common.unknown_title'));
+  const files = []; const lost = [];
+  for (const it of items) {
+    const found = it.files.map((f) => localFile(f, prof.musicDir)).filter(Boolean);
+    if (found.length) files.push(...found); else lost.push(it.title);
+  }
+  if (lost.length) throw new HttpError(409, `${i18n.t('server.file_not_found_in_musicamp_s', prof.musicDir, lost.slice(0, 5).join(', '), lost.length > 5 ? '…' : '')}`);
+  const r = await require('./tagEditor').edit({ kind: what, files: [...new Set(files)], changes, profile: prof });
+  require('./postProcess').triggerLibraryScan(prof).catch(() => {});
+  // Relecture des tags : tout de suite (le fichier est déjà réécrit), puis une fois le scan passé (fichier déplacé,
+  // serveur occupé). Ce qui a été déplacé change d'identifiant : le scan s'en charge, l'échec ici est sans effet.
+  const refresh = () => REFRESH[t.server](what, String(ids([id])[0])).catch(() => {});
+  refresh();
+  setTimeout(() => { refresh(); libraryChanged(); }, 30000).unref();
+  libraryChanged();
+  return r;
+}
+
+/**
+ * « Ce n'est pas le bon morceau » (menu « … » d'un morceau) : voir wrongTrack.js. Le titre, l'artiste et l'album sont ceux
+ * affichés par le lecteur (ceux qu'il faut redemander) ; le fichier est retrouvé par le serveur multimédia.
+ */
+async function wrongTrack({ id, profile, title, artist, album, year }) {
+  const t = target(profile);
+  const prof = (profile && libraryProfiles.byId(String(profile))) || libraryProfiles.current();
+  const items = await FILES[t.server]('track', String(ids([id])[0] || ''));
+  if (!items.length) throw new HttpError(404, i18n.t('common.unknown_title'));
+  const file = items[0].files.map((f) => localFile(f, prof.musicDir)).find(Boolean) || null;
+  const s = (v, n = 300) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
+  const r = await require('./wrongTrack').report({ file, title: s(title) || items[0].title, artist: s(artist, 200), album: s(album), year: Number(year) || null, profileId: prof.id });
+  filterCache.clear(); indexCache.clear(); libraryChanged();
+  return r;
+}
+
+/**
+ * Morceau qui n'existe plus sous son numéro (fichier déplacé : informations modifiées, rangement Beets, « pas le bon
+ * morceau ») : le serveur multimédia lui en donne un nouveau au scan suivant. Le lecteur le retrouve ici par son titre,
+ * son artiste et son album, pour continuer la file au lieu de s'arrêter. null si rien ne correspond sûrement.
+ */
+async function relocate({ title, artist, album, albumArtist, profile }) {
+  const t = target(profile);
+  const tt = fold(title); if (!tt) return { track: null };
+  const r = await OPS[t.server].tracks(sectionOf(t), 'title', 0, 50, String(title).slice(0, 100)).catch(() => ({ items: [] }));
+  const fits = (a, b) => { const x = fold(a); const y = fold(b); return !x || !y || x.includes(y) || y.includes(x); };
+  const same = (r.items || []).filter((x) => fold(x.title) === tt && (fits(x.artist, artist) || fits(x.albumArtist, albumArtist || artist)));
+  const best = same.find((x) => fold(x.album) === fold(album)) || (same.length === 1 ? same[0] : null);
+  return { track: best ? { ...best, profile: profile || undefined } : null };
+}
+
+/** Artistes de la bibliothèque dont le nom contient ces lettres (saisie d'un artiste : suggestions). */
+async function artistSuggest(q, profileId) {
+  const t = target(profileId);
+  const f = filterOf(q);
+  if (f.length < 1) return { items: [] };
+  const r = await OPS[t.server].artists(sectionOf(t), 'name', 0, 30, f);
+  const folded = fold(f); const words = folded.split(/\s+/).filter(Boolean); const seen = new Set();
+  // Dédoublonnage sur le nom exact : « Orelsan » et « OrelSan » restent tous deux proposés, pour choisir la bonne graphie
+  let list = (r.items || []).filter((a) => { return a.name && !seen.has(a.name) && seen.add(a.name); });
+  // Le serveur multimédia rend parfois des artistes dont le nom ne contient pas ce qu'on a tapé (titre de tri,
+  // correspondance approchée) : on les écarte, sauf s'il ne reste rien d'autre
+  const named = list.filter((a) => { const k = fold(a.name); return words.every((w) => k.includes(w)); });
+  if (named.length) list = named;
+  // Ordre : nom identique (à la casse et aux accents près) d'abord, puis ceux qui commencent par la saisie, puis le reste
+  const rank = (a) => { const k = fold(a.name); return k === folded ? 0 : k.startsWith(folded) ? 1 : 2; };
+  const items = list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }))
+    .slice(0, 8).map((a) => ({ id: a.id, name: a.name }));
+  return { items };
 }
 
 async function deleteFiles({ kind, ids: list, profile }) {
@@ -1553,4 +1677,17 @@ async function artistTop(id, profileId, fresh) {
   return data;
 }
 
-module.exports = { _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+/**
+ * La bibliothèque vient de changer (scan demandé après un import, voir src/postProcess.js) : les listes gardées en mémoire
+ * sont oubliées pendant les minutes qui suivent, le temps que le serveur multimédia indexe les nouveaux fichiers. Les pages
+ * du lecteur qui guettent un téléchargement voient ainsi l'album ou le titre arriver.
+ */
+let changeTimers = [];
+function libraryChanged() {
+  const forget = () => { filterCache.clear(); indexCache.clear(); anywhereCache.clear(); };
+  forget();
+  changeTimers.forEach(clearTimeout);
+  changeTimers = [20000, 60000, 150000, 300000].map((ms) => { const h = setTimeout(forget, ms); if (h.unref) h.unref(); return h; });
+}
+
+module.exports = { libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

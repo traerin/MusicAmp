@@ -228,6 +228,12 @@ function registerI18nRoutes(app) {
     const data = { lang: code, locale: localeOf(code), dict: dictOf(code), fr: code === SOURCE.code ? undefined : (langs().get(SOURCE.code) || {}).dict, langs: list().map(({ code: c, name }) => ({ code: c, name })) };
     res.type('application/javascript').send(`window.__I18N=${JSON.stringify(data).replace(/</g, '\\u003c')};\n${runtime}`);
   });
+  // Même contenu en JSON, pour une langue donnée : changement de langue du lecteur sans recharger la page (I18N.switchTo)
+  app.get('/i18n.json', (req, res) => {
+    const code = has(String(req.query.lang || '')) ? String(req.query.lang) : langOfRequest(req);
+    res.set({ 'Cache-Control': 'no-cache' });
+    res.json({ lang: code, locale: localeOf(code), dict: dictOf(code), fr: code === SOURCE.code ? undefined : (langs().get(SOURCE.code) || {}).dict, langs: list().map(({ code: c, name }) => ({ code: c, name })) });
+  });
   app.get('/api/languages', (req, res) => res.json({ ok: true, current: current(), languages: list(), dir: LANG_DIR }));
 }
 

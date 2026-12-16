@@ -91,6 +91,9 @@ function add(entry) {
     trackCount: Number.isInteger(entry.trackCount) ? entry.trackCount : tracks.length,
     tracks,
     username: text(entry.username),
+    ...(Array.isArray(entry.sourceFiles) && entry.sourceFiles.length
+      ? { sourceFiles: entry.sourceFiles.slice(0, 200).map((f) => ({ username: text(f && f.username), path: text(f && f.path), name: text(f && f.name), size: Number(f && f.size) > 0 ? Number(f.size) : 0 })) }
+      : {}),
     // Album réuni à partir de plusieurs sources : chacune avec son nombre de pistes ('' = pistes gardées d'un essai précédent)
     ...(Array.isArray(entry.sources) && entry.sources.length > 1
       ? { sources: entry.sources.map((s) => ({ username: text(s.username), tracks: Number.isInteger(s.tracks) ? s.tracks : 0 })).slice(0, 20) }

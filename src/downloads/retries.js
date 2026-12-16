@@ -46,17 +46,17 @@ const titleToMatch = (title) => (VERSION_WORDS.test(title || '') ? title : (simp
  * téléchargement ou jusqu'à « Échecs » : voir activity.js.
  */
 function activityKindOf(payload = {}) {
-  if (payload.retryOf) return 'Relance';
-  if (payload.queueKind === 'retry') return 'Import par lot';
+  if (payload.retryOf) return i18n.t('activity.kind_retry');
+  if (payload.queueKind === 'retry') return i18n.t('activity.kind_batch');
   if (payload.origin === 'telegram') return 'Telegram';
-  if (payload.origin === 'api') return 'Application externe';
+  if (payload.origin === 'api') return i18n.t('activity.kind_external');
   if (String(payload.origin || '').startsWith('plugin:')) return 'Plugin';
-  return 'Recherche';
+  return i18n.t('activity.kind_search');
 }
 function activityLabelOf(payload = {}) {
   const m = payload.meta || {};
   const name = payload.mode === 'album' ? (m.title || m.album) : (m.title || '');
-  return (m.artist && name ? `${m.artist} – ${name}` : '') || payload.searchText || payload.query || payload.searchQuery || name || 'Demande';
+  return (m.artist && name ? `${m.artist} – ${name}` : '') || payload.searchText || payload.query || payload.searchQuery || name || i18n.t('activity.request');
 }
 function autoDownloadWithFallback(searchId, rawPayload = {}) {
   return activity.run({ label: activityLabelOf(rawPayload), kind: activityKindOf(rawPayload), mode: rawPayload.mode },
@@ -70,15 +70,15 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
   const byWords = Boolean(scOnly || payload.matchByWords);
   const clientQueries = (Array.isArray(fallbackQueries) ? fallbackQueries : [])
     .filter((text) => typeof text === 'string' && text.trim() && text.length <= 200).slice(0, 3)
-    .map((text) => ({ text: text.replace(/\s+/g, ' ').trim(), why: 'autre formulation' }));
+    .map((text) => ({ text: text.replace(/\s+/g, ' ').trim(), why: i18n.t('activity.why_other_wording') }));
 
   let original = payload.searchText || payload.query || payload.searchQuery || '';
   if (!original) {
     try { original = (await slskdApi.get(`/api/v0/searches/${searchId}`)).data?.searchText || ''; } catch (e) { /* le texte sera déduit plus loin */ }
   }
-  if (activityLabelOf(rawPayload) === 'Demande' && original) activity.setLabel(original);
-  log(`${i18n.t('log.x_requested_x_x', payload.mode === 'album' ? i18n.t('common.album') : i18n.t('common.track'), original || activityLabelOf(rawPayload), { greater: 'sans perte', exact: i18n.t('batch.mp3_320_2'), lower: 'MP3 < 320' }[payload.qualityMode] || payload.qualityMode || 'sans perte')}`);
-  activity.step({ tone: 'search', text: 'Recherche sur Soulseek', detail: `« ${original || activityLabelOf(rawPayload)} »`, facts: [payload.mode === 'album' ? 'album' : 'morceau', QUALITY_LABELS[payload.qualityMode] || payload.qualityMode || 'sans perte'] });
+  if (activityLabelOf(rawPayload) === i18n.t('activity.request') && original) activity.setLabel(original);
+  log(`${i18n.t('log.x_requested_x_x', payload.mode === 'album' ? i18n.t('common.album') : i18n.t('common.track'), original || activityLabelOf(rawPayload), { greater: i18n.t('activity.lossless'), exact: i18n.t('batch.mp3_320_2'), lower: 'MP3 < 320' }[payload.qualityMode] || payload.qualityMode || i18n.t('activity.lossless'))}`);
+  activity.step({ tone: 'search', text: 'Recherche sur Soulseek', detail: `« ${original || activityLabelOf(rawPayload)} »`, facts: [i18n.t(payload.mode === 'album' ? 'activity.fact_album' : 'activity.fact_track'), QUALITY_LABELS[payload.qualityMode] || payload.qualityMode || i18n.t('activity.lossless')] });
   const base = { ...payload, silent: true, matchByWords: byWords };
   if (original) Object.assign(base, { searchText: original, query: original, searchQuery: original });
 
@@ -113,7 +113,7 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
     const wildcardQuery = initialSearchHadNoResults && originalSearchText.length > 1
       ? `*${originalSearchText.slice(1)}`
       : '';
-    const wildcardFallback = wildcardQuery ? [{ text: wildcardQuery, why: 'premier caractère remplacé par *' }] : [];
+    const wildcardFallback = wildcardQuery ? [{ text: wildcardQuery, why: i18n.t('activity.why_wildcard'), wildcard: true }] : [];
     // Fiche SoundCloud seule (noms peu fiables) : d'abord le texte nettoyé de la fiche puis la saisie ; sinon les versions épurées d'abord.
     // La limite MAX_VARIANTS s'applique aux fallbacks classiques uniquement : le wildcard est ajouté à part et ne peut donc pas être tronqué.
     const ordered = scOnly ? [...clientQueries, ...automatic] : [...automatic, ...clientQueries];
@@ -137,7 +137,7 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
       }
       try {
         const id = await startSlskdSearch(variant.text, {
-          preserveLeadingWildcard: variant.why === 'premier caractère remplacé par *'
+          preserveLeadingWildcard: Boolean(variant.wildcard)
         });
         last = await performAutoDownload(id, {
           ...base,

@@ -125,6 +125,23 @@ function statuses(list) {
     if (i.status === 'done' && i.endedAt && Date.now() - i.endedAt > DONE_SHOWN_MS) { delete out[want.get(k)]; continue; }
     out[want.get(k)] = { status: i.status, message: i.message || '', endedAt: i.endedAt || null };
   }
+  // Titre dans « Échecs » (demandé ici ou ailleurs : site, import par lot…), voir failedStore.findMatching. La file d'import
+  // ne le suit plus : c'est l'entrée « Échecs » qui sait. Essai en cours → « Recherche » ; source trouvée →
+  // « Téléchargement » ; en attente → « Dans les échecs », avec le prochain essai (un clic la relance, voir le lecteur).
+  try {
+    const failures = require('./failedStore');
+    for (const x of (Array.isArray(list) ? list : []).slice(0, 500)) {
+      const label = labelOf(x.artist, x.title);
+      const cur = out[label];
+      if (cur && !FAILED.has(cur.status) && cur.status !== 'done') continue; // la file d'import suit déjà ce titre
+      const found = failures.findMatching({ mode: 'track', artist: x.artist, title: x.title, album: x.album });
+      if (!found.length) continue;
+      const busy = found.find((e) => e.status === 'retrying' || e.status === 'downloading');
+      if (busy) { out[label] = { status: busy.status === 'downloading' ? 'started' : 'working', message: '', endedAt: null }; continue; }
+      const e = found[0];
+      out[label] = { status: 'infail', message: require('./i18n').tr(e.lastMessage || ''), endedAt: null, nextAttemptAt: failures.nextAttemptAt(e) || null, count: found.length };
+    }
+  } catch (e) { /* liste des échecs illisible : seulement la file d'import */ }
   return { paused: st.paused, statuses: out };
 }
 

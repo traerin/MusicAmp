@@ -206,7 +206,7 @@ function planAlbumPass(responses, { qualityMode, officialTracks, maxQueue, forma
     console.log('\n');
     console.table(rows);
   } else {
-    reportCandidates('album(s)', complete.length || 1, rows);
+    reportCandidates(i18n.t('log.noun_albums'), complete.length || 1, rows);
   }
   return { best: { parts, codec: parts[0].codec }, pool: poolOut };
 }
@@ -295,9 +295,9 @@ async function startAlbumJob({ plan, pool, officialTracks, meta, qualityMode, se
   const sources = plan.parts.map((p) => p.username).join(', ');
   if (plan.parts.length) log(`${i18n.t('log.album_x_x_track_s_requested', jobLabel(job), officialTracks.length - have.size, sources, have.size - fromLibrary.size ? ` ${i18n.t('server.x_already_received_during_a_previous', have.size - fromLibrary.size)}` : '', fromLibrary.size ? ` ${i18n.t('server.x_already_in_the_library', fromLibrary.size)}` : '', plan.parts.length > 1 ? ` — ${i18n.t('server.album_combined_from_x_sources', plan.parts.length)}` : '')}`);
   if (plan.parts.length) {
-    const plural = (n) => `${n} piste${n > 1 ? 's' : ''}`;
+    const plural = (n) => i18n.n('activity.count_tracks', n);
     activity.step(plan.parts.length > 1
-      ? { tone: 'info', text: `Album réuni à partir de ${plan.parts.length} sources`, detail: plan.parts.map((p) => `${p.username} : ${plural(p.tracks.length)}`).join(' · '), facts: [obtainedQuality(plan.parts[0])] }
+      ? { tone: 'info', text: i18n.t('activity.album_put_together_x', plan.parts.length), detail: plan.parts.map((p) => `${p.username} : ${plural(p.tracks.length)}`).join(' · '), facts: [obtainedQuality(plan.parts[0])] }
       : { tone: 'info', text: `Source choisie : ${plan.parts[0].username}`, detail: plan.parts[0].folderName, facts: [...sourceFacts(plan.parts[0]), plural(plan.parts[0].tracks.length)] });
   }
   if (plan.parts.length && !launched && !job.slots.some((s) => s.status === 'replacing')) throw new Error('Aucune source n\'a accepté le téléchargement.');
@@ -311,7 +311,7 @@ function scheduleReplacement(job, i, reason) {
   job.multiSource = true;
   setPlaceholder(job, i);
   const chain = (jobChains.get(job) || Promise.resolve())
-    .then(() => activity.run({ label: `${jobLabel(job)} — piste ${slot.index} (${slot.title})`, labelFixed: true, kind: 'Piste d\'album', mode: 'track' },
+    .then(() => activity.run({ label: i18n.t('activity.album_track_label_x_x_x', jobLabel(job), slot.index, slot.title), labelFixed: true, kind: i18n.t('activity.kind_album_track'), mode: 'track' },
       () => replaceSlot(job, i, reason)))
     .catch((err) => { log(`${i18n.t('log.can_t_replace_track_x_x', slot.index, err.message)}`); markMissing(job, i); });
   jobChains.set(job, chain);

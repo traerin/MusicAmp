@@ -109,6 +109,7 @@ async function triggerLibraryScan(profile = profiles.current()) {
     const plugins = require('./plugins');
     if (target.server === 'plex') plugins.emit('plex:scan', { library: String(target.id), profile: profile.name || '' });
     plugins.emit('library:scan', { server: target.server, library: String(target.id), profile: profile.name || '' });
+    try { require('./playerLibrary').libraryChanged(); } catch (e) { /* lecteur indisponible : rien à oublier */ }
     measureScan(target);
     if (busy || recent) {
       log(`${i18n.t('log.x_x_a_catch_up_scan', target.label, busy ? i18n.t('server.a_scan_was_already_in_progress') : i18n.t('server.another_scan_was_requested_recently'), target.label)}`);
@@ -485,6 +486,31 @@ async function moveManuallyIfBeetsLeftFiles(importTarget, { isFile, artist, albu
   }
 }
 
+/**
+ * Enregistrer dans la base Beets, sans les déplacer ni toucher aux tags, des fichiers que MusicAmp a rangés lui-même
+ * (filet de sécurité quand Beets les a laissés, piste ajoutée dans le dossier d'un album déjà rangé). Sans ça, ils
+ * n'existent pas pour Beets : impossible ensuite de modifier leurs informations depuis le lecteur.
+ * Un dossier est enregistré comme un album. Un fichier seul aussi (avec son dossier) quand Beets ne connaît rien de ce
+ * dossier : il garde ainsi la règle de nommage des albums. Sinon (piste ajoutée à un album déjà dans Beets), comme
+ * morceau isolé, pour ne pas enregistrer une seconde fois les autres pistes. Doit tourner dans la file Beets.
+ */
+async function registerInBeets(profile, target, { single }) {
+  try {
+    const cfg = profiles.inPlaceConfig(profile, { keepDuplicates: true });
+    let what = target; let asSingle = false;
+    if (single) {
+      const dir = path.dirname(target);
+      const { stdout } = await execFileAsync('beet', ['-c', profile.beetsConfig, 'ls', '-f', '@@MA@@$id', `path:${dir}`], { timeout: 60000 }).catch(() => ({ stdout: '' }));
+      const dirKnown = /^@@MA@@\d+$/m.test(String(stdout));
+      if (dirKnown || dir === path.resolve(profile.musicDir || '')) asSingle = true; else what = dir;
+    }
+    await execFileAsync('beet', ['-c', cfg, 'import', '-q', '-A', '-C', '-W', ...(asSingle ? ['-s'] : []), what], { timeout: BEETS_IMPORT_TIMEOUT_MS });
+    log(i18n.t('log.registered_in_beets_x', what));
+  } catch (err) {
+    log(i18n.t('log.can_t_register_in_beets_x_x', target, err.message));
+  }
+}
+
 /** Prévient l'utilisateur sur Telegram (si le téléchargement venait du bot). */
 async function notifyTelegram(tracked, profile = profiles.current()) {
   const meta = tracked.meta || tracked.albumMetadata?.meta || {};
@@ -543,6 +569,7 @@ async function processWithBeetsNow(tracked) {
       if (slot && slot.albumDir && await fs.pathExists(slot.albumDir)) {
         const placed = await placeInAlbumFolder(importTarget, slot, tracked.meta?.title);
         if (placed) {
+          await registerInBeets(profile, placed, { single: true });
           await fs.remove(path.dirname(importTarget)).catch(() => {});
           if (sourceDir) await removeIfNoAudioLeft(sourceDir);
           scanAfterImports(profile);
@@ -580,7 +607,10 @@ async function processWithBeetsNow(tracked) {
       // 3. Filet de sécurité : déplacement manuel si Beets n'a rien déplacé
       const manual = await moveManuallyIfBeetsLeftFiles(importTarget, { isFile, artist, album, musicDir: profile.musicDir });
       if (manual.failed) return;
-      if (manual.moved) finalDestination = manual.destination;
+      if (manual.moved) {
+        finalDestination = manual.destination;
+        await registerInBeets(profile, manual.destination, { single: isFile });
+      }
       destination = finalDestination || null;
       imported = true;
 
@@ -633,4 +663,4 @@ function runBeetsExclusive(fn) {
 }
 
 // triggerPlexScan : ancien nom, gardé pour le code qui l'appelle encore (même fonction, Plex ou Jellyfin selon le profil)
-module.exports = { processWithBeets, triggerLibraryScan, triggerPlexScan: triggerLibraryScan, scanAfterImports, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, STAGING_DIR };
+module.exports = { registerInBeets, processWithBeets, triggerLibraryScan, triggerPlexScan: triggerLibraryScan, scanAfterImports, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, STAGING_DIR };

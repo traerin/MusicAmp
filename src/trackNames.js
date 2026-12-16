@@ -7,6 +7,7 @@
  *   - downloads/retries.js : variantes de recherche Soulseek quand la première chaîne ne donne rien
  *   - catalog.js     : variantes de recherche Deezer / MusicBrainz quand la saisie est « sale »
  */
+const i18n = require('./i18n');
 const { simplifyArtist, simplifyTitle, stripAccents } = require('./helpers');
 
 // Mots qui indiquent une VERSION du morceau (à garder : « (Club Remix) », « [Live] »…)
@@ -175,16 +176,16 @@ function soulseekVariants({ artist = '', title = '', album = '', mode = 'track',
   const original = query || `${artist} ${mainTitle}`;
 
   const list = [];
-  if (simpleArtist || simpleTitle) list.push({ text: `${simpleArtist} ${simpleTitle}`.trim(), why: 'artiste et titre épurés' });
+  if (simpleArtist || simpleTitle) list.push({ text: `${simpleArtist} ${simpleTitle}`.trim(), why: i18n.t('activity.why_simplified') });
   const cleanedQuery = cleanSearchText(query);
-  if (cleanedQuery) list.push({ text: cleanedQuery, why: 'texte nettoyé' });
+  if (cleanedQuery) list.push({ text: cleanedQuery, why: i18n.t('activity.why_cleaned') });
   if (simpleArtist && simpleTitle && simpleTitle.split(/\s+/).length >= 2 && simpleTitle.length >= 8) {
-    list.push({ text: simpleTitle, why: 'titre seul' });
+    list.push({ text: simpleTitle, why: i18n.t('activity.why_title_only') });
   }
   // Soulseek compare les accents tels quels : « Flügel » ne trouve pas un fichier nommé « Flugel ».
   // Si le texte cherché contient des accents, on essaie aussi la même chose sans accents (en premier : c'est la variante la plus proche).
   const unaccented = collapse(stripAccents(original));
-  if (unaccented && unaccented !== collapse(original)) list.unshift({ text: unaccented, why: 'sans accents' });
+  if (unaccented && unaccented !== collapse(original)) list.unshift({ text: unaccented, why: i18n.t('activity.why_no_accents') });
   return unique(list, original);
 }
 

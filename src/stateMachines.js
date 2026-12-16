@@ -79,7 +79,7 @@ const MACHINES = {
       queued: ['searching'],
       searching: ['downloading', 'waiting', 'failed'],
       downloading: ['done', 'waiting', 'cancelled', 'failed'],
-      waiting: ['downloading', 'done', 'failed', 'cancelled']
+      waiting: ['searching', 'downloading', 'done', 'failed', 'cancelled'] // searching : redemandé à la main (relance immédiate)
     },
     onRestart: { searching: 'queued' }
   },

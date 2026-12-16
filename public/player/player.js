@@ -1057,14 +1057,33 @@
   function seekWhenReady(t, pos, after) {
     if (!(pos > 0)) return;
     const uid = t && t.uid; let gen = srcGen;
-    const go = () => { if (srcGen !== gen) return; audio.removeEventListener('loadedmetadata', go); if (current() && current().uid === uid) { try { audio.currentTime = pos; } catch (e) { /* flux sans saut */ } if (after) after(); } };
+    const go = () => { if (srcGen !== gen) return; audio.removeEventListener('loadedmetadata', go); if (current() && current().uid === uid) { try { ownSeek = true; audio.currentTime = pos; } catch (e) { /* flux sans saut */ } if (after) after(); } };
     audio.addEventListener('loadedmetadata', go);
+    // Certains navigateurs (Safari, iOS) acceptent ce saut avant que le son ne parte, puis jouent depuis le début (ou
+    // l'inverse) : la barre et le son ne correspondent plus, et la fin du morceau n'est jamais signalée. Le saut est donc
+    // vérifié une fois la lecture vraiment partie, et refait s'il n'a pas pris (voir checkSeek).
+    pendingSeek = { uid, gen: srcGen, at: pos, tries: 0, ok: 0 };
     // Source changée avant le chargement : la reprise est oubliée
     const forget = () => { if (srcGen !== gen) { audio.removeEventListener('loadedmetadata', go); audio.removeEventListener('emptied', forget); } };
     audio.addEventListener('emptied', forget);
     gen = srcGen;
   }
   let srcGen = 0; // change à chaque nouvelle source
+  let pendingSeek = null; // saut demandé avant la lecture, à vérifier quand le son part (seekWhenReady)
+  function checkSeek() {
+    const p = pendingSeek; const t = current();
+    if (!p || !t || t.uid !== p.uid || p.gen !== srcGen) { pendingSeek = null; return; }
+    if (audio.paused || audio.readyState < 2) return;
+    if (Math.abs((audio.currentTime || 0) - p.at) <= 2.5 || audio.currentTime > p.at) { if (++p.ok >= 2) pendingSeek = null; return; }
+    if (p.tries >= 3) { Journal.add('reseek_give_up', fmt(audio.currentTime), fmt(p.at)); pendingSeek = null; return; }
+    p.tries++; Journal.add('reseek', fmt(audio.currentTime), fmt(p.at));
+    try { ownSeek = true; audio.currentTime = p.at; } catch (e) { pendingSeek = null; }
+  }
+  // Saut fait par la personne (barre, écran verrouillé, raccourci) : la vérification ci-dessus ne doit pas le défaire
+  let ownSeek = false;
+  audio.addEventListener('seeking', () => { if (ownSeek) ownSeek = false; else pendingSeek = null; });
+  audio.addEventListener('playing', () => setTimeout(checkSeek, 250));
+  audio.addEventListener('timeupdate', () => { if (pendingSeek) checkSeek(); });
   /** Pose la source du morceau (fichier de l'appareil s'il y est gardé, sinon le serveur) et note laquelle. */
   function setSource(t) {
     srcGen++;
@@ -1115,7 +1134,7 @@
     // Plusieurs titres de suite illisibles (serveur injoignable, trop de requêtes…) : on s'arrête au lieu de
     // parcourir toute la file en demandant chaque titre au serveur
     P.failStreak = (P.failStreak || 0) + 1;
-    if (P.failStreak >= 3) { P.failStreak = 0; audio.pause(); renderAll(); toast(I18N.t('player.playback_stopped_several_tracks_in_a'), { sticky: true }); return; }
+    if (P.failStreak >= 3) { P.failStreak = 0; pauseNow(); renderAll(); toast(I18N.t('player.playback_stopped_several_tracks_in_a'), { sticky: true }); return; }
     toast(I18N.t('player.this_track_can_t_be_played'));
     next(true);
   }
@@ -1133,7 +1152,7 @@
     audio.play().catch((e) => {
       Journal.add('refused', e.name, origin || '?');
       // Refus du navigateur (téléphone en arrière-plan, lecture automatique interdite) : on le dit, le bouton ▶ reprend
-      if (e.name === 'NotAllowedError') { renderPlayState(); if (!document.hidden) toast(I18N.t('player.playback_blocked_by_the_browser')); return; }
+      if (e.name === 'NotAllowedError') { renderPlayState(); if (!document.hidden) toast(origin === 'interrupt_end' ? I18N.t('player.interrupted_press_play_x', fmt(audio.currentTime || 0)) : I18N.t('player.playback_blocked_by_the_browser')); return; }
       // Source en échec : le prochain appui sur ▶ la recharge
       if (e.name === 'NotSupportedError') { const t = current(); if (t) { t.needReload = true; if (!t.errPos) t.errPos = audio.currentTime || 0; } renderPlayState(); return; }
       if (e.name !== 'AbortError') console.warn('Lecture impossible :', e);
@@ -1142,6 +1161,12 @@
   /** Pause décidée par le lecteur lui-même (coupure réseau, extrait) : la personne veut toujours que ça joue. */
   let quietPausing = false;
   function quietPause() { if (!audio.paused) { quietPausing = true; audio.pause(); } }
+  /**
+   * Pause voulue (bouton, écran verrouillé, minuterie, fin de file, autre onglet, erreur…) : jamais reprise toute seule.
+   * Toute autre pause vient de l'extérieur (appel, message vocal, autre application) : voir Interrupt.
+   */
+  let intendedPause = false;
+  function pauseNow() { if (!audio.paused) { intendedPause = true; audio.pause(); } }
   /** Reprise en attente (serveur saturé ou injoignable) que la personne n'a pas annulée : affichée comme « en lecture ». */
   const resumePending = () => Net.wantPlay() && (retryTimer !== null || blocked !== null);
   function toggle(origin = 'button') {
@@ -1159,7 +1184,7 @@
       t.needReload = false; Journal.add('reload', fmt(pos));
       load(true, pos, origin); return;
     }
-    if (audio.paused) play(origin); else { Journal.add('pause_by', origin); audio.pause(); }
+    if (audio.paused) play(origin); else { Journal.add('pause_by', origin); pauseNow(); }
   }
 
   /**
@@ -1327,9 +1352,9 @@
     // Fin de la file : la lecture automatique a normalement déjà ajouté la suite ; sinon on l'attend
     if (auto && Autoplay.on() && !(current() && current().kind === 'episode')) {
       const wait = Autoplay.pending || Autoplay.prepare();
-      if (wait) { wait.then((n) => { if (n && P.index < P.queue.length - 1) { P.index++; load(true, 0, 'autoplay_more'); } else { audio.pause(); Net.setWant(false, 'queue_end'); renderAll(); } }); return; }
+      if (wait) { wait.then((n) => { if (n && P.index < P.queue.length - 1) { P.index++; load(true, 0, 'autoplay_more'); } else { pauseNow(); Net.setWant(false, 'queue_end'); renderAll(); } }); return; }
     }
-    if (auto) { audio.pause(); Net.setWant(false, 'queue_end'); try { audio.currentTime = 0; } catch (e) { /* rien */ } renderAll(); return; } // fin de la file
+    if (auto) { pauseNow(); Net.setWant(false, 'queue_end'); try { audio.currentTime = 0; } catch (e) { /* rien */ } renderAll(); return; } // fin de la file
   }
   function prev() {
     if (!P.queue.length) return;
@@ -1417,9 +1442,14 @@
     console.warn(`[lecteur] échec de lecture : ${t.title} — réponse ${d.status || 'aucune'} — ${src}`);
     Journal.add('probe', d.status || 0);
     if (d.status === 429) { waitAndRetry(t, src, pos, d.retryAfter || 30); return; }
-    if (d.status === 401) { audio.pause(); renderAll(); toast(`${I18N.t('player.session_expired_2')} <a href="/login?next=%2Fplayer">se reconnecter</a>`, { sticky: true, html: true }); return; }
+    if (d.status === 401) { pauseNow(); renderAll(); toast(`${I18N.t('player.session_expired_2')} <a href="/login?next=%2Fplayer">se reconnecter</a>`, { sticky: true, html: true }); return; }
     if (d.status === 0) { Net.set(false, 'playback'); unreachable(t, pos); return; }
     Net.set(true, 'playback');
+    // 404 : le morceau n'existe plus sous ce numéro (fichier déplacé : informations modifiées, rangement Beets…). Ce n'est
+    // pas un format illisible : on le retrouve sous son nouveau numéro au lieu de passer aux versions converties.
+    if (d.status === 404 && t.kind !== 'episode') { relocateTrack(t, pos); return; }
+    // Serveur multimédia en difficulté (5xx) : même titre, au même endroit, après une courte attente
+    if (d.status >= 500) { waitAndRetry(t, src, pos, 10, 'player.media_server_error_resuming_x_x', d.status); return; }
     // Le serveur répond. Coupure passagère (erreur réseau, ou refus après le début du morceau) : même source, au même
     // endroit, 2 fois au plus. Seul un fichier illisible dès le départ fait passer à une version convertie (avant :
     // toute coupure faisait convertir, et une version MP3 repartait du début).
@@ -1434,16 +1464,49 @@
     if (code === 4 && !t.firstRetry && t.src !== 'hls' && t.src !== 'mp3') { t.firstRetry = true; Journal.add('reload', fmt(pos)); reloadAt(t, pos, 'recover'); return; }
     useConverted(t);
   }
+  /**
+   * Morceau introuvable sous son numéro (404) : le serveur le retrouve par titre, artiste et album (nouveau numéro donné
+   * par le serveur multimédia après un déplacement du fichier). Pas encore rescanné : nouvel essai toutes les 15 s,
+   * 2 minutes au plus, puis titre suivant comme pour un titre illisible.
+   */
+  async function relocateTrack(t, pos) {
+    t.relocTries = (t.relocTries || 0) + 1;
+    Journal.add('relocate', t.relocTries, trackLabel(t));
+    let found = null;
+    try {
+      const q = new URLSearchParams({ title: t.title || '', artist: t.artist || '', album: t.album || '', albumArtist: t.albumArtist || '' });
+      const prof = t.profile || Lib.effective(); if (prof) q.set('profile', prof);
+      found = (await api(`/api/player/relocate?${q}`)).track;
+    } catch (e) { found = null; }
+    if (current() !== t) return;
+    if (found && String(found.id) !== String(t.id)) {
+      const old = String(t.id);
+      ['id', 'albumId', 'artistId', 'art', 'album', 'albumArtist', 'duration'].forEach((k) => { if (found[k] !== undefined && found[k] !== '') t[k] = found[k]; });
+      // Même morceau ailleurs dans la file (ou la file d'origine du mode aléatoire) : nouveau numéro aussi
+      [...P.queue, ...(P.original || [])].forEach((x) => { if (x !== t && String(x.id) === old) Object.assign(x, { id: t.id, albumId: t.albumId, art: t.art }); });
+      t.relocTries = 0; hideToast(); Journal.add('relocated', old, t.id);
+      saveState(); load(Net.wantPlay(), pos, 'recover'); return;
+    }
+    if (t.relocTries <= 8) {
+      toast(I18N.t('player.track_moved_waiting'), { sticky: true });
+      clearInterval(retryTimer);
+      retryTimer = setTimeout(() => { retryTimer = null; if (current() === t) relocateTrack(t, pos); }, 15000);
+      setTimeout(renderPlayState, 0);
+      return;
+    }
+    t.relocTries = 0; hideToast();
+    t.conv = 3; useConverted(t); // plus aucune version à essayer : compte comme un titre illisible (suivant, ou arrêt)
+  }
   /** Le serveur limite les écoutes : on attend le délai qu'il indique, puis on reprend le même titre, au même endroit.
-   *  Ce n'est pas un échec du morceau : on ne passe pas au suivant. */
-  function waitAndRetry(t, src, pos, secs) {
+   *  Ce n'est pas un échec du morceau : on ne passe pas au suivant. `msgKey` : autre message (serveur multimédia en panne). */
+  function waitAndRetry(t, src, pos, secs, msgKey = '', code = '') {
     clearInterval(retryTimer);
     t.waits = (t.waits || 0) + 1;
-    if (t.waits > 4) { t.waits = 0; audio.pause(); renderAll(); toast(I18N.t('player.the_server_is_still_refusing_plays'), { sticky: true }); return; }
+    if (t.waits > 4) { t.waits = 0; pauseNow(); renderAll(); toast(I18N.t('player.the_server_is_still_refusing_plays'), { sticky: true }); return; }
     let left = Math.min(Math.max(secs, 2), 120);
     Journal.add('retry', left);
     setTimeout(renderPlayState, 0); // ⏸ : une reprise est en attente
-    const show = () => toast(`${I18N.t('player.the_server_is_limiting_plays_resuming', left)}`, { sticky: true });
+    const show = () => toast(msgKey ? I18N.t(msgKey, code, left) : `${I18N.t('player.the_server_is_limiting_plays_resuming', left)}`, { sticky: true });
     show();
     retryTimer = setInterval(() => {
       if (current() !== t) { clearInterval(retryTimer); retryTimer = null; renderPlayState(); return; }
@@ -1454,22 +1517,97 @@
       play('retry_429');
     }, 1000);
   }
-  audio.addEventListener('ended', () => {
+  /**
+   * Interruption par le téléphone (appel, message vocal, autre application qui prend le son). Le navigateur ne dit pas
+   * « appel » : c'est une pause que ni la personne ni le lecteur n'ont demandée (voir pauseNow, userAct). Reprise :
+   *   - Android relance souvent le son lui-même à la fin d'un appel court : rien à faire, l'état suit (événement play) ;
+   *   - sinon, quand on revient sur l'application dans les 10 minutes, la lecture repart au même endroit, si le
+   *     navigateur l'accepte (iPhone : souvent refusé sans appui ; un message dit d'appuyer sur ▶, rien de plus) ;
+   *   - seulement si l'application est passée en arrière-plan pendant la coupure (cas d'un appel) : un casque débranché
+   *     l'application ouverte ne fait jamais repartir la musique dans le haut-parleur ; un changement de sortie audio
+   *     (casque, Bluetooth) au même moment annule aussi la reprise ;
+   *   - une pause voulue (bouton, écran verrouillé, casque, minuterie) n'est jamais reprise.
+   */
+  const Interrupt = (() => {
+    const MAX_MS = 10 * 60 * 1000;
+    let it = null; let devAt = 0;
+    try { navigator.mediaDevices && navigator.mediaDevices.addEventListener && navigator.mediaDevices.addEventListener('devicechange', () => { devAt = Date.now(); if (it && Date.now() - it.at < 5000) { Journal.add('interrupt', 'device_change'); it = null; } }); } catch (e) { /* non pris en charge */ }
+    function paused() {
+      const t = current();
+      if (!t || userAct.recent() || Date.now() - devAt < 5000) { it = null; return; }
+      it = { at: Date.now(), uid: t.uid, pos: audio.currentTime || 0, away: document.hidden };
+      Journal.add('interrupt', fmt(it.pos), document.hidden ? 'hidden' : 'visible');
+    }
+    function back() {
+      if (!it || !audio.paused) return;
+      const t = current();
+      if (!t || t.uid !== it.uid || Date.now() - it.at > MAX_MS || !it.away) { if (it && Date.now() - it.at > MAX_MS) Journal.add('interrupt', 'too_old'); it = null; return; }
+      Journal.add('interrupt', 'resume', fmt(it.pos));
+      if (Math.abs((audio.currentTime || 0) - it.pos) > 2) { try { audio.currentTime = it.pos; } catch (e) { /* plus tard */ } }
+      it = null;
+      play('interrupt_end');
+    }
+    // L'application passe en arrière-plan juste après la coupure (écran d'appel) : c'est bien un appel ou un vocal
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (it && Date.now() - it.at < 4000) it.away = true; } else setTimeout(back, 400); });
+    window.addEventListener('pageshow', () => setTimeout(back, 400));
+    return { paused, clear() { it = null; }, active: () => Boolean(it) };
+  })();
+  /**
+   * Dernier geste de la personne (appui, clavier, commande de l'écran verrouillé ou du casque). Une pause qui suit un
+   * geste de près est voulue ; une pause sans geste vient d'ailleurs (appel, message vocal, autre application, système).
+   */
+  const userAct = (() => {
+    let at = 0;
+    const mark = () => { at = Date.now(); };
+    ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, mark, { capture: true, passive: true }));
+    return { mark, recent: (ms = 2000) => Date.now() - at < ms };
+  })();
+  let endedFor = 0; // srcGen du dernier morceau terminé : une fin n'est traitée qu'une fois (événement + filet)
+  function onTrackEnd(via) {
+    if (endedFor === srcGen) return;
+    endedFor = srcGen;
+    if (via !== 'ended') Journal.add('end_' + via, fmt(audio.currentTime || 0), fmt(audio.duration || 0));
     // Copie de l'appareil qui s'arrête avant sa fin (fichier tronqué) : la suite vient du serveur
     const t = current();
-    if (t && t.src === 'offline' && Number.isFinite(audio.duration) && audio.duration - audio.currentTime > 5 && offlineBad(t, audio.currentTime, 'early_end')) return;
+    if (t && t.src === 'offline' && Number.isFinite(audio.duration) && audio.duration - audio.currentTime > 5 && offlineBad(t, audio.currentTime, 'early_end')) { endedFor = 0; return; }
     markPlayed(true);
     if (Sleep.atTrackEnd()) return; // minuterie « à la fin du titre »
-    if (P.repeat === 'one') { audio.currentTime = 0; play('repeat_one'); return; }
+    if (P.repeat === 'one') { endedFor = 0; audio.currentTime = 0; play('repeat_one'); return; }
     next(true);
+  }
+  audio.addEventListener('ended', () => onTrackEnd('ended'));
+  // Filet : morceau arrivé à sa fin sans événement « ended » (vu sur téléphone après une reprise : la lecture s'arrête
+  // à quelques dixièmes de la fin, la position ne bouge plus, et la file ne repartait jamais). Le lecteur voulait jouer,
+  // la position est à moins d'une seconde de la fin et n'avance plus depuis 3 s : c'est une fin de morceau.
+  {
+    let lastPos = -1; let still = 0;
+    setInterval(() => {
+      const d = audio.duration; const c = audio.currentTime || 0;
+      if (!Number.isFinite(d) || d < 5 || !current() || endedFor === srcGen || audio.ended) { still = 0; lastPos = c; return; }
+      const nearEnd = d - c < 1;
+      if (nearEnd && Net.wantPlay() && Math.abs(c - lastPos) < 0.05) { if (++still >= 3) { still = 0; onTrackEnd('stuck'); } } else still = 0;
+      lastPos = c;
+    }, 1000);
+    // Pause signalée tout au bout du morceau, sans fin (iOS) : même chose, mais seulement si on ne l'a pas demandée
+    audio.addEventListener('pause', () => {
+      const d = audio.duration;
+      if (!audio.ended && Number.isFinite(d) && d - (audio.currentTime || 0) < 0.6 && Net.wantPlay() && !userAct.recent()) setTimeout(() => { if (audio.paused && !audio.ended && endedFor !== srcGen) { Net.setWant(true, 'end'); onTrackEnd('pause_at_end'); } }, 300);
+    });
+  }
+  audio.addEventListener('play', () => {
+    intendedPause = false;
+    // Lecture relancée par le système (Android, après un appel) ou ailleurs : l'intention suit ce qui joue vraiment
+    if (!Net.wantPlay()) Net.setWant(true, 'playing');
+    Interrupt.clear();
+    renderPlayState();
   });
-  audio.addEventListener('play', () => { renderPlayState(); });
   audio.addEventListener('playing', () => { P.failStreak = 0; const t = current(); if (t) { t.waits = 0; t.netRetries = 0; } blocked = null; Autoplay.prepare(); });
   // Pause venue de la personne ou du système (bouton, casque, écran verrouillé, minuterie, autre onglet) : plus de
   // reprise automatique. Pas pour la fin d'un morceau, une erreur, ni une pause décidée par le lecteur (quietPause).
   audio.addEventListener('pause', () => {
+    const intended = intendedPause; intendedPause = false;
     if (quietPausing) quietPausing = false;
-    else if (!audio.ended && !audio.error) Net.setWant(false, 'pause');
+    else if (!audio.ended && !audio.error) { if (!intended) Interrupt.paused(); Net.setWant(false, 'pause'); }
     renderPlayState(); saveState();
   });
   audio.addEventListener('timeupdate', () => { renderProgress(); markPlayed(false); savePosition(); Episodes.tick(); });
@@ -1536,10 +1674,13 @@
   }
   let lastPosSave = 0;
   function savePosition(force) {
-    if (!force && Date.now() - lastPosSave < 5000) return;
+    // Toutes les secondes pendant la lecture : un téléphone peut fermer la page sans prévenir (appel, mémoire), la reprise
+    // se fait alors à une seconde près
+    if (!force && Date.now() - lastPosSave < 1000) return;
     lastPosSave = Date.now(); store.set('pos', { index: P.index, at: audio.currentTime || 0 });
   }
   window.addEventListener('pagehide', () => savePosition(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) savePosition(true); });
   function restore() {
     const s = store.get('state', null);
     if (!s || !Array.isArray(s.queue) || !s.queue.length) return;
@@ -1557,6 +1698,45 @@
     Journal.add('restore', trackLabel(t));
     seekWhenReady(t, at, renderProgress);
     renderAll();
+  }
+
+  /**
+   * Rechargement de la page sans couper la musique : seulement quand rien ne joue (pause depuis 20 s, ou pause et page
+   * cachée). Sert après un changement de langue (les quelques textes gardés en mémoire par le code se remettent dans la
+   * nouvelle langue) ; la file, le morceau et la position sont restaurés au rechargement (restore).
+   */
+  const SafeReload = (() => {
+    let reason = null; let timer = null;
+    const idle = () => audio.paused && !resumePending() && !(current() && Net.wantPlay() && retryTimer !== null);
+    function go() {
+      if (!reason || !idle()) return;
+      Journal.add('reload', reason); Journal.flush && Journal.flush();
+      saveState(); savePosition(true);
+      location.reload();
+    }
+    function arm() { clearTimeout(timer); if (reason && idle()) timer = setTimeout(go, document.hidden ? 500 : 20000); }
+    audio.addEventListener('pause', arm);
+    audio.addEventListener('ended', arm);
+    audio.addEventListener('play', () => clearTimeout(timer));
+    document.addEventListener('visibilitychange', arm);
+    return { want(why) { reason = why; arm(); }, pending: () => Boolean(reason) };
+  })();
+
+  /**
+   * Changer de langue. Rien ne joue : la page est rechargée (file et position restaurées). Musique en cours : la page
+   * n'est PAS rechargée (l'élément audio vivrait sinon un arrêt) ; la langue est appliquée sur place (textes fixes, page,
+   * barre de lecture, réglages), et un rechargement discret est prévu pour le prochain moment sans musique.
+   */
+  async function changeLanguage(code) {
+    await post('/api/settings/language', { language: code });
+    if (audio.paused && !resumePending()) { saveState(); savePosition(true); location.reload(); return; }
+    const data = await api(`/i18n.json?lang=${enc(code)}`);
+    I18N.switchTo(data);
+    Journal.add('lang', code, 'live');
+    renderAll();
+    render(true).catch(() => {});
+    if (!$('#settings').hidden) openSettings('lang');
+    SafeReload.want('language');
   }
 
   /**
@@ -1582,7 +1762,7 @@
     window.addEventListener('storage', (e) => {
       if (!e.key || !e.newValue) return;
       let v; try { v = JSON.parse(e.newValue); } catch (err) { return; }
-      if (e.key === 'player-playing') { if (v.tab !== me && !audio.paused) { Journal.add('tab', 'pause'); audio.pause(); } return; }
+      if (e.key === 'player-playing') { if (v.tab !== me && !audio.paused) { Journal.add('tab', 'pause'); pauseNow(); } return; }
       if (!passive()) return; // l'onglet qui joue garde la main sur sa file
       if (e.key === 'player-state') applyState(v);
       else if (e.key === 'player-pos' && v && v.index === P.index && audio.readyState >= 1) { try { audio.currentTime = Number(v.at) || 0; renderProgress(); } catch (err) { /* rien */ } }
@@ -1645,8 +1825,8 @@
     if (!('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
     const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch (e) { /* action non prise en charge */ } };
-    on('play', () => { Journal.add('sys', 'play'); play('system'); });
-    on('pause', () => { Journal.add('sys', 'pause'); audio.pause(); });
+    on('play', () => { userAct.mark(); Journal.add('sys', 'play'); play('system'); });
+    on('pause', () => { userAct.mark(); Journal.add('sys', 'pause'); pauseNow(); });
     on('previoustrack', () => { Journal.add('sys', 'previoustrack'); prev(); });
     on('nexttrack', () => { Journal.add('sys', 'nexttrack'); next(); });
     on('seekto', (d) => { if (canSeek() && d.seekTime != null) audio.currentTime = d.seekTime; });
@@ -1829,15 +2009,25 @@
   function bufferedStops(d) {
     const b = audio.buffered;
     if (!current() || !b || !b.length || !(d > 0) || !Number.isFinite(audio.duration)) return '';
-    const parts = [];
+    // Plages chargées en % ; deux plages presque jointives n'en font qu'une, et une plage minuscule loin de la lecture
+    // (le navigateur lit quelques octets plus loin pour la durée ou un saut) n'est pas dessinée : elle faisait un trait
+    // isolé au milieu de la barre
+    const pos = ((audio.currentTime || 0) / d) * 100;
+    const ranges = [];
     for (let i = 0; i < b.length; i++) {
       const a = Math.max(0, Math.min(100, (b.start(i) / d) * 100)); const z = Math.max(0, Math.min(100, (b.end(i) / d) * 100));
-      if (z - a > 0.2) parts.push(`transparent ${a.toFixed(2)}%, var(--buf-c) ${a.toFixed(2)}%, var(--buf-c) ${z.toFixed(2)}%, transparent ${z.toFixed(2)}%`);
+      const last = ranges[ranges.length - 1];
+      if (last && a - last[1] < 1) last[1] = Math.max(last[1], z); else ranges.push([a, z]);
     }
+    const parts = ranges.filter(([a, z]) => z - a >= 2 || (pos >= a - 0.5 && pos <= z + 0.5))
+      .map(([a, z]) => `transparent ${a.toFixed(2)}%, var(--buf-c) ${a.toFixed(2)}%, var(--buf-c) ${z.toFixed(2)}%, transparent ${z.toFixed(2)}%`);
     return parts.length ? `linear-gradient(to right, transparent 0%, ${parts.join(', ')}, transparent 100%)` : '';
   }
   function renderProgress() {
-    const d = duration(); const pos = audio.currentTime || 0;
+    const d = duration();
+    // Reprise en attente (saut pas encore pris, en pause) : la barre montre l'endroit où la lecture reprendra, pas 0:00
+    const waitingSeek = pendingSeek && audio.paused && current() && pendingSeek.uid === current().uid && (audio.currentTime || 0) < 0.5;
+    const pos = waitingSeek ? pendingSeek.at : (audio.currentTime || 0);
     const pct = d > 0 ? Math.min(100, (pos / d) * 100) : 0;
     const buf = bufferedStops(d);
     $$('.seek').forEach((s) => {
@@ -2006,7 +2196,7 @@
       if (baseVol != null) { audio.volume = baseVol; baseVol = null; }
       until = 0; endOfTrack = false; paint();
     }
-    function stopNow() { audio.pause(); clear(); toast(I18N.t('player.timer_playback_stopped')); }
+    function stopNow() { pauseNow(); clear(); toast(I18N.t('player.timer_playback_stopped')); }
     function fadeOut() {
       if (fading) return;
       baseVol = audio.volume; const start = Date.now();
@@ -2152,6 +2342,7 @@
       ...(inPlaylist ? [{ icon: 'fa-minus', label: I18N.t('player.remove_from_this_playlist'), run: () => removeFromPlaylist(t) }] : []),
       ...(t.albumId && location.pathname !== `/player/album/${enc(t.albumId)}` ? [{ icon: 'fa-compact-disc', label: I18N.t('player.view_the_album'), href: `/player/album/${enc(t.albumId)}` }] : []),
       { icon: 'fa-circle-info', label: I18N.t('player.track_info'), run: () => showTrackDetails(t) },
+      { icon: 'fa-thumbs-down', label: I18N.t('player.wrong_track'), run: () => wrongTrack(t) },
       { icon: 'fa-trash-can', label: I18N.t('player.delete_the_file'), danger: true, run: () => deleteFromLibrary('track', t.id, t.title, t.profile) }
     ]);
   }
@@ -2166,7 +2357,7 @@
     const el = $('#confirm');
     if (confirmResolve) closeConfirm(false);
     el.classList.add('is-info');
-    el.innerHTML = `<div class="ti-head"><h2>${I18N.t('player.track_info')}</h2><button type="button" class="round" data-confirm="0" aria-label="${I18N.ta('common.close')}" title="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div><div class="ti-body">${loading('small')}</div>`;
+    el.innerHTML = `<div class="ti-head"><h2>${I18N.t('player.track_info')}</h2><button type="button" class="round ti-edit" data-ti-edit hidden aria-label="${I18N.ta('player.tag_edit')}" title="${I18N.ta('player.tag_edit')}"><i class="fa-solid fa-pen"></i></button><button type="button" class="round" data-confirm="0" aria-label="${I18N.ta('common.close')}" title="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div><div class="ti-body">${loading('small')}</div>`;
     el.hidden = false; $('#sheet-bg').hidden = false;
     new Promise((resolve) => { confirmResolve = resolve; }).then(() => el.classList.remove('is-info'));
     let d = null; let failed = false;
@@ -2209,13 +2400,130 @@
       now = group(I18N.t('player.ti_now'), row(I18N.t('player.ti_source'), SRC[cur.src] ? esc(SRC[cur.src]()) : '') + row(I18N.t('player.ti_quality'), esc(q.text)));
     }
     $('.ti-body', el).innerHTML = (failed ? `<p class="set-note"><i class="fa-solid fa-plane"></i> ${I18N.t('player.ti_server_unavailable')}</p>` : '') + now + song + file + device;
+    // Crayon : modifier les informations du morceau (tags du fichier, par Beets)
+    const pen = $('[data-ti-edit]', el);
+    if (pen && !failed && !String(t.id).startsWith('pod')) {
+      pen.hidden = false;
+      pen.addEventListener('click', () => TagEdit.open('track', t.id, t.profile, {
+        title: d.title || t.title || '', artist: artist || '', albumArtist: d.albumArtist || artist || '', album: d.album || t.album || '',
+        year: d.year || '', trackNo: d.trackNo || '', discNo: d.discNo || '', genre: (d.genres || [])[0] || ''
+      }));
+    }
   }
+
+  /**
+   * Modifier les informations d'un morceau ou d'un album (crayon de « Informations », menu « … » d'un album). Les tags des
+   * fichiers sont réécrits par Beets, qui range aussi les fichiers ; le serveur multimédia est rescanné, et la page se
+   * recharge quand il a pris en compte la modification. Artiste : suggestions des artistes de la bibliothèque (flèches,
+   * Entrée, clic), pour reprendre exactement la même graphie (« Orelsan » plutôt que « OrelSan »).
+   */
+  const TagEdit = (() => {
+    const FIELDS = {
+      track: [['title', 'player.tag_title'], ['artist', 'player.tag_artist', 'artist'], ['albumArtist', 'player.tag_albumArtist', 'artist'], ['album', 'player.tag_album'], ['year', 'player.tag_year', 'num'], ['trackNo', 'player.tag_trackNo', 'num'], ['discNo', 'player.tag_discNo', 'num'], ['genre', 'player.tag_genre']],
+      album: [['album', 'player.tag_album'], ['albumArtist', 'player.tag_albumArtist', 'artist'], ['year', 'player.tag_year', 'num'], ['genre', 'player.tag_genre']]
+    };
+    function suggest(input) {
+      const box = document.createElement('ul'); box.className = 'ac-list'; box.setAttribute('role', 'listbox'); box.hidden = true;
+      box.id = `ac-${Math.random().toString(36).slice(2, 8)}`;
+      input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-controls', box.id); input.setAttribute('aria-expanded', 'false');
+      input.after(box);
+      let items = []; let cur = -1; let timer = 0; let asked = '';
+      const close = () => { box.hidden = true; input.setAttribute('aria-expanded', 'false'); cur = -1; };
+      const paint = () => {
+        box.innerHTML = items.map((a, i) => `<li role="option" id="${box.id}-${i}" aria-selected="${i === cur}" class="${i === cur ? 'is-cur' : ''}" data-i="${i}">${esc(a.name)}</li>`).join('');
+        box.hidden = !items.length; input.setAttribute('aria-expanded', String(!!items.length));
+        if (cur >= 0) input.setAttribute('aria-activedescendant', `${box.id}-${cur}`); else input.removeAttribute('aria-activedescendant');
+      };
+      const pick = (i) => { if (!items[i]) return; input.value = items[i].name; input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true })); close(); items = []; };
+      input.addEventListener('input', (e) => {
+        if (!e.isTrusted) return; // valeur choisie dans la liste : pas de nouvelle recherche
+        clearTimeout(timer);
+        const q = input.value.trim();
+        if (!q) { items = []; close(); return; }
+        timer = setTimeout(async () => {
+          asked = q;
+          let r; try { r = await api(`/api/player/artist-suggest?q=${enc(q)}`); } catch (err) { return; }
+          if (asked !== input.value.trim()) return;
+          items = r.items || []; cur = -1; paint(); // le nom identique reste affiché : il confirme l'orthographe exacte de la bibliothèque
+        }, 180);
+      });
+      input.addEventListener('keydown', (e) => {
+        if (box.hidden) return;
+        if (e.key === 'ArrowDown') { e.preventDefault(); cur = (cur + 1) % items.length; paint(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); cur = (cur - 1 + items.length) % items.length; paint(); }
+        else if (e.key === 'Enter' && cur >= 0) { e.preventDefault(); pick(cur); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      });
+      box.addEventListener('mousedown', (e) => { const li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); pick(Number(li.dataset.i)); } });
+      input.addEventListener('blur', () => setTimeout(close, 120));
+    }
+    function open(kind, id, profile, values) {
+      const el = $('#confirm');
+      if (confirmResolve) closeConfirm(false);
+      el.classList.add('is-info');
+      const fields = FIELDS[kind];
+      el.innerHTML = `<div class="ti-head"><h2>${I18N.t(kind === 'album' ? 'player.tag_edit_album' : 'player.tag_edit_track')}</h2><button type="button" class="round" data-confirm="0" aria-label="${I18N.ta('common.close')}" title="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div>
+        <form class="ti-body tag-form" novalidate>
+          ${fields.map(([k, label, type]) => `<label class="tag-field${type === 'num' ? ' is-num' : ''}"><span>${I18N.t(label)}</span><span class="tag-input"><input name="${k}" ${type === 'num' ? 'inputmode="numeric" pattern="[0-9]*" maxlength="4"' : 'maxlength="300"'} autocomplete="off" value="${esc(String(values[k] ?? ''))}"></span></label>`).join('')}
+          <p class="set-note">${I18N.t('player.tag_edit_note')}</p>
+          <p class="tag-msg" role="status"></p>
+          <div class="tag-actions"><button type="button" class="btn-ghost" data-confirm="0">${I18N.t('common.cancel')}</button><button type="submit" class="btn-accent">${I18N.t('common.save')}</button></div>
+        </form>`;
+      el.hidden = false; $('#sheet-bg').hidden = false;
+      new Promise((resolve) => { confirmResolve = resolve; }).then(() => el.classList.remove('is-info'));
+      fields.filter(([, , type]) => type === 'artist').forEach(([k]) => suggest($(`input[name="${k}"]`, el)));
+      const form = $('form', el); const msg = $('.tag-msg', form);
+      setTimeout(() => { const first = $('input', form); if (first) first.focus(); }, 50);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const changes = {};
+        for (const [k] of fields) { const v = form.elements[k].value.trim(); if (v !== String(values[k] ?? '').trim()) changes[k] = v; }
+        if (!Object.keys(changes).length) { closeConfirm(false); return; }
+        const btn = $('button[type="submit"]', form); btn.disabled = true; msg.textContent = I18N.t('player.tag_saving');
+        try {
+          await post('/api/player/edit-tags', { kind, id, changes, profile: profile || Lib.effective() || undefined });
+        } catch (err) { msg.textContent = err.message; btn.disabled = false; return; }
+        closeConfirm(true);
+        toast(I18N.t('player.tag_saved'));
+        // Le serveur multimédia relit les fichiers (scan lancé par le serveur) : la page est rechargée quand c'est fait
+        const here = location.pathname + location.search;
+        Arrivals.note();
+        for (const wait of [10000, 25000, 50000, 90000]) setTimeout(() => { if (location.pathname + location.search === here && $('#confirm').hidden) render(true); }, wait);
+      });
+    }
+    return { open };
+  })();
 
   /**
    * Supprimer un titre ou un album : ses fichiers sont effacés du disque (pas de corbeille), son entrée Beets retirée et
    * le serveur rescanné ; il disparaît aussi des playlists et des titres aimés. Dans le lecteur, il est retiré tout de suite
    * de la file d'attente, de l'appareil (hors ligne) et des pages.
    */
+  /**
+   * « Ce n'est pas le bon morceau » : le fichier Soulseek d'où il vient est écarté pour de bon, le mauvais fichier est mis de
+   * côté (« .a-supprimer »), et le morceau est redemandé tout de suite (même suivi que « Trouver en ligne »).
+   */
+  async function wrongTrack(t) {
+    const name = [t.artist, t.title].filter(Boolean).join(' – ');
+    const ok = await askConfirm(`${I18N.t('player.wrong_track_confirm_x', `<b>${esc(name)}</b>`)}<br><span class="muted">${I18N.t('player.wrong_track_confirm_note')}</span>`, I18N.t('player.wrong_track_go'));
+    if (!ok) return;
+    let r;
+    try { r = await post('/api/player/wrong-track', { id: t.id, profile: t.profile || Lib.effective() || undefined, title: t.title, artist: t.artist, album: t.album, year: t.year }); } catch (err) { toast(err.message); return; }
+    const ids = [String(t.id)];
+    Gone.add(ids);
+    const cur = current();
+    for (let i = P.queue.length - 1; i >= 0; i--) {
+      if (ids.includes(String(P.queue[i].id)) && P.queue[i] !== cur) { P.queue.splice(i, 1); if (i < P.index) P.index--; }
+    }
+    if (P.original) P.original = P.original.filter((x) => !ids.includes(String(x.id)) || x === cur);
+    saveState(); renderQueue(); renderControls();
+    Offline.forget(ids).catch(() => {});
+    $$('.trow[data-id]').forEach((el) => { if (Gone.has(el.dataset.id)) el.hidden = true; });
+    Arrivals.note();
+    const who = (r.sources || []).map((x) => x.username).filter(Boolean);
+    toast(who.length ? I18N.t('player.wrong_track_done_x', who.join(', ')) : I18N.t('player.wrong_track_done_unknown'));
+  }
+
   async function deleteFromLibrary(kind, id, name, profile) {
     const album = kind === 'album';
     const ok = await askConfirm(`${I18N.t('player.permanently_delete_x', album ? I18N.t('common.the_album') : I18N.t('player.the_track'))} <b>${esc(name || '')}</b> ?<br><span class="muted">${I18N.t('player.x_from_the_disk_no_recycle', album ? I18N.t('player.all_its_files_will_be_deleted') : I18N.t('player.its_file_will_be_deleted'), album ? I18N.t('player.its_tracks_will_disappear') : I18N.t('player.it_will_disappear'))}</span>`, I18N.t('common.delete'));
@@ -2416,6 +2724,90 @@
     const r = confirmResolve; confirmResolve = null; r(ok);
   }
   $('#confirm').addEventListener('click', (e) => { const b = e.target.closest('[data-confirm]'); if (b) closeConfirm(b.dataset.confirm === '1'); });
+  /**
+   * Choix parmi quelques réponses, dans la même fenêtre que les confirmations (centrée ; bas de l'écran sur téléphone).
+   * choices : [{ label, sub?, value, primary? }] → la valeur choisie, ou null (Annuler, Échap, clic à côté).
+   */
+  let choiceValues = [];
+  function askChoice(text, note, choices) {
+    const el = $('#confirm');
+    choiceValues = choices.map((c) => c.value);
+    el.innerHTML = `<p id="confirm-text">${text}${note ? `<br><span class="muted">${note}</span>` : ''}</p>
+      <div class="choice-list">${choices.map((c, i) => `<button type="button" class="choice${c.primary ? ' is-primary' : ''}" data-choice="${i}"><span class="choice-main">${c.label}</span>${c.sub ? `<span class="choice-sub">${c.sub}</span>` : ''}</button>`).join('')}</div>
+      <div class="confirm-actions"><button type="button" class="chip" data-confirm="0">${I18N.t('common.cancel')}</button></div>`;
+    el.hidden = false; $('#sheet-bg').hidden = false;
+    ($('.choice.is-primary', el) || $('.choice', el)).focus();
+    return new Promise((resolve) => { confirmResolve = (v) => resolve(v === false || v === true ? null : v); });
+  }
+  $('#confirm').addEventListener('click', (e) => { const b = e.target.closest('[data-choice]'); if (b) closeConfirm(choiceValues[Number(b.dataset.choice)]); });
+
+  /**
+   * Titres en échec demandés n'importe où dans MusicAmp (site, import par lot, Telegram, lecteur) : le serveur les retrouve
+   * (même identifiant catalogue, ou même artiste et même titre exacts : voir failedStore.findMatching). Au clic sur un
+   * bouton de téléchargement, l'entrée « Échecs » est relancée au lieu d'une nouvelle demande : choix si plusieurs
+   * correspondent, et choix de la qualité si elle diffère de celle cliquée.
+   */
+  const FailMatch = (() => {
+    const QLABEL = { flac: I18N.t('common.lossless_2'), 320: I18N.t('common.mp3_320_kbps'), mp3: I18N.t('player.mp3_under_320_kbps') };
+    const loc = I18N.locale || undefined;
+    const hm = (d) => d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+    /**
+     * Prochain essai, toujours sans ambiguïté : déjà passé → « imminent » ; aujourd'hui → l'heure ; demain → « demain » ;
+     * dans les 6 jours → le jour de la semaine ; au-delà → la date (avec l'année si ce n'est pas celle-ci).
+     */
+    function nextText(ts) {
+      const d = new Date(ts); const now = new Date();
+      if (!(ts > 0) || ts - Date.now() < 60 * 1000) return I18N.t('player.next_attempt_soon');
+      const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+      if (days === 0) return I18N.t('player.next_attempt_today_x', hm(d));
+      if (days === 1) return I18N.t('player.next_attempt_tomorrow_x', hm(d));
+      if (days < 7) return I18N.t('player.next_attempt_day_x_x', d.toLocaleDateString(loc, { weekday: 'long' }), hm(d));
+      const date = d.toLocaleDateString(loc, { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+      return I18N.t('player.next_attempt_date_x_x', date, hm(d));
+    }
+    /** État d'une entrée, en quelques mots (prochain essai, recherche en cours…). */
+    function stateText(f) {
+      if (f.status === 'retrying') return I18N.t('common.searching');
+      if (f.status === 'downloading') return I18N.t('player.downloading_2');
+      return f.nextAttemptAt ? nextText(f.nextAttemptAt) : I18N.t('player.in_failures');
+    }
+    async function lookup(items) {
+      if (!items.length) return {};
+      try { return (await post('/api/player/online/failures/match', { items })).matches || {}; } catch (e) { return {}; }
+    }
+    /**
+     * item : { kind, artist, title, album?, source?, id? } ; quality : flac, 320 ou mp3.
+     * → null : rien dans les échecs (demande normale) ; 'cancel' : l'utilisateur a annulé ; sinon la demande qui suit la relance.
+     */
+    async function decide(item, quality) {
+      const found = (await lookup([{ ref: 'x', ...item }])).x || [];
+      if (!found.length) return null;
+      let e = found[0];
+      if (found.length > 1) {
+        const name = (f) => esc([f.artist, f.title].filter(Boolean).join(' – '));
+        e = await askChoice(I18N.t('player.fail_choose_title'), '', [
+          ...found.map((f) => ({ label: name(f), sub: esc([f.kind === 'album' ? '' : f.album, QLABEL[f.quality] || f.qualityLabel, stateText(f)].filter(Boolean).join(' · ')), value: f })),
+          { label: I18N.t('player.fail_new_request'), sub: I18N.t('player.fail_new_request_sub'), value: 'new' }
+        ]);
+        if (!e) return 'cancel';
+        if (e === 'new') return null;
+      }
+      let q = e.quality;
+      if (q !== quality) {
+        q = await askChoice(I18N.t('player.fail_exists_in_quality_x', `<b>${esc(QLABEL[e.quality] || e.qualityLabel)}</b>`), I18N.t('player.fail_which_format'), [
+          { label: esc(QLABEL[e.quality] || e.qualityLabel), sub: I18N.t('player.fail_keep_quality'), value: e.quality },
+          { label: esc(QLABEL[quality] || quality), sub: I18N.t('player.fail_switch_quality'), value: quality, primary: true }
+        ]);
+        if (!q) return 'cancel';
+      }
+      const d = await api('/api/player/online/failures/relaunch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ failureId: e.id, quality: q }) });
+      toast(I18N.t('player.fail_relaunched'));
+      Arrivals.note();
+      return d.request;
+    }
+    return { lookup, decide, stateText };
+  })();
+  const QID = { greater: 'flac', exact: '320', lower: 'mp3' }; // qualités des titres grisés → identifiants de l'API du lecteur
 
   async function deletePlaylist(id, title) {
     const ok = await askConfirm(`${I18N.t('player.delete_the_playlist')} <b>${esc(title || I18N.t('common.untitled_lower'))}</b> ?<br><span class="muted">${I18N.t('player.it_will_be_deleted_from_the')}</span>`, I18N.t('common.delete'));
@@ -2585,6 +2977,27 @@
   const deviceOnly = () => store.get('offline-only', false) === true;
   /** Réglage partagé « Afficher ce qui manque » (albums grisés d'un artiste, morceaux manquants d'un album). */
   const showMissing = () => store.get('show-missing', true) !== false;
+  /**
+   * Arrivées : un titre ou un album demandé depuis le lecteur met quelques minutes à apparaître dans la bibliothèque
+   * (téléchargement, Beets, puis indexation par le serveur multimédia). Tant qu'un téléchargement est en cours ou vient de
+   * finir (30 min), les pages concernées (artiste, sortie du catalogue) relisent la bibliothèque toutes les 20 s et se
+   * mettent à jour d'elles-mêmes : l'album rejoint ceux qu'on a, le titre redevient une ligne normale qu'on peut écouter.
+   */
+  const Arrivals = {
+    until: 0,
+    note() { Arrivals.until = Date.now() + 30 * 60 * 1000; },
+    active: () => Date.now() < Arrivals.until,
+    /** Appelle tick() toutes les 20 s tant que la page `seq` est affichée (et seulement pendant une période d'arrivées). */
+    watch(seq, tick) {
+      let busy = false;
+      const h = setInterval(async () => {
+        if (seq !== renderSeq) { clearInterval(h); return; }
+        if (!Arrivals.active() || busy || document.hidden) return;
+        busy = true;
+        try { await tick(); } catch (e) { /* hors ligne : au prochain tour */ } finally { busy = false; }
+      }, 20000);
+    }
+  };
   const offlineToggleHtml = () => `<label class="off-only"><input type="checkbox" id="off-only"${deviceOnly() ? ' checked' : ''}> <i class="fa-solid fa-circle-down"></i> ${I18N.t('player.available_offline')}</label>`;
   function bindOfflineToggle(onChange) {
     const cb = $('#off-only'); if (!cb) return;
@@ -3020,6 +3433,7 @@
     const norm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
     const reqs = store.get('online-requests', {}); // résultat → id de la demande (suivi après rechargement)
     let poll = null; let filter = 'all';
+    const lastStatus = {}; // id de la demande -> dernier état vu (pour repérer celles qui viennent de finir)
     const sectionHtml = (q) => `<section class="section online" id="online"><div class="section-head"><h2>${I18N.t('player.find_online')}</h2>
         <a href="/?q=${enc(q)}" class="muted on-more" title="${I18N.ta('player.open_musicamp_s_full_search_sources')}">${I18N.t('common.advanced_search')} <i class="fa-solid fa-arrow-up-right-from-square"></i></a></div>
       <p class="muted online-hint">${I18N.t('player.not_in_your_library_search_for', esc(q))}</p>
@@ -3027,7 +3441,9 @@
     function statusHtml(r) {
       const [label, icon, cls] = STATUS[r.status] || [r.status, 'fa-circle-info', ''];
       const got = r.status === 'done' && r.obtainedQuality ? ` · ${esc(r.obtainedQuality)}` : '';
-      return `<span class="on-status ${cls}" title="${esc(r.message || '')}"><i class="fa-solid ${icon}"></i> ${esc(label)}${got}</span>`;
+      // Terminé mais pas encore vu dans la bibliothèque (le serveur multimédia l'indexe) : la page se met à jour seule
+      const wait = r.status === 'done' && Arrivals.active() ? `<small class="on-wait">${I18N.t('player.arriving_in_your_library')}</small>` : '';
+      return `<span class="on-status ${cls}" title="${esc(r.message || '')}"><i class="fa-solid ${icon}"></i> ${esc(label)}${got}${wait}</span>`;
     }
     const buttonsHtml = () => QUALITIES.map(([id, icon, label, title]) => `<button type="button" class="on-q on-q-${id}" data-on-add="${id}" title="${title}" aria-label="${title}"><i class="fa-solid ${icon}"></i><span>${esc(label)}</span></button>`).join('');
     function rowHtml(x, inLib) {
@@ -3041,21 +3457,51 @@
           ${inLib ? `<span class="on-lib"><i class="fa-solid fa-circle-check"></i> ${I18N.t('player.already_in_your_library')}</span>` : ''}</div>
         <div class="on-act" data-on-act>${rid ? '<span class="on-status"><i class="fa-solid fa-spinner fa-spin"></i></span>' : buttonsHtml()}</div></div>`;
     }
+    let slowTick = 0; // seulement des demandes « nouvel essai prévu » : interrogées toutes les 20 s au lieu de 4
     async function refresh() {
       const ids = [...new Set(Object.values(reqs))];
       const boxes = $$('[data-on-list]');
       if (!boxes.length || !ids.length) { clearInterval(poll); poll = null; return; }
+      if (refresh.slow && (slowTick++ % 5) !== 0) return;
       let list = [];
       try { list = (await api(`/api/player/online/requests?ids=${enc(ids.join(','))}`)).requests || []; } catch (e) { return; }
       const byId = new Map(list.map((r) => [r.id, r]));
-      let active = false;
+      let active = false; let waiting = false;
       for (const row of boxes.flatMap((bx) => [...bx.querySelectorAll('[data-on]')])) {
         const r = byId.get(reqs[row.dataset.on]);
         if (!r) continue;
-        row.querySelector('[data-on-act]').innerHTML = statusHtml(r);
-        if (['queued', 'searching', 'downloading'].includes(r.status)) active = true;
+        // Terminé pendant qu'on regardait : la page guette son arrivée dans la bibliothèque (Arrivals)
+        if (['queued', 'searching', 'downloading'].includes(lastStatus[r.id]) && r.status === 'done') Arrivals.note();
+        lastStatus[r.id] = r.status;
+        // Échouée ou annulée (par exemple interrompue par un redémarrage du serveur) : l'état, et de nouveau les qualités
+        // pour relancer le téléchargement
+        // « Nouvel essai prévu » : les qualités aussi, un clic relance tout de suite l'entrée « Échecs » (voir extApi)
+        const again = ['failed', 'cancelled', 'waiting'].includes(r.status);
+        row.querySelector('[data-on-act]').innerHTML = statusHtml(r) + (again ? `<span class="on-retry">${buttonsHtml()}</span>` : '');
+        if (['queued', 'searching', 'downloading'].includes(r.status)) { active = true; Arrivals.note(); }
+        if (r.status === 'waiting') waiting = true;
       }
-      if (!active) { clearInterval(poll); poll = null; }
+      // En attente d'une relance (automatique, ou lancée depuis la page Échecs) : on continue de suivre, plus lentement,
+      // pour voir la carte repasser en recherche puis en téléchargement sans recharger la page
+      refresh.slow = !active && waiting;
+      if (!active && !waiting) { clearInterval(poll); poll = null; }
+    }
+    /**
+     * Rangées et cartes sans demande du lecteur, mais dans « Échecs » (demandées ailleurs, ou suivi perdu) : leur état
+     * (« Dans les échecs · nouvel essai à 14:05 », recherche…) au-dessus des qualités ; un clic relance l'entrée.
+     */
+    async function markFailures(box, items) {
+      const todo = items.filter((x) => !reqs[x.key]);
+      const matches = await FailMatch.lookup(todo.map((x) => ({ ref: x.key, kind: x.type === 'album' ? 'album' : 'track', artist: x.artist, title: x.title, album: x.type === 'album' ? '' : x.album, source: x.source, id: x.id })));
+      for (const [k, found] of Object.entries(matches)) {
+        if (reqs[k]) continue;
+        const row = box.querySelector(`[data-on="${CSS.escape(k)}"]`); const act = row && row.querySelector('[data-on-act]');
+        if (!act) continue;
+        const f = found.find((x) => x.status !== 'waiting') || found[0];
+        const busy = f.status !== 'waiting';
+        const tip = [f.message, found.length > 1 ? I18N.t('player.in_failures_count_x', found.length) : ''].filter(Boolean).join(' — ');
+        act.innerHTML = `<span class="on-status ${busy ? '' : 'is-warn'}" title="${esc(tip)}"><i class="fa-solid ${busy ? 'fa-magnifying-glass' : 'fa-clock-rotate-left'}"></i> ${esc(busy ? FailMatch.stateText(f) : I18N.t('player.in_failures'))}${busy ? '' : `<small class="on-wait">${esc(FailMatch.stateText(f))}</small>`}</span><span class="on-retry">${buttonsHtml()}</span>`;
+      }
     }
     /** Rangées « à télécharger » dans `box` : rendu, clics sur les qualités, suivi des demandes. Partagé (recherche, artiste). */
     function mountRows(box, items, inLibOf = () => false) {
@@ -3065,6 +3511,7 @@
     /** Clics sur les qualités et suivi, pour tout élément [data-on] (rangée ou carte) contenant un [data-on-act]. */
     function attach(box, items) {
       box._onItems = items;
+      markFailures(box, items);
       if (box.dataset.onBound) return;
       box.dataset.onBound = '1';
       box.addEventListener('click', async (e) => {
@@ -3079,10 +3526,16 @@
         if (!x) return;
         row.querySelectorAll('[data-on-add]').forEach((b) => { b.disabled = true; });
         try {
-          const d = await api('/api/player/online/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ kind: x.type === 'album' ? 'album' : 'track', id: x.id, artist: x.artist, title: x.title, album: x.album, year: Number.isInteger(x.year) ? x.year : undefined, cover: x.cover, quality: add.dataset.onAdd }) });
+          // Déjà dans « Échecs » (demandé ici ou ailleurs) : on relance cette entrée plutôt qu'une nouvelle demande
+          const kind = x.type === 'album' ? 'album' : 'track';
+          const fr = await FailMatch.decide({ kind, artist: x.artist, title: x.title, album: kind === 'album' ? '' : x.album, source: x.source, id: x.id }, add.dataset.onAdd);
+          if (fr === 'cancel') { row.querySelectorAll('[data-on-add]').forEach((b) => { b.disabled = false; }); return; }
+          const d = fr ? { request: fr } : await api('/api/player/online/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind, id: x.id, source: x.source, artist: x.artist, title: x.title, album: x.album, year: Number.isInteger(x.year) ? x.year : undefined, cover: x.cover, quality: add.dataset.onAdd }) });
           reqs[x.key] = d.request.id; store.set('online-requests', reqs);
+          Arrivals.note();
           row.querySelector('[data-on-act]').innerHTML = statusHtml(d.request);
+          refresh.slow = false;
           if (!poll) poll = setInterval(refresh, 4000);
         } catch (err) { row.querySelectorAll('[data-on-add]').forEach((b) => { b.disabled = false; }); toast(err.message); }
       });
@@ -3127,12 +3580,12 @@
     const RELEASE = { album: I18N.t('common.album'), ep: I18N.t('common.ep'), single: I18N.t('common.single'), compile: I18N.t('common.compilation') };
     function missingCardHtml(x) {
       const rid = reqs[x.key];
-      return `<div class="card is-missing" data-on="${esc(x.key)}" data-type="album" data-catalog="/player/catalog/${enc(x.id)}?type=${enc(x.release || I18N.t('common.album'))}" role="link" tabindex="0" title="${I18N.ta('player.view_the_album_and_its_tracks')}">
+      return `<div class="card is-missing" data-on="${esc(x.key)}" data-type="album" data-rtype="${esc(x.rtype || 'album')}" data-catalog="/player/catalog/${enc(x.id)}?type=${enc(x.release || I18N.t('common.album'))}" role="link" tabindex="0" title="${I18N.ta('player.view_the_album_and_its_tracks')}">
         <div class="card-cover">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : phHtml(x.title, 'fa-compact-disc')}</div>
         <div class="card-title" translate="no" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub">${esc([x.release, x.year].filter(Boolean).join(' · '))}</div>
         <div class="card-dl" data-on-act>${rid ? '<span class="on-status"><i class="fa-solid fa-spinner fa-spin"></i></span>' : buttonsHtml()}</div></div>`;
     }
-    async function artistDiscography(seq, artist, libAlbums) {
+    async function artistDiscography(seq, artist, libAlbums, fresh = false) {
       const grid = $('#artist-disco'); if (!grid) return;
       let prof;
       try { prof = await api(`/api/artist/search?q=${enc(artist.name)}`); } catch (e) { return; } // introuvable ou hors ligne : la grille reste telle quelle
@@ -3141,25 +3594,48 @@
       // Ses albums peuvent être rangés sous une autre fiche artiste du serveur (même nom en double, artiste crédité
       // autrement…) : on cherche aussi par son nom dans toute la bibliothèque, pour ne pas griser un album qu'on a
       try {
-        const r = await api(`/api/player/albums?sort=name&start=0&size=200&q=${enc(artist.name)}`);
+        const r = await api(`/api/player/albums?sort=name&start=0&size=200&q=${enc(artist.name)}${fresh ? '&fresh=1' : ''}`);
         const ids = new Set(libAlbums.map((x) => String(x.id)));
         libAlbums = [...libAlbums, ...(r.items || []).filter((x) => !ids.has(String(x.id)) && Match.artist(x.artist, artist.name))];
       } catch (e) { /* seulement la fiche de l'artiste */ }
       if (seq !== renderSeq || !grid.isConnected) return;
       const name = prof.artist && prof.artist.name ? prof.artist.name : artist.name;
       const missing = (prof.albums || []).filter((a) => a.title && !libAlbums.some((own) => Match.album(own.title, a.title))).map((a) => ({
-        key: `album:deezer:${a.id}`, id: String(a.id), type: 'album', release: RELEASE[a.type] || I18N.t('common.album'), source: 'deezer', artist: name, title: a.title,
+        key: `album:deezer:${a.id}`, id: String(a.id), type: 'album', rtype: RELEASE[a.type] ? a.type : 'album', release: RELEASE[a.type] || I18N.t('common.album'), source: 'deezer', artist: name, title: a.title,
         year: a.release_date ? Number(String(a.release_date).slice(0, 4)) || null : null, coverLocal: a.cover || '' }));
-      if (!missing.length && libAlbums.length === shown) return; // rien de plus que la fiche de l'artiste
+      if (!missing.length && libAlbums.length === shown && !fresh) return; // rien de plus que la fiche de l'artiste
       // D'abord ce qu'on a (en entier ou en partie), puis ce qui manque, grisé ; chaque groupe du plus récent au plus ancien
       const byYear = (x, y) => (y.year || -1) - (x.year || -1) || x.title.localeCompare(y.title, 'fr', { sensitivity: 'base' });
       const all = [...libAlbums.map((a) => ({ own: a, year: a.year || 0, title: a.title })).sort(byYear), ...missing.map((m) => ({ miss: m, year: m.year || 0, title: m.title })).sort(byYear)];
-      grid.innerHTML = all.map((x) => (x.own ? cardHtml.album(x.own) : missingCardHtml(x.miss))).join('');
+      // Type de chaque sortie (album, EP, single, compilation) : celui du catalogue ; un album qu'on a prend le type de la
+      // sortie du catalogue au même titre (sinon « album »)
+      const typeOfOwn = (own) => { const c = (prof.albums || []).find((x) => x.title && Match.album(own.title, x.title)); return c && RELEASE[c.type] ? c.type : 'album'; };
+      grid.innerHTML = all.map((x) => (x.own ? cardHtml.album(x.own).replace('<div class="card"', `<div class="card" data-rtype="${typeOfOwn(x.own)}"`) : missingCardHtml(x.miss))).join('');
       grid.setAttribute('data-on-list', '');
       attach(grid, missing);
+      typeFilter(grid);
       const meta = $('#artist-disco-meta');
       if (meta) meta.textContent = `${I18N.t('player.x_in_your_library_x_to', libAlbums.length, missing.length)}`;
       refresh(); if (!poll) poll = setInterval(refresh, 4000);
+    }
+    /**
+     * Filtre de la discographie par type (Tout, Albums, EP, Singles, Compilations), à côté du titre « Discographie ».
+     * Seulement les types présents, avec leur nombre. Chaque page d'artiste repart de « Tout » ; le choix tient tant qu'on y reste.
+     */
+    const TYPES = [['album', I18N.t('common.albums')], ['ep', I18N.t('player.eps')], ['single', I18N.t('player.singles')], ['compile', I18N.t('player.compilations')]];
+    function typeFilter(grid) {
+      const head = grid.closest('section')?.querySelector('.section-head'); if (!head) return;
+      head.querySelector('.disco-types')?.remove();
+      const counts = {}; grid.querySelectorAll('.card[data-rtype]').forEach((c) => { counts[c.dataset.rtype] = (counts[c.dataset.rtype] || 0) + 1; });
+      const present = TYPES.filter(([id]) => counts[id]);
+      if (present.length < 2) { grid.removeAttribute('data-rfilter'); return; }
+      let cur = grid.dataset.rchoice || 'all'; // gardé quand la page se met à jour (arrivée d'un téléchargement)
+      if (cur !== 'all' && !counts[cur]) cur = 'all';
+      const chips = [['all', I18N.t('common.all'), grid.querySelectorAll('.card[data-rtype]').length], ...present.map(([id, l]) => [id, l, counts[id]])];
+      head.querySelector('h2').insertAdjacentHTML('afterend', `<div class="disco-types" role="tablist" aria-label="${I18N.ta('player.release_type')}">${chips.map(([id, l, n]) => `<button type="button" class="chip${id === cur ? ' is-on' : ''}" role="tab" aria-selected="${id === cur}" data-rtype-f="${id}">${esc(l)} <span class="muted">${n}</span></button>`).join('')}</div>`);
+      const apply = (v) => { if (v === 'all') grid.removeAttribute('data-rfilter'); else grid.setAttribute('data-rfilter', v); head.querySelectorAll('[data-rtype-f]').forEach((b) => { const on = b.dataset.rtypeF === v; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); }); };
+      apply(cur);
+      head.querySelector('.disco-types').addEventListener('click', (e) => { const b = e.target.closest('[data-rtype-f]'); if (!b) return; grid.dataset.rchoice = b.dataset.rtypeF; apply(b.dataset.rtypeF); });
     }
     return { sectionHtml, bind, artistDiscography };
   })();
@@ -3239,7 +3715,9 @@
     const albums = r.albums || []; const artists = r.artists || [];
     if (!tracks.length && !albums.length && !artists.length) { box.innerHTML = `<p class="empty">${I18N.t('player.nothing_found_for_x_in_your', esc(q))}</p>${Online.sectionHtml(q)}`; Online.bind(q, []); return; }
     pageTracks = tracks; pageSource = { label: `${I18N.t('player.search_x', q)}`, href: `/player/search?q=${enc(q)}` };
-    const best = artists[0] ? { kind: I18N.t('common.artist'), round: true, title: artists[0].name, art: artists[0].art, href: `/player/artist/${enc(artists[0].id)}`, play: `data-play-artist="${esc(artists[0].id)}"` }
+    // Artiste en tête seulement s'il ressemble à la saisie (relevance, calculée par le serveur) : sinon l'album trouvé passe devant
+    const artistFirst = artists[0] && (artists[0].relevance === undefined || artists[0].relevance > 0 || !albums.length);
+    const best = artistFirst ? { kind: I18N.t('common.artist'), round: true, title: artists[0].name, art: artists[0].art, href: `/player/artist/${enc(artists[0].id)}`, play: `data-play-artist="${esc(artists[0].id)}"` }
       : albums[0] ? { kind: I18N.t('common.album'), title: albums[0].title, art: albums[0].art, href: `/player/album/${enc(albums[0].id)}`, play: `data-play-album="${esc(albums[0].id)}"` }
         : { kind: I18N.t('common.track_kind'), title: tracks[0].title, art: tracks[0].art, href: tracks[0].albumId ? `/player/album/${enc(tracks[0].albumId)}` : '', play: 'data-play-track="0"' };
     const shown = Math.min(tracks.length, 50);
@@ -3654,7 +4132,12 @@
     else {
       const failed = state === 'failed' || state === 'error';
       const why = (st && st.message) || I18N.t('player.the_download_didn_t_succeed');
+      // Dans « Échecs » (demandé ici ou ailleurs) : état et prochain essai ; un clic sur une qualité relance l'entrée
+      const infail = state === 'infail';
+      const when = infail ? FailMatch.stateText({ status: 'waiting', nextAttemptAt: st.nextAttemptAt }) : '';
+      const tip = infail ? [when, st.message].filter(Boolean).join(' — ') : why;
       right = `${failed ? `<button type="button" class="dl-state is-fail" data-fail="${k}" data-tip="${esc(why)}" aria-label="${I18N.ta('player.failed_x', esc(why))}"><i class="fa-solid fa-triangle-exclamation"></i><span>${I18N.t('common.failed')}</span></button>` : ''}
+        ${infail ? `<button type="button" class="dl-state is-infail" data-fail="${k}" data-tip="${esc(tip)}" aria-label="${esc(`${I18N.t('player.in_failures')} — ${tip}`)}"><i class="fa-solid fa-clock-rotate-left"></i><span>${I18N.t('player.in_failures')}</span></button>` : ''}
         <span class="dl-btns">${QUALITIES.map(([q, label, icon, title]) => `<button type="button" class="dl-btn is-${q}" data-dl="${k}" data-q="${q}" title="${I18N.ta('player.download_x', esc(title))}" aria-label="${I18N.ta('player.download_x_in_x', esc(t.title), esc(title))}"><i class="fa-solid ${icon}"></i><span>${esc(label)}</span></button>`).join('')}</span>`;
     }
     return `<div class="trow is-missing${state ? ` is-${state}` : ''}" data-miss="${k}">
@@ -3698,13 +4181,16 @@
     let timer = null;
     const poll = async () => {
       if (seq !== renderSeq || !missing.length) return;
+      if (document.hidden) { timer = setTimeout(poll, 30000); return; } // onglet caché : pas de requête
       try { statuses = (await post('/api/player/downloads/status', { tracks: missing.map((t) => ({ artist: name, title: t.title })) })).statuses || {}; } catch (e) { /* plus tard */ }
       if (seq !== renderSeq) return;
       if (!Preview.active()) paint();
       const busy = Object.values(statuses).some((x) => ACTIVE.includes(x.status));
       const arrived = Object.values(statuses).some((x) => x.status === 'done');
+      if (busy || arrived) Arrivals.note(); // la page de l'artiste guette aussi l'arrivée (discographie, voir viewArtist)
       if (arrived && !busy && again) { timer = setTimeout(() => { if (seq === renderSeq) again(); }, 30000); return; } // arrivé : on relit la liste après le scan
-      if (busy) timer = setTimeout(poll, 3000);
+      // Rien en cours : toutes les 30 s quand même (relance depuis « Échecs » : voir albumMissing.statuses)
+      timer = setTimeout(poll, busy ? 3000 : 30000);
     };
     box.onclick = async (e) => {
       const f = e.target.closest('[data-fail]');
@@ -3712,8 +4198,12 @@
       const b = e.target.closest('[data-dl]'); if (!b) return;
       const t = missing[Number(b.dataset.dl)]; if (!t) return;
       try {
+        const fr = await FailMatch.decide({ kind: 'track', artist: name, title: t.title, album: t.album || '', source: t.source, id: t.id }, QID[b.dataset.q]);
+        if (fr === 'cancel') return;
+        if (fr) { statuses[keyOf(t)] = { status: 'working', message: '' }; paint(); clearTimeout(timer); poll(); return; }
         const r = await post('/api/batch/import', { mode: 'track', qualityMode: b.dataset.q, items: [{ artist: name, title: t.title, album: t.album || '', mode: 'track', qualityMode: b.dataset.q }] });
         toast(r.added ? I18N.t('player.track_sent_to_download') : I18N.t('player.already_in_the_queue'));
+        Arrivals.note();
         statuses[keyOf(t)] = { status: 'pending', message: '' }; paint(); clearTimeout(timer); poll();
       } catch (err) { toast(err.message); }
     };
@@ -3771,6 +4261,7 @@
     let timer = null; let lastAlbumCheck = 0;
     const poll = async () => {
       if (seq !== renderSeq) return;
+      if (document.hidden) { timer = setTimeout(poll, 30000); return; } // onglet caché : pas de requête
       try {
         const r = await post('/api/player/downloads/status', { tracks: missing.map((t) => ({ artist: a.artist, title: t.title })) });
         statuses = r.statuses || {};
@@ -3803,7 +4294,9 @@
       // Un échec disparaît 5 minutes après (les boutons reviennent) : on repasse à ce moment-là
       const ends = Object.values(statuses).filter((x) => ['failed', 'error', 'cancelled'].includes(x.status) && x.endedAt).map((x) => x.endedAt + 5 * 60 * 1000 - Date.now());
       const failWait = ends.length ? Math.max(5000, Math.min(...ends) + 1000) : null;
-      if (seq === renderSeq && (busy || arrived || failWait)) timer = setTimeout(poll, busy ? 3000 : arrived ? 15000 : failWait);
+      // Sinon toutes les 30 s : un titre manquant passé dans « Échecs » peut être relancé ailleurs (relance automatique,
+      // page Échecs) ; sa ligne repasse alors en recherche puis en téléchargement (voir albumMissing.statuses)
+      if (seq === renderSeq) timer = setTimeout(poll, busy ? 3000 : arrived ? 15000 : Math.min(failWait || 30000, 30000));
     };
     const start = () => { clearTimeout(timer); poll(); };
     /** Album du catalogue déjà dans la bibliothèque (téléchargé entre-temps) : on passe sur sa vraie page. */
@@ -3836,6 +4329,16 @@
       paint();
     }
 
+    /** Une piste : d'abord ses entrées « Échecs » éventuelles (voir FailMatch), sinon l'import par lot. */
+    async function one(t, quality) {
+      if (!t) return;
+      try {
+        const fr = await FailMatch.decide({ kind: 'track', artist: a.artist, title: t.title, album: a.title, source: t.source, id: t.id }, QID[quality]);
+        if (fr === 'cancel') return;
+        if (fr) { statuses[keyOf(t)] = { status: 'working', message: '' }; paint(); start(); return; }
+      } catch (err) { toast(err.message); return; }
+      enqueue([t], quality);
+    }
     async function enqueue(list, quality) {
       try {
         const r = await post('/api/batch/import', { mode: 'track', qualityMode: quality, items: list.map((t) => ({ artist: a.artist, title: t.title, album: a.title, mode: 'track', qualityMode: quality,
@@ -3850,7 +4353,7 @@
       const f = e.target.closest('[data-fail]');
       if (f) { toast(f.dataset.tip); return; } // téléphone : pas de survol, le message s'affiche en bas
       const b = e.target.closest('[data-dl]');
-      if (b) enqueue([missing[Number(b.dataset.dl)]], b.dataset.q);
+      if (b) one(missing[Number(b.dataset.dl)], b.dataset.q);
     });
     $('#album-dl').addEventListener('click', async (e) => {
       if (e.target.closest('[data-batch-resume]')) { try { await post('/api/batch/resume', {}); toast(I18N.t('player.queue_resumed')); } catch (err) { toast(err.message); } start(); return; }
@@ -3858,7 +4361,10 @@
       if (w) { // l'album entier, comme sur la page Album du site (un dossier Soulseek complet)
         openMenu(w, QUALITIES.map(([q, , icon, title]) => ({ icon, label: `${I18N.t('player.the_album_in_x', title)}`, run: async () => {
           try {
-            const qual = { greater: 'flac', exact: '320', lower: 'mp3' }[q];
+            const qual = QID[q];
+            const fr = await FailMatch.decide({ kind: 'album', artist: a.artist, title: a.title, source: m.source.name || m.source.source, id: m.source.id }, qual);
+            if (fr === 'cancel') return;
+            if (fr) { albumReq = fr; paint(); start(); return; }
             const r = await api('/api/player/online/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'album', id: m.source.id, artist: a.artist, title: a.title, year: Number(a.year) || undefined, quality: qual }) });
             albumReq = r.request || null;
             toast(I18N.t('player.album_sent_to_download'));
@@ -3869,8 +4375,8 @@
       }
       const c = e.target.closest('[data-complete]');
       if (!c) return;
-      const todo = missing.filter((t) => !statuses[keyOf(t)] || ['failed', 'error', 'cancelled'].includes(statuses[keyOf(t)].status));
-      openMenu(c, QUALITIES.map(([q, , icon, title]) => ({ icon, label: `${I18N.n('common.count_titles', todo.length)} en ${title}`, run: () => enqueue(todo, q) })));
+      const todo = missing.filter((t) => !statuses[keyOf(t)] || ['failed', 'error', 'cancelled', 'infail'].includes(statuses[keyOf(t)].status));
+      openMenu(c, QUALITIES.map(([q, , icon, title]) => ({ icon, label: I18N.t('player.x_in_x', I18N.n('common.count_titles', todo.length), title), run: () => enqueue(todo, q) })));
     });
     start();
   }
@@ -3934,6 +4440,14 @@
     const tracks = (d.tracks || []).map((t, i) => ({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, pos: t.index || i + 1, missing: true, preview: t.preview || '', previewFallback: t.previewFallback || '' }));
     if (!tracks.length) { $('#album-tracks').innerHTML = `<p class="empty">${I18N.t('player.the_catalog_doesn_t_provide_this')}</p>`; return; }
     albumMissing(seq, a, { missing: tracks.length, tracks, source: { id: fromBeatport ? undefined : d.id, name: fromBeatport ? I18N.t('common.beatport') : I18N.t('common.deezer') } });
+    // Téléchargé depuis cette page : dès que l'album est dans la bibliothèque, un lien y mène (avec lecture, infos…)
+    Arrivals.watch(seq, async () => {
+      if ($('#cat-arrived')) return;
+      const r = await api(`/api/player/albums?sort=name&start=0&size=50&q=${enc(d.title)}&fresh=1`);
+      const own = (r.items || []).find((x) => Match.album(x.title, d.title) && Match.artist(x.artist, d.artist || ''));
+      if (!own || seq !== renderSeq) return;
+      view.querySelector('.hero-text').insertAdjacentHTML('beforeend', `<a id="cat-arrived" class="btn-accent cat-arrived" data-go href="/player/album/${enc(own.id)}"><i class="fa-solid fa-circle-check"></i> ${I18N.t('player.now_in_your_library_open')}</a>`);
+    });
   }
 
   /**
@@ -5338,7 +5852,30 @@
     renderPlayState();
     artistTop(seq, a);
     if (showMissing()) Online.artistDiscography(seq, a, d.albums);
+    // Un album ou un titre de l'artiste arrive dans la bibliothèque (téléchargé d'ici ou d'ailleurs) : discographie et
+    // titres populaires se mettent à jour sans recharger la page
+    // Albums de sa fiche + ceux rangés sous une autre fiche à son nom ; le premier tour sert de point de départ
+    let known = null;
+    Arrivals.watch(seq, async () => {
+      const fresh = await api(`/api/player/artist?id=${enc(id)}`);
+      if (seq !== renderSeq) return;
+      let found = [];
+      try { found = ((await api(`/api/player/albums?sort=name&start=0&size=200&q=${enc(a.name)}&fresh=1`)).items || []).filter((x) => Match.artist(x.artist, a.name)); } catch (e) { /* seulement sa fiche */ }
+      const k = albumsKey([...fresh.albums, ...found]);
+      if (seq !== renderSeq) return;
+      if (known === null) { known = k; if (albumsKey(fresh.albums) === albumsKey(d.albums)) return; } // rien de neuf depuis l'affichage
+      else if (k === known) return;
+      if (Preview.active()) return; // un extrait est en cours : on attend le prochain tour pour ne pas le couper
+      known = k;
+      const grid = $('#artist-disco');
+      if (grid) { grid.innerHTML = fresh.albums.map(cardHtml.album).join(''); grid.removeAttribute('data-on-list'); }
+      const meta = view.querySelector('.hero-meta'); if (meta) meta.textContent = I18N.n('common.count_albums', fresh.albums.length);
+      if (showMissing()) Online.artistDiscography(seq, a, fresh.albums, true);
+      artistTop(seq, a, true);
+    });
   }
+  /** Signature d'une liste d'albums (pour voir si la bibliothèque a changé). */
+  const albumsKey = (list) => list.map((x) => String(x.id)).sort().join(',');
 
   // --- Playlist ---
   async function viewPlaylist(seq, id) {
@@ -5676,7 +6213,13 @@
       ...(kind === 'artist' ? [{ icon: 'fa-tower-broadcast', label: I18N.t('player.start_a_radio'), run: () => artistRadio(id, name) }] : []),
       { icon: 'fa-plus', label: I18N.t('player.add_to_a_playlist'), run: add((tracks) => openPlaylistPop(btn, tracks, name)) },
       ...(kind === 'playlist' ? [{ icon: 'fa-trash-can', label: I18N.t('player.delete_the_playlist'), danger: true, run: () => deletePlaylist(id, name) }] : []),
-      ...(kind === 'album' ? [{ icon: 'fa-image', label: I18N.t('player.change_the_cover'), run: () => changeAlbumCover(id, name) },
+      ...(kind === 'album' ? [{ icon: 'fa-pen', label: I18N.t('player.tag_edit_album'), run: async () => {
+        try {
+          const d = await api(`/api/player/album?id=${enc(id)}`);
+          TagEdit.open('album', id, null, { album: d.album.title || '', albumArtist: d.album.artist || '', year: d.album.year || '', genre: (d.album.genres || [])[0] || d.album.genre || '' });
+        } catch (err) { toast(err.message); }
+      } },
+        { icon: 'fa-image', label: I18N.t('player.change_the_cover'), run: () => changeAlbumCover(id, name) },
         { icon: 'fa-trash-can', label: I18N.t('player.delete_the_album'), danger: true, run: () => deleteFromLibrary('album', id, name) }] : [])
     ]);
   }
@@ -6241,9 +6784,9 @@
     if (e.target.id === 'set-lefty') { Prefs.set('lefty', e.target.checked); document.documentElement.classList.toggle('lefty', e.target.checked); return; }
     if (e.target.id === 'set-library') { switchLibrary(e.target.value); return; }
     if (e.target.id === 'set-missing') { Prefs.set('showMissing', e.target.checked); store.set('show-missing', e.target.checked); render(false); return; }
-    if (e.target.id === 'set-lang') { // réglage commun (serveur), puis la page repart dans la nouvelle langue ; la musique reprend où elle en était
+    if (e.target.id === 'set-lang') { // réglage commun (serveur) ; la musique ne s'arrête jamais (voir changeLanguage)
       const sel = e.target; sel.disabled = true;
-      post('/api/settings/language', { language: sel.value }).then(() => location.reload()).catch((err) => { sel.disabled = false; toast(err.message || String(err)); });
+      changeLanguage(sel.value).catch((err) => { sel.disabled = false; toast(err.message || String(err)); });
       return;
     }
     if (e.target.id === 'set-reco') { store.set('reco-mode', e.target.value === 'classic' ? 'classic' : 'varied'); toast(I18N.t('player.reco_changed')); }

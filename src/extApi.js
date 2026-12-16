@@ -66,7 +66,9 @@ function load() {
     const parsed = JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8'));
     if (!Array.isArray(parsed)) return [];
     // Une demande en cours au moment d'un arrêt de l'appli ne le sera plus : elle repart en file
-    return parsed.filter((r) => r && typeof r.id === 'string').map((r) => ({ ...r, status: afterRestart('externalRequest', r.status) }));
+    // Une demande « downloading » au démarrage : son suivi (en mémoire) a été perdu avec l'arrêt ; si son transfert ne
+    // réapparaît pas, le filet de sécurité plus bas la libère au bout de 3 min, sans attendre le délai de 10 min
+    return parsed.filter((r) => r && typeof r.id === 'string').map((r) => ({ ...r, status: afterRestart('externalRequest', r.status), interrupted: r.status === 'downloading' || undefined }));
   } catch (err) {
     if (err.code !== 'ENOENT') log(`${i18n.t('log.external_api_x_can_t_be', REQUESTS_FILE, err.message)}`);
     return [];
@@ -87,6 +89,7 @@ function persist() {
 }
 
 function setState(r, status, message, extra = {}) {
+  delete r.interrupted; // nouvel état : le repère « interrompu par un redémarrage » ne vaut plus
   Object.assign(r, extra, { message, updatedAt: Date.now() });
   transition('externalRequest', r, status);
   persist();
@@ -97,6 +100,14 @@ function setState(r, status, message, extra = {}) {
  * Lu à chaque consultation : rien à surveiller en tâche de fond.
  */
 function refresh(r) {
+  // Relance de l'entrée « Échecs » en cours (automatique, ou depuis la page Échecs) : la demande la montre en recherche,
+  // puis retourne en attente si rien n'est trouvé (ou passe en téléchargement, plus bas)
+  if (r.status === 'searching' && r.failureId && r.relaunched) {
+    const e = failures.get(r.failureId);
+    if (e && e.status === 'waiting') { delete r.relaunched; setState(r, 'waiting', `${e.lastMessage || 'Aucune source pour l\'instant'} — nouvel essai automatique plus tard.`); }
+    else if (e && e.status === 'downloading') { delete r.relaunched; setState(r, 'downloading', 'Source trouvée lors d\'une relance : téléchargement en cours.', { key: e.key }); }
+    return r;
+  }
   if (r.status !== 'waiting' || (!r.key && !r.failureId)) return r;
   const entry = (r.failureId && failures.get(r.failureId)) || (r.key && failures.findByKey(r.key)) || null;
   if (!entry) {
@@ -105,6 +116,7 @@ function refresh(r) {
     return r;
   }
   if (entry.status === 'downloading' && r.status !== 'downloading') setState(r, 'downloading', 'Source trouvée lors d\'une relance : téléchargement en cours.');
+  else if (entry.status !== 'waiting' && entry.status !== 'downloading') setState(r, 'searching', 'Nouvel essai en cours : recherche sur Soulseek.', { relaunched: true, failureId: entry.id, key: entry.key }); // seul autre état d'une entrée « Échecs » : essai en cours
   else {
     const info = failures.list().find((f) => f.id === entry.id);
     if (info?.exhausted) setState(r, 'failed', `Abandonnée après ${info.attempts} essai${info.attempts > 1 ? 's' : ''} : aucune source trouvée.`);
@@ -152,14 +164,14 @@ async function handle(r) {
   }
   const query = [r.artist, r.title].filter(Boolean).join(' ').trim();
   const searchId = await downloader.startSlskdSearch(query);
-  log(`${i18n.t('log.external_api_x_x_x_2', r.keyName, query, QUALITY_NAMES[QUALITIES[r.quality]])}`);
+  log(`${i18n.t('log.external_api_x_x_x_2', r.keyId === PLAYER_KEY.id ? i18n.t('activity.player') : r.keyName, query, QUALITY_NAMES[QUALITIES[r.quality]])}`);
   const result = await downloader.autoDownloadWithFallback(String(searchId), {
     mode: r.kind === 'album' ? 'album' : 'track',
     qualityMode: QUALITIES[r.quality],
     searchText: query,
     origin: 'api',
     profileId: r.profileId || undefined,
-    meta: { id: r.sourceId || null, title: r.title, artist: r.artist, album: r.album || '', year: r.year || null, cover: r.cover ? getCachedCoverUrl(r.cover) : '/assets/placeholder.svg', fallbackQueries: [] },
+    meta: { id: r.sourceId || null, source: r.source || null, title: r.title, artist: r.artist, album: r.album || '', year: r.year || null, cover: r.cover ? getCachedCoverUrl(r.cover) : '/assets/placeholder.svg', fallbackQueries: [] },
     officialTracks: []
   });
   if (result.success) {
@@ -227,7 +239,7 @@ function listen() {
           if (entry.status !== 'downloading') setState(r, 'waiting', 'Le téléchargement s\'est arrêté sans aboutir : nouvel essai automatique plus tard.');
           continue;
         }
-        if (isLost(r.key, r.updatedAt)) setState(r, 'failed', 'Le téléchargement s\'est arrêté sans aboutir (le serveur a sans doute redémarré) : refais la demande.');
+        if (isLost(r.key, r.interrupted ? 0 : r.updatedAt)) { delete r.interrupted; setState(r, 'failed', 'Le téléchargement s\'est arrêté sans aboutir (le serveur a sans doute redémarré) : refais la demande.'); }
       }
     }, 60 * 1000).unref?.();
   }
@@ -272,6 +284,113 @@ function profileOf(key) {
 const PLAYER_KEY = Object.freeze({ id: 'player', name: 'Lecteur', profileId: null });
 
 /**
+ * Demande à nouveau un titre déjà « en attente d'une relance » (il est dans « Échecs ») : on n'attend pas la relance
+ * automatique, l'entrée « Échecs » est relancée tout de suite (comme son bouton « Relancer »).
+ * @returns {boolean} false si l'entrée n'existe plus (la demande passe alors en « Abandonnée » et une nouvelle est créée)
+ */
+function retryWaitingNow(r) {
+  const entry = (r.failureId && failures.get(r.failureId)) || (r.key && failures.findByKey(r.key)) || null;
+  if (!entry) { setState(r, 'failed', 'Retirée de la liste des échecs dans MusicAmp.'); return false; }
+  if (entry.status !== 'waiting') return true; // essai déjà en cours ou source trouvée : refresh() suit son état
+  setState(r, 'searching', 'Nouvel essai demandé : recherche en cours.', { failureId: entry.id, key: entry.key });
+  loadDownloader().retryFailure(entry.id).then((res) => {
+    if (r.status !== 'searching') return;
+    const e = failures.get(entry.id) || failures.findByKey(r.key);
+    if (res && res.success) setState(r, 'downloading', 'Source trouvée lors d\'une relance : téléchargement en cours.', { key: e?.key || r.key, failureId: e?.id || r.failureId });
+    else if (e) setState(r, 'waiting', `${(res && res.message) || 'Aucune source pour l\'instant'} — nouvel essai automatique plus tard.`, { key: e.key, failureId: e.id });
+    else setState(r, 'failed', (res && res.message) || 'Aucune source trouvée.');
+  }).catch((err) => { if (r.status === 'searching') setState(r, 'waiting', `${err.message} — nouvel essai automatique plus tard.`); });
+  return true;
+}
+
+/**
+ * Lecteur : relancer une entrée « Échecs » trouvée pour le titre cliqué (failedStore.findMatching), au lieu d'une nouvelle
+ * demande et d'une nouvelle recherche. `quality` : celle choisie (flac, 320, mp3) ; différente de celle de l'entrée,
+ * l'entrée passe à cette qualité (comme son menu « Qualité » de la page Échecs). La demande du lecteur créée ici suit
+ * l'entrée (même essai partout : carte du lecteur, page Échecs, recherches en cours). Déjà suivie : on la renvoie.
+ */
+function relaunchFailure(apiKey, failureId, quality) {
+  let entry = failures.get(String(failureId || ''));
+  if (!entry) throw new ApiError(404, i18n.t('player.failure_not_found_anymore'));
+  const mode = QUALITIES[String(quality || '').toLowerCase()];
+  if (mode && mode !== entry.qualityMode) entry = failures.updateQuality(entry.id, mode) || entry;
+  const q = QUALITY_IDS[entry.qualityMode] || 'flac';
+  const kind = entry.mode === 'album' ? 'album' : 'track';
+  const followed = requests.find((r) => r.keyId === apiKey.id && ['searching', 'downloading', 'waiting'].includes(r.status) && (r.failureId === entry.id || (r.key && r.key === entry.key)));
+  if (followed) {
+    if (followed.status === 'waiting') retryWaitingNow(followed);
+    return { request: followed, duplicate: true };
+  }
+  const now = Date.now();
+  const r = {
+    id: crypto.randomBytes(8).toString('hex'), keyId: apiKey.id, keyName: apiKey.name, profileId: entry.profileId || apiKey.profileId || null,
+    kind, artist: entry.artist, title: kind === 'album' ? (entry.album || entry.title) : entry.title, album: entry.album || '',
+    year: entry.meta?.year || null, cover: '', sourceId: entry.meta?.id || null, source: entry.meta?.source || null, sourceUrl: '',
+    quality: q, status: 'waiting', message: '', failureId: entry.id, key: entry.key, createdAt: now, updatedAt: now
+  };
+  requests.push(r);
+  if (entry.status === 'waiting') retryWaitingNow(r);
+  else if (entry.status === 'downloading') setState(r, 'downloading', 'Source trouvée lors d\'une relance : téléchargement en cours.');
+  else setState(r, 'searching', 'Nouvel essai en cours : recherche sur Soulseek.', { relaunched: true });
+  persist(); listen();
+  return { request: r };
+}
+
+/**
+ * Nouvelle demande de téléchargement (corps de POST /requests). Aussi appelée par « Ce n'est pas le bon morceau »
+ * (wrongTrack.js) pour relancer le morceau. @returns {{ request, duplicate? }}
+ */
+function addRequest(apiKey, body) {
+  const b = body || {};
+  let artist = text(b.artist);
+  let title = text(b.title);
+  // Texte libre (« Artiste - Titre » d'une page web dont on ne sait pas séparer l'artiste du titre) : cherché tel quel
+  const free = text(b.query, 200);
+  if (!title && free) {
+    const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(free);
+    if (m && !artist) { artist = m[1]; title = m[2]; } else title = free;
+  }
+  if (!title) throw new ApiError(400, i18n.t('server.title_missing'));
+  const quality = String(b.quality || defaultQualityOf(apiKey)).toLowerCase();
+  if (!QUALITIES[quality]) throw new ApiError(400, i18n.t('server.unknown_quality_flac_320_or_mp3'));
+  const mine = requests.filter((r) => r.keyId === apiKey.id);
+  if (mine.filter((r) => ['queued', 'searching'].includes(r.status)).length >= MAX_PENDING_PER_KEY) throw new ApiError(429, i18n.t('server.too_many_requests_waiting_try_again'), 'too_many_pending');
+  // Même morceau, même qualité, déjà en cours : on renvoie la demande existante
+  const kind = b.kind === 'album' ? 'album' : 'track';
+  const same = mine.find((r) => ['queued', 'searching', 'downloading', 'waiting'].includes(r.status)
+    && (r.kind || 'track') === kind && r.quality === quality && r.artist.toLowerCase() === artist.toLowerCase() && r.title.toLowerCase() === title.toLowerCase());
+  if (same && same.status === 'waiting' && retryWaitingNow(same)) return { request: same, duplicate: true, retried: true };
+  if (same && same.status !== 'failed') return { request: same, duplicate: true };
+
+  const now = Date.now();
+  const r = {
+    id: crypto.randomBytes(8).toString('hex'),
+    keyId: apiKey.id,
+    keyName: apiKey.name,
+    profileId: apiKey.profileId || null,
+    kind,
+    artist, title,
+    album: kind === 'album' ? title : text(b.album),
+    year: Number.isInteger(b.year) ? b.year : null,
+    cover: /^https:\/\//i.test(String(b.cover || '')) ? String(b.cover).slice(0, 500) : '',
+    sourceId: text(b.id, 80) || null,
+    source: text(b.source, 40) || null, // catalogue de sourceId (deezer, musicbrainz…)
+    // Page d'origine (extension du navigateur : vidéo YouTube, page Bandcamp…), pour mémoire
+    sourceUrl: /^https:\/\//i.test(String(b.sourceUrl || '')) ? String(b.sourceUrl).slice(0, 500) : '',
+    quality,
+    status: 'queued',
+    message: 'En file d\'attente.',
+    createdAt: now,
+    updatedAt: now
+  };
+  requests.push(r);
+  persist();
+  listen();
+  pump();
+  return { request: r };
+}
+
+/**
  * @param {{ session?: boolean }} [opts]  session : routes montées APRÈS la connexion du site (/api/player/online),
  *   pour le lecteur ; sans clé d'API, avec la pseudo-clé PLAYER_KEY.
  */
@@ -292,6 +411,30 @@ function createRouter({ session = false } = {}) {
     });
   } else router.use(authenticate);
   router.use(express.json({ limit: '20kb' }));
+
+  if (session) {
+    // Lecteur : entrées « Échecs » des titres affichés (demandés n'importe où dans MusicAmp), voir failedStore.findMatching.
+    // items : [{ ref, kind, artist, title, album, source, id }] → { matches: { ref: [entrée…] } }
+    router.post('/failures/match', wrap(async (req, res) => {
+      const items = Array.isArray(req.body && req.body.items) ? req.body.items.slice(0, 200) : [];
+      const matches = {};
+      for (const it of items) {
+        const ref = text(it && it.ref, 300); if (!ref) continue;
+        const found = failures.findMatching({ mode: it.kind === 'album' ? 'album' : 'track', artist: text(it.artist), title: text(it.title), album: text(it.album), source: text(it.source, 40), id: text(it.id, 80) });
+        if (!found.length) continue;
+        matches[ref] = found.slice(0, 6).map((e) => ({
+          id: e.id, kind: e.mode, artist: e.artist, title: e.mode === 'album' ? (e.album || e.title) : e.title, album: e.album || '',
+          quality: QUALITY_IDS[e.qualityMode] || 'flac', qualityLabel: QUALITY_NAMES[e.qualityMode] || e.qualityMode,
+          status: e.status, message: i18n.tr(e.lastMessage || ''), attempts: e.attempts, nextAttemptAt: failures.nextAttemptAt(e) || null
+        }));
+      }
+      res.json({ matches });
+    }));
+    router.post('/failures/relaunch', wrap(async (req, res) => {
+      const { request } = relaunchFailure(req.apiKey, text(req.body && req.body.failureId, 40), text(req.body && req.body.quality, 10));
+      res.status(202).json({ request: publicRequest(request) });
+    }));
+  }
 
   router.get('/info', wrap(async (req, res) => {
     const downloader = loadDownloader();
@@ -337,51 +480,9 @@ function createRouter({ session = false } = {}) {
   }));
 
   router.post('/requests', wrap(async (req, res) => {
-    const b = req.body || {};
-    let artist = text(b.artist);
-    let title = text(b.title);
-    // Texte libre (« Artiste - Titre » d'une page web dont on ne sait pas séparer l'artiste du titre) : cherché tel quel
-    const free = text(b.query, 200);
-    if (!title && free) {
-      const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(free);
-      if (m && !artist) { artist = m[1]; title = m[2]; } else title = free;
-    }
-    if (!title) throw new ApiError(400, i18n.t('server.title_missing'));
-    const quality = String(b.quality || defaultQualityOf(req.apiKey)).toLowerCase();
-    if (!QUALITIES[quality]) throw new ApiError(400, i18n.t('server.unknown_quality_flac_320_or_mp3'));
-    const mine = requests.filter((r) => r.keyId === req.apiKey.id);
-    if (mine.filter((r) => ['queued', 'searching'].includes(r.status)).length >= MAX_PENDING_PER_KEY) throw new ApiError(429, i18n.t('server.too_many_requests_waiting_try_again'), 'too_many_pending');
-    // Même morceau, même qualité, déjà en cours : on renvoie la demande existante
-    const kind = b.kind === 'album' ? 'album' : 'track';
-    const same = mine.find((r) => ['queued', 'searching', 'downloading', 'waiting'].includes(r.status)
-      && (r.kind || 'track') === kind && r.quality === quality && r.artist.toLowerCase() === artist.toLowerCase() && r.title.toLowerCase() === title.toLowerCase());
-    if (same) return res.status(200).json({ request: publicRequest(same), duplicate: true });
-
-    const now = Date.now();
-    const r = {
-      id: crypto.randomBytes(8).toString('hex'),
-      keyId: req.apiKey.id,
-      keyName: req.apiKey.name,
-      profileId: req.apiKey.profileId || null,
-      kind,
-      artist, title,
-      album: kind === 'album' ? title : text(b.album),
-      year: Number.isInteger(b.year) ? b.year : null,
-      cover: /^https:\/\//i.test(String(b.cover || '')) ? String(b.cover).slice(0, 500) : '',
-      sourceId: text(b.id, 80) || null,
-      // Page d'origine (extension du navigateur : vidéo YouTube, page Bandcamp…), pour mémoire
-      sourceUrl: /^https:\/\//i.test(String(b.sourceUrl || '')) ? String(b.sourceUrl).slice(0, 500) : '',
-      quality,
-      status: 'queued',
-      message: 'En file d\'attente.',
-      createdAt: now,
-      updatedAt: now
-    };
-    requests.push(r);
-    persist();
-    listen();
-    pump();
-    res.status(202).json({ request: publicRequest(r) });
+    const { request, duplicate } = addRequest(req.apiKey, req.body);
+    if (duplicate) return res.status(200).json({ request: publicRequest(request), duplicate: true });
+    res.status(202).json({ request: publicRequest(request) });
   }));
 
   router.get('/requests', wrap(async (req, res) => {
@@ -407,4 +508,4 @@ function start() {
   if (requests.some((r) => r.status === 'queued')) setTimeout(pump, 10 * 1000).unref?.();
 }
 
-module.exports = { createRouter, start, PLAYER_KEY, _internals: { QUALITIES, get requests() { return requests; } } };
+module.exports = { createRouter, start, PLAYER_KEY, addRequest, relaunchFailure, ApiError, _internals: { QUALITIES, refresh, get requests() { return requests; } } };

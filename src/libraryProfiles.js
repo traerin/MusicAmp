@@ -295,12 +295,18 @@ function writeBeetsConfig(profile) {
  * Configuration Beets « sur place » d'un profil : mêmes réglages, mais sans déplacer ni copier les fichiers
  * (sert à enregistrer dans la base des fichiers déjà au bon endroit). Écrite dans data/beets/<id>/inplace.yaml.
  */
-function inPlaceConfig(profile) {
+function inPlaceConfig(profile, { keepDuplicates = false } = {}) {
   const dir = path.join(BEETS_DIR, profile.id);
-  const file = path.join(dir, 'inplace.yaml');
+  const file = path.join(dir, keepDuplicates ? 'register.yaml' : 'inplace.yaml');
   let text = fs.readFileSync(profile.beetsConfig, 'utf8');
   text = text.replace(/^(\s+)(move|copy|link|hardlink|reflink|write):.*$/gm, '$1$2: no');
   if (!/^import:/m.test(text)) text += '\nimport:\n  move: no\n  copy: no\n  write: no\n';
+  // Enregistrer un fichier rangé sans Beets (voir postProcess.registerInBeets) : un « doublon » pour Beets est
+  // justement ce fichier-là, qu'il faut enregistrer quand même
+  if (keepDuplicates) {
+    if (/^\s+duplicate_action:.*$/m.test(text)) text = text.replace(/^(\s+)duplicate_action:.*$/m, '$1duplicate_action: keep');
+    else text = text.replace(/^import:\s*$/m, 'import:\n  duplicate_action: keep');
+  }
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, text);
   return file;

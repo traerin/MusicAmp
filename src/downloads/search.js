@@ -194,7 +194,7 @@ async function pollSearchResponses(searchId, { minPeers, minFiles, attempts = SE
     activity.step({
       key: `poll:${searchId}`,
       tone: 'search',
-      text: totalFiles ? `${totalFiles} fichier${totalFiles > 1 ? 's' : ''} trouvé${totalFiles > 1 ? 's' : ''} chez ${responses.length} source${responses.length > 1 ? 's' : ''}` : 'Aucun fichier pour l\'instant',
+      text: totalFiles ? `${i18n.n('activity.files_found', totalFiles)} ${i18n.n('activity.at_sources', responses.length)}` : 'Aucun fichier pour l\'instant',
       detail: progress?.done ? 'Recherche terminée.' : 'Les réponses arrivent encore…'
     });
 

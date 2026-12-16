@@ -128,8 +128,8 @@ async function downloadBestTrack(ctx) {
     const why = explainNoTrack(responses, trackOptions);
     const available = availableQualities(responses, trackOptions);
     const chain = qualityChainOf(payload, qualityMode);
-    const triedNote = chain.length > 1 ? ` (repli essayé : ${chain.map((q) => QUALITY_LABELS[q] || q).join(' → ')})` : '';
-    log(`${i18n.t('log.no_file_contains_x_x_in', title, requireWords.length ? ` ${i18n.t('server.of_x', artist)}` : '', qualityMode, triedNote, why ? ` ${why}` : '')}`);
+    const triedNote = chain.length > 1 ? ` ${i18n.t('log.fallback_tried_x', chain.map((q) => QUALITY_LABELS[q] || q).join(' → '))}` : '';
+    log(`${i18n.t('log.no_file_contains_x_x_in', title, requireWords.length ? ` ${i18n.t('server.of_x', artist)}` : '', qualityMode, triedNote, why ? ` ${i18n.tr(why)}` : '')}`);
     activity.step({ tone: 'warn', text: 'Aucun fichier ne convient', detail: why || `Aucun nom de fichier ne contient « ${title} »${requireWords.length ? ` de « ${artist} »` : ''} en ${QUALITY_LABELS[qualityMode] || qualityMode}.` });
     return { success: false, code: 'NO_MATCH', message: why || `Aucun morceau correspondant à "${title}" trouvé.`, explained: Boolean(why), available };
   }
@@ -156,7 +156,7 @@ async function downloadBestTrack(ctx) {
 
   log(`${i18n.t('log.download_started_for_x_x', used.cleanFilename, albumMetadata.alternatives.length ? ` ${i18n.t('server.x_backup_source_s_in_reserve', albumMetadata.alternatives.length)}` : '')}`);
   const spare = albumMetadata.alternatives.length;
-  activity.step({ tone: 'info', text: `Source choisie : ${used.username}`, detail: used.cleanFilename, facts: [...sourceFacts(used), spare ? `${spare} de secours` : ''] });
+  activity.step({ tone: 'info', text: `Source choisie : ${used.username}`, detail: used.cleanFilename, facts: [...sourceFacts(used), spare ? i18n.t('activity.x_spare', spare) : ''] });
   return { success: true, message: `Téléchargement lancé : ${used.cleanFilename}` };
 }
 
@@ -183,7 +183,7 @@ async function downloadAlbumTrackByTrack(ctx) {
     if (fromLibrary.size) {
       const titles = [...fromLibrary].map((i) => officialTracks[i].title);
       log(`${i18n.t('log.x_track_s_of_this_album_2', fromLibrary.size, titles.join(', '))}`);
-      activity.step({ tone: 'info', text: `${fromLibrary.size} piste${fromLibrary.size > 1 ? 's' : ''} déjà dans la bibliothèque`, detail: `${titles.join(', ')} : ${fromLibrary.size > 1 ? 'elles rejoindront' : 'elle rejoindra'} l'album, sans être retéléchargée${fromLibrary.size > 1 ? 's' : ''}.` });
+      activity.step({ tone: 'info', text: `${fromLibrary.size} piste${fromLibrary.size > 1 ? 's' : ''} déjà dans la bibliothèque`, detail: i18n.n('activity.library_tracks_join', fromLibrary.size, titles.join(', ')) });
     }
     if (weaker.length) log(`${i18n.t('log.already_in_the_library_but_in', weaker.join(', '))}`);
   } catch (err) { log(`${i18n.t('log.tracks_already_in_the_library_x', err.message)}`); }
@@ -302,7 +302,7 @@ async function downloadWholeAlbum(ctx) {
 
   log(`${i18n.t('log.album_download_started_x_tracks_x', used.matchedFiles.length, albumMetadata.alternatives.length ? ` ${i18n.t('server.x_backup_source_s_in_reserve', albumMetadata.alternatives.length)}` : '')}`);
   const spareAlbums = albumMetadata.alternatives.length;
-  activity.step({ tone: 'info', text: `Source choisie : ${used.username}`, detail: used.folderName, facts: [...sourceFacts(used), `${used.matchedFiles.length} pistes`, spareAlbums ? `${spareAlbums} de secours` : ''] });
+  activity.step({ tone: 'info', text: `Source choisie : ${used.username}`, detail: used.folderName, facts: [...sourceFacts(used), i18n.n('activity.count_tracks', used.matchedFiles.length), spareAlbums ? i18n.t('activity.x_spare', spareAlbums) : ''] });
   return { success: true, message: `Album en cours de téléchargement chez ${used.username}` };
 }
 

@@ -41,6 +41,8 @@ function recordInHistory(entries, imported) {
       year: meta.year || '',
       trackCount: entries.length,
       tracks: entries.map(([, t]) => t.filename),
+      // Fichier exact chez chaque source (« Ce n'est pas le bon morceau » écarte ce fichier-là : voir rejectedSources.js)
+      sourceFiles: entries.map(([, t]) => ({ username: t.username || '', path: t.rawFilename || '', name: t.filename || '', size: Number(t.expectedBytes) || 0 })),
       username: sourcesOf(entries)[0]?.username || first.username, // la source qui a fourni le plus de pistes
       sources: sourcesOf(entries),
       completedAt: new Date().toISOString(),

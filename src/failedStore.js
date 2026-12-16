@@ -97,8 +97,10 @@ const keyOf = ({ mode, qualityMode, artist, title, album, query }) => {
 
 /** Informations utiles pour relancer (sans les listes de pistes, volumineuses : elles sont redemandées à Deezer au besoin). */
 function slimMeta(meta = {}) {
-  const { id, title, artist, album, year, cover, albumSlot } = meta;
+  const { id, source, title, artist, album, year, cover, albumSlot } = meta;
   const out = { id: id || null, title: title || '', artist: artist || '', album: album || '', year: year || null, cover: cover || null };
+  // Catalogue d'où vient l'identifiant (deezer, musicbrainz…) : avec lui, l'identifiant relie sûrement ce titre au lecteur
+  if (id && source) out.source = String(source).slice(0, 40);
   // Piste manquante d'un album déjà rangé : son album, sa place et le dossier où elle doit aller
   if (albumSlot && typeof albumSlot === 'object') {
     out.albumSlot = {
@@ -176,6 +178,27 @@ function record(request, { message = '', code = '', retryOf = null, available, u
 
 /** Entrée correspondant à une demande (même clé). */
 const findByKey = (key) => entries.find((e) => e.key === key) || null;
+
+/**
+ * Entrées « Échecs » d'un titre ou d'un album affiché par le lecteur, quelle que soit la page d'où il avait été demandé
+ * (recherche du site, import par lot, Telegram, lecteur…) et sa qualité. Jamais de ressemblance approchée :
+ *   1. même catalogue et même identifiant (sûr) ; s'il y en a, seulement celles-là ;
+ *   2. sinon même type, même artiste et même titre (casse, accents et ponctuation ignorés ; les mots de version restent :
+ *      « (Remix) », « Live »… distinguent deux versions). Morceau : un album différent des deux côtés écarte l'entrée.
+ * Plusieurs entrées (deux qualités, deux versions) : le lecteur fait choisir, il ne relance rien seul.
+ */
+function findMatching({ mode = 'track', artist, title, album, source, id }) {
+  const same = (e) => (e.mode || 'track') === mode;
+  const recent = (list) => list.sort((x, y) => (y.lastAttemptAt || 0) - (x.lastAttemptAt || 0));
+  if (id && source) {
+    const byId = entries.filter((e) => same(e) && e.meta && e.meta.source === source && String(e.meta.id) === String(id));
+    if (byId.length) return recent(byId);
+  }
+  const a = norm(artist); const t = norm(title); const al = norm(album);
+  if (!a || !t) return [];
+  return recent(entries.filter((e) => same(e) && norm(e.artist) === a && norm(mode === 'album' ? (e.album || e.title) : e.title) === t
+    && (mode === 'album' || !al || !norm(e.album) || norm(e.album) === al)));
+}
 
 /**
  * Une source a été choisie et le transfert démarre : l'entrée RESTE dans la liste (état « downloading ») jusqu'à la fin du téléchargement.
@@ -446,7 +469,7 @@ function list() {
       attempts: e.attempts,
       maxAttempts: Number.isFinite(limitOf(e, retry)) ? limitOf(e, retry) : null, // null : sans limite
       customLimit: !retry.unlimited && Number.isInteger(e.attemptLimit) && e.attemptLimit > 0, // sans limite : la limite individuelle ne compte plus
-      lastMessage: e.lastMessage,
+      lastMessage: i18n.tr(e.lastMessage), // gardé en français (filtres de qualité : voir availableOf), affiché dans la langue de l'installation
       code: e.code || '',
       lastQuality: e.lastQuality || null,
       available: availableOf(e),
@@ -458,4 +481,4 @@ function list() {
 
 const count = () => entries.length;
 
-module.exports = { FAILURES_FILE, resolvedSince, allowMoreAttempts, updateQualityMany, availableOf, removeMany, onChange, keyOf, findByKey, findDownloading, markDownloading, finishDownloading, releaseStuckDownloads, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };
+module.exports = { findMatching, FAILURES_FILE, resolvedSince, allowMoreAttempts, updateQualityMany, availableOf, removeMany, onChange, keyOf, findByKey, findDownloading, markDownloading, finishDownloading, releaseStuckDownloads, record, resolve, get, remove, updateQuery, updateQuality, updateProfile, setStatus, nextAttemptAt, due, list, count };

@@ -243,6 +243,9 @@ html[data-ui-theme] h1 { font-size: 2.15em; line-height: 1.1; }
 html[data-ui-theme] .section-title { font-size: 1.45rem !important; }
 html[data-ui-theme] .section-title > i:not(.section-chevron) { color: rgb(var(--acc-500)) !important; font-size: 0.75em; }
 html[data-ui-theme] #app-name { font-style: italic; font-size: 2.35rem !important; }
+/* #app-name coupe ce qui dépasse (nom trop long : « … ») : avec cette serif italique, la ligne doit être assez haute
+   pour la jambe du « p » et la pente de la dernière lettre (sinon le bas du « p » est coupé, surtout sur téléphone) */
+html[data-ui-theme] #app-name { line-height: 1.3 !important; padding: 0 .12em .06em 0; margin-bottom: -.06em; }
 
 /* Petites étiquettes (TRACK, ALBUM, SOULSEEK, badges d'état) : capitales en Space Mono */
 html[data-ui-theme] :is(.badge, .pill, .type-badge, [class*="uppercase"]) {

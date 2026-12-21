@@ -1,0 +1,42 @@
+/*
+ * @name        Deezer
+ * @author      MusicAmp
+ * @description Fonds bleu nuit ou blanc, violet électrique, angles arrondis
+ * @base        classic
+ */
+
+/* Inspiré des couleurs de Deezer : aucun logo ni police de la marque (police du système). Clair et sombre. */
+html:root[data-ui-theme] {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --r-lg: 10px;
+  --r-xl: 14px;
+  --r-2xl: 18px;
+}
+html[data-ui-theme] body { letter-spacing: 0; }
+html[data-ui-theme] :is(h1, h2, .greeting, .hero-title) { font-weight: 800; }
+
+/* Sombre : bleu nuit très sombre, panneaux un ton au-dessus */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --n-50: 246 246 250; --n-100: 234 234 241; --n-200: 214 214 224; --n-300: 190 190 204; --n-400: 160 160 178;
+  --n-500: 118 118 138; --n-600: 82 82 100; --n-700: 56 56 72; --n-800: 40 40 52; --n-900: 28 28 37; --n-950: 18 18 24;
+  --fg: 255 255 255;
+  --card: rgb(28 28 37);
+  --acc-300: 205 160 255; --acc-400: 190 130 255; --acc-500: 162 56 255; --acc-600: 162 56 255; --acc-700: 136 40 220;
+  --onacc: 255 255 255;
+}
+/* Clair : blanc, texte bleu nuit, violet un peu plus sombre pour les liens et textes */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 25 25 34; --n-100: 40 40 52; --n-200: 60 60 76; --n-300: 82 82 100; --n-400: 105 105 124;
+  --n-500: 135 135 152; --n-600: 188 188 200; --n-700: 222 222 232; --n-800: 238 238 245; --n-900: 255 255 255; --n-950: 245 245 250;
+  --fg: 25 25 34;
+  --card: rgb(255 255 255);
+  --acc-300: 98 24 170; --acc-400: 123 32 210; --acc-500: 162 56 255; --acc-600: 150 45 245; --acc-700: 128 34 214;
+  --onacc: 255 255 255;
+}
+
+/* LECTEUR (/player) : boutons ▶ violets, pochettes arrondies, barre de lecture en aplat */
+html[data-ui-theme] :is(.btn-play, .card-play, .ctl-play) { background: rgb(var(--acc-600)) !important; color: rgb(var(--onacc)) !important; box-shadow: 0 8px 22px rgb(var(--acc-600) / 0.35) !important; }
+html[data-ui-theme] :is(.card-cover, .hero-art, .np-art img) { border-radius: var(--r-xl) !important; }
+html[data-ui-theme] .bar-cover { border-radius: var(--r-lg); }
+html[data-ui-theme]:not([data-theme="light"]) #bar { background: rgb(var(--n-900)) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html[data-ui-theme][data-theme="light"] #bar { background: rgb(255 255 255) !important; box-shadow: 0 -1px 0 rgb(var(--n-700)) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

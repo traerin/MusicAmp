@@ -202,6 +202,22 @@ const TOOLS = [
       : a === 'covers-keep' || a === 'tags-skip' ? node('library-cleanup.js', ['keep-covers', '--covers-file', groupsFile(f.groups)])
         : node('library-cleanup.js', a === 'scan' ? ['scan', '--dir', p.musicDir, ...opt('--only', f.only), ...yes('--partout', f.everywhere), ...yes('--pochettes', f.covers), ...yes('--no-shazam', f.noShazam)] : [a, '--yes'])
   },
+  {
+    // Genres : aperçu (aucune écriture), puis application du dernier aperçu tel quel. Seul le champ « genre » change
+    // (beet modify -a -M : ni les autres tags, ni les chemins, ni les pochettes). Voir scripts/beets-genres.js.
+    id: 'beets-genres', group: 'beets', acts: ['beets'], icon: 'fa-tags', title: 'Genres',
+    description: 'Complète, met à jour, remplace ou normalise les genres (MusicBrainz, puis Deezer). Un aperçu montre chaque album, avant → après ; rien n\'est écrit avant « Appliquer ». Seul le genre change : ni les autres tags, ni les fichiers, ni les pochettes.',
+    fields: [
+      text('query', 'Portée (recherche Beets)', { placeholder: 'vide : toute la bibliothèque ; artist:Air ; album:"Moon Safari"' }),
+      select('strategy', 'Stratégie', [['fill', 'Compléter les genres manquants'], ['add', 'Mettre à jour (ajouter aux genres présents)'], ['replace', 'Remplacer les genres présents'], ['normalize', 'Normaliser seulement (sans recherche en ligne)']]),
+      select('source', 'Source', [['mb-deezer', 'MusicBrainz, puis Deezer'], ['mb', 'MusicBrainz'], ['deezer', 'Deezer']]),
+      select('max', 'Genres par album', [['1', '1'], ['2', '2'], ['3', '3']])
+    ],
+    actions: [{ id: 'scan', label: 'Aperçu', kind: 'read' }, { id: 'apply', label: 'Appliquer', kind: 'write', after: 'scan', confirm: 'Écrire ces genres dans Beets et dans les fichiers ? Seul le genre change.' }],
+    run: (a, f, p) => node('beets-genres.js', a === 'scan'
+      ? ['scan', ...opt('--query', f.query), ...opt('--strategy', f.strategy), ...opt('--source', f.source), ...opt('--max', f.max), ...profArgs(p)]
+      : ['apply', '--yes', ...profArgs(p)])
+  },
   // ---------------------------------------------------------------- Beets
   {
     id: 'beet-stats', group: 'beets', acts: ['beets'], icon: 'fa-chart-simple', title: 'Statistiques',
@@ -576,7 +592,7 @@ function toolView(t, profile) {
     fields: t.fields.map((f) => {
       const g = f.type === 'select' && !Array.isArray(f.options) ? { ...f, options: f.options[server] || [] } : { ...f };
       for (const k of ['label', 'help', 'placeholder', 'hint']) if (typeof g[k] === 'string') g[k] = tx(g[k]);
-      if (Array.isArray(g.options)) g.options = g.options.map((o) => (o && typeof o.label === 'string' ? { ...o, label: tx(o.label) } : o));
+      if (Array.isArray(g.options)) g.options = g.options.map((o) => (Array.isArray(o) ? [o[0], tx(o[1])] : o && typeof o.label === 'string' ? { ...o, label: tx(o.label) } : o));
       return g;
     }),
     actions: t.actions.map(({ id, label, kind, after, confirm, hidden, available }) => ({ id, label: tx(label), kind, after: after || null, confirm: typeof confirm === 'string' ? tx(confirm) : (confirm || null), hidden: Boolean(hidden), gated: Boolean(available) })),

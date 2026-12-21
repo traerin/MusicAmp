@@ -290,6 +290,10 @@ function updateQuery(id, query) {
   if (!entry) return null;
   const text = String(query || '').replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY_LENGTH);
   if (!text) return false;
+  // Texte corrigé à la main : gardé pour toutes les relances, et le choix du fichier se fera sur SES mots (voir retryFailure),
+  // plus sur le titre d'origine (qui peut contenir un label, ex. « Wildest Word【useless seconds】 »)
+  const auto = `${entry.artist || ''} ${entry.mode === 'album' ? (entry.album || entry.title || '') : (entry.title || '')}`.replace(/\s+/g, ' ').trim();
+  if (text !== entry.query) entry.queryEdited = text.toLowerCase() !== auto.toLowerCase();
   entry.query = text;
   persist();
   return entry;

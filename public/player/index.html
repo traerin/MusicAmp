@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <script src="/i18n.js?p=185"></script>
+  <script src="/i18n.js?p=202&amp;lang={{=lang}}"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>{{player.player_musicamp}}</title>
   <!-- Application installable (écran d'accueil du téléphone, ordinateur) : voir manifest.webmanifest et sw.js -->
@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/css/apple.css">
   <link rel="stylesheet" href="/css/tutorial.css">
-  <link rel="stylesheet" href="/player/player.css?v=185">
+  <link rel="stylesheet" href="/player/player.css?v=202">
   <!-- Thème installé (dossier themes/) : en dernier, il peut retoucher le lecteur (sa partie « Lecteur ») -->
   <script>window.UiStyle && UiStyle.writeCachedLink();</script>
 </head>
@@ -56,7 +56,9 @@
       <header id="topbar">
         <button type="button" class="round" id="nav-back" aria-label="{{player.previous_page}}" title="{{player.previous_page}}" data-i18n-a="aria-label:player.previous_page;title:player.previous_page"><i class="fa-solid fa-chevron-left"></i></button>
         <div id="topbar-title"></div>
-        <span class="offline-pill" aria-live="polite"><i class="fa-solid fa-plane"></i> <span data-i18n="player.offline">{{player.offline}}</span></span>
+        <!-- Connexion du LECTEUR (internet, serveur MusicAmp, mode hors ligne) : voir NetInd dans player.js. Rien à voir avec slskd. -->
+        <button type="button" class="net-ind" id="net-ind" data-state="ok" hidden></button>
+        <span class="sr-only" id="net-live" aria-live="polite"></span>
         <a class="round exit-btn" href="/" aria-label="{{player.back_to_the_site}}" title="{{player.back_to_the_site}}" data-i18n-a="aria-label:player.back_to_the_site;title:player.back_to_the_site"><i class="fa-solid fa-arrow-right-from-bracket"></i></a>
         <button type="button" class="round" id="theme-btn" aria-label="{{common.change_theme}}" title="{{common.change_theme}}" data-i18n-a="aria-label:common.change_theme;title:common.change_theme"><i class="fa-solid fa-circle-half-stroke"></i></button>
         <button type="button" class="round" id="settings-btn" aria-label="{{player.player_settings_2}}" title="{{player.player_settings_2}}" data-i18n-a="aria-label:player.player_settings_2;title:player.player_settings_2"><i class="fa-solid fa-gear"></i></button>
@@ -105,6 +107,8 @@
       </div>
     </div>
     <div class="bar-right">
+      <!-- Partager en image (ordinateur ; sur téléphone : dans l'écran « En cours » agrandi, faute de place) -->
+      <button type="button" class="ctl bar-share" data-act="share" aria-label="{{player.share_image}}" title="{{player.share_image}}" data-i18n-a="aria-label:player.share_image;title:player.share_image"><i class="fa-solid fa-share-nodes"></i></button>
       <button type="button" class="ctl sleep-btn" data-act="sleep" aria-label="{{player.sleep_timer}}" title="{{player.sleep_timer}}" data-i18n-a="aria-label:player.sleep_timer;title:player.sleep_timer"><svg class="ico-zzz" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13h8l-8 9h8"/><path d="M13 7h5.5l-5.5 6h5.5"/><path d="M19 1.5h3.5L19 5.5h3.5"/></svg><span class="sleep-left"></span></button>
       <button type="button" class="ctl" data-act="queue" aria-label="{{player.queue}}" title="{{player.queue}}" data-i18n-a="aria-label:player.queue;title:player.queue"><i class="fa-solid fa-list-ul"></i></button>
       <button type="button" class="ctl" data-act="mute" aria-label="{{common.mute}}" title="{{common.mute}}" data-i18n-a="aria-label:common.mute;title:common.mute"><i class="fa-solid fa-volume-high"></i></button>
@@ -128,7 +132,10 @@
       <div class="np-head">
         <button type="button" class="round" id="np-close" aria-label="{{player.collapse_the_player}}" data-i18n-a="aria-label:player.collapse_the_player"><i class="fa-solid fa-chevron-down"></i></button>
         <div class="np-from"><span data-i18n="player.now_playing_2">{{player.now_playing_2}}</span><a id="np-source" data-go href="/player"></a></div>
-        <button type="button" class="round" data-act="queue" aria-label="{{player.queue}}" data-i18n-a="aria-label:player.queue"><i class="fa-solid fa-list-ul"></i></button>
+        <div class="np-head-right">
+          <button type="button" class="round" data-act="share" aria-label="{{player.share_image}}" title="{{player.share_image}}" data-i18n-a="aria-label:player.share_image;title:player.share_image"><i class="fa-solid fa-share-nodes"></i></button>
+          <button type="button" class="round" data-act="queue" aria-label="{{player.queue}}" data-i18n-a="aria-label:player.queue"><i class="fa-solid fa-list-ul"></i></button>
+        </div>
       </div>
       <div class="np-art"><img id="np-art" alt=""></div>
       <div class="np-info">
@@ -154,6 +161,8 @@
       <div class="np-bottom">
         <button type="button" class="np-queue-btn" data-act="sleep" aria-label="{{player.sleep_timer}}" data-i18n-a="aria-label:player.sleep_timer"><svg class="ico-zzz" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13h8l-8 9h8"/><path d="M13 7h5.5l-5.5 6h5.5"/><path d="M19 1.5h3.5L19 5.5h3.5"/></svg><span class="sleep-left" data-i18n="player.timer">{{player.timer}}</span></button>
         <button type="button" class="np-queue-btn" data-act="queue" aria-label="{{player.queue}}" data-i18n-a="aria-label:player.queue"><i class="fa-solid fa-list-ul"></i><span data-i18n="player.queue">{{player.queue}}</span></button>
+        <!-- Partager en image : sous les commandes, à portée du pouce (icône seule : la ligne tient sur un petit écran) -->
+        <button type="button" class="np-queue-btn np-share-btn" data-act="share" aria-label="{{player.share_image}}" title="{{player.share_image}}" data-i18n-a="aria-label:player.share_image;title:player.share_image"><i class="fa-solid fa-share-nodes"></i></button>
       </div>
     </div>
   </section>
@@ -168,6 +177,8 @@
 
   <script src="/js/hls.min.js"></script>
   <script src="/js/tutorial.js"></script>
-  <script src="/player/player.js?v=185"></script>
+  <script src="/player/share-card.js?v=202"></script>
+  <script src="/js/like-hearts.js?v=202"></script>
+  <script src="/player/player.js?v=202"></script>
 </body>
 </html>

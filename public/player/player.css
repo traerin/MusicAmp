@@ -292,6 +292,7 @@ input[type="range"]:disabled { cursor: not-allowed; }
 .np-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(var(--n-950) / .2), rgb(var(--n-950) / .85)); }
 .np-inner { position: relative; height: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; padding: calc(14px + env(safe-area-inset-top, 0px)) 24px calc(24px + var(--safe-b)); gap: 18px; }
 .np-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.np-head-right { display: flex; align-items: center; gap: 8px; }
 .np-from { text-align: center; min-width: 0; display: flex; flex-direction: column; font-size: 12px; }
 .np-from span { text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-size: 11px; }
 .np-from a { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -710,9 +711,19 @@ html[data-style="apple"] #settings { background: var(--material); -webkit-backdr
 }
 .set-version { margin-top: 18px; text-align: center; opacity: .7; }
 
-/* Hors connexion : repère dans la barre du haut */
-.offline-pill { display: none; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgb(var(--amber-500) / .18); color: rgb(var(--amber-400)); white-space: nowrap; }
-body.is-offline .offline-pill { display: inline-flex; }
+/* Connexion du lecteur dans la barre du haut (NetInd) : couleur ET icône ET texte, jamais la couleur seule.
+   Vert = normal (icône seule), orange = mode hors ligne choisi, rouge = pas d'internet / serveur injoignable. */
+.net-ind { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  white-space: nowrap; border: 0; cursor: pointer; transition: background-color .3s, color .3s; flex-shrink: 0; }
+.net-ind[hidden] { display: none; }
+.net-ind > i { font-size: 12px; }
+.net-ind[data-state="ok"] { background: transparent; color: rgb(var(--green-400)); padding: 0 8px; }
+.net-ind[data-state="ok"] .net-label { display: none; }
+.net-ind[data-state="back"] { background: rgb(var(--green-500) / .16); color: rgb(var(--green-400)); }
+.net-ind[data-state="mode"] { background: rgb(var(--amber-500) / .18); color: rgb(var(--amber-400)); }
+.net-ind[data-state="no-internet"], .net-ind[data-state="no-server"] { background: rgb(var(--red-500) / .16); color: rgb(var(--red-400)); }
+@media (max-width: 520px) { .net-ind .net-label { display: none; } .net-ind { padding: 0 9px; } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .off-warn a { color: var(--acc-text); font-weight: 700; text-decoration: underline; }
 
 /* Trouver en ligne : même présentation que le mode « liste » de la recherche du site (type, titre, artiste • album • année,
@@ -748,6 +759,9 @@ body.is-offline .offline-pill { display: inline-flex; }
 .on-q-flac { background: var(--acc); color: var(--onacc); border-color: transparent; }
 @media (max-width: 640px) { .on-q { padding: 8px 9px; } .on-q span { display: none; } .on-act { gap: 4px; } }
 .on-status { font-size: 13px; color: var(--muted); }
+.on-row.is-arrived { cursor: pointer; }
+.on-row.is-arrived:hover { background: var(--hover); }
+.on-play { width: 34px; height: 34px; border-radius: 50%; background: var(--acc); color: var(--onacc); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .on-status.is-ok { color: #2e9d5b; } .on-status.is-warn { color: #c98a00; } .on-status.is-err { color: #d0453a; }
 
 /* Qualité du fichier en lecture (lecteur plein écran) et artiste cliquable */
@@ -835,10 +849,17 @@ html.is-app .side-exit, html.is-app #topbar .exit-btn { display: none !important
 .np-bottom { display: none; }
 @media (max-width: 899px) {
   .bar-controls .bar-queue { display: inline-flex; }
-  .np-head [data-act="queue"] { visibility: hidden; }
+  .np-head [data-act="queue"] { display: none; } /* file et partager : en bas sur téléphone */
   .np-bottom { display: flex; justify-content: center; padding: 14px 0 calc(6px + env(safe-area-inset-bottom)); }
   .np-queue-btn { display: inline-flex; align-items: center; gap: 9px; padding: 11px 20px; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
   .np-queue-btn:active { transform: scale(.97); }
+  /* Partager : rond, icône seule, en bas ; celui de l'en-tête n'est que pour l'ordinateur */
+  .np-share-btn { padding: 11px 14px; }
+  /* Les trois sur une seule ligne */
+  .np-bottom { flex-wrap: nowrap !important; gap: 8px !important; }
+  .np-bottom .np-queue-btn:not(.np-share-btn) { padding: 11px 16px; gap: 8px; white-space: nowrap; }
+  @media (max-width: 370px) { .np-bottom .np-queue-btn:not(.np-share-btn) { padding: 10px 12px; font-size: 14px; } }
+  .np-head [data-act="share"] { visibility: hidden; } /* place gardée : « Lecture en cours » reste centré */
 }
 
 /* Page album du catalogue (pas dans la bibliothèque) */
@@ -1502,3 +1523,31 @@ button.dl-state.is-infail:hover { background: rgb(201 138 0 / .14); }
   .on-row .on-act:has(.on-retry) .on-retry { margin-left: auto; flex-wrap: nowrap; }
   .on-row .on-act:has(.on-retry) .on-status .on-wait { display: inline; margin: 0 0 0 6px; }
 }
+
+/* Partager en image (shareCard) : choix du format, aperçu de la carte */
+#confirm.is-share { width: min(520px, calc(100vw - 24px)); }
+/* Choix du format : bloc à la largeur des deux boutons, centré dans la fenêtre */
+#confirm.is-share .share-seg { display: flex; gap: 8px; width: fit-content; max-width: 100%; margin: 4px auto 12px; }
+/* Bouton « Partager » de la barre : ordinateur seulement (téléphone : dans l'écran « En cours » agrandi) */
+@media (max-width: 899px) { #bar .bar-share { display: none; } }
+#confirm.is-share .share-seg .chip.is-on { background: var(--acc); color: rgb(var(--onacc)); }
+/* Cadre de l'aperçu à taille fixe (le plus grand format y tient) : la fenêtre garde la même forme d'un format à l'autre */
+/* Taille de l'image en pixels, en haut à droite de la fenêtre, à côté de la croix */
+#confirm.is-share .share-size { margin-left: auto; margin-right: 4px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid rgb(var(--n-500) / .55); background: rgb(var(--n-700) / .55); color: var(--text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#confirm.is-share .share-size i { color: var(--acc-text); font-size: 12px; }
+/* Téléphone : titre sur une ligne, pastille plus compacte (sans l'icône) */
+@media (max-width: 520px) { #confirm.is-share .ti-head h2 { white-space: nowrap; } #confirm.is-share .share-size { padding: 4px 8px; font-size: 12px; } #confirm.is-share .share-size i { display: none; } }
+#confirm.is-share .share-stage { height: min(52vh, 480px); display: flex; align-items: center; justify-content: center; }
+#confirm.is-share .share-preview { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .3); }
+#confirm.is-share .confirm-actions { margin-top: 14px; }
+#confirm.is-share .share-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+@media (max-width: 899px) { #confirm.is-share .share-actions > * { flex: 1 1 0; min-width: 0; justify-content: center; white-space: nowrap; } }
+
+/* Cœur « Titres aimés » des lignes de titres (js/like-hearts.js) : au bout du titre, toujours visible ;
+   vide = discret, plein = accent. */
+.trow-main .like-heart { flex-shrink: 0; width: 32px; height: 32px; margin-left: auto; border: 0; border-radius: 50%; background: none;
+  color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 15px; }
+.trow-main .like-heart[hidden] { display: none; }
+.trow-main .like-heart.is-on { color: var(--acc-text); }
+@media (hover: hover) { .trow-main .like-heart:hover { color: var(--text); background: var(--hover); } }
+.trow-main .like-heart:active { transform: scale(.88); }

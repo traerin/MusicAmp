@@ -1,0 +1,34 @@
+Player v187–v202, Tools, slskd and video titles: next version work
+
+Player
+- Stale-while-revalidate cache for the player shell and library pages: saved data shows at once and is refreshed
+  in the background; no flicker on opening; request timeouts (no endless loading after a restart).
+- Updates are applied only when nothing plays; offline tracks, their info and saved covers survive updates.
+- Connection indicator: no internet, server unreachable, offline mode, back online (stable, no flapping).
+- Phone Now Playing screen slides vertically and follows the finger.
+- Spotify and Deezer themes, light and dark.
+- Share a track as an image: square, Story (1080x1920) and mini player formats, cover colors, long titles fit;
+  Copy, Download and Share; share button in the bar (computer) and under the playback controls (phone); the dialog
+  keeps its shape across formats and shows the image size.
+- Hearts in every track list of the player, empty and full always visible, in step with Now Playing; in Liked
+  tracks an unliked track stays until you leave the page; one hearts request per page.
+- Long playlists are drawn as you scroll (like Library > Tracks): much faster on big playlists.
+- Tracks downloaded from an album page, the artist's top tracks or the online search results become playable
+  as soon as they are in the library, without leaving the page.
+
+Tools
+- Copy selected tracks from one playlist into another or a new one (Playlists tab).
+- Beets genres tool with preview: fill, add, replace or normalize (MusicBrainz, then Deezer), genre field only
+  (Beets tab).
+- slskd status in the top bar, between the logo and the Player link; Reconnect when slskd stays stuck in
+  Connecting (20 s) or its status can't be read; waking it forces a reconnection (DELETE then PUT) when needed and
+  logs slskd's exact answer; state labels are never cut, only the account name.
+
+Downloads and titles
+- A search text corrected by hand is really used, for this search and every later retry.
+- Video titles: all kinds of unusual brackets (【】, 〔〕, ［］, ❨❩, ⟪⟫…) are cleaned like [ ], Japanese, Chinese and
+  Korean quotes (「」, 『』, 《》…) keep the track name, full-width dashes split artist and title; remixes, edits,
+  versions and feat. are kept. Same rules and 30 shared cases as the Firefox extension 1.4.0
+  (npm run test:titles: 55 cases).
+
+Infinite Loop theme: logo descender no longer cut.

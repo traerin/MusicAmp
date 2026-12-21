@@ -198,6 +198,7 @@
   const pl = { list: null, members: {}, label: '', skipped: 0, error: '', drafts: [], q: '', res: null, searching: false, msg: '', msgLevel: 'ok', renaming: null, pop: null, popFilter: '', busy: new Map(), albumTracks: {}, open: new Set(), shown: 50,
     sub: sessionStorage.getItem('tools-pl-sub') === 'morceaux' ? 'morceaux' : 'playlists', // onglet de l'outil
     openPl: null, items: {}, rmBusy: new Set(),
+    merge: null, // fusion en cours : { src, dest ('' | id | 'new'), name, sel: Set des clés cochées, busy, done, error }
     sort: (() => { try { const v = localStorage.getItem('tools-pl-sort'); return ['recent', 'az', 'za'].includes(v) ? v : 'recent'; } catch (e) { return 'recent'; } })() }; // tri de la liste // playlist dépliée, ses titres ({ list, shown }), retraits en cours // busy : case en cours d'envoi -> état demandé
   const plProfile = () => (profileId ? `?profile=${encodeURIComponent(profileId)}` : '');
   const plQs = (more) => `${more}${profileId ? `&profile=${encodeURIComponent(profileId)}` : ''}`;
@@ -346,9 +347,10 @@
           ${artImg(p.art, 'fa-list', 'w-9 h-9 rounded-md')}
           <span class="min-w-0 truncate ${open ? 'text-white font-semibold' : 'text-slate-200'}" translate="no">${esc(p.title)}</span>
           <span class="text-xs text-slate-500 shrink-0">${I18N.n('common.count_titles', p.count)}</span></button>
+        <button type="button" data-pl-merge="${esc(p.id)}" title="${I18N.ta('tools.merge_copy_into')}" aria-label="${I18N.ta('tools.merge_copy_x_into', esc(p.title))}" aria-expanded="${pl.merge && pl.merge.src === p.id}" class="w-9 h-9 shrink-0 rounded-lg ${pl.merge && pl.merge.src === p.id ? 'text-teal-400' : 'text-slate-400'} hover:text-white"><i class="fa-solid fa-code-merge text-xs"></i></button>
         <button type="button" data-pl-rename="${esc(p.id)}" title="${I18N.ta('tools.rename')}" aria-label="${I18N.ta('tools.rename_x', esc(p.title))}" class="w-9 h-9 shrink-0 rounded-lg text-slate-400 hover:text-white"><i class="fa-solid fa-pen text-xs"></i></button>
         <button type="button" data-pl-delete="${esc(p.id)}" title="${I18N.ta('common.delete')}" aria-label="${I18N.ta('tools.delete_x_2', esc(p.title))}" class="w-9 h-9 shrink-0 rounded-lg text-slate-400 hover:text-red-400 mr-1"><i class="fa-solid fa-trash-can text-xs"></i></button>
-      </div>${open ? playlistItemsHtml(p) : ''}</li>`;
+      </div>${pl.merge && pl.merge.src === p.id ? plMergeHtml(p) : open ? playlistItemsHtml(p) : ''}</li>`;
     }).join('');
     const drafts = pl.drafts.map((d, di) => `<li class="flex items-center gap-2 rounded-xl border border-dashed border-slate-600">
         <span class="flex-1 min-w-0 px-3 py-2.5 flex items-center gap-2"><i class="fa-solid fa-list-ul text-teal-400 text-xs"></i>
@@ -408,6 +410,79 @@
     else if (naming) { const el = box.querySelector('[data-pl-popnew-name]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
     const ri = box.querySelector('[data-pl-rename-input]');
     if (ri && document.activeElement !== ri) { ri.focus(); ri.select(); }
+  }
+
+  /**
+   * Fusion : copier des morceaux d'une playlist (source) dans une autre (destination) ou dans une nouvelle. La source n'est
+   * JAMAIS modifiée. Les morceaux déjà dans la destination sont montrés (« déjà présent ») et ne sont pas ajoutés ; un
+   * morceau présent deux fois dans la source n'est proposé qu'une fois ; l'ordre de la source est gardé (ajout à la fin).
+   * Playlists intelligentes (Plex) : ni source ni destination (le serveur les remplit tout seul).
+   */
+  const plMergeKeys = (list) => { const seen = new Set(); return (list || []).filter((t) => t.key && !seen.has(t.key) && seen.add(t.key)); };
+  function plMergeHtml(src) {
+    const m = pl.merge; const it = pl.items[src.id]; const dest = m.dest && m.dest !== 'new' ? pl.items[m.dest] : null;
+    const others = pl.list.filter((x) => x.id !== src.id);
+    const destTitle = m.dest === 'new' ? (m.name.trim() || I18N.t('tools.merge_new_playlist')) : (others.find((x) => x.id === m.dest) || {}).title || '';
+    const pick = `<label class="flex flex-wrap items-center gap-2 text-sm text-slate-300">${I18N.t('tools.merge_copy_into')}
+        <select data-pl-merge-dest class="flex-1 min-w-[10rem] bg-slate-800 border border-slate-700/60 rounded-lg px-2 py-1.5 text-slate-200">
+          <option value="" ${!m.dest ? 'selected' : ''} disabled>${I18N.t('tools.merge_choose_destination')}</option>
+          ${others.map((x) => `<option value="${esc(x.id)}" ${m.dest === x.id ? 'selected' : ''} translate="no">${esc(x.title)} (${x.count})</option>`).join('')}
+          <option value="new" ${m.dest === 'new' ? 'selected' : ''}>${I18N.t('tools.merge_new_playlist_option')}</option>
+        </select></label>
+      ${m.dest === 'new' ? `<input data-pl-merge-name value="${esc(m.name)}" maxlength="150" placeholder="${I18N.ta('tools.name_of_a_new_playlist')}" aria-label="${I18N.ta('tools.name_of_a_new_playlist')}" class="bg-slate-800 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-white">` : ''}
+      <p class="text-xs text-slate-500 mb-0"><i class="fa-solid fa-lock text-[10px]"></i> ${I18N.t('tools.merge_source_untouched', esc(src.title))}</p>`;
+    let body = '';
+    if (!it || (m.dest && m.dest !== 'new' && !dest)) body = `<p class="text-sm text-slate-400 mb-0">${I18N.t('common.loading')}</p>`;
+    else if (it.error || (dest && dest.error)) body = `<p class="text-sm text-red-400 mb-0">${esc(it.error || dest.error)}</p>`;
+    else if (m.dest) {
+      const present = new Set(dest ? dest.list.map((t) => t.key) : []);
+      const rows = plMergeKeys(it.list);
+      const can = rows.filter((t) => !present.has(t.key));
+      if (m.sel === null) m.sel = new Set(can.map((t) => t.key)); // au départ : tout ce qui peut être ajouté
+      const chosen = can.filter((t) => m.sel.has(t.key)).length;
+      const all = can.length > 0 && chosen === can.length;
+      body = `<div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="flex items-center gap-2 text-sm text-slate-200"><input type="checkbox" data-pl-merge-all ${all ? 'checked' : ''} ${can.length ? '' : 'disabled'} class="w-4 h-4 accent-teal-500"> ${I18N.t('tools.merge_select_all_x', can.length)}</label>
+          <span class="text-xs text-slate-500">${rows.length - can.length ? I18N.n('tools.merge_count_already', rows.length - can.length, esc(destTitle)) : ''}</span></div>
+        <ul class="list-none pl-0 mb-0 flex flex-col max-h-[26rem] overflow-y-auto">${rows.map((t) => {
+          const here = present.has(t.key);
+          return `<li><label class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg ${here ? 'opacity-60' : 'hover:bg-slate-800/50 cursor-pointer'}">
+            ${here ? `<i class="fa-solid fa-check text-emerald-400 w-4 text-center text-xs" aria-hidden="true"></i>` : `<input type="checkbox" data-pl-merge-one="${esc(t.key)}" ${m.sel.has(t.key) ? 'checked' : ''} class="w-4 h-4 accent-teal-500 shrink-0">`}
+            <span class="min-w-0 flex-1"><span class="block truncate text-sm text-slate-200" translate="no">${esc(t.title)}</span><span class="block truncate text-xs text-slate-500" translate="no">${esc(t.artist || '')}</span></span>
+            ${here ? `<span class="text-[11px] text-slate-400 shrink-0">${I18N.t('tools.merge_already_there')}</span>` : t.duration ? `<span class="text-xs text-slate-500 tabular-nums shrink-0">${dur(t.duration)}</span>` : ''}</label></li>`;
+        }).join('')}</ul>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-pl-merge-go ${chosen && !m.busy && (m.dest !== 'new' || m.name.trim()) ? '' : 'disabled'} class="btn-accent px-3 py-2 rounded-xl text-sm font-semibold disabled:opacity-50">
+            ${m.busy ? `<i class="fa-solid fa-spinner fa-spin text-xs"></i>` : `<i class="fa-solid fa-plus text-xs"></i>`} ${I18N.n('tools.merge_add_count', chosen, esc(destTitle))}</button>
+          <button type="button" data-pl-merge-cancel class="text-sm text-slate-400 underline">${I18N.t('common.cancel')}</button></div>`;
+    }
+    const done = m.done ? `<p class="text-sm text-emerald-400 mb-0" role="status">${esc(m.done)}</p>` : '';
+    const err = m.error ? `<p class="text-sm text-red-400 mb-0" role="alert">${esc(m.error)}</p>` : '';
+    return `<div class="flex flex-col gap-2.5 px-3 pb-3 pt-1 border-t border-slate-700/40">${pick}${done}${err}${body}</div>`;
+  }
+  async function plMergeLoad(id) { if (!pl.items[id]) await loadItems(id); else renderPlaylists(); }
+  async function plMergeGo() {
+    const m = pl.merge; if (!m || m.busy || !m.dest) return;
+    const src = pl.items[m.src]; const dest = m.dest === 'new' ? null : pl.items[m.dest];
+    const present = new Set(dest ? dest.list.map((t) => t.key) : []);
+    const keys = plMergeKeys(src.list).filter((t) => !present.has(t.key) && m.sel.has(t.key)).map((t) => t.key); // ordre de la source
+    if (!keys.length) return;
+    m.busy = true; m.error = ''; m.done = ''; renderPlaylists();
+    const CHUNK = 2000; let added = 0; let already = 0; let destId = m.dest === 'new' ? null : m.dest; let destTitle = '';
+    try {
+      for (let i = 0; i < keys.length; i += CHUNK) {
+        const part = keys.slice(i, i + CHUNK);
+        const r = await api('/api/playlists/set', { on: true, profile: profileId || undefined, tracks: part, ...(destId ? { playlistId: destId } : { title: m.name.trim() }) });
+        destId = r.playlist.id; destTitle = r.playlist.title; added += r.added || 0; already += r.already || 0;
+      }
+      m.done = `${I18N.n('tools.merge_done_added', added, destTitle)}${already ? ` ${I18N.n('tools.merge_done_already', already)}` : ''}`;
+      delete pl.items[destId]; // destination à relire (nouveaux titres)
+      if (m.dest === 'new') { m.dest = destId; m.name = ''; }
+      m.sel = null;
+    } catch (err) { m.error = err.message; }
+    m.busy = false;
+    await loadPlaylists(); // compteurs à jour
+    if (pl.merge && pl.merge.dest) plMergeLoad(pl.merge.dest);
   }
 
   /** Titres d'une playlist dépliée : pochette, titre, artiste, durée, et un bouton pour retirer ce titre. */
@@ -540,6 +615,16 @@
       if (pl.openPl && !pl.items[id]) loadItems(id);
       return;
     }
+    const mg = e.target.closest('[data-pl-merge]');
+    if (mg) {
+      const id = mg.dataset.plMerge;
+      pl.merge = pl.merge && pl.merge.src === id ? null : { src: id, dest: '', name: '', sel: null, busy: false, done: '', error: '' };
+      pl.msg = ''; renderPlaylists();
+      if (pl.merge) plMergeLoad(id);
+      return;
+    }
+    if (e.target.closest('[data-pl-merge-cancel]')) { pl.merge = null; return renderPlaylists(); }
+    if (e.target.closest('[data-pl-merge-go]')) return plMergeGo();
     const rm = e.target.closest('[data-pl-rm]');
     if (rm) return removeItem(Number(rm.dataset.plRm));
     const pop = e.target.closest('[data-pl-pop]');
@@ -580,6 +665,21 @@
   view.addEventListener('change', (e) => {
     if (isPanel() && e.target.matches('[data-pl-sort]')) {
       pl.sort = e.target.value; try { localStorage.setItem('tools-pl-sort', pl.sort); } catch (err) { /* stockage indisponible */ }
+      return renderPlaylists();
+    }
+    if (isPanel() && pl.merge && e.target.matches('[data-pl-merge-dest]')) {
+      pl.merge.dest = e.target.value; pl.merge.sel = null; pl.merge.done = ''; pl.merge.error = '';
+      renderPlaylists();
+      if (pl.merge.dest && pl.merge.dest !== 'new') plMergeLoad(pl.merge.dest);
+      return;
+    }
+    if (isPanel() && pl.merge && e.target.matches('[data-pl-merge-one]')) {
+      if (e.target.checked) pl.merge.sel.add(e.target.dataset.plMergeOne); else pl.merge.sel.delete(e.target.dataset.plMergeOne);
+      return renderPlaylists();
+    }
+    if (isPanel() && pl.merge && e.target.matches('[data-pl-merge-all]')) {
+      const m = pl.merge; const present = new Set(m.dest && m.dest !== 'new' && pl.items[m.dest] ? pl.items[m.dest].list.map((t) => t.key) : []);
+      m.sel = new Set(e.target.checked ? plMergeKeys(pl.items[m.src].list).filter((t) => !present.has(t.key)).map((t) => t.key) : []);
       return renderPlaylists();
     }
     if (!isPanel() || !e.target.matches('[data-pl-toggle]')) return;
@@ -625,6 +725,13 @@
     pl.drafts.unshift(title);
     pl.msg = `${I18N.t('tools.x_is_ready_in_the_tracks', title, pl.label || I18N.t('common.the_server'))}`; pl.msgLevel = 'ok';
     renderPlaylists();
+  });
+  // Nom de la nouvelle playlist de destination (fusion) : gardé sans redessiner (le curseur reste dans le champ)
+  view.addEventListener('input', (e) => {
+    if (!isPanel() || !pl.merge || !e.target.matches('[data-pl-merge-name]')) return;
+    pl.merge.name = e.target.value;
+    const go = $('tl-cards').querySelector('[data-pl-merge-go]');
+    if (go) go.disabled = !pl.merge.name.trim() || pl.merge.busy || !(pl.merge.sel && pl.merge.sel.size);
   });
   view.addEventListener('input', (e) => {
     if (isPanel() && e.target.matches('[data-pl-popfilter]')) { pl.popFilter = e.target.value; return applyPopFilter(); }

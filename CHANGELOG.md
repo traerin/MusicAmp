@@ -5,6 +5,132 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- Share dialog (player v202): Copy / Download / Share centered; the image size is in a framed badge with an icon.
+- Share dialog (player v201): the image size in pixels (e.g. 1080 × 1920) shows next to the close button and follows the
+  chosen format; it is only in the dialog, never on the image.
+- Share dialog (player v200): the preview sits in a fixed-size frame, so the window keeps its shape and the format
+  buttons stay in place when switching formats; the old image stays until the new one is ready (no blank frame).
+- Tools: the "Genres" tool moved from the Info tab to the Beets tab.
+
+- **"Find online" results become playable when they arrive** (player v199): a track downloaded from the search page's
+  online results turns into "In your library" with a play button as soon as it is really in the library (not just
+  downloaded); a click plays it. An album gets "In your library: open it". Watched every 20 s for 30 min after a
+  download finishes, without reloading the page. Album pages and the artist's top tracks already did this.
+- **Story format for share cards**: vertical 1080×1920, the square card's composition, centered away from the areas that
+  story apps cover at the top and bottom.
+
+- **Video titles: all kinds of brackets and quotes.** Besides 【 】 and the others, ornamental, mathematical, full-width
+  and small brackets (❨ ❩, ❲ ❳, ⟪ ⟫, ｛ ｝, ⦅ ⦆, 〘 〙…) are understood. Japanese, Chinese and Korean quotes (「 」, 『 』, 《 》,
+  〈 〉…) surround the track's NAME: it is kept, and "米津玄師 MV「Lemon」" gives artist 米津玄師, title Lemon (before, the
+  title was removed as if it were a label). "周杰倫 Jay Chou【告白氣球】Official MV" gives the bracketed title when the rest
+  is the channel's name. Full-width dashes (－, ―) separate artist and title, "｜ Label" at the end is dropped, the
+  ideographic space counts as a space. Versions (remix, edit, extended, live…) and guests (feat.) are still kept; French
+  « » quotes are not touched. 30 new regression cases (`dev/tests/video-title-cases.js`), shared with the Firefox
+  extension 1.4.0, which applies the same rules.
+
+- **Faster long playlists** (player v198): a playlist draws its first 150 tracks at once and the next ones as you
+  scroll, like Library › Tracks; playing, shuffle and menus still use the whole playlist, and coming back to the page
+  finds the same position. On a 3,000-track playlist (simulated slow phone) tracks show in about 0.9 s instead of 5 s.
+- Hearts: one request for all the page's tracks, right after they are shown (instead of one per 200 tracks); on the
+  server, simultaneous requests share a single read of the "Liked tracks" playlist (Plex), Jellyfin favourites are read
+  3 batches at a time.
+
+- **Hearts in the player's track lists** (album, artist, playlist, search, library, liked tracks…): a heart at the end
+  of each library track; a click likes or unlikes it without starting playback. Hearts always show, empty or full
+  (player v197). In "Liked tracks", an unliked track stays in the list until you leave and come back, so a wrong click
+  can be undone. The Now Playing heart and
+  the list hearts stay in step. Code: `js/like-hearts.js` (player only, not on the site); state looked up for the whole page in one request
+  (`POST /api/player/liked/lookup`).
+- slskd: "Reconnect" when slskd stays stuck in "Connecting" for 20 s or its Soulseek status can't be read; waking it up
+  forces a reconnection (DELETE then PUT /api/v0/server) when slskd is stuck, refuses, or still isn't connected after
+  6 s, and logs slskd's exact answer. Status labels are never cut, only the account name.
+
+- **No more endless loading in the player after a MusicAmp restart.** A request left without an answer (server
+  restarting, dead connection) now ends with an error after 45 s (3 min for actions) instead of leaving a page or the
+  settings on grey placeholders forever; the list of libraries no longer waits more than 8 s.
+- Quiet refresh of a page (newer data from the server): a frozen copy of the page stays on top until the new covers are
+  ready, so nothing blinks while the page is rebuilt underneath.
+
+- **Fixed: the player flickered on opening.** A page refreshed in the background whose data change at every request
+  (the home page's random shelf) was redrawn again and again; after an update the player also reloaded once more. Now a
+  background refresh redraws the page once at most, quietly (no grey placeholders, scroll kept), the player page comes
+  from the server when it answers within 1.2 s (so an update needs no reload), and a reload only happens when the
+  version really changed. Measured: from hundreds of redraws to none, and no extra reload after an update.
+- **slskd status on computers is back to its previous look**, in the top bar: "Slskd connected (account)" with the Sleep
+  / Wake up button beside it (screens 1280 px wide and more). Narrower screens and phones keep the compact badge; in its
+  panel the status and the button are on one line, the account name shortened with "…" if needed.
+- Share card: long titles (remix, featuring…) are no longer cut: the text shrinks, then wraps (up to three lines on the
+  square card, two on the mini player), and the cover gets a little smaller if needed.
+- Infinite Loop theme: the bottom of the "p" of the app name is no longer cut off.
+
+- **Share a track as an image** (player, track menu "…" › Share as image; also the share button of the track playing:
+  in the playback bar on computers, under the playback controls of the expanded Now Playing screen on phones, next to
+  Timer and Queue). Two formats, chosen in a centered picker: square (large cover, title,
+  artist) and mini player (horizontal capsule with small cover, title, artist), in the colors of the cover. Preview, then
+  three buttons: "Copy" puts the image in the clipboard, to paste anywhere (shown only where the browser can copy
+  images); "Download" saves the PNG; "Share" opens the phone's or browser's share sheet directly with
+  the image (the PNG is prepared beforehand, so iPhone accepts opening the sheet on the tap); a browser that can't share
+  files downloads the image and says so. Drawn on the device: nothing is sent to the
+  server. No progress bar, play button, album name or app name on the image.
+
+- **Two new themes: Spotify and Deezer** (Settings › Appearance), each with a light and a dark mode, on the site and in
+  the player. Spotify: near-black or white backgrounds, bright green, round green ▶ buttons with a black icon. Deezer:
+  night-blue or white backgrounds, electric purple, rounder corners. Colors only: no logo and no brand font.
+
+- **Genres tool (Tools › Infos › Genres).** Fills in missing genres, adds to existing ones, replaces them, or only
+  normalizes them (case, synonyms such as "hip hop" → "Hip-Hop", duplicates), for the whole library or any Beets query
+  (a track, an album, an artist, a selection). Sources: MusicBrainz (community-voted genres of the release group), then
+  Deezer. "Preview" lists every album, before → after, and writes nothing; "Apply" applies that preview as it is, in the
+  background with progress in the console. Only the genre changes (`beet modify -a -M`): other tags, paths, files and
+  covers are untouched. Works with Beets 1.x (`genre`) and 2.x (`genres`). Script: `scripts/beets-genres.js`.
+- Tools: choices in drop-down lists of the tools are now translated.
+
+- **Phone: the Now Playing screen slides vertically.** It opens and closes as a full-width vertical slide instead of
+  shrinking toward the bottom-right corner, and follows the finger while it is dragged down: released past a third of the
+  screen or with a quick flick it closes from where it is, otherwise it springs back. The drag doesn't start on the
+  progress or volume slider, in a scrolled list, or for a mostly horizontal swipe. Computers keep the previous animation;
+  "reduce motion" still turns animations off.
+
+- **Copy tracks from one playlist into another (Tools › Playlists).** The new merge button on a playlist opens its tracks
+  with checkboxes (select all), a destination (an existing playlist or a new one), and shows the tracks already in the
+  destination as "already there". Selected tracks are added at the end, in the source's order, without duplicates (a track
+  twice in the source is offered once); the source playlist is never changed. Large selections are sent in batches of
+  2,000.
+
+- **Player connection indicator.** In the player's top bar: a green Wi-Fi icon when everything works, orange "Offline"
+  when offline mode is chosen, red "No internet" (plane icon) or "Server unreachable" (server icon) when the device has no
+  network or MusicAmp doesn't answer, then green "Back online" for 5 seconds. Color, icon and text always go together.
+  No flicker: a change coming from the network shows only after 15 seconds without another change (a 3-second drop shows
+  nothing). A tap explains the state. It only concerns the player's connection, not slskd.
+
+- **The player opens at once, even on a slow network.** The page, its files and its translation are served from the
+  device and checked with the server in the background (stale-while-revalidate); the home page, albums, artists and
+  playlists already seen show their saved copy at once, then are redrawn if the server answers something else. Measured
+  with a server answering in 3 s: the page appears in 0.2 s instead of 6.6 s, the home page in 0.35 s instead of 15.5 s.
+  Saved pages are kept per library profile and per player version (7 days, 300 pages at most), forgotten after any change
+  to the library (favorite, playlist, tags, deletion, a download arriving) and when signing out. Download states, the
+  queue, settings and the audio itself are never served from a saved copy.
+- **Updates no longer interrupt listening.** A new version of MusicAmp is installed in the background and the player
+  reloads only when nothing is playing (or at once if it was just opened and has not played yet). Tracks kept offline,
+  their information and saved covers are never touched by an update (tested: update from one version to the next with a
+  kept track). The saved player page is forgotten when the language changes.
+- Under the hood: `/i18n.js` in the player page now carries the language (`{{=lang}}` in HTML pages is replaced by the
+  page's language code); the service worker precaches the files the page really uses instead of a fixed, outdated list.
+
+- **Video titles with unusual brackets are cleaned.** Labels or channel names between 【 】, 「 」, 『 』, 《 》, 〔 〕,
+  〖 〗 or full-width brackets are removed from the title, like those between [ ]; versions (remix, edit, extended, live…)
+  and guests (feat.) are kept. Before, "Wildest Word【useless seconds】" was searched with the label and no file matched.
+  Regression tests: `npm run test:titles`.
+- **A search text corrected by hand is really used.** When the search text of a failure is edited, the file is now
+  chosen on the words of that text (in any order), not on the original title; the corrected text stays for every later
+  retry, and the final tags still come from the requested track.
+- **Tracks downloaded from an album page become playable without leaving the page.** The page now compares track by
+  track (not the number of missing tracks) and keeps watching the tracks asked from it for 30 minutes, including tracks
+  that Beets filed in another album. The scroll position is kept.
+- **The slskd status is in the top bar of every page**, between the logo and the Player link: green plug (connected),
+  orange moon (asleep or disconnected from Soulseek), red triangle (slskd unreachable). A click shows the full status and
+  the Sleep / Wake up button. On narrow screens only the dot and the icon remain.
+
 - **The accent color now belongs to the theme.** Each bundled theme has its own accent, one for light mode and one for
   dark mode, chosen to read well on its backgrounds (buttons, links, tabs, sliders). The color chosen per library
   profile in Settings › Appearance now only colors the logo (header, player, login page, browser tab and home-screen

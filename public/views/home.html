@@ -1,16 +1,7 @@
 <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
     
-    <!-- État de la connexion à Slskd (mis à jour toutes les 10 s) -->
-    <header class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
-      <div class="flex items-center gap-3">
-        <div id="status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass">
-          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-          <span>{{home.connecting_to_slskd}}</span>
-        </div>
-        <!-- Veille de Slskd : le bouton déconnecte slskd du réseau Soulseek (plus d'upload) ou le reconnecte -->
-        <button type="button" id="slskd-sleep-btn" style="display:none" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition active:scale-95 disabled:opacity-60 disabled:cursor-wait"></button>
-        <span id="slskd-sleep-msg" class="text-xs text-red-400"></span>
-      </div>
+    <!-- L'état de slskd et le bouton veille sont dans la barre du haut du site (js/slskd-status.js) -->
+    <header class="flex flex-col md:flex-row justify-end items-center mb-8 gap-4" hidden>
       <!-- Changement rapide de profil de bibliothèque (visible seulement s'il y a plusieurs profils) : à droite de la ligne d'état sur PC, centré sous les pastilles sur mobile -->
       <label id="profile-switch" style="display:none" class="relative items-center gap-2 pl-3 pr-8 py-1.5 rounded-full text-xs font-semibold glass text-slate-300 hover:text-white transition cursor-pointer max-w-full" title="{{home.active_library_profile}}">
         <i class="fa-solid fa-folder-tree text-[11px] text-teal-400"></i>
@@ -1644,114 +1635,9 @@
       }
     }
 
-    /**
-     * Pastille « Slskd connecté / en veille / hors ligne » + bouton veille.
-     * Vert = connecté au réseau Soulseek ; orange = en veille (déconnecté de Soulseek, plus d'upload) ; rouge = slskd injoignable.
-     */
-    let slskdSleepState = null; // { asleep, transitioning, busy, confirmUntil, activeDownloads } pour le bouton
-    let slskdInstance = I18N.t('common.ok');
-
-    function paintSlskd(dotColor, textColor, text) {
-      const badge = $('status-badge');
-      if (badge) badge.innerHTML = `<span class="w-2.5 h-2.5 rounded-full ${dotColor}"></span><span class="${textColor}">${escapeHtml(text)}</span>`;
-    }
-
-    function paintSleepButton() {
-      const btn = $('slskd-sleep-btn');
-      if (!btn) return;
-      const st = slskdSleepState;
-      if (!st) { btn.style.display = 'none'; return; }
-      btn.style.display = 'flex';
-      btn.disabled = st.busy || st.transitioning;
-      const confirming = !st.asleep && st.confirmUntil > Date.now();
-      if (st.asleep) {
-        btn.innerHTML = `<i class="fa-solid fa-power-off text-[11px]"></i><span>${I18N.t('home.wake_up')}</span>`;
-        btn.title = I18N.t('home.reconnect_slskd_to_the_soulseek_network');
-      } else if (confirming) {
-        btn.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-[11px] text-amber-400"></i><span>${I18N.t('home.interrupt_x_download_s_confirm', Number(st.activeDownloads) || 0)}</span>`;
-        btn.title = I18N.t('home.downloads_are_in_progress_sleep_mode');
-      } else {
-        btn.innerHTML = `<i class="fa-solid fa-moon text-[11px]"></i><span>${I18N.t('home.sleep')}</span>`;
-        btn.title = I18N.t('home.put_slskd_to_sleep_disconnected_from');
-      }
-    }
-
-    function renderSlskd(data) {
-      const sk = data && data.soulseek;
-      slskdInstance = data.instance || data.name || slskdInstance;
-      if (!(data.success === true || data.status === 'ok' || data.connected === true)) throw new Error(I18N.t('home.unreachable'));
-
-      if (!sk) { // ancienne version de slskd : pas de veille possible
-        paintSlskd('bg-green-500', 'text-green-400', `${I18N.t('home.slskd_connected_x', slskdInstance)}`);
-        slskdSleepState = null;
-      } else if (sk.online) {
-        paintSlskd('bg-green-500', 'text-green-400', `${I18N.t('home.slskd_connected_x', slskdInstance)}`);
-        slskdSleepState = { ...slskdSleepState, asleep: false, transitioning: false };
-      } else if (sk.transitioning) {
-        paintSlskd('bg-amber-500 animate-pulse', 'text-amber-400', I18N.t('home.connecting_to_soulseek'));
-        slskdSleepState = { ...slskdSleepState, asleep: false, transitioning: true };
-        setTimeout(checkSlskdStatus, 2000);
-      } else {
-        paintSlskd('bg-amber-500', 'text-amber-400', sk.asleep ? I18N.t('home.slskd_asleep_zzz') : I18N.t('home.slskd_disconnected_from_soulseek'));
-        slskdSleepState = { ...slskdSleepState, asleep: true, transitioning: false };
-      }
-      paintSleepButton();
-    }
-
-    async function checkSlskdStatus() {
-      if (!$('status-badge')) return;
-      try {
-        const res = await fetch('/api/slskd/status');
-        if (!res.ok) throw new Error(`${I18N.t('home.http_x', res.status)}`);
-        renderSlskd(await res.json());
-      } catch (err) {
-        paintSlskd('bg-red-500', 'text-red-400', I18N.t('home.slskd_offline'));
-        slskdSleepState = null;
-        paintSleepButton();
-      }
-    }
-
-    async function toggleSlskdSleep() {
-      const st = slskdSleepState;
-      const btn = $('slskd-sleep-btn');
-      if (!st || !btn || st.busy) return;
-      const msg = $('slskd-sleep-msg');
-      msg.textContent = '';
-      const action = st.asleep ? 'wake' : 'sleep';
-      const force = action === 'sleep' && st.confirmUntil > Date.now(); // 2e clic : l'utilisateur a confirmé
-
-      slskdSleepState = { ...st, busy: true };
-      paintSleepButton();
-      try {
-        const res = await fetch('/api/slskd/connection', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action, force })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.status === 409 && data.activeDownloads) {
-          // Des téléchargements tournent : on demande une confirmation (2e clic dans les 6 secondes)
-          slskdSleepState = { ...slskdSleepState, busy: false, activeDownloads: data.activeDownloads, confirmUntil: Date.now() + 6000 };
-          paintSleepButton();
-          setTimeout(paintSleepButton, 6100);
-          return;
-        }
-        if (!res.ok) throw new Error(data.error || `${I18N.t('common.error_x', res.status)}`);
-        slskdSleepState = { ...slskdSleepState, busy: false, confirmUntil: 0 };
-        renderSlskd({ success: true, instance: slskdInstance, soulseek: data.soulseek });
-      } catch (err) {
-        slskdSleepState = { ...slskdSleepState, busy: false, confirmUntil: 0 };
-        msg.textContent = err.message;
-        setTimeout(() => { if (msg.textContent === err.message) msg.textContent = ''; }, 8000);
-        paintSleepButton();
-      }
-    }
-
     // =========================================================================
     // 6. ÉCOUTEURS ET DÉMARRAGE
     // =========================================================================
-
-    $('slskd-sleep-btn').addEventListener('click', toggleSlskdSleep);
 
     // --- Recherche par texte (déclenchée 700 ms après la dernière frappe) ---
     // 700 ms : laisse finir un mot tapé sur téléphone (environ 0,5 s entre deux lettres) ; avant (400 ms), chaque lettre ou
@@ -2041,7 +1927,8 @@
         if (!res.ok) return;
         const data = await res.json();
         const label = $('profile-switch');
-        if (!Array.isArray(data.profiles) || data.profiles.length < 2) { label.style.display = 'none'; profileSwitchActive = data.active; return; }
+        if (!Array.isArray(data.profiles) || data.profiles.length < 2) { label.style.display = 'none'; label.parentElement.hidden = true; profileSwitchActive = data.active; return; }
+        label.parentElement.hidden = false; // ligne du sélecteur de profil (seule sur sa ligne depuis que l'état de slskd est en haut)
         select.innerHTML = data.profiles.map((p) => `<option value="${escapeHtml(p.id)}" translate="no">${escapeHtml(p.name)}</option>`).join('');
         select.value = data.active;
         label.style.display = 'inline-flex';
@@ -2093,8 +1980,7 @@
       if (linkOf(searchInput.value)) { setFieldIcon(true); checkUrlInput({ force: true }); } else search(searchInput.value, currentType, true);
     }
 
-    checkSlskdStatus();
-    window.homeSlskdInterval = setInterval(() => { checkSlskdStatus(); loadProfileSwitch(); }, 10000);
+    window.homeSlskdInterval = setInterval(() => { loadProfileSwitch(); }, 10000);
 
     // Quand on quitte l'accueil (navigation sans rechargement), on arrête l'observateur et le minuteur
     function stopOnLeave() {

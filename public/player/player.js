@@ -150,14 +150,24 @@
     effective() { const c = this.chosen(); return (c && this.list.some((p) => p.id === c)) || (c && !this.list.length) ? c : this.active; },
     current() { return this.list.find((p) => p.id === this.effective()) || null; },
     async load() {
-      try {
-        const r = await fetch('/api/library-profiles', { headers: { Accept: 'application/json' } });
-        if (!r.ok) return;
-        const v = await r.json();
-        this.list = (v.profiles || []).map((p) => ({ id: p.id, name: p.name, server: p.serverLabel || p.server, section: p.sectionTitle || '' }));
-        this.active = v.active || null;
-        if (this.chosen() && !this.list.some((p) => p.id === this.chosen())) store.set('library', null); // profil supprimé : on suit le site
-      } catch (e) { /* hors ligne : on garde le dernier choix */ }
+      const fresh = (async () => {
+        try {
+          const r = await fetch('/api/library-profiles', { headers: { Accept: 'application/json' }, ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(8000) } : {}) }); // jamais bloquant
+          if (!r.ok) return;
+          const v = await r.json();
+          this.list = (v.profiles || []).map((p) => ({ id: p.id, name: p.name, server: p.serverLabel || p.server, section: p.sectionTitle || '' }));
+          this.active = v.active || null;
+          store.set('lib-profiles', { list: this.list, active: this.active });
+          if (this.chosen() && !this.list.some((p) => p.id === this.chosen())) store.set('library', null); // profil supprimé : on suit le site
+        } catch (e) { /* hors ligne : on garde le dernier choix */ }
+      })();
+      // Profils connus de la dernière visite : pas d'attente du serveur pour ouvrir le lecteur (voir Swr) ; s'il répond
+      // autre chose (profil actif changé sur le site), la page est redessinée avec la bonne bibliothèque
+      const saved = store.get('lib-profiles', null);
+      if (!saved || !Array.isArray(saved.list)) return fresh;
+      this.list = saved.list; this.active = saved.active || null;
+      const before = this.effective();
+      fresh.then(() => { if (this.effective() !== before && renderSeq > 0) render(true, true).catch(() => {}); });
     },
     choose(id) { store.set('library', id || null); }
   };
@@ -170,8 +180,82 @@
   let lastActive = 0;
   const touched = () => { lastActive = Date.now(); };
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => addEventListener(ev, touched, { capture: true, passive: true }));
+  /**
+   * Pages de la bibliothèque gardées sur l'appareil (« stale-while-revalidate ») : l'accueil, un album, un artiste, une
+   * playlist s'affichent tout de suite avec la copie de l'appareil, pendant que le serveur est interrogé ; si sa réponse
+   * diffère, la page est redessinée (défilement gardé). Sans réseau, la copie reste consultable.
+   *   - une copie par adresse, et l'adresse contient la bibliothèque (profil) : rien ne se mélange d'un profil à l'autre ;
+   *   - copies d'une autre version du lecteur ignorées (format de données qui a pu changer) ; gardées 7 jours, 300 au plus ;
+   *   - tout est oublié dès qu'une action change la bibliothèque (favori, playlist, tags, suppression, téléchargement
+   *     arrivé…), et à la déconnexion. Jamais gardés : états de téléchargement, file, réglages, connexion, flux audio.
+   * Cache « lecteur-donnees », à part du cache des fichiers du lecteur : sw.js ne l'efface pas aux mises à jour.
+   */
+  const Swr = (() => {
+    const NAME = 'lecteur-donnees'; const MAX = 300; const TTL = 7 * 24 * 3600 * 1000;
+    const usable = typeof caches !== 'undefined' && window.isSecureContext !== false;
+    let gen = 0; // incrémenté à chaque oubli : une réponse arrivée après un oubli n'est pas gardée
+    const open = () => caches.open(NAME);
+    async function get(url) {
+      if (!usable) return null;
+      try {
+        const hit = await (await open()).match(url);
+        if (!hit || hit.headers.get('X-Player') !== PLAYER_VERSION || Date.now() - Number(hit.headers.get('X-At') || 0) > TTL) return null;
+        return await hit.json();
+      } catch (e) { return null; }
+    }
+    async function put(url, data, g) {
+      if (!usable || g !== gen) return;
+      const body = JSON.stringify(data); // tout de suite : la page peut modifier l'objet ensuite
+      try {
+        const c = await open();
+        if (g !== gen) return;
+        await c.put(url, new Response(body, { headers: { 'Content-Type': 'application/json', 'X-Player': PLAYER_VERSION, 'X-At': String(Date.now()) } }));
+        const keys = await c.keys();
+        for (let i = 0; i < keys.length - MAX; i++) await c.delete(keys[i]); // les plus anciennes d'abord
+      } catch (e) { /* stockage plein ou refusé : sans copie */ }
+    }
+    function forget() {
+      gen++;
+      if (usable) caches.delete(NAME).catch(() => {});
+    }
+    // Écritures qui ne changent pas la bibliothèque (lectures déguisées en POST) : pas d'oubli
+    const READS = /^\/api\/(player\/(downloads\/status|online\/failures\/match|played|covers\/preload)|voice\/prepare|podcasts\/progress)\b/;
+    return { get, put, forget, gen: () => gen, keepsAfter: (url, method) => method === 'GET' || READS.test(url) };
+  })();
+
+  /**
+   * Lecture d'une page de la bibliothèque par Swr : la copie de l'appareil tout de suite (si elle existe), le serveur
+   * ensuite. `seq` : page qui l'affiche ; si la réponse du serveur diffère, cette page est redessinée (si elle est encore
+   * affichée et que rien n'est ouvert par-dessus).
+   */
+  // Réponses du serveur qui viennent de redessiner une page : la page redessinée les reprend telles quelles, sans
+  // redemander au serveur. Sinon, une page dont les données changent à chaque demande (étagère aléatoire…) se
+  // redessinerait sans fin (« clignote »). Au plus une mise à jour par page et par minute.
+  const swrJust = new Map(); // adresse -> { text, at }
+  async function apiSwr(url, seq) {
+    await libReady; // bibliothèque de l'appareil connue : elle fait partie de l'adresse gardée
+    const full = withProfile(url);
+    const just = swrJust.get(full);
+    if (just && Date.now() - just.at < 60000) { swrJust.delete(full); return JSON.parse(just.text); }
+    const fresh = () => { const g = Swr.gen(); return api(url).then((d) => { Swr.put(full, d, g); return d; }); };
+    const kept = await Swr.get(full);
+    if (!kept) return fresh();
+    const keptText = JSON.stringify(kept); // avant que la page ne s'en serve (elle peut trier, compléter…)
+    fresh().then((d) => {
+      const text = JSON.stringify(d);
+      if (text === keptText || seq !== renderSeq) return;
+      swrJust.set(full, { text, at: Date.now() });
+      if (Preview.active() || !$('#confirm').hidden || ($('#settings') && !$('#settings').hidden)) return; // pas sous les doigts : à la prochaine visite
+      Journal.add('swr', 'refresh', url.split('?')[0]);
+      render(true, true).catch(() => {});
+    }).catch(() => { /* hors ligne : la copie reste affichée */ });
+    return kept;
+  }
+
   async function api(url, opts = {}) {
     touched();
+    const method = String(opts.method || 'GET').toUpperCase();
+    if (!Swr.keepsAfter(url, method)) Swr.forget(url.split('?')[0]); // la bibliothèque peut changer : copies oubliées
     if (/^\/api\/(player|playlists)\//.test(url)) {
       await libReady; // la liste des bibliothèques arrive avant la première requête (choix de l'appareil vérifié)
       // Bibliothèque de l'appareil : dans l'adresse, et dans le corps des envois (s'il ne la précise pas déjà)
@@ -181,7 +265,11 @@
       url = withProfile(url);
     }
     let res;
-    try { res = await fetch(url, { ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } }); } catch (e) {
+    // Délai maximal : une requête restée sans réponse (MusicAmp qui redémarre, connexion morte) finit en erreur au
+    // lieu de laisser une page ou les réglages en chargement sans fin. Une requête qui fournit son propre signal le garde.
+    const limit = !opts.signal && typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(method === 'GET' ? 45000 : 180000) } : {};
+    try { res = await fetch(url, { ...limit, ...opts, headers: { Accept: 'application/json', ...(opts.headers || {}) } }); } catch (e) {
+      if (opts.signal && opts.signal.aborted) throw e; // abandon voulu par l'appelant
       Net.set(false, 'api');
       throw Object.assign(new Error(I18N.t('player.no_connection_to_the_server')), { offline: true }); // réseau coupé, serveur injoignable
     }
@@ -189,6 +277,7 @@
     if (res.status === 401) {
       // Session expirée ou révoquée : page de connexion, sauf pendant une écoute (on ne la coupe pas ; message à la place)
       let idle = true; try { idle = audio.paused; } catch (e) { /* lecteur pas encore prêt */ }
+      Swr.forget('401'); // autre compte possible après reconnexion : aucune page gardée ne doit lui être montrée
       if (idle) location.replace('/login?next=%2Fplayer');
       throw Object.assign(new Error(I18N.t('player.session_expired_sign_in_again')), { auth: true });
     }
@@ -1636,7 +1725,31 @@
     addEventListener('pageshow', (e) => { if (e.persisted) Journal.add('vis', 'pageshow'); });
     document.addEventListener('freeze', () => Journal.add('vis', 'freeze'));
     document.addEventListener('resume', () => Journal.add('vis', 'resume'));
-    if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('controllerchange', () => Journal.add('sw'));
+    if ('serviceWorker' in navigator) {
+      // Nouvelle version de MusicAmp : nouvelle page (service worker, message « shell-updated ») ou nouveau service worker
+      // (controllerchange ; pas au tout premier, qui ne change rien). Rechargement seulement quand rien ne joue (SafeReload),
+      // ou tout de suite si la page vient de s'ouvrir et que rien n'a encore joué.
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      const openedAt = Date.now(); let played = false;
+      audio.addEventListener('play', () => { played = true; }, { once: true });
+      const update = (why, v) => {
+        if (v && v === PLAYER_VERSION) { Journal.add('sw', why, 'same'); return; } // déjà la bonne version : rien à recharger
+        Journal.add('sw', why);
+        if (Date.now() - openedAt < 8000 && !played && audio.paused && !resumePending()) { saveState(); savePosition(true); location.reload(); return; }
+        SafeReload.want('update');
+      };
+      // Nouveau service worker : on lui demande sa version (réponse « sw-version » ci-dessous)
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController) { Journal.add('sw'); return; }
+        const c = navigator.serviceWorker.controller;
+        if (c) c.postMessage({ type: 'version?' }); else update('new-worker');
+      });
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        if (!e.data) return;
+        if (e.data.type === 'shell-updated') update('new-page', e.data.v);
+        if (e.data.type === 'sw-version') update('new-worker', e.data.v);
+      });
+    }
     Journal.add('open', PLAYER_VERSION, navigator.onLine ? 'online' : 'offline');
   }
 
@@ -1727,13 +1840,23 @@
    * n'est PAS rechargée (l'élément audio vivrait sinon un arrêt) ; la langue est appliquée sur place (textes fixes, page,
    * barre de lecture, réglages), et un rechargement discret est prévu pour le prochain moment sans musique.
    */
+  /** Page du lecteur gardée par le service worker oubliée : elle est traduite par le serveur (langue, nom de l'appli). */
+  async function forgetShellPage() {
+    try {
+      if (typeof caches === 'undefined') return;
+      const keys = (await caches.keys()).filter((k) => /^lecteur-v\d+$/.test(k));
+      await Promise.all(keys.map((k) => caches.open(k).then((c) => c.delete('/player'))));
+    } catch (e) { /* sans cache : rien à oublier */ }
+  }
+
   async function changeLanguage(code) {
     await post('/api/settings/language', { language: code });
+    await forgetShellPage(); // sinon la copie gardée de la page (ancienne langue) serait montrée au prochain chargement
     if (audio.paused && !resumePending()) { saveState(); savePosition(true); location.reload(); return; }
     const data = await api(`/i18n.json?lang=${enc(code)}`);
     I18N.switchTo(data);
     Journal.add('lang', code, 'live');
-    renderAll();
+    renderAll(); NetInd.repaint();
     render(true).catch(() => {});
     if (!$('#settings').hidden) openSettings('lang');
     SafeReload.want('language');
@@ -1849,6 +1972,15 @@
   function renderAll() { renderTrack(); renderControls(); renderPlayState(); renderProgress(); renderQueue(); markCurrent(); updateMediaSession(); }
 
   /** Qualité du fichier et lien vers l'artiste : une requête par titre (/api/player/track-info), gardée en mémoire. */
+  // Cœur d'une liste (like-hearts.js) : celui de l'écran « En cours » suit, les pages gardées (Titres aimés) sont oubliées
+  window.addEventListener('musicamp:liked', (e) => {
+    const d = e.detail || {}; if (d.from === 'player') return;
+    TrackInfo.likedElsewhere(d.id, d.liked);
+    Swr.forget();
+    toast(d.liked ? I18N.t('player.added_to_liked_tracks') : I18N.t('player.removed_from_liked_tracks'));
+  });
+  if (!window.showToast) window.showToast = (m) => toast(m); // erreurs des cœurs des listes
+
   const TrackInfo = (() => {
     const cache = new Map();
     const label = (q) => {
@@ -1877,6 +2009,7 @@
       try {
         const r = await api('/api/player/like', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id, on, profile: t.profile || Lib.effective() || undefined }) });
         toast(on ? I18N.t('player.added_to_liked_tracks') : I18N.t('player.removed_from_liked_tracks'));
+        window.dispatchEvent(new CustomEvent('musicamp:liked', { detail: { id: String(t.id), liked: on, from: 'player' } })); // cœurs des listes
         store.set('like', { id: String(t.id), on, at: Date.now() }); // autres onglets du lecteur : même cœur (TabSync)
       } catch (err) { info.liked = !on; if (current() === t) paintLike(!on); toast(err.message); }
     }
@@ -2147,19 +2280,35 @@
     }
     return Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(() => anims);
   }
-  function openNowPlaying(open) {
+  /**
+   * Téléphone : l'écran « En cours » glisse verticalement, sur toute la largeur (plus de réduction vers le coin du
+   * mini-lecteur). `fromY` : position de départ en px (geste de fermeture déjà commencé : l'animation part du doigt).
+   * La durée suit la distance qui reste, pour une vitesse constante.
+   */
+  const npPhone = () => matchMedia('(max-width: 899px)').matches;
+  function npSlide(open, fromY = null) {
+    const np = $('#np'); const H = innerHeight || 800;
+    const start = fromY != null ? fromY : open ? H : 0; const end = open ? 0 : H;
+    const duration = Math.max(140, Math.round(280 * Math.abs(end - start) / H));
+    const a = np.animate({ transform: [`translateY(${start}px)`, `translateY(${end}px)`] },
+      { duration, easing: open ? 'cubic-bezier(.2, .9, .25, 1)' : 'cubic-bezier(.3, 0, .8, .4)', fill: 'both' });
+    return a.finished.catch(() => {}).then(() => [a]);
+  }
+  function openNowPlaying(open, fromY = null) {
     const np = $('#np');
     if (open && !current()) return;
-    if (open === !np.hidden && !npAnim) return;
+    if (open === !np.hidden && !npAnim && fromY == null) return;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const seq = (npAnim = {});
+    const motion = npPhone() ? (o) => npSlide(o, fromY) : npMotion;
+    np.style.transform = ''; // fin d'un glissement du doigt : l'animation prend le relais
     if (open) {
       np.hidden = false; openQueue(false);
       if (still) { npAnim = null; return; }
-      npMotion(true).then((anims) => { anims.forEach((a) => a.cancel()); if (npAnim === seq) npAnim = null; });
+      motion(true).then((anims) => { anims.forEach((a) => a.cancel()); if (npAnim === seq) npAnim = null; });
     } else {
       if (still) { np.hidden = true; npAnim = null; return; }
-      npMotion(false).then((anims) => { if (npAnim === seq) { np.hidden = true; npAnim = null; } anims.forEach((a) => a.cancel()); });
+      motion(false).then((anims) => { if (npAnim === seq) { np.hidden = true; npAnim = null; } anims.forEach((a) => a.cancel()); });
     }
   }
   $('#bar-open').addEventListener('click', () => openNowPlaying(true));
@@ -2169,11 +2318,44 @@
     if (!window.matchMedia('(max-width: 899px)').matches) return;
     if (e.target.closest('.bar-track') || !e.target.closest('button, a, input')) { e.preventDefault(); e.stopPropagation(); openNowPlaying(true); }
   }, true);
-  // Glisser vers le bas pour refermer l'écran « En cours » (téléphone)
+  // Glisser vers le bas pour refermer l'écran « En cours » (téléphone) : l'écran suit le doigt, verticalement. Relâché
+  // au-delà d'un tiers de l'écran ou d'un geste rapide vers le bas, il se referme (depuis là où il est) ; sinon il revient.
+  // Le geste ne part pas d'un curseur (progression, volume), ni d'une liste défilée (file, paroles) qui n'est pas en haut,
+  // et un glissement surtout horizontal est laissé tranquille.
   (() => {
-    let y0 = null;
-    $('#np').addEventListener('touchstart', (e) => { if (!e.target.closest('input')) y0 = e.touches[0].clientY; }, { passive: true });
-    $('#np').addEventListener('touchend', (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 120) openNowPlaying(false); y0 = null; }, { passive: true });
+    const np = $('#np');
+    let g = null; // { x0, y0, t0, dy, on, last: [t, y] }
+    const scrolledParent = (el) => { for (let n = el; n && n !== np; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 2 && n.scrollTop > 0) return true; return false; };
+    np.addEventListener('touchstart', (e) => {
+      if (!npPhone() || npAnim || e.touches.length !== 1 || e.target.closest('input, [role="slider"], .np-seek, .seek') || scrolledParent(e.target)) { g = null; return; }
+      const t = e.touches[0]; g = { x0: t.clientX, y0: t.clientY, t0: performance.now(), dy: 0, on: false, last: [performance.now(), t.clientY] };
+    }, { passive: true });
+    np.addEventListener('touchmove', (e) => {
+      if (!g) return;
+      const t = e.touches[0]; const dx = t.clientX - g.x0; const dy = t.clientY - g.y0;
+      if (!g.on) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { g = null; return; } // geste horizontal : pas pour nous
+        if (dy < 10) return;
+        g.on = true;
+      }
+      g.dy = Math.max(0, dy); g.last = [performance.now(), t.clientY];
+      np.style.transform = `translateY(${g.dy}px)`;
+      if (e.cancelable) e.preventDefault(); // la page derrière ne défile pas pendant le geste
+    }, { passive: false });
+    const end = (e) => {
+      if (!g || !g.on) { g = null; return; }
+      const t = e.changedTouches ? e.changedTouches[0] : null;
+      const now = performance.now(); const [lt, ly] = g.last;
+      const speed = t ? (t.clientY - ly) / Math.max(1, now - lt) : 0; // px/ms au dernier mouvement
+      const dy = g.dy; g = null;
+      if (dy > innerHeight / 3 || (speed > 0.5 && dy > 40)) { openNowPlaying(false, dy); return; }
+      // Retour en place
+      np.style.transform = '';
+      const a = np.animate({ transform: [`translateY(${dy}px)`, 'translateY(0px)'] }, { duration: Math.max(120, Math.round(dy * 0.8)), easing: 'cubic-bezier(.2, .9, .25, 1)' });
+      a.finished.catch(() => {});
+    };
+    np.addEventListener('touchend', end, { passive: true });
+    np.addEventListener('touchcancel', end, { passive: true });
   })();
 
   /**
@@ -2256,6 +2438,7 @@
     else if (act === 'queue') { if (!$('#np').hidden) openNowPlaying(false); openQueue(); }
     else if (act === 'like') TrackInfo.toggleLike();
     else if (act === 'sleep') Sleep.menu(b);
+    else if (act === 'share') { const t = current(); if (t && window.ShareCard) shareCard(t); }
     else if (act === 'mute') { audio.muted = !audio.muted; store.set('muted', audio.muted); renderVolume(); }
   });
 
@@ -2342,9 +2525,89 @@
       ...(inPlaylist ? [{ icon: 'fa-minus', label: I18N.t('player.remove_from_this_playlist'), run: () => removeFromPlaylist(t) }] : []),
       ...(t.albumId && location.pathname !== `/player/album/${enc(t.albumId)}` ? [{ icon: 'fa-compact-disc', label: I18N.t('player.view_the_album'), href: `/player/album/${enc(t.albumId)}` }] : []),
       { icon: 'fa-circle-info', label: I18N.t('player.track_info'), run: () => showTrackDetails(t) },
+      ...(window.ShareCard ? [{ icon: 'fa-share-nodes', label: I18N.t('player.share_image'), run: () => shareCard(t) }] : []),
       { icon: 'fa-thumbs-down', label: I18N.t('player.wrong_track'), run: () => wrongTrack(t) },
       { icon: 'fa-trash-can', label: I18N.t('player.delete_the_file'), danger: true, run: () => deleteFromLibrary('track', t.id, t.title, t.profile) }
     ]);
+  }
+
+  /**
+   * Partager le morceau en image (menu « … ») : carte dessinée sur l'appareil (public/player/share-card.js), au format
+   * carré (écran « En cours ») ou horizontal (mini-lecteur), aux couleurs de la pochette. Aperçu, puis le partage du
+   * téléphone (Web Share, avec le fichier) quand il existe, ou le téléchargement du PNG. Rien n'est envoyé au serveur.
+   */
+  async function shareCard(t) {
+    const el = $('#confirm');
+    if (confirmResolve) closeConfirm(false);
+    el.classList.add('is-share');
+    let fmt = ['compact', 'story'].includes(store.get('share-format', 'full')) ? store.get('share-format', 'full') : 'full';
+    let img = null;
+    try { // pochette du même site : le canvas reste exportable
+      const r = await fetch(artUrl(t.art, true, t.profile), { credentials: 'same-origin' });
+      if (r.ok) img = await createImageBitmap(await r.blob());
+    } catch (e) { /* sans pochette : fond neutre */ }
+    const font = getComputedStyle(document.body).fontFamily;
+    const name = `${[t.artist, t.title].filter(Boolean).join(' - ')}`.replace(/[\\/:*?"<>|#&']+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'MusicAmp';
+    const canCopy = Boolean(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && window.isSecureContext);
+    const canvas = document.createElement('canvas');
+    // Image préparée DÈS l'affichage (et à chaque changement de format) : sur iPhone, l'écran de partage ne s'ouvre que
+    // si navigator.share() est appelé tout de suite au toucher, sans attente (la fabrication du PNG en serait une).
+    let file = null; let fileFor = null;
+    const prepare = () => {
+      const want = fmt; file = null; fileFor = want;
+      canvas.toBlob((b) => { if (b && fileFor === want) file = new File([b], `${name}.png`, { type: 'image/png' }); }, 'image/png');
+    };
+    // Fenêtre construite une fois ; changer de format ne remplace que l'image et l'état des boutons. L'aperçu est dans
+    // un cadre de taille fixe : la fenêtre ne change pas de forme et les boutons de format ne bougent pas.
+    el.innerHTML = `<div class="ti-head"><h2>${I18N.t('player.share_image')}</h2><span class="share-size" aria-live="polite"></span><button type="button" class="round" data-confirm="0" aria-label="${I18N.ta('common.close')}" title="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div>
+        <div class="seg share-seg" role="radiogroup" aria-label="${I18N.ta('player.share_format')}">${[['full', 'fa-square', I18N.t('player.share_full')], ['story', 'fa-mobile-screen', I18N.t('player.share_story')], ['compact', 'fa-grip-lines', I18N.t('player.share_compact')]].map(([id, icon, label]) =>
+          `<button type="button" role="radio" data-share-fmt="${id}" class="chip"><i class="fa-solid ${icon}"></i> ${label}</button>`).join('')}</div>
+        <div class="share-stage"><img class="share-preview" alt="${I18N.ta('player.share_preview_x', esc(t.title))}"></div>
+        <div class="confirm-actions share-actions">
+          ${canCopy ? `<button type="button" class="chip" data-share-copy><i class="fa-solid fa-copy"></i> ${I18N.t('player.share_copy')}</button>` : ''}
+          <button type="button" class="chip" data-share-dl><i class="fa-solid fa-download"></i> ${I18N.t('player.share_download')}</button>
+          <button type="button" class="btn-accent" data-share-go><i class="fa-solid fa-share-nodes"></i> ${I18N.t('player.share')}</button></div>`;
+    const paint = () => {
+      ShareCard.draw(canvas, { format: fmt, title: t.title, artist: t.artist, cover: img, font });
+      prepare();
+      el.querySelectorAll('[data-share-fmt]').forEach((b) => { const on = b.dataset.shareFmt === fmt; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', String(on)); });
+      el.querySelector('.share-size').innerHTML = `<i class="fa-solid fa-expand" aria-hidden="true"></i>${canvas.width} × ${canvas.height} px`; // taille réelle de l'image
+      el.querySelector('.share-preview').src = canvas.toDataURL('image/png'); // l'ancienne image reste jusqu'à ce que la nouvelle soit prête
+    };
+    paint();
+    el.hidden = false; $('#sheet-bg').hidden = false;
+    // Copier l'image dans le presse-papiers (à coller dans une conversation, un document…). Appelé tout de suite au
+    // clic, avec l'image déjà prête : Safari refuse sinon. Navigateur sans copie d'image : pas de bouton.
+    const copy = () => {
+      if (!file) return;
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': file })])
+        .then(() => toast(I18N.t('player.share_copied')))
+        .catch(() => toast(I18N.t('player.share_copy_failed')));
+    };
+    const download = () => {
+      if (!file) return;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); // lien hors de la page : le routeur du lecteur ne le voit pas
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    };
+    const onClick = (e) => {
+      const f = e.target.closest('[data-share-fmt]');
+      if (f) { fmt = f.dataset.shareFmt; store.set('share-format', fmt); paint(); return; }
+      if (e.target.closest('[data-share-dl]')) { download(); return; }
+      if (e.target.closest('[data-share-copy]')) { copy(); return; }
+      if (e.target.closest('[data-share-go]')) {
+        if (!file) return; // image pas encore prête (une fraction de seconde après l'ouverture)
+        const data = { files: [file], title: `${t.artist} – ${t.title}`, text: `${t.artist} – ${t.title}` };
+        // Écran de partage du téléphone / navigateur, avec l'image (appelé sans attente : voir prepare)
+        if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+          navigator.share(data).catch((err) => { if (err && err.name !== 'AbortError') { toast(I18N.t('player.share_not_supported')); } });
+          return;
+        }
+        // Navigateur sans partage de fichiers (Firefox sur ordinateur…) : on le dit, et l'image est téléchargée
+        toast(I18N.t('player.share_not_supported')); download();
+      }
+    };
+    el.addEventListener('click', onClick);
+    new Promise((resolve) => { confirmResolve = resolve; }).then(() => { el.classList.remove('is-share'); el.removeEventListener('click', onClick); if (img && img.close) img.close(); });
   }
 
   /**
@@ -2934,19 +3197,62 @@
   /** Petite icône devant le titre d'un morceau gardé sur l'appareil (écoutable hors connexion). */
   const keptBadge = `<i class="fa-solid fa-circle-down trow-kept" role="img" aria-label="${I18N.ta('player.kept_offline_badge')}" title="${I18N.ta('player.kept_offline_badge')}"></i>`;
   /** Une ligne de titre ; `i` : sa place dans les titres de la page (pageTracks). */
+  /**
+   * Cœur « Titres aimés » d'une ligne de titre (js/like-hearts.js, partagé avec le site) : seulement pour un titre de la
+   * bibliothèque (pas un titre manquant, du catalogue, ni un épisode de podcast). L'état « aimé » est demandé pour toute
+   * la page en une fois ; un clic aime / n'aime plus, sans lancer la lecture.
+   */
+  const hasHeart = (t) => !!(window.LikeHearts && t && t.id && !t.missing && !t.catalog && !String(t.id).startsWith('pod:') && !deviceOnly());
+  function rowHeart(t) {
+    if (!hasHeart(t)) return '';
+    return LikeHearts.html({ id: t.id, artist: t.artist, title: t.title, profile: t.profile || Lib.effective() || '' });
+  }
+  /** Cœurs de tous les titres de la page, en une requête, juste après leur affichage (lignes pas encore dessinées comprises). */
+  function primeHearts() {
+    if (!window.LikeHearts || !LikeHearts.prime || !pageTracks.length) return;
+    LikeHearts.prime(pageTracks.filter(hasHeart).map((t) => ({ id: String(t.id), profile: t.profile || Lib.effective() || '' })));
+  }
+
+  // Longues listes (playlists) : les premières lignes tout de suite, les suivantes au fil du défilement, comme
+  // Bibliothèque › Titres. Toutes les données sont déjà là (lecture, aléatoire, menus : la liste entière).
+  const ROWS_FIRST = 150; const ROWS_MORE = 300;
+  let fillTo = null; // retour sur la page : dessine assez de lignes pour retrouver la position
+  function progressiveRows(box, tracks, opts = {}) {
+    let shown = Math.min(tracks.length, ROWS_FIRST);
+    if (!box || shown >= tracks.length) return;
+    const main = $('#main');
+    const sentinel = document.createElement('div'); sentinel.className = 'rows-more'; sentinel.style.height = '1px'; sentinel.setAttribute('aria-hidden', 'true');
+    box.after(sentinel);
+    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) more(); }, { root: main, rootMargin: '1500px 0px' });
+    const more = () => {
+      if (shown >= tracks.length || !box.isConnected) return;
+      const next = Math.min(tracks.length, shown + ROWS_MORE);
+      box.insertAdjacentHTML('beforeend', tracks.slice(shown, next).map((t, k) => trackRowHtml(t, shown + k, opts)).join(''));
+      shown = next;
+      if (shown >= tracks.length) { io.disconnect(); sentinel.remove(); }
+      markCurrent(); renderPlayState();
+    };
+    io.observe(sentinel);
+    const prev = cleanup;
+    cleanup = () => { if (prev) prev(); io.disconnect(); fillTo = null; };
+    fillTo = (y) => {
+      let guard = 0;
+      while (shown < tracks.length && guard++ < 100 && box.getBoundingClientRect().bottom - main.getBoundingClientRect().top + main.scrollTop < y + main.clientHeight + 600) more();
+    };
+  }
   function trackRowHtml(t, i, { numbered = false, showArt = true, showAlbum = true, pos = null } = {}) {
     return `<div class="trow${numbered ? ' numbered' : ''}" data-i="${i}" data-id="${esc(t.id)}"${Gone.has(t.id) ? ' hidden' : ''}>
         <div class="trow-no"><span class="n">${numbered ? (t.no || i + 1) : (pos || i + 1)}</span><span class="p"><i class="fa-solid fa-play"></i></span><span class="eq"><b></b><b></b><b></b></span></div>
-        <div class="trow-main">${showArt ? imgHtml(t.art, t.album || t.title, 'fa-music', false) : ''}<div class="trow-text"><div class="trow-title" translate="no">${Offline.keptNow(t.id) ? keptBadge : ''}${esc(t.title)}</div><div class="trow-artist" translate="no">${artistLink(t.artist, t.artistId, t.albumArtist || '')}</div></div></div>
+        <div class="trow-main">${showArt ? imgHtml(t.art, t.album || t.title, 'fa-music', false) : ''}<div class="trow-text"><div class="trow-title" translate="no">${Offline.keptNow(t.id) ? keptBadge : ''}${esc(t.title)}</div><div class="trow-artist" translate="no">${artistLink(t.artist, t.artistId, t.albumArtist || '')}</div></div>${rowHeart(t)}</div>
         ${showAlbum ? `<div class="trow-album" translate="no">${t.albumId ? `<a data-go href="/player/album/${enc(t.albumId)}">${esc(t.album)}</a>` : esc(t.album)}</div>` : ''}
         <div class="trow-dur">${t.duration ? fmt(t.duration) : ''}</div>
         <button type="button" class="trow-more" data-more="${i}" aria-label="${I18N.ta('player.more_options')}" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button>
       </div>`;
   }
-  function trackRowsHtml(tracks, { numbered = false, showArt = true, showAlbum = true, discs = false } = {}) {
+  function trackRowsHtml(tracks, { numbered = false, showArt = true, showAlbum = true, discs = false, limit = Infinity } = {}) {
     let lastDisc = null;
     const multiDisc = discs && new Set(tracks.map((t) => t.disc)).size > 1;
-    const rows = tracks.map((t, i) => {
+    const rows = tracks.slice(0, limit).map((t, i) => {
       let head = '';
       if (multiDisc && t.disc !== lastDisc) { lastDisc = t.disc; head = `<div class="disc"><i class="fa-solid fa-compact-disc"></i>${I18N.t('player.disc_x', t.disc)}</div>`; }
       return head + trackRowHtml(t, i, { numbered, showArt, showAlbum });
@@ -2961,7 +3267,12 @@
   //   playlist) puis titres · small : quelques lignes (fenêtres, zones de résultats) · spin : ancien rond
   const skRows = (n) => Array.from({ length: n }, (_, i) => `<div class="sk-row"><span class="sk sk-thumb"></span><span class="sk-lines"><span class="sk sk-line" style="width:${48 + ((i * 37) % 35)}%"></span><span class="sk sk-line sk-sub" style="width:${24 + ((i * 23) % 25)}%"></span></span></div>`).join('');
   const skCards = (n) => Array.from({ length: n }, (_, i) => `<div class="sk-card"><span class="sk sk-cover"></span><span class="sk sk-line" style="width:${60 + ((i * 29) % 30)}%"></span><span class="sk sk-line sk-sub" style="width:${35 + ((i * 17) % 25)}%"></span></div>`).join('');
+  let quietSeq = 0;
   const loading = (kind = 'list') => {
+    // Rendu « silencieux » (page redessinée avec des données plus récentes) : la page actuelle reste affichée jusqu'au
+    // nouveau contenu, pas de squelette entre les deux (sinon la page « clignote »)
+    // (seulement le premier appel de ce rendu : le squelette de la page ; les fenêtres gardent le leur)
+    if (quietSeq && quietSeq === renderSeq && view.innerHTML) { quietSeq = 0; return view.innerHTML; }
     const a = 'role="status" aria-label="Chargement" aria-busy="true"';
     if (kind === 'spin') return `<div class="spinner" ${a}></div>`;
     if (kind === 'small') return `<div class="sk-wrap" ${a}>${skRows(4)}</div>`;
@@ -2975,6 +3286,63 @@
   /** Filtre « Disponibles hors ligne » de Bibliothèque › Titres (propre à l'appareil). Sans réseau, la recherche et Titres
    *  cherchent de toute façon sur l'appareil. */
   const deviceOnly = () => store.get('offline-only', false) === true;
+
+  /**
+   * Repère de connexion du lecteur (barre du haut). États :
+   *   ok          vert, icône seule         internet et serveur MusicAmp joignables
+   *   back        vert, « Reconnecté »      retour à la normale (5 s, puis ok)
+   *   mode        orange, « Hors ligne »    mode hors ligne choisi (seulement la musique de l'appareil)
+   *   no-internet rouge, « Pas d'internet »  l'appareil n'a pas de réseau
+   *   no-server   rouge, « Serveur injoignable » internet fonctionne mais MusicAmp ne répond pas
+   * Pas de clignotement : un changement venu du réseau ne s'affiche qu'après 15 s sans nouveau changement (un choix de
+   * l'utilisateur, le mode hors ligne, s'affiche tout de suite). Un appui explique l'état. À ne pas confondre avec l'état
+   * de slskd (site, barre du haut), qui ne concerne que les téléchargements.
+   */
+  const NetInd = (() => {
+    const STABLE_MS = 15000; const BACK_MS = 5000;
+    const LOOK = {
+      ok: ['fa-wifi', 'player.net_ok', 'player.net_ok_long'],
+      back: ['fa-circle-check', 'player.net_back', 'player.net_ok_long'],
+      mode: ['fa-circle-down', 'player.net_offline_mode', 'player.net_offline_mode_long'],
+      'no-internet': ['fa-plane', 'player.net_no_internet', 'player.net_no_internet_long'],
+      'no-server': ['fa-server', 'player.net_no_server', 'player.net_no_server_long']
+    };
+    let shown = null; let pending = null; let timer = null; let backTimer = null;
+    const raw = () => (deviceOnly() ? 'mode' : navigator.onLine === false ? 'no-internet' : !Net.reachable() ? 'no-server' : 'ok');
+    function paint(state) {
+      const el = $('#net-ind'); if (!el) return;
+      const [icon, label, long] = LOOK[state];
+      el.hidden = false; el.dataset.state = state;
+      el.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i><span class="net-label">${I18N.t(label)}</span>`;
+      el.title = I18N.t(long);
+      el.setAttribute('aria-label', I18N.t('player.net_status_x', I18N.t(long)));
+      const live = $('#net-live'); if (live && state !== 'ok') live.textContent = I18N.t(long);
+    }
+    function show(state) {
+      const was = shown; shown = state; clearTimeout(backTimer);
+      if (state === 'ok' && was && was !== 'ok' && was !== 'back') {
+        paint('back'); Journal.add('net_ind', 'back');
+        backTimer = setTimeout(() => { if (shown === 'ok') paint('ok'); }, BACK_MS);
+        return;
+      }
+      if (was !== state) Journal.add('net_ind', state);
+      paint(state);
+    }
+    function update() {
+      const now = raw();
+      if (shown === null || now === 'mode' || (shown === 'mode' && now !== 'mode' && pending === null && !timer)) {
+        // premier affichage, ou choix de l'utilisateur : tout de suite
+        clearTimeout(timer); timer = null; pending = null; show(now); return;
+      }
+      if (now === shown) { clearTimeout(timer); timer = null; pending = null; return; } // revenu à l'état affiché : rien ne bouge
+      if (now === pending) return; // déjà en attente de stabilité
+      pending = now; clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; const p = pending; pending = null; if (raw() === p) show(p); else update(); }, STABLE_MS);
+    }
+    document.addEventListener('click', (e) => { if (e.target.closest('#net-ind') && shown) toast(I18N.t(LOOK[shown === 'back' ? 'ok' : shown][2])); });
+    window.addEventListener('musicamp:lang', () => shown && paint(shown));
+    return { update, repaint: () => shown && paint(shown), state: () => shown };
+  })();
   /** Réglage partagé « Afficher ce qui manque » (albums grisés d'un artiste, morceaux manquants d'un album). */
   const showMissing = () => store.get('show-missing', true) !== false;
   /**
@@ -2985,7 +3353,7 @@
    */
   const Arrivals = {
     until: 0,
-    note() { Arrivals.until = Date.now() + 30 * 60 * 1000; },
+    note() { Arrivals.until = Date.now() + 30 * 60 * 1000; Swr.forget('arrivals'); }, // un téléchargement arrive : pages gardées oubliées
     active: () => Date.now() < Arrivals.until,
     /** Appelle tick() toutes les 20 s tant que la page `seq` est affichée (et seulement pendant une période d'arrivées). */
     watch(seq, tick) {
@@ -3001,7 +3369,7 @@
   const offlineToggleHtml = () => `<label class="off-only"><input type="checkbox" id="off-only"${deviceOnly() ? ' checked' : ''}> <i class="fa-solid fa-circle-down"></i> ${I18N.t('player.available_offline')}</label>`;
   function bindOfflineToggle(onChange) {
     const cb = $('#off-only'); if (!cb) return;
-    cb.addEventListener('change', () => { store.set('offline-only', cb.checked); onChange(); });
+    cb.addEventListener('change', () => { store.set('offline-only', cb.checked); NetInd.update(); onChange(); });
   }
   const foldTxt = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
   /** Morceaux de l'appareil qui contiennent tous les mots de `q` (titre, artiste, album). */
@@ -3045,7 +3413,7 @@
     await libReady;
     view.classList.add('no-hero'); setTitle(''); // la page commence déjà par sa salutation : pas de titre en haut
     view.innerHTML = loading('home');
-    const d = homeData = await api('/api/player/home');
+    const d = homeData = await apiSwr('/api/player/home', seq);
     if (seq !== renderSeq) return;
     if (d.server !== SERVER) { SERVER = d.server; store.set('server', SERVER); }
     renderSidePlaylists(d.playlists);
@@ -3469,7 +3837,7 @@
       let active = false; let waiting = false;
       for (const row of boxes.flatMap((bx) => [...bx.querySelectorAll('[data-on]')])) {
         const r = byId.get(reqs[row.dataset.on]);
-        if (!r) continue;
+        if (!r || row.dataset.arrived) continue; // déjà dans la bibliothèque : la rangée est devenue jouable (watchArrivals)
         // Terminé pendant qu'on regardait : la page guette son arrivée dans la bibliothèque (Arrivals)
         if (['queued', 'searching', 'downloading'].includes(lastStatus[r.id]) && r.status === 'done') Arrivals.note();
         lastStatus[r.id] = r.status;
@@ -3503,6 +3871,38 @@
         act.innerHTML = `<span class="on-status ${busy ? '' : 'is-warn'}" title="${esc(tip)}"><i class="fa-solid ${busy ? 'fa-magnifying-glass' : 'fa-clock-rotate-left'}"></i> ${esc(busy ? FailMatch.stateText(f) : I18N.t('player.in_failures'))}${busy ? '' : `<small class="on-wait">${esc(FailMatch.stateText(f))}</small>`}</span><span class="on-retry">${buttonsHtml()}</span>`;
       }
     }
+    /**
+     * Résultats « en ligne » téléchargés d'ici : dès que le morceau est vraiment dans la bibliothèque (pas seulement
+     * téléchargé), sa rangée devient jouable (▶, un clic le lit) ; un album mène à sa page. Guetté toutes les 20 s, pendant
+     * la période d'arrivées (Arrivals : 30 min après un téléchargement terminé), sans recharger la page.
+     */
+    const titleKey = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s*[([](?:feat|ft|featuring)\b[^)\]]*[)\]]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+    function watchArrivals(box, seq) {
+      Arrivals.watch(seq, async () => {
+        const rows = [...box.querySelectorAll('[data-on]:not([data-arrived])')].filter((row) => lastStatus[reqs[row.dataset.on]] === 'done').slice(0, 6);
+        for (const row of rows) {
+          const x = (box._onItems || []).find((i) => i.key === row.dataset.on);
+          if (!x || seq !== renderSeq) continue;
+          const act = row.querySelector('[data-on-act]');
+          if (x.type === 'album') {
+            const r = await api(`/api/player/albums?sort=name&start=0&size=50&q=${enc(x.title)}&fresh=1`);
+            const own = (r.items || []).find((a) => Match.album(a.title, x.title) && Match.artist(a.artist, x.artist));
+            if (!own || seq !== renderSeq) continue;
+            row.dataset.arrived = '1';
+            act.innerHTML = `<a class="chip on-open" data-go href="/player/album/${enc(own.id)}"><i class="fa-solid fa-circle-check"></i> ${I18N.t('player.now_in_your_library_open')}</a>`;
+          } else {
+            const r = await api(`/api/playlists/search?q=${enc(x.title)}`);
+            const t = (r.tracks || []).find((m) => titleKey(m.title) === titleKey(x.title) && Match.artist(m.artist, x.artist));
+            if (!t || seq !== renderSeq) continue;
+            row.dataset.arrived = '1'; row._track = { ...t, art: t.art || t.albumId };
+            row.classList.remove('has-pv'); row.classList.add('is-arrived'); row.removeAttribute('title');
+            act.innerHTML = `<span class="on-status is-ok"><i class="fa-solid fa-circle-check"></i> ${I18N.t('player.now_in_your_library')}</span>
+              <button type="button" class="btn-icon on-play" data-on-play aria-label="${I18N.ta('player.play_x', esc(t.title))}" title="${I18N.ta('player.play_2')}"><i class="fa-solid fa-play"></i></button>`;
+          }
+        }
+      });
+    }
     /** Rangées « à télécharger » dans `box` : rendu, clics sur les qualités, suivi des demandes. Partagé (recherche, artiste). */
     function mountRows(box, items, inLibOf = () => false) {
       box.insertAdjacentHTML('beforeend', items.map((x) => rowHtml(x, inLibOf(x))).join(''));
@@ -3515,6 +3915,9 @@
       if (box.dataset.onBound) return;
       box.dataset.onBound = '1';
       box.addEventListener('click', async (e) => {
+        // Arrivé dans la bibliothèque : un clic sur la rangée (ou sur ▶) lit le morceau
+        const arrived = !e.target.closest('a') && e.target.closest('[data-arrived]');
+        if (arrived && arrived._track) { playList([arrived._track], 0, { source: pageSource }); return; }
         const pv = e.target.closest('[data-on-pv]');
         // Extrait : bouton sur la pochette, ou un clic n'importe où sur la ligne d'un morceau (comme les titres grisés
         // d'un album), sauf sur les boutons de qualité ; barre de progression sous la ligne
@@ -3569,6 +3972,7 @@
           if (side && side.scrollHeight > side.clientHeight) side.scrollTo({ top: $('#online').offsetTop - side.offsetTop - 8, behavior: 'smooth' });
           box.addEventListener('click', (e) => { const fb = e.target.closest('[data-on-f]'); if (fb) { filter = fb.dataset.onF; applyFilter(box); } });
           refresh(); if (!poll) poll = setInterval(refresh, 4000);
+          watchArrivals(box, renderSeq);
         } catch (err) { go.disabled = false; box.innerHTML = errorHtml(err); }
       });
     }
@@ -3934,6 +4338,7 @@
         const from = pageTracks.length;
         pageTracks.push(...r.items);
         list.insertAdjacentHTML('beforeend', rowsHtml(r.items, from));
+        primeHearts();
         win.done = !r.more || !r.items.length;
         if (r.total) win.total = r.total;
         $('#lib-count').textContent = win.total ? I18N.n('common.count_titles', win.total) : (win.done ? I18N.n('common.count_titles', win.start + pageTracks.length) : '');
@@ -3956,7 +4361,7 @@
         win.start = from;
         pageTracks.unshift(...r.items);
         list.querySelector('.tracks-head').insertAdjacentHTML('afterend', rowsHtml(r.items, 0));
-        renumber(); prevBtn();
+        renumber(); prevBtn(); primeHearts();
         main.scrollTop += list.offsetHeight - before;
         markCurrent(); renderPlayState();
       } catch (err) { toast(err.message); win.busy = false; return; }
@@ -4034,7 +4439,7 @@
   // --- Album ---
   async function viewAlbum(seq, id) {
     view.classList.remove('no-hero'); view.innerHTML = loading('hero');
-    const d = await api(`/api/player/album?id=${enc(id)}`);
+    const d = await apiSwr(`/api/player/album?id=${enc(id)}`, seq);
     if (seq !== renderSeq) return;
     const a = d.album; const tracks = d.tracks.map((t) => ({ ...t, album: t.album || a.title, albumId: t.albumId || a.id, art: t.art || a.art }));
     const href = `/player/album/${enc(a.id)}`;
@@ -4259,6 +4664,10 @@
 
     // État des téléchargements (Import par lot) ; quand un morceau est arrivé, on relit l'album
     let timer = null; let lastAlbumCheck = 0;
+    // Pistes demandées depuis cette page pendant cette visite : on guette leur arrivée même si l'état « téléchargé » de la
+    // file d'import a déjà disparu (ou n'a jamais été vu : relance depuis Échecs, téléchargement déjà fini)
+    const asked = new Set(); let askedAt = 0;
+    const songKeyOf = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
     const poll = async () => {
       if (seq !== renderSeq) return;
       if (document.hidden) { timer = setTimeout(poll, 30000); return; } // onglet caché : pas de requête
@@ -4284,21 +4693,27 @@
         lastAlbumCheck = Date.now();
         if (await inLibrary()) return;
       }
-      if (arrived && !catalog && Date.now() - lastAlbumCheck > 15000) {
+      if ((arrived || asked.size) && !catalog && Date.now() - lastAlbumCheck > 15000) {
         lastAlbumCheck = Date.now();
         try {
-          const again = await api(`/api/player/album/missing?id=${enc(a.id)}`);
-          if (seq === renderSeq && again.missing !== m.missing) return render(false); // l'album a changé : on le réaffiche
+          const again = await api(`/api/player/album/missing?id=${enc(a.id)}&fresh=1`);
+          // Comparaison piste par piste (avant : le NOMBRE de manquants, qui peut ne pas bouger) : une piste devenue présente,
+          // dans cet album ou rangée ailleurs par Beets, rend la page à jour sans la quitter (position de défilement gardée)
+          const gone = (list) => new Set((list || []).filter((t) => t.missing).map((t) => songKeyOf(t.title)));
+          const before = gone(m.tracks); const after = gone(again.tracks);
+          if (seq === renderSeq && (again.missing !== m.missing || [...before].some((k) => !after.has(k)))) { scrolls.set(location.pathname + location.search, $('#main').scrollTop); return render(true); }
         } catch (e) { /* plus tard */ }
       }
+      if (asked.size && Date.now() - askedAt > 30 * 60 * 1000) asked.clear(); // 30 min sans arrivée : on arrête de guetter
       // Un échec disparaît 5 minutes après (les boutons reviennent) : on repasse à ce moment-là
       const ends = Object.values(statuses).filter((x) => ['failed', 'error', 'cancelled'].includes(x.status) && x.endedAt).map((x) => x.endedAt + 5 * 60 * 1000 - Date.now());
       const failWait = ends.length ? Math.max(5000, Math.min(...ends) + 1000) : null;
       // Sinon toutes les 30 s : un titre manquant passé dans « Échecs » peut être relancé ailleurs (relance automatique,
       // page Échecs) ; sa ligne repasse alors en recherche puis en téléchargement (voir albumMissing.statuses)
-      if (seq === renderSeq) timer = setTimeout(poll, busy ? 3000 : arrived ? 15000 : Math.min(failWait || 30000, 30000));
+      if (seq === renderSeq) timer = setTimeout(poll, busy ? 3000 : (arrived || asked.size) ? 15000 : Math.min(failWait || 30000, 30000));
     };
     const start = () => { clearTimeout(timer); poll(); };
+    const noteAsked = (list) => { list.forEach((t) => asked.add(songKeyOf(t.title))); askedAt = Date.now(); };
     /** Album du catalogue déjà dans la bibliothèque (téléchargé entre-temps) : on passe sur sa vraie page. */
     async function inLibrary() {
       // La recherche de la bibliothèque compare le texte tel quel : « ' » droit (catalogue) ≠ « ’ » courbe (tags), « - » ≠ « – »…
@@ -4309,7 +4724,7 @@
       const tries = [...new Set([longest(base.split(/[^\p{L}\p{N} ]+/u)), longest(base.split(/[^\p{L}\p{N}]+/u))])].filter((q) => q.length >= 2);
       for (const q of tries) {
         try {
-          const r = await api(`/api/player/albums?sort=name&start=0&size=50&q=${enc(q)}`);
+          const r = await api(`/api/player/albums?sort=name&start=0&size=50&q=${enc(q)}&fresh=1`); // fresh : pas la liste gardée par le serveur
           const hit = (r.items || []).find((x) => Match.album(x.title, a.title) && Match.artist(x.artist, a.artist));
           if (hit && seq === renderSeq) { go(`/player/album/${enc(hit.id)}`, { replace: true }); return true; }
         } catch (e) { /* plus tard */ }
@@ -4335,11 +4750,12 @@
       try {
         const fr = await FailMatch.decide({ kind: 'track', artist: a.artist, title: t.title, album: a.title, source: t.source, id: t.id }, QID[quality]);
         if (fr === 'cancel') return;
-        if (fr) { statuses[keyOf(t)] = { status: 'working', message: '' }; paint(); start(); return; }
+        if (fr) { noteAsked([t]); statuses[keyOf(t)] = { status: 'working', message: '' }; paint(); start(); return; }
       } catch (err) { toast(err.message); return; }
       enqueue([t], quality);
     }
     async function enqueue(list, quality) {
+      noteAsked(list);
       try {
         const r = await post('/api/batch/import', { mode: 'track', qualityMode: quality, items: list.map((t) => ({ artist: a.artist, title: t.title, album: a.title, mode: 'track', qualityMode: quality,
           // Tags de CET album imposés au fichier trouvé (sinon il garde ceux de sa compilation et se range ailleurs)
@@ -5388,10 +5804,15 @@
     let p = null;
     const ready = () => {
       if (!p) {
-        p = Promise.race([
-          fetch('/api/library-status', { cache: 'no-store', headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : { hasServer: true })),
-          new Promise((resolve) => setTimeout(() => resolve({ hasServer: true }), 4000))
-        ]).catch(() => ({ hasServer: true }));
+        const net = fetch('/api/library-status', { cache: 'no-store', headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : { hasServer: true }));
+        // Réponse de la dernière visite : pas d'attente du serveur pour ouvrir le lecteur ; si elle a changé, page redessinée
+        const saved = store.get('lib-status', null);
+        p = saved ? Promise.resolve(saved) : Promise.race([net, new Promise((resolve) => setTimeout(() => resolve({ hasServer: true }), 4000))]).catch(() => ({ hasServer: true }));
+        net.then((st) => {
+          const now = { hasServer: Boolean(st.hasServer) };
+          store.set('lib-status', now);
+          if (saved && saved.hasServer !== now.hasServer) { p = Promise.resolve(now); document.body.classList.toggle('no-library', !now.hasServer); if (renderSeq > 0) render(true, true).catch(() => {}); }
+        }).catch(() => {});
         p.then((st) => document.body.classList.toggle('no-library', !st.hasServer));
       }
       return p;
@@ -5832,7 +6253,7 @@
   // --- Artiste ---
   async function viewArtist(seq, id) {
     view.classList.remove('no-hero'); view.innerHTML = loading('hero');
-    const d = await api(`/api/player/artist?id=${enc(id)}`);
+    const d = await apiSwr(`/api/player/artist?id=${enc(id)}`, seq);
     if (seq !== renderSeq) return;
     const a = d.artist; const href = `/player/artist/${enc(a.id)}`;
     pageTracks = []; pageSource = { label: a.name, href };
@@ -5881,7 +6302,7 @@
   async function viewPlaylist(seq, id) {
     view.classList.remove('no-hero'); view.innerHTML = loading('hero');
     let d; let fromDevice = false;
-    try { d = await api(`/api/player/playlist?id=${enc(id)}`); } catch (err) {
+    try { d = await apiSwr(`/api/player/playlist?id=${enc(id)}`, seq); } catch (err) {
       d = await Offline.saved(id).catch(() => null); // sans réseau : la playlist gardée sur l'appareil
       if (!d) throw err;
       fromDevice = true;
@@ -5909,7 +6330,8 @@
         <button type="button" class="chip off-pause-chip" id="offline-pause" data-off-pause-pl="${esc(p.id)}" hidden></button>
         <span class="offline-status" id="offline-status" aria-live="polite">${fromDevice ? I18N.t('player.offline_playlist_kept_on_this_device') : ''}</span>
       </div>
-      ${tracks.length ? trackRowsHtml(tracks) : `<p class="empty">${I18N.t('player.this_playlist_is_empty_add_tracks')}</p>`}`;
+      ${tracks.length ? trackRowsHtml(tracks, { limit: ROWS_FIRST }) : `<p class="empty">${I18N.t('player.this_playlist_is_empty_add_tracks')}</p>`}`;
+    progressiveRows($('.tracks', view), tracks);
     markCurrent(); renderPlayState();
     if (Offline.all()[p.id]) paintOffline(p.id);
   }
@@ -6397,11 +6819,38 @@
     const qs = q.toString();
     return `${path}${qs ? `?${qs}` : ''}`;
   }
-  async function render(restoreScroll) {
+  /** `quiet` : même page redessinée avec des données à jour (cache Swr, profil, état de la bibliothèque) : ni squelette,
+   *  ni retour en haut. */
+  /**
+   * Rendu silencieux : une copie figée de la page (même images, déjà affichées) reste par-dessus pendant que la page est
+   * refaite dessous ; elle n'est retirée qu'une fois les nouvelles pochettes prêtes (1,5 s au plus). Sans elle, les
+   * pochettes recréées apparaissaient un instant vides : la page « clignotait ».
+   */
+  let ghost = null;
+  const dropGhost = () => { if (ghost) { ghost.remove(); ghost = null; } };
+  function freezeView() {
+    dropGhost();
+    if (!view.firstChild || view.offsetHeight < 20) return;
+    ghost = view.cloneNode(true);
+    ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+    ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;
+    Object.assign(ghost.style, { position: 'absolute', top: `${view.offsetTop}px`, left: `${view.offsetLeft}px`, width: `${view.offsetWidth}px`, zIndex: 3, pointerEvents: 'none', background: getComputedStyle($('#main')).backgroundColor || 'var(--bg)' });
+    view.after(ghost);
+  }
+  async function thawView(seq) {
+    if (!ghost) return;
+    const imgs = [...view.querySelectorAll('img')].filter((i) => !i.complete).slice(0, 60);
+    await Promise.race([Promise.all(imgs.map((i) => (i.decode ? i.decode() : Promise.resolve()).catch(() => {}))), new Promise((r) => setTimeout(r, 1500))]);
+    if (seq === renderSeq) dropGhost();
+  }
+
+  async function render(restoreScroll, quiet = false) {
+    if (quiet) { scrolls.set(location.pathname + location.search, $('#main').scrollTop); freezeView(); } else dropGhost();
     if (cleanup) { cleanup(); cleanup = null; }
     if (Preview.active()) Preview.stop(); // extrait de la page quittée : arrêté (la lecture en cours reprend)
     missingPreview = null;
     const seq = ++renderSeq;
+    quietSeq = quiet ? seq : 0;
     // Ancienne adresse française (favori, lien partagé, page ouverte sans réseau) : remplacée par l'adresse anglaise
     const legacy = legacyPlayerUrl(location.pathname, location.search);
     if (legacy) history.replaceState(history.state, '', legacy + location.hash);
@@ -6412,7 +6861,7 @@
     $$('[data-nav]').forEach((a) => a.classList.toggle('is-active', a.dataset.nav === nav));
     $('#nav-back').style.visibility = page === 'home' || page === 'search' || page === 'library' || page === 'offline' ? 'hidden' : 'visible';
     pageTracks = []; pageSource = null;
-    $('#main').scrollTop = 0;
+    if (!quiet) $('#main').scrollTop = 0;
     try {
       const id = m && m[2] ? decodeURIComponent(m[2]) : '';
       // Sans serveur multimédia : explication à la place des pages de la bibliothèque (restent : musique gardée sur
@@ -6439,8 +6888,10 @@
       if (seq === renderSeq) { view.classList.add('no-hero'); view.innerHTML = errorHtml(err); }
     }
     if (seq !== renderSeq) return;
-    if (restoreScroll) { const y = scrolls.get(location.pathname + location.search); if (y) $('#main').scrollTop = y; }
+    primeHearts();
+    if (restoreScroll) { const y = scrolls.get(location.pathname + location.search); if (y) { if (fillTo) fillTo(y); $('#main').scrollTop = y; } }
     onScroll();
+    if (quiet) thawView(seq);
   }
 
   // Barre du haut : opaque dès qu'on a fait défiler (le titre de la page y apparaît)
@@ -6959,7 +7410,7 @@
   setTimeout(flushPlayed, 5000);
 
   // Hors connexion : un repère en haut, et l'ouverture sans réseau va droit à la musique gardée sur l'appareil
-  const paintOnline = () => document.body.classList.toggle('is-offline', !navigator.onLine || !Net.reachable());
+  const paintOnline = () => { document.body.classList.toggle('is-offline', !navigator.onLine || !Net.reachable()); NetInd.update(); };
   Net.onChange(paintOnline);
   window.addEventListener('online', () => { paintOnline(); loadSide(); });
   window.addEventListener('offline', paintOnline);

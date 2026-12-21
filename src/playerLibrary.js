@@ -428,7 +428,9 @@ async function artistTracksAnywhere(name, profileId) {
 }
 
 /** Album avec ses morceaux manquants (liste officielle Deezer) : voir src/albumMissing.js. */
-async function albumMissing(id, profileId) {
+async function albumMissing(id, profileId, { fresh = false } = {}) {
+  // fresh : la page guette un téléchargement qui arrive, on ne se fie pas à la liste « ailleurs » gardée 20 s
+  if (fresh) anywhereCache.clear();
   const r = await album(id, profileId);
   const AM = require('./albumMissing');
   const m = await AM.merge({ artist: r.album.artist, title: r.album.title }, r.tracks);
@@ -655,11 +657,18 @@ const likedName = () => i18n.t('player.liked_tracks');
 const likedNames = () => new Set([LIKED_TITLE, ...i18n.allValues('player.liked_tracks')].map((n) => n.toLocaleLowerCase())); // « Titres aimés » : nom d'origine, toujours reconnu
 const Liked = {
   plexCache: new Map(), // profil → { pid, keys: Set, at }
+  plexReading: new Map(), // profil → lecture en cours (plusieurs demandes en même temps : une seule lecture de Plex)
   renaming: new Set(),
   async plexList(profileId, fresh = false) {
     const key = profileId || '';
     const c = this.plexCache.get(key);
     if (c && !fresh && Date.now() - c.at < 30000) return c;
+    if (!fresh && this.plexReading.has(key)) return this.plexReading.get(key);
+    const p = this.plexRead(profileId, key);
+    if (!fresh) { this.plexReading.set(key, p); p.catch(() => {}).then(() => this.plexReading.delete(key)); }
+    return p;
+  },
+  async plexRead(profileId, key) {
     const all = await playlistManager.titles(profileId);
     const known = likedIds.get(key); const names = likedNames();
     const pl = (known && all.find((p) => p.id === known)) || all.find((p) => names.has(p.title.toLocaleLowerCase()));
@@ -708,6 +717,49 @@ playlistManager.onChange(() => Liked.plexCache.clear());
 async function like(body) {
   const b = body || {}; const t = target(b.profile);
   return Liked.set(t, b.profile, oneId(b.id, 'Titre'), b.on !== false);
+}
+
+/**
+ * Cœurs des listes du site (outil : recherche, album, playlists…) : POST /api/player/liked/lookup
+ * { profile, tracks: [{ id?, artist, title }] } -> { items: [{ id: string|null, liked: boolean }] } dans le même ordre.
+ * Un titre sans id (résultat d'une recherche en ligne) est retrouvé dans la bibliothèque par son artiste et son titre
+ * (même clé de titre que le reste de MusicAmp) ; absent : id null, pas de cœur. Au plus 200 titres par demande.
+ */
+async function likedLookup(body) {
+  const b = body || {}; const t = target(b.profile);
+  // Titres donnés par leur id : toute la page d'un coup (une playlist entière) ; retrouvés par artiste et titre : 200 au plus
+  let byName = 0;
+  const list = (Array.isArray(b.tracks) ? b.tracks : []).slice(0, 10000).map((x) => (x && !x.id && ++byName > 200 ? null : x));
+  const { titleMatchKey } = require('./helpers');
+  // Titres à retrouver : une recherche par artiste (gardée 20 s), pas une par titre
+  const byArtist = new Map();
+  list.forEach((x, i) => { if (!x || x.id || !x.artist || !x.title) return; const k = fold(x.artist); if (!byArtist.has(k)) byArtist.set(k, { name: x.artist, idx: [] }); byArtist.get(k).idx.push(i); });
+  const ids = list.map((x) => (x && x.id ? String(x.id) : null));
+  await Promise.all([...byArtist.values()].map(async ({ name, idx }) => {
+    const found = await artistTracksAnywhere(name, b.profile).catch(() => []);
+    const keyed = new Map(); found.forEach((x) => { const k = titleMatchKey(x.title); if (k && !keyed.has(k)) keyed.set(k, x.id); });
+    idx.forEach((i) => { const k = titleMatchKey(list[i].title); if (keyed.has(k)) ids[i] = String(keyed.get(k)); });
+  }));
+  // État « aimé » : Plex, la playlist « Titres aimés » (une lecture) ; Jellyfin, favoris ; Navidrome, étoiles
+  const wanted = [...new Set(ids.filter(Boolean))];
+  const liked = new Set();
+  if (wanted.length) {
+    if (t.server === 'plex') { const keys = (await Liked.plexList(b.profile)).keys; wanted.forEach((id) => keys.has(id) && liked.add(id)); }
+    else if (t.server === 'jellyfin') {
+      const userId = await J.playlistUserId();
+      const chunks = []; for (let i = 0; i < wanted.length; i += 100) chunks.push(wanted.slice(i, i + 100));
+      for (let i = 0; i < chunks.length; i += 3) { // 3 à la fois, pour ne pas charger Jellyfin
+        await Promise.all(chunks.slice(i, i + 3).map(async (ids) => {
+          const items = (await J.jf('get', '/Items', { params: { userId, Ids: ids.join(',') } })).Items || [];
+          items.forEach((m) => m.UserData && m.UserData.IsFavorite && liked.add(String(m.Id)));
+        }));
+      }
+    } else {
+      const st = (await N.sub('getStarred2', {})).starred2 || {};
+      N.list(st.song).forEach((m) => liked.add(String(m.id)));
+    }
+  }
+  return { items: ids.map((id) => ({ id, liked: Boolean(id && liked.has(id)) })) };
 }
 
 // --- Lecture automatique en fin de file ------------------------------------------------------------------------------
@@ -1690,4 +1742,4 @@ function libraryChanged() {
   changeTimers = [20000, 60000, 150000, 300000].map((ms) => { const h = setTimeout(forget, ms); if (h.unref) h.unref(); return h; });
 }
 
-module.exports = { libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+module.exports = { libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

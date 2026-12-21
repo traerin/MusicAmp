@@ -15,7 +15,7 @@ const { sendTelegramMessage } = require('../telegramBot');
 const settings = require('../settingsStore');
 const failures = require('../failedStore');
 const activity = require('../activity'); // « Recherches en cours » de la page Téléchargements
-const { soulseekVariants } = require('../trackNames');
+const { soulseekVariants, cleanOddBrackets } = require('../trackNames');
 const { activeDownloadsTracker, describeRequest, emitDownloadEvent, emitProgress, getIo, isBackgroundDownload, slskdApi } = require('./core');
 const { getSoulseekState, isSoulseekOnline } = require('./soulseekConnection');
 const { blacklistPeer, buildSearchQuery, setSearchQuery, startSlskdSearch } = require('./search');
@@ -66,8 +66,13 @@ function autoDownloadWithFallback(searchId, rawPayload = {}) {
 async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
   // Indications du navigateur (voir home.html) : textes de repli et « fiche SoundCloud seule » ; elles ne vont pas dans les métadonnées
   const { fallbackQueries, scOnly, rawAlbum: rawAlbumHint, ...cleanMeta } = rawPayload.meta || {};
+  // Crochets « exotiques » des titres de vidéos (« Wildest Word【useless seconds】 ») : label retiré du titre (voir trackNames)
+  if (cleanMeta.title) cleanMeta.title = cleanOddBrackets(cleanMeta.title);
+  if (cleanMeta.album) cleanMeta.album = cleanOddBrackets(cleanMeta.album);
   const payload = { ...rawPayload, meta: cleanMeta, rawAlbum: Boolean(rawAlbumHint || rawPayload.rawAlbum) };
-  const byWords = Boolean(scOnly || payload.matchByWords);
+  // Texte de recherche corrigé à la main (page Échecs) : on exige les mots de CE texte dans le nom du fichier, pas le titre d'origine
+  const edited = Boolean(payload.editedQuery);
+  const byWords = Boolean(scOnly || payload.matchByWords || edited);
   const clientQueries = (Array.isArray(fallbackQueries) ? fallbackQueries : [])
     .filter((text) => typeof text === 'string' && text.trim() && text.length <= 200).slice(0, 3)
     .map((text) => ({ text: text.replace(/\s+/g, ' ').trim(), why: i18n.t('activity.why_other_wording') }));
@@ -82,7 +87,7 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
   const base = { ...payload, silent: true, matchByWords: byWords };
   if (original) Object.assign(base, { searchText: original, query: original, searchQuery: original });
 
-  const request = { ...describeRequest(payload, original), byWords };
+  const request = { ...describeRequest(payload, original), byWords: Boolean(scOnly || payload.matchByWords) };
   const mode = request.mode;
   if (!payload.retryOf) {
     require('../plugins').emit('request:created', { // plugins : nouvelle demande (pas une relance)
@@ -106,7 +111,10 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
   let explained = last.explained ? last.message : ''; // explication précise d'un essai (« existe mais pas en FLAC ») à garder si les essais suivants ne trouvent rien
 
   if (!last.success && RETRYABLE_CODES.has(last.code) && (mode === 'track' || mode === 'album')) {
-    const automatic = soulseekVariants({ artist: request.artist, title: request.title, album: request.album, mode, query: original });
+    // Texte corrigé à la main : les variantes partent de ce texte seul (pas de l'artiste / du titre d'origine, que l'utilisateur a corrigés)
+    const automatic = edited
+      ? soulseekVariants({ mode, query: original })
+      : soulseekVariants({ artist: request.artist, title: request.title, album: request.album, mode, query: original });
     // Si la recherche initiale est vide, reprendre exactement son texte en remplaçant uniquement le 1er caractère par '*'.
     // On part du texte original (et non de plainSearchText) pour ne modifier aucun autre caractère.
     const originalSearchText = String(original == null ? '' : original).replace(/\s+/g, ' ').trim();
@@ -142,11 +150,11 @@ async function autoDownloadWithFallbackNow(searchId, rawPayload = {}) {
         last = await performAutoDownload(id, {
           ...base,
           searchText: variant.text, query: variant.text, searchQuery: variant.text,
-          matchTitle: mode === 'track' ? titleToMatch(request.title) : undefined,
+          matchTitle: mode === 'track' && !edited ? titleToMatch(request.title) : undefined,
           // Une variante peut perdre l'artiste (« titre seul ») ou des mots : on exige toujours l'artiste et les mots d'origine,
           // sinon n'importe quel morceau du même titre serait retenu (« Rat Race » de Phil Collins pour « DJ JM Rat Race »)
-          requireWords: mode === 'track' && request.artist ? wordsOf(simplifyArtist(request.artist) || request.artist) : undefined,
-          matchWordsText: mode === 'track' && byWords && !request.artist ? original : undefined
+          requireWords: mode === 'track' && request.artist && !edited ? wordsOf(simplifyArtist(request.artist) || request.artist) : undefined,
+          matchWordsText: mode === 'track' && byWords && (edited || !request.artist) ? original : undefined
         });
         usedQuery = variant.text;
         (last.available || []).forEach((q) => seenQualities.add(q));
@@ -220,7 +228,7 @@ async function retryFailure(id, opts = {}) {
     const quality = opts.qualityMode || entry.qualityMode;
     log(`${i18n.t('log.failure_retry_attempt_x_x_x', entry.attempts + 1, quality !== entry.qualityMode ? `, repli en ${QUALITY_LABELS[quality] || quality}` : '', query)}`);
     const result = await autoDownloadWithFallback(searchId, {
-      mode: entry.mode, qualityMode: quality, ...(quality !== entry.qualityMode ? { requestedQuality: entry.qualityMode } : {}), meta, searchText: query, retryOf: id, origin: entry.origin, matchByWords: Boolean(entry.byWords), rawAlbum: Boolean(entry.rawAlbum), profileId: entry.profileId || undefined
+      mode: entry.mode, qualityMode: quality, ...(quality !== entry.qualityMode ? { requestedQuality: entry.qualityMode } : {}), meta, searchText: query, retryOf: id, origin: entry.origin, matchByWords: Boolean(entry.byWords), editedQuery: Boolean(entry.queryEdited) && entry.mode !== 'album', rawAlbum: Boolean(entry.rawAlbum), profileId: entry.profileId || undefined
     });
     if (!result.success && !result.failureId && !result.cancelled) { // arrêtée à la main : pas un essai raté
       // Échec d'un autre type (ex. liste des pistes indisponible) : l'essai compte quand même

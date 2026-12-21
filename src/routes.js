@@ -605,12 +605,15 @@ async function slskdStatusRoute(req, res) {
     const { data } = await downloader.fetchSlskdOptions(4000);
     const username = data.soulseek?.username || data.instanceName || 'slskd';
 
-    // Connexion de slskd au réseau Soulseek (pour l'indicateur « en veille ») ; null si slskd ne sait pas répondre
+    // Connexion de slskd au réseau Soulseek (pour l'indicateur « en veille ») ; /api/v0/server ne répond pas alors que
+    // slskd répond : état « inconnu » (la pastille propose « Reconnecter »), plus « connecté » par défaut
     let soulseek = null;
     try {
       const state = await downloader.getSoulseekState();
       soulseek = { ...state, online: downloader.isSoulseekOnline(state) };
-    } catch (e) { /* ancienne version de slskd : on garde l'indicateur simple */ }
+    } catch (e) {
+      soulseek = { unknown: true, online: false, httpStatus: e.response ? e.response.status : null };
+    }
 
     return res.json({
       online: true,
@@ -1259,6 +1262,7 @@ function registerRoutes(app) {
   app.post('/api/player/smart-shuffle', playlistRoute((req) => playerLibrary.smartShuffle(req.body)));
   app.get('/api/player/autoplay', playlistRoute((req) => playerLibrary.autoplay(req.query)));
   app.post('/api/player/like', playlistRoute((req) => playerLibrary.like(req.body)));
+  app.post('/api/player/liked/lookup', playlistRoute((req) => playerLibrary.likedLookup(req.body)));
   // Supprimer un titre ou un album (fichiers effacés du disque, entrée Beets retirée, rescan) : confirmation demandée par le lecteur
   app.post('/api/player/delete', playlistRoute((req) => playerLibrary.deleteFiles(req.body || {})));
   app.post('/api/player/edit-tags', playlistRoute((req) => playerLibrary.editTags(req.body || {})));
@@ -1272,7 +1276,7 @@ function registerRoutes(app) {
   app.get('/api/player/artist/top', playlistRoute((req) => playerLibrary.artistTop(req.query.id, req.query.profile, req.query.fresh === '1')));
   app.get('/api/player/artist', playlistRoute((req) => playerLibrary.artist(req.query.id, req.query.profile)));
   app.get('/api/player/album', playlistRoute((req) => playerLibrary.album(req.query.id, req.query.profile)));
-  app.get('/api/player/album/missing', playlistRoute((req) => playerLibrary.albumMissing(req.query.id, req.query.profile)));
+  app.get('/api/player/album/missing', playlistRoute((req) => playerLibrary.albumMissing(req.query.id, req.query.profile, { fresh: req.query.fresh === '1' })));
   app.post('/api/player/downloads/status', playlistRoute((req) => require('./albumMissing').statuses((req.body || {}).tracks)));
   app.get('/api/player/playlist', playlistRoute((req) => playerLibrary.playlist(req.query.id, req.query.profile)));
   app.get('/api/player/covers', playlistRoute(() => playerLibrary.coverStats()));

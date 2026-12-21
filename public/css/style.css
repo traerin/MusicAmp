@@ -352,3 +352,50 @@ html[data-library="none"] .only-without-library { display: block !important; }
   .card-size[hidden] { display: none; }
   .cards-sized #results-container.grid { grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 220px), 100%), 1fr)) !important; }
 }
+
+/* État de slskd dans la barre du haut (js/slskd-status.js) : pastille entre le logo et le lien du lecteur.
+   Couleur + icône + texte (pas seulement la couleur) ; texte court masqué sur les écrans étroits (icône + point restent). */
+.slsk-status { position: relative; margin-left: auto; margin-right: .5rem; flex-shrink: 0; }
+.slsk-pill { display: flex; align-items: center; gap: .4rem; height: 2rem; padding: 0 .7rem; border-radius: 9999px; font-size: .75rem; font-weight: 600;
+  background: rgb(var(--n-900)); border: 1px solid rgb(var(--n-700)); white-space: nowrap; transition: background .15s, border-color .15s; }
+.slsk-pill > i { font-size: .7rem; }
+.slsk-dot { width: .5rem; height: .5rem; border-radius: 9999px; flex-shrink: 0; }
+@media (hover: hover) { .slsk-pill:hover { background: rgb(var(--n-800)); border-color: rgb(var(--n-600)); } }
+.slsk-pill:focus-visible { outline: 2px solid rgb(var(--acc-500)); outline-offset: 2px; }
+.slsk-panel { position: absolute; top: calc(100% + .5rem); right: 0; z-index: 60; width: min(21rem, calc(100vw - 1.5rem)); padding: .85rem;
+  border-radius: .9rem; background: rgb(var(--n-900)); border: 1px solid rgb(var(--n-700)); box-shadow: 0 12px 32px rgb(0 0 0 / .35); font-size: .8125rem; }
+/* Ligne d'état (panneau du téléphone, et barre sur ordinateur) : tout sur une ligne, texte raccourci par « … » */
+.slsk-head, .slsk-inline { display: flex; align-items: center; gap: .5rem; min-width: 0; white-space: nowrap; }
+/* Libellé d'état : toujours en entier ; seul le pseudo (.slsk-who) se raccourcit par « … » */
+.slsk-text { display: inline-flex; min-width: 0; flex: 0 1 auto; font-weight: 600; white-space: nowrap; }
+.slsk-who { min-width: 1.5rem; overflow: hidden; text-overflow: ellipsis; }
+.slsk-head .slsk-act { margin-left: auto; }
+.slsk-inline .slsk-short { display: none; }
+.slsk-head .slsk-act, .slsk-inline .slsk-act { margin-top: 0; flex-shrink: 0; }
+.slsk-inline { display: none; font-size: .8125rem; }
+.slsk-inline .slsk-who { max-width: 12rem; }
+.slsk-inline .slsk-err { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+/* Ordinateur (écran assez large pour le menu complet) : état complet et bouton dans la barre (comme avant), pas de
+   pastille ni de panneau. Plus étroit : la pastille et son panneau, comme sur téléphone. */
+@media (min-width: 1280px) {
+  .slsk-inline { display: flex; }
+  .slsk-status .slsk-pill, .slsk-status .slsk-panel { display: none !important; }
+  .slsk-status { flex-shrink: 1; min-width: 0; margin-left: 1rem; }
+  /* C'est l'état de slskd qui se raccourcit (« … »), jamais le nom de l'application */
+  #app-header > div > div:first-child { flex-shrink: 0; }
+}
+/* Ordinateur moins large : libellés courts dans la barre */
+@media (min-width: 1280px) and (max-width: 1439px) { .slsk-inline .slsk-long { display: none; } .slsk-inline .slsk-short { display: inline-flex; } .slsk-inline .slsk-who { max-width: 8rem; } }
+.slsk-help { margin-top: .45rem; color: rgb(var(--n-400)); line-height: 1.4; font-size: .75rem; }
+.slsk-act { margin-top: .7rem; display: inline-flex; align-items: center; gap: .45rem; padding: .4rem .8rem; border-radius: 9999px; font-size: .75rem; font-weight: 600;
+  background: rgb(var(--n-800)); border: 1px solid rgb(var(--n-700)); color: rgb(var(--n-200)); }
+@media (hover: hover) { .slsk-act:hover:not(:disabled) { border-color: rgb(var(--n-500)); color: rgb(var(--fg)); } }
+.slsk-act:disabled { opacity: .6; cursor: wait; }
+.slsk-act.is-warn > i { color: rgb(var(--amber-400)); }
+.slsk-err { margin-top: .5rem; color: rgb(var(--red-400)); font-size: .75rem; }
+/* Ordinateur moyen : la barre de menu est chargée, seul le point + l'icône restent */
+@media (max-width: 1279px) { .slsk-label { display: none; } .slsk-pill { padding: 0 .6rem; } }
+/* Téléphone : la pastille se place entre le logo et le bouton menu */
+@media (max-width: 639px) { .slsk-status { margin-right: .35rem; } .slsk-pill { height: 2.25rem; } }
+.slsk-status.is-up .slsk-panel { top: auto; bottom: calc(100% + .5rem); }
+

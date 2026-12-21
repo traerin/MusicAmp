@@ -2014,6 +2014,8 @@
     })();
     $('lang-save').addEventListener('click', () => save($('lang-save'), 'lang-msg', async () => {
       await api('POST', '/api/settings/language', { language: $('s-lang').value });
+      // Copie de la page du lecteur gardée sur l'appareil (service worker) : traduite par le serveur, donc oubliée
+      try { const ks = (await caches.keys()).filter((k) => /^lecteur-v\d+$/.test(k)); await Promise.all(ks.map((k) => caches.open(k).then((c) => c.delete('/player')))); } catch (e) { /* sans cache */ }
       setTimeout(() => location.reload(), 400);
       return I18N.t('settings.saved');
     }));

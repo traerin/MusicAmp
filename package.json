@@ -8,7 +8,8 @@
     "build:css": "npx --yes tailwindcss@3.4.17 -c tailwind.config.js -i tailwind.input.css -o public/css/tailwind.css --minify",
     "check:states": "node scripts/check-states.js",
     "docs:states": "node scripts/docs-states.js",
-    "langues": "node dev/i18n/check.js"
+    "langues": "node dev/i18n/check.js",
+    "test:titles": "node dev/tests/title-cleaning.test.js"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",

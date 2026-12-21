@@ -13,13 +13,13 @@ const { simplifyArtist, simplifyTitle, stripAccents } = require('./helpers');
 // Mots qui indiquent une VERSION du morceau (à garder : « (Club Remix) », « [Live] »…)
 const VERSION_WORDS = /\b(remix|mix|edit|dub|vip|bootleg|rework|re-?fix|flip|version|live|acoustic|instrumental|remaster(?:ed)?|radio|extended|session|cover)\b/i;
 // Mots de bruit (promo, vidéo…) : sans intérêt pour la recherche
-const NOISE_WORDS = /\b(official|officiel|video|vidéo|clip|lyrics?|paroles|audio|visuali[sz]er|free|download|dl|premiere|out\s*now|buy|exclusive|hd|hq|4k|preview|snippet|teaser|full\s*(?:track|song)|prod(?:uced)?\.?|link|stream|new)\b/i;
+const NOISE_WORDS = /\b(official|officiel|video|vidéo|clip|lyrics?|paroles|audio|visuali[sz]er|free|download|dl|premiere|out\s*now|buy|exclusive|hd|hq|4k|preview|snippet|teaser|full\s*(?:track|song)|prod(?:uced)?\.?|link|stream|new|mv|m\/v|pv)\b/i;
 // Mots qui indiquent un nom de SORTIE ou de LABEL (« Cool EP », « Some Records », « Vol. 3 »…)
 const RELEASE_WORDS = /\b(ep|lp|album|compilation|compil|mixtape|vol(?:ume)?\.?\s*\d*|records?|recordings?|music|label|presents?|series|sampler|various|podcast|radio\s*show|episode|ep\.)\b/i;
 // Numéro de catalogue de label : « ABC012 », « XYZ-003 »
 const CATALOG_NUMBER = /^[A-Za-z]{2,8}[\s-]?\d{2,5}$/;
 
-const DASHES = '-\\u2013\\u2014\\u2212\\u2012'; // - – — − ‒
+const DASHES = '-\\u2013\\u2014\\u2212\\u2012\\u2015\\uFF0D\\uFE63'; // - – — − ‒ ― － ﹣ (les trois derniers : titres japonais / pleine largeur)
 const DASH_SEPARATOR = new RegExp(`\\s+[${DASHES}]\\s+`);
 
 const norm = (value) => String(value || '')
@@ -42,12 +42,66 @@ function isNoiseGroup(content, square, { label, release } = {}) {
   return square; // crochets sans rien d'utile (« [Label Name] », « [UK] »…) : retirés ; parenthèses : gardées
 }
 
+/**
+ * Crochets, parenthèses et guillemets « exotiques » des titres de vidéos (japonais, chinois, coréens, pleine largeur,
+ * ornementaux, mathématiques…). Trois familles, selon l'usage qu'en font les titres :
+ *   - parenthèses (（）﹙﹚❨❩❪❫⁽⁾₍₎⸨⸩⦅⦆⟮⟯) : ramenées à ( ), donc gardées sauf si ce n'est que de la promo ;
+ *   - crochets (【】〔〕〖〗〘〙〚〛［］⟦⟧﹝﹞｛｝﹛﹜⦃⦄⦗⦘⦋⦌❲❳❴❵❬❭❮❯❰❱⟪⟫⟬⟭⦑⦒⧼⧽) : ramenés à [ ], donc retirés s'ils ne
+ *     sont qu'un label / une chaîne (« Wildest Word【useless seconds】 » -> « Wildest Word »), gardés s'ils disent la
+ *     version (remix, edit, extended, live…) ou un invité (feat) ;
+ *   - guillemets (「」『』｢｣《》〈〉〈〉〝〞〝〟) : en japonais, chinois et coréen ils entourent le NOM du morceau
+ *     (« 米津玄師 MV「Lemon」 ») : le contenu est gardé, sans les guillemets, sauf si ce n'est que de la promo (« 「MV」 ») ;
+ *     un « MV » / « PV » collé devant part avec eux.
+ * Les guillemets français « » et les crochets ASCII ne sont pas touchés ici (règles habituelles). Un groupe non refermé est
+ * laissé tel quel. L'espace idéographique (U+3000) devient une espace.
+ */
+const ODD_ROUND = [['\uFF08', '\uFF09'], ['\uFE59', '\uFE5A'], ['\u2768', '\u2769'], ['\u276A', '\u276B'], ['\u207D', '\u207E'],
+  ['\u208D', '\u208E'], ['\u2E28', '\u2E29'], ['\u2985', '\u2986'], ['\u27EE', '\u27EF']];
+const ODD_SQUARE = [['\u3010', '\u3011'], ['\u3014', '\u3015'], ['\u3016', '\u3017'], ['\u3018', '\u3019'], ['\u301A', '\u301B'],
+  ['\uFF3B', '\uFF3D'], ['\u27E6', '\u27E7'], ['\uFE5D', '\uFE5E'], ['\uFF5B', '\uFF5D'], ['\uFE5B', '\uFE5C'], ['\u2983', '\u2984'],
+  ['\u2997', '\u2998'], ['\u298B', '\u298C'], ['\u2772', '\u2773'], ['\u2774', '\u2775'], ['\u276C', '\u276D'], ['\u276E', '\u276F'],
+  ['\u2770', '\u2771'], ['\u27EA', '\u27EB'], ['\u27EC', '\u27ED'], ['\u2991', '\u2992'], ['\u29FC', '\u29FD']];
+const ODD_QUOTES = [['\u300C', '\u300D'], ['\u300E', '\u300F'], ['\uFF62', '\uFF63'], ['\u300A', '\u300B'], ['\u3008', '\u3009'],
+  ['\u2329', '\u232A'], ['\u301D', '\u301E'], ['\u301D', '\u301F']];
+const QUOTE_TAG = /(?:^|\s)(?:official\s+)?(?:MV|M\/V|PV)\s*$/i; // « MV「Titre」 » : l'étiquette part avec les guillemets
+function normalizeBrackets(title, context = {}) {
+  const original = String(title || '');
+  let out = original.replace(/\u3000/g, ' ');
+  const swap = (pairs, open, close) => {
+    for (const [o, c] of pairs) {
+      const re = new RegExp(`${o}([^${o}${c}]*)${c}`, 'gu');
+      out = out.replace(re, (m, inner) => ` ${open}${inner.trim()}${close} `);
+    }
+  };
+  swap(ODD_ROUND, '(', ')');
+  swap(ODD_SQUARE, '[', ']');
+  for (const [o, c] of ODD_QUOTES) {
+    const re = new RegExp(`${o}([^${o}${c}]*)${c}`, 'gu');
+    out = out.replace(re, (m, inner, at, all) => {
+      if (isNoiseGroup(inner, false, context)) return ' ';
+      return ` \u0000${inner.trim()} `; // repère : l'étiquette « MV » juste avant est retirée ensuite
+    });
+    out = out.replace(/([^\u0000]*?)\u0000/g, (m, before) => before.replace(QUOTE_TAG, ' '));
+  }
+  return out === original ? out : collapse(out);
+}
+/** Le titre contient-il des crochets « exotiques » (voir normalizeBrackets) ? */
+const hasOddBrackets = (title) => normalizeBrackets(title) !== String(title || '');
+/** Titre sans groupe de bruit entre crochets « exotiques » ; un titre sans ces crochets est rendu tel quel. */
+function cleanOddBrackets(title, context = {}) {
+  if (!hasOddBrackets(title)) return String(title || '');
+  const normalized = normalizeBrackets(title, context);
+  let out = normalized.replace(/\(([^()]*)\)/g, (m, c) => (isNoiseGroup(c, false, context) ? ' ' : m));
+  out = out.replace(/\[([^\[\]]*)\]/g, (m, c) => (isNoiseGroup(c, true, context) ? ' ' : m));
+  return collapse(out) || normalized;
+}
+
 /** Retire de `title` les groupes (…) et […] qui ne sont que du bruit, et les « | Label », « // Label » de fin. */
 function stripNoise(title, context = {}) {
-  let out = String(title || '');
+  let out = normalizeBrackets(title, context);
   out = out.replace(/\(([^()]*)\)/g, (m, c) => (isNoiseGroup(c, false, context) ? ' ' : m));
   out = out.replace(/\[([^\[\]]*)\]/g, (m, c) => (isNoiseGroup(c, true, context) ? ' ' : m));
-  out = out.replace(/\s+(?:\||\/\/|•|·|~)\s+.*$/, ' ');           // « Titre | Label » -> « Titre »
+  out = out.replace(/\s+(?:\||\uFF5C|\/\/|•|·|~)\s+.*$/, ' ');           // « Titre | Label » -> « Titre »
   out = out.replace(/#[\p{L}\p{N}_]+/gu, ' ');                    // #hashtags
   out = out.replace(/\.(?:mp3|wav|flac|m4a|aiff?|ogg|aac)\s*$/i, ' ');   // « Titre.mp3 » (nom de fichier mis en ligne tel quel)
   out = out.replace(/\b(?:free\s*(?:download|dl)|out\s*now)\b/gi, ' ');
@@ -135,10 +189,55 @@ function cleanSoundCloudNames(item = {}) {
  * Artiste + titre d'un titre de vidéo / de page (YouTube, Open Graph…) : « Artiste - Titre (Official Video) ».
  * `channel` (nom de la chaîne) ne sert que si le titre ne contient pas l'artiste et que ce n'est pas une chaîne « Topic ».
  */
+/**
+ * « Artiste「Titre」 », « Artiste MV『Titre』 (Remix) » (titres japonais, chinois, coréens, sans tiret) -> { artist, title }.
+ * Les guillemets (voir ODD_QUOTES) entourent le nom du morceau ; après eux, seuls les groupes ( ) / [ ] gardés
+ * (version, invité) suivent le titre. null si le titre n'a pas cette forme, ou si les guillemets ne contiennent que de la promo.
+ */
+function splitQuoted(rawTitle, context = {}) {
+  const raw = String(rawTitle || '').replace(/\u3000/g, ' ');
+  for (const [o, c] of ODD_QUOTES) {
+    const m = new RegExp(`^(.*?)${o}([^${o}${c}]+)${c}(.*)$`, 'u').exec(raw);
+    if (!m || isNoiseGroup(m[2], false, context)) continue;
+    const artist = stripNoise(m[1].replace(QUOTE_TAG, ' '), context).replace(/[\s_|:\/~・·]+$/, '');
+    if (!artist || /[\u300C\u300E\uFF62\u300A\u3008\u2329\u301D]/.test(m[1])) continue;
+    const kept = (stripNoise(m[3], context).match(/\([^()]*\)|\[[^\[\]]*\]/g) || []).filter((g) => !isNoiseGroup(g.slice(1, -1), true, context)).join(' '); // version, invité
+    const title = collapse(`${stripNoise(m[2], context)} ${kept}`);
+    if (title) return { artist, title };
+  }
+  return null;
+}
+
+/**
+ * « 周杰倫 Jay Chou【告白氣球】Official MV » : ici le crochet 【 】 entoure le NOM du morceau, pas un label. On ne le sait
+ * que si le reste du titre (sans « Official MV », « Music Video »…) est le nom de la chaîne : alors { artist, title }.
+ * Sinon null, et le crochet suit la règle habituelle (label retiré).
+ */
+const PROMO_OUTSIDE = /\b(?:official\s+)?(?:music\s+video|lyric(?:s)?\s+video|mv|m\/v|pv|video|audio|clip)\b/gi;
+const channelName = (channel) => String(channel || '').replace(/\s-\s*Topic$/i, '').replace(/\s*(?:VEVO|Official|Music)$/i, '').trim();
+function bracketTitle(rawTitle, channel) {
+  const ch = norm(channelName(channel));
+  if (!ch) return null;
+  const raw = String(rawTitle || '').replace(/\u3000/g, ' ');
+  for (const [o, c] of ODD_SQUARE) {
+    const m = new RegExp(`^(.*?)${o}([^${o}${c}]+)${c}(.*)$`, 'u').exec(raw);
+    if (!m || isNoiseGroup(m[2], false)) continue;
+    const outside = collapse(`${m[1]} ${m[3]}`.replace(PROMO_OUTSIDE, ' ').replace(/[\s_|:\/~・·\-]+$/, ''));
+    const n = norm(outside);
+    if (n.length >= 2 && (n === ch || n.split(' ').every((w) => ch.includes(w)) || ch.split(' ').every((w) => n.includes(w)))) {
+      const title = stripNoise(m[2]);
+      if (title) return { artist: collapse(m[1].replace(PROMO_OUTSIDE, ' ')).replace(/[\s_|:\/~・·\-]+$/, '') || channelName(channel), title };
+    }
+  }
+  return null;
+}
+
 function cleanVideoNames(rawTitle, channel = '') {
   const cleaned = stripNoise(rawTitle);
   const split = splitArtistTitle(cleaned);
   if (split.artist) return { artist: split.artist, title: split.title, searchText: flatSearchText(split.artist, split.title) };
+  const quoted = splitQuoted(rawTitle) || bracketTitle(rawTitle, channel);
+  if (quoted) return { ...quoted, searchText: flatSearchText(quoted.artist, quoted.title) };
   const topic = /\s-\s*Topic$/i.test(channel || '');
   const channelName = (channel || '').replace(/\s-\s*Topic$/i, '').replace(/\s*(?:VEVO|Official|Music)$/i, '').trim();
   const artist = topic ? channelName : '';
@@ -223,11 +322,15 @@ function catalogVariants(query, hint = {}) {
 
 module.exports = {
   stripNoise,
+  normalizeBrackets,
+  hasOddBrackets,
+  cleanOddBrackets,
   cleanSearchText,
   splitArtistTitle,
   cleanSoundCloudNames,
   stripCatalogLeftovers,
   cleanVideoNames,
+  splitQuoted,
   soulseekVariants,
   catalogVariants,
   norm

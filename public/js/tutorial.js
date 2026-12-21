@@ -40,8 +40,7 @@
       text: () => I18N.t('tour.a_quick_tour_of_the_essentials')
     },
     {
-      // Pastille d'état et bouton « Veille » ensemble
-      target: () => (document.getElementById('status-badge') || {}).parentElement,
+      target: () => document.getElementById('slsk-status'), // pastille de slskd dans la barre du haut
       title: () => I18N.t('tour.the_soulseek_connection'),
       text: () => I18N.t('tour.here_the_status_of_the_connection')
     },

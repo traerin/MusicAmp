@@ -119,6 +119,14 @@
         <span class="mb-[7px] sm:mb-[5px] text-[10px] sm:text-xs font-medium leading-none text-zinc-400 select-none">v2.1</span>
       </div>
       
+      <!-- État de slskd (toutes les pages) : pastille entre le logo et le lien du lecteur ; un clic ouvre l'état complet
+           et le bouton veille / réactiver (voir js/slskd-status.js) -->
+      <div id="slsk-status" class="slsk-status">
+        <div class="slsk-inline" role="status" aria-live="polite"></div>
+        <button type="button" class="slsk-pill" aria-haspopup="true" aria-expanded="false" aria-controls="slsk-panel"></button>
+        <div id="slsk-panel" class="slsk-panel" role="dialog" aria-label="{{site.slskd_status_title}}" hidden></div>
+      </div>
+
       <!-- Ordinateur : chaque rubrique ouvre au survol un menu de ses parties (.nav-dd, voir css/style.css) ; un clic sur la rubrique mène à sa page -->
       <nav class="nav-desktop flex items-center gap-2 sm:gap-4" style="flex-shrink:0">
         <!-- Lecteur maison (/player) : une page à part (application installable), pas une vue du routeur -->
@@ -244,6 +252,7 @@
   <script src="/js/theme.js"></script>              <!-- bouton clair / sombre -->
   <script src="/js/dock-edges.js"></script>       <!-- boutons flottants du bas collés au contenu (grand écran) -->
   <script src="/js/scroll-top.js"></script>         <!-- bouton « Remonter en haut » (ordinateur) -->
+  <script src="/js/slskd-status.js"></script>       <!-- état de slskd dans la barre du haut -->
   <script src="/js/tutorial.js"></script>           <!-- tutoriel pas à pas (première visite, puis Réglages › Apparence) -->
   <script src="/js/plugins.js"></script>            <!-- plugins activés (Réglages > Plugins) : leur CSS, leur JavaScript et window.MusicApp -->
   <script src="/js/router.js"></script>             <!-- routeur : affiche la vue (doit rester en dernier) -->

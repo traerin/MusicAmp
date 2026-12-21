@@ -1,0 +1,43 @@
+/*
+ * @name        Spotify
+ * @author      MusicAmp
+ * @description Noir profond et vert vif, aplats sans verre, boutons ▶ ronds verts
+ * @base        classic
+ */
+
+/* Inspiré des couleurs de Spotify : aucun logo ni police de la marque (police du système). Clair et sombre. */
+html:root[data-ui-theme] {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --r-lg: 6px;
+  --r-xl: 8px;
+  --r-2xl: 10px;
+}
+html[data-ui-theme] body { letter-spacing: 0; }
+html[data-ui-theme] :is(h1, h2, .greeting, .hero-title) { font-weight: 800; letter-spacing: -0.02em; }
+
+/* Sombre : fonds presque noirs, panneaux gris très foncé */
+html:root[data-ui-theme]:not([data-theme="light"]) {
+  --n-50: 245 245 245; --n-100: 235 235 235; --n-200: 220 220 220; --n-300: 200 200 200; --n-400: 179 179 179;
+  --n-500: 117 117 117; --n-600: 83 83 83; --n-700: 62 62 62; --n-800: 40 40 40; --n-900: 24 24 24; --n-950: 18 18 18;
+  --fg: 255 255 255;
+  --card: rgb(24 24 24);
+  --acc-300: 87 228 135; --acc-400: 30 215 96; --acc-500: 29 185 84; --acc-600: 29 185 84; --acc-700: 22 150 68;
+  --onacc: 0 0 0;
+  --green-400: 30 215 96; --green-500: 29 185 84;
+}
+/* Clair : blanc, texte presque noir, vert assombri pour rester lisible sur le blanc */
+html:root[data-ui-theme][data-theme="light"] {
+  --n-50: 18 18 18; --n-100: 36 36 36; --n-200: 58 58 58; --n-300: 82 82 82; --n-400: 106 106 106;
+  --n-500: 135 135 135; --n-600: 190 190 190; --n-700: 222 222 222; --n-800: 237 237 237; --n-900: 255 255 255; --n-950: 246 246 246;
+  --fg: 18 18 18;
+  --card: rgb(255 255 255);
+  --acc-300: 12 92 42; --acc-400: 16 120 56; --acc-500: 29 185 84; --acc-600: 29 185 84; --acc-700: 22 150 68;
+  --onacc: 0 0 0;
+}
+
+/* LECTEUR (/player) : boutons ▶ ronds verts à icône noire, pochettes peu arrondies, barre de lecture en aplat */
+html[data-ui-theme] :is(.btn-play, .card-play, .ctl-play) { background: rgb(var(--acc-600)) !important; color: rgb(var(--onacc)) !important; box-shadow: 0 8px 18px rgb(0 0 0 / 0.3) !important; }
+html[data-ui-theme] :is(.card-cover, .hero-art, .np-art img) { border-radius: var(--r-lg) !important; }
+html[data-ui-theme] .bar-cover { border-radius: 4px; }
+html[data-ui-theme]:not([data-theme="light"]) #bar { background: rgb(0 0 0) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html[data-ui-theme][data-theme="light"] #bar { background: rgb(255 255 255) !important; box-shadow: 0 -1px 0 rgb(var(--n-700)) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

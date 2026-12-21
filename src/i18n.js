@@ -186,6 +186,9 @@ function tr(text) {
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function htmlOf(html, code = current()) {
   if (html.indexOf('{{') < 0) return html;
+  // {{=lang}} : code de la langue de la page (aussi dans <script src>) : /i18n.js?lang= devient propre à la langue,
+  // et le service worker du lecteur peut garder une copie par langue sans jamais en montrer une autre
+  html = html.replace(/\{\{=lang\}\}/g, code);
   const d = dictOf(code);
   return html.split(/(<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>)/i).map((part, i) => (i % 2 ? part
     : part.replace(/\{\{([a-z][a-z0-9]*\.[a-z0-9_.]+)\}\}/g, (m, k) => (d[k] !== undefined ? escHtml(d[k]) : m)))).join('');

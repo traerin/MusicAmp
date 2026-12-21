@@ -108,17 +108,71 @@ async function setSoulseekConnection(action, { force = false, auto = false } = {
   } else {
     soulseekAsleep = false;
     stopSleepWatchdog();
-    await slskdApi.put('/api/v0/server');
-    log(i18n.t('log.slskd_woken_up_reconnecting_to_the'));
+    let before = null;
+    try { before = await getSoulseekState(); } catch (err) { logServerFailure('GET', err); }
+    if (before && isSoulseekOnline(before) && !before.transitioning) return before; // déjà connecté : on ne coupe rien
+    let forced = false;
+    if (before && before.transitioning) {
+      // slskd bloqué dans ses propres tentatives (Connecting, LoggingIn…) : un simple PUT n'y change rien
+      await forceReconnect(i18n.t('log.slskd_reason_stuck_x', before.state));
+      forced = true;
+    } else {
+      try {
+        await slskdApi.put('/api/v0/server');
+        log(i18n.t('log.slskd_woken_up_reconnecting_to_the'));
+      } catch (err) {
+        logServerFailure('PUT', err);
+        await forceReconnect(i18n.t('log.slskd_reason_put_refused'));
+        forced = true;
+      }
+    }
+    // Toujours pas connecté et identifié après 6 s : une reconnexion forcée, une seule fois
+    const state = await waitOnline();
+    if (forced || isSoulseekOnline(state)) return state;
+    await forceReconnect(i18n.t('log.slskd_reason_not_online_x', state.state || '?'));
+    return waitOnline(16);
   }
 
-  // La reconnexion prend quelques secondes : on attend un état stable (6 s au plus) pour répondre avec le bon indicateur
+  return waitStable();
+}
+
+/** La reconnexion prend quelques secondes : état stable attendu (`rounds` × 0,5 s, 6 s par défaut) pour répondre juste. */
+async function waitStable(rounds = 12) {
   let state = await getSoulseekState();
-  for (let i = 0; i < 12 && state.transitioning; i += 1) {
+  for (let i = 0; i < rounds && state.transitioning; i += 1) {
     await sleep(500);
     state = await getSoulseekState();
   }
   return state;
+}
+
+/** Réveil : on attend que slskd soit connecté ET identifié (`rounds` × 0,5 s, 6 s par défaut), pas seulement stable. */
+async function waitOnline(rounds = 12) {
+  let state = await getSoulseekState();
+  for (let i = 0; i < rounds && !isSoulseekOnline(state); i += 1) {
+    await sleep(500);
+    state = await getSoulseekState();
+  }
+  return state;
+}
+
+/** Journalise la réponse exacte de slskd à une requête sur /api/v0/server (code HTTP et corps, 500 caractères au plus). */
+function logServerFailure(method, err) {
+  const r = err && err.response;
+  let body = '';
+  if (r) { try { body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data); } catch (e) { body = String(r.data); } }
+  log(i18n.t('log.slskd_server_request_failed_x_x_x', method, r ? r.status : (err && err.code) || '-', (body || (err && err.message) || '').slice(0, 500)));
+}
+
+/**
+ * Reconnexion forcée, comme l'assistant d'installation : DELETE /api/v0/server (déconnexion, même si slskd est bloqué
+ * en pleine tentative), 1 s de pause, puis PUT /api/v0/server. Un échec du PUT est journalisé puis renvoyé.
+ */
+async function forceReconnect(reason) {
+  log(i18n.t('log.slskd_forced_reconnect_x', reason));
+  try { await slskdApi.delete('/api/v0/server', { data: JSON.stringify('Reconnexion (MusicAmp)') }); } catch (err) { logServerFailure('DELETE', err); }
+  await sleep(1000);
+  try { await slskdApi.put('/api/v0/server'); } catch (err) { logServerFailure('PUT', err); throw err; }
 }
 
 // -----------------------------------------------------------------------------

@@ -455,6 +455,69 @@ function bestFollowers(seed, candidates, feats, count) {
   return out;
 }
 
+// --- Lecture automatique variée ---------------------------------------------------------------------------------------
+/** Artiste principal, pour ne pas répéter quelqu'un sous un autre libellé (« Médine feat. Soolking », « Médine x Booba »). */
+const mainArtist = (name) => {
+  const x = fold(name); if (/^(various( artists)?|va|artistes? divers|multi-interpretes)$/.test(x)) return '';
+  return x.split(/\s*[([]?\b(?:feat|ft|featuring)\b|\s+(?:x|vs\.?|with|avec|et|and|&|\/)\s+|\s*[,;]\s+/)[0].trim() || x;
+};
+const shareGenre = (x, z) => !x.g.length || !z.g.length || z.g.some((g) => (x.gs || new Set(x.g)).has(g));
+const noArtist = (f) => prep({ ...f, a: '' }); // l'artiste ne doit pas rapprocher deux titres ici : on cherche à en changer
+/**
+ * Titres de toute la bibliothèque analysée proches de `seed` (genres, BPM, année, tonalité, ambiance), du plus proche au
+ * moins proche avec un peu de hasard ; `perArtist` titres au plus par artiste. Sans genre ni BPM connu pour `seed` : rien.
+ */
+function nearInLibrary(server, seed, { exclude = new Set(), avoid = new Set(), count = 60, perArtist = 2 } = {}) {
+  const list = entries(server); const e = (list.find(([id]) => id === String(seed)) || [])[1];
+  if (!e || !(e.g.length || e.b)) return [];
+  const of = (v) => ({ g: v.g, m: v.m || [], b: v.b || 0, c: camelot(v.k), y: v.y || 0, a: '' });
+  const from = prep(of(e)); const own = mainArtist(e.ar); const ranked = [];
+  for (const [id, v] of list) {
+    if (id === String(seed) || exclude.has(id) || (own && mainArtist(v.ar) === own)) continue; // même artiste : fourni à part
+    if (!v.g.length && !v.b) continue;
+    const f = of(v); if (!shareGenre(from, f)) continue;
+    ranked.push({ id, ar: mainArtist(v.ar), d: distance(from, f) + Math.random() * 0.12 + (avoid.has(id) ? 0.15 : 0) });
+  }
+  ranked.sort((p, q) => p.d - q.d);
+  const n = new Map(); const out = [];
+  for (const x of ranked) {
+    if (out.length >= count) break;
+    if (x.ar && (n.get(x.ar) || 0) >= perArtist) continue;
+    n.set(x.ar, (n.get(x.ar) || 0) + 1); out.push(x.id);
+  }
+  return out;
+}
+/**
+ * Suite variée après `seed` : des titres proches, mais pas plus de 2 du même artiste ni 1 du même album par dizaine, et
+ * jamais le même artiste à moins de 3 titres d'écart (`before` : artistes des derniers titres de la file, `seed` compris).
+ * Ces limites s'assouplissent un peu avant de partir vers un tout autre style, et tombent s'il n'y a rien d'autre.
+ * `candidates` : [{ id, artist, albumId, bonus }] (bonus : retiré de la distance ; négatif : titre à éviter).
+ */
+function variedFollowers(seed, candidates, feats, count, before = []) {
+  const F = new Map(); const f = (id) => { if (!F.has(id)) F.set(id, noArtist(feats.get(id) || EMPTY)); return F.get(id); };
+  const from = f(seed); const tens = Math.max(1, count / 10);
+  const left = candidates.map((c) => ({ ...c, ar: c.artist || `?${c.id}`, d: distance(from, f(c.id)) - (c.bonus || 0) + Math.random() * 0.06, near: shareGenre(from, f(c.id)) && distance(from, f(c.id)) <= 0.6 }));
+  const nArt = new Map(); const nAlb = new Map(); const out = []; const trail = before.slice(); let cur = seed;
+  const PASSES = [ // [titres par artiste, par album (pour 10), écart entre deux titres du même artiste, seulement les titres proches]
+    [2, 1, 3, true], [3, 2, 2, true], [2, 1, 3, false], [3, 2, 1, false], [Infinity, Infinity, 1, false]];
+  while (left.length && out.length < count) {
+    let best = -1;
+    for (const [perArt, perAlb, gap, near] of PASSES) {
+      let bestD = Infinity; const last = gap > 1 ? new Set(trail.slice(1 - gap)) : new Set();
+      left.forEach((c, i) => {
+        if ((near && !c.near) || last.has(c.ar) || (nArt.get(c.ar) || 0) >= perArt * tens || (c.albumId && (nAlb.get(c.albumId) || 0) >= perAlb * tens)) return;
+        const d = c.d + 0.5 * distance(f(cur), f(c.id)) + (trail.includes(c.ar) ? 0.12 : 0);
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      if (best >= 0) break;
+    }
+    const [c] = left.splice(best, 1);
+    out.push(c.id); cur = c.id; trail.push(c.ar);
+    nArt.set(c.ar, (nArt.get(c.ar) || 0) + 1); if (c.albumId) nAlb.set(c.albumId, (nAlb.get(c.albumId) || 0) + 1);
+  }
+  return out;
+}
+
 /** Toutes les entrées d'un serveur : [id, { g, b, y, k, ar }] (playlist sur mesure). */
 // Liste [id, infos] des titres analysés d'un serveur : reconstruite seulement après un changement (avant : à chaque
 // appel, soit toute la bibliothèque relue et ses genres recalculés à chaque affichage de l'accueil, par mix)
@@ -487,4 +550,4 @@ function prune(server, keep) {
 /** Version des données (change à chaque analyse) : sert de clé aux résultats gardés en mémoire. */
 const dataVersion = () => version;
 
-module.exports = { prune, dataVersion, entries, energyOfGenres, energyOf, moodLevel, enrichAlbum, moodWords, gOf, mixGroups, knownFeatures, summary, featuresOf, distance, clusterOrder, score, albumDone, markAlbum, bestFollowers, camelot, genreWords, _shuffle: shuffleArr };
+module.exports = { prune, dataVersion, entries, energyOfGenres, energyOf, moodLevel, enrichAlbum, moodWords, gOf, mixGroups, knownFeatures, summary, featuresOf, distance, clusterOrder, score, albumDone, markAlbum, bestFollowers, mainArtist, nearInLibrary, variedFollowers, camelot, genreWords, _shuffle: shuffleArr };

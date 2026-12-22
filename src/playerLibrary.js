@@ -832,13 +832,13 @@ function featureHelpers(t, profile) {
  * autres morceaux sont placés avec ce qu'on sait d'eux (artiste) et seront mieux placés la fois suivante.
  */
 /** Titres de la bibliothèque à partir de leurs ids (dans l'ordre donné ; ceux qui n'existent plus sont ignorés). */
-async function tracksByIds(t, ids) {
+async function tracksByIds(t, ids, section = null) { // section (Plex) : seulement les titres de cette bibliothèque
   const out = new Map();
   for (let i = 0; i < ids.length; i += 50) {
     const part = ids.slice(i, i + 50);
     try {
       if (t.server === 'plex') {
-        for (const m of (await P.plex('get', `/library/metadata/${part.map(encodeURIComponent).join(',')}`)).Metadata || []) if (m.type === 'track') out.set(String(m.ratingKey), plexTrack(m));
+        for (const m of (await P.plex('get', `/library/metadata/${part.map(encodeURIComponent).join(',')}`)).Metadata || []) if (m.type === 'track' && (!section || !m.librarySectionID || String(m.librarySectionID) === String(section))) out.set(String(m.ratingKey), plexTrack(m));
       } else if (isMB(t.server)) {
         const J = mbOps(t.server); const L = MB[t.server];
         const userId = await J.playlistUserId();
@@ -1172,6 +1172,71 @@ async function smartShuffle(body) {
   return { order: trackFeatures.clusterOrder(list.map((x) => x.id), feats, first, recent, (id) => albumOf.get(id) || ''), smart: true, known, total: list.length };
 }
 
+/**
+ * L'analyse des titres est rangée par serveur. Si plusieurs bibliothèques d'un même serveur sont utilisées, la lecture
+ * automatique ne doit pas passer de l'une à l'autre : numéros des titres de celle-ci (gardés 1 h), ou null si une seule
+ * bibliothèque utilise ce serveur. Plex donne la bibliothèque de chaque titre : rien à lire ici (voir tracksByIds).
+ */
+const sectionIdsCache = new Map(); // serveur|section → { at, ids (promesse) }
+async function sectionIds(t) {
+  if (t.server === 'plex') return null;
+  const all = new Set();
+  for (const p of libraryProfiles.list()) { try { const x = target(p.id); if (x.server === t.server) all.add(String(sectionOf(x) || '')); } catch (e) { /* serveur non configuré */ } }
+  if (all.size < 2) return null;
+  if (!OPS[t.server].tracks) return new Set();
+  const key = `${t.server}|${sectionOf(t) || ''}`; const c = sectionIdsCache.get(key);
+  if (c && Date.now() - c.at < 3600 * 1000) return c.ids;
+  const ids = trackIdsOf(t).catch((e) => { sectionIdsCache.delete(key); throw e; });
+  sectionIdsCache.set(key, { at: Date.now(), ids });
+  return ids;
+}
+
+/**
+ * Lecture automatique et radio du lecteur (/api/player/autoplay). Candidats : titres similaires donnés par le serveur
+ * (s'il sait le faire), titres proches de toute la bibliothèque d'après l'analyse des tags, quelques titres du même
+ * artiste, et des albums au hasard s'il en manque. Puis une suite variée : voir trackFeatures.variedFollowers.
+ * (Avant : presque tous les candidats venaient de 3 albums du même artiste, et le classement les préférait.)
+ */
+async function autoplayVaried(q) {
+  const t = target(q.profile); const ops = OPS[t.server];
+  const seed = ids([q.seed])[0] || null;
+  if (!seed) return autoplay(q);
+  const queue = String(q.exclude || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 2000); // dans l'ordre de la file
+  const exclude = new Set([...queue, seed]);
+  const want = Math.min(20, Math.max(1, Number(q.count) || 10));
+  const cands = new Map();
+  const add = (list, how, bonus = 0) => { for (const tr of list) if (tr && tr.id && !exclude.has(tr.id) && !cands.has(tr.id)) cands.set(tr.id, { ...tr, auto: how, bonus }); };
+  const seedTrack = { id: seed, albumId: String(q.seedAlbum || ''), artist: String(q.seedArtist || '') };
+  await trackFeatures.featuresOf([seedTrack], featureHelpers(t, q.profile), 2000).catch(() => {}); // tags du titre en cours, s'ils n'étaient pas encore lus
+  const recent = new Set(listens.recentIds(String(q.profile || ''), 3)); // écoutés ces 3 derniers jours : seulement à défaut
+  const sameArtist = async () => {
+    const { artistId } = await TRACK_INFO[t.server](seed);
+    if (!artistId) return [];
+    const albums = shuffled((await ops.artist(artistId)).albums || []).slice(0, 4);
+    return (await Promise.all(albums.map((al) => ops.album(al.id).then((r) => shuffled(r.tracks).slice(0, 2)).catch(() => [])))).flat();
+  };
+  const inLibrary = async () => {
+    const only = await sectionIds(t);
+    const near = trackFeatures.nearInLibrary(t.server, seed, { exclude, avoid: recent, count: only || t.server === 'plex' ? 100 : 60 });
+    return tracksByIds(t, only ? near.filter((id) => only.has(id)) : near, t.server === 'plex' ? sectionOf(t) : null);
+  };
+  const [similar, near, own] = await Promise.all([SIMILAR[t.server](seed).catch(() => []), inLibrary().catch(() => []), sameArtist().catch(() => [])]);
+  add(similar, 'similaire', 0.1); add(near, 'proche'); add(own, 'même artiste');
+  if (cands.size < want * 3) {
+    const albumsRnd = ((await ops.albums(sectionOf(t), 'random', 0, 16, '').catch(() => ({ items: [] }))).items || []);
+    add((await Promise.all(albumsRnd.map((al) => ops.album(al.id).then((r) => shuffled(r.tracks).slice(0, 2)).catch(() => [])))).flat(), 'au hasard');
+  }
+  const list = [...cands.values()];
+  const feats = await trackFeatures.featuresOf([seedTrack, ...list], featureHelpers(t, q.profile), 3000).catch(() => new Map());
+  // Artistes des derniers titres de la file, puis du titre en cours : à ne pas reprendre tout de suite
+  const known = new Map(trackFeatures.entries(t.server).map(([id, v]) => [id, v.ar]));
+  const before = [...queue.filter((id) => id !== seed).slice(-10).map((id) => known.get(id)), seedTrack.artist || known.get(seed)].map((a) => trackFeatures.mainArtist(a || ''));
+  const main = (tr) => trackFeatures.mainArtist(tr.albumArtist || '') || trackFeatures.mainArtist(tr.artist);
+  const order = trackFeatures.variedFollowers(seed, list.map((x) => ({ id: x.id, artist: main(x), albumId: x.albumId, bonus: x.bonus - (recent.has(x.id) ? 0.15 : 0) })), feats, want, before);
+  return { server: t.server, tracks: order.map((id) => { const { bonus, ...tr } = cands.get(id); return tr; }) };
+}
+
+/** Titres qui suivent `seed`, sans limite par artiste ni par album : sert aux « Recommandés », qui ont leurs propres règles. */
 async function autoplay(q) {
   const t = target(q.profile); const ops = OPS[t.server];
   const seed = ids([q.seed])[0] || null;
@@ -1776,4 +1841,4 @@ function libraryChanged() {
   changeTimers = [20000, 60000, 150000, 300000].map((ms) => { const h = setTimeout(forget, ms); if (h.unref) h.unref(); return h; });
 }
 
-module.exports = { startPlaylistWarmup, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+module.exports = { startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

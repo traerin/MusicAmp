@@ -9,7 +9,8 @@
     "check:states": "node scripts/check-states.js",
     "docs:states": "node scripts/docs-states.js",
     "langues": "node dev/i18n/check.js",
-    "test:titles": "node dev/tests/title-cleaning.test.js"
+    "test:titles": "node dev/tests/title-cleaning.test.js",
+    "test:autoplay": "node dev/tests/autoplay.test.js"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",

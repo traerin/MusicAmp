@@ -1274,7 +1274,7 @@ function registerRoutes(app) {
   app.get('/api/player/track-info', playlistRoute((req) => playerLibrary.trackInfo(req.query.id, req.query.profile)));
   app.get('/api/player/track-details', playlistRoute((req) => playerLibrary.trackDetails(req.query.id, req.query.profile)));
   app.post('/api/player/smart-shuffle', playlistRoute((req) => playerLibrary.smartShuffle(req.body)));
-  app.get('/api/player/autoplay', playlistRoute((req) => playerLibrary.autoplay(req.query)));
+  app.get('/api/player/autoplay', playlistRoute((req) => playerLibrary.autoplayVaried(req.query)));
   app.post('/api/player/like', playlistRoute((req) => playerLibrary.like(req.body)));
   app.post('/api/player/liked/lookup', playlistRoute((req) => playerLibrary.likedLookup(req.body)));
   // Supprimer un titre ou un album (fichiers effacés du disque, entrée Beets retirée, rescan) : confirmation demandée par le lecteur

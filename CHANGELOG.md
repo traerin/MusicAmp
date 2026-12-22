@@ -5,6 +5,12 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Autoplay and radio no longer play one artist's albums in a row.** Most candidates came from three albums of the
+  current artist, the ranking favoured them, and "Artist feat. X" counted as someone else. Candidates now come from the
+  whole library (closest genres, tempo, year, key and mood in the tag analysis), plus the server's similar tracks and a
+  few by the same artist. Per ten tracks: at most two by an artist and one from an album, with at least two other
+  artists in between; tracks played in the last 3 days come last. The limits loosen when the library has nothing else
+  close. It stays in the current library. Recommendations keep their own rules. Test: `npm run test:autoplay`.
 - **Sort a playlist** (player v208): date added (oldest or newest first) or title (A to Z, Z to A), remembered for each
   playlist on the device. Playback without shuffle follows the order shown, also when started from a card; changing the
   sort of the playlist being played reorders its queue from the current track, and tracks added by hand stay in place.

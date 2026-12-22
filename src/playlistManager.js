@@ -20,6 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs-extra');
 const libraryStream = require('./libraryStream');
+const serverGate = require('./serverGate');
 const { log } = require('./logger');
 
 const MAX_TITLE = 150;
@@ -87,7 +88,7 @@ const plex = {
     return { total: Number(c.totalSize), items: (c.Metadata || []).map((m) => ({ key: String(m.ratingKey), entry: String(m.playlistItemID || ''), title: m.title || '', artist: m.originalTitle || m.grandparentTitle || '', duration: Math.round((Number(m.duration) || 0) / 1000), art: String(m.parentRatingKey || ''), album: m.parentTitle || '', albumId: String(m.parentRatingKey || '') })) };
   }, onFirst),
   async removeEntries(id, list) { for (const e of list) await P.plex('delete', `/playlists/${id}/items/${e.entry}`); },
-  async search(q, sectionId) {
+  async search(q, sectionId, get = (route) => P.plex('get', route).catch(() => ({}))) { // get : partagé entre les recherches d'une même saisie
     const c = await P.plex('get', '/hubs/search', { query: q, sectionId: sectionId || undefined, limit: RESULTS });
     const hubs = c.Hub || [];
     const of = (type) => (hubs.find((h) => h.type === type) || {}).Metadata || [];
@@ -98,13 +99,14 @@ const plex = {
     const artists = of('artist').slice(0, 2).map((a) => ({ id: String(a.ratingKey), name: a.title || '', art: String(a.ratingKey) }));
     // Artistes trouvés (les 2 premiers) : leurs albums et tous leurs morceaux (la recherche de Plex ne renvoie que
     // les morceaux dont le titre correspond)
-    for (const a of of('artist').slice(0, 2)) {
-      const [ch, leaves] = await Promise.all([P.plex('get', `/library/metadata/${a.ratingKey}/children`).catch(() => ({})), P.plex('get', `/library/metadata/${a.ratingKey}/allLeaves`).catch(() => ({}))]);
+    const byArtist = Promise.all(of('artist').slice(0, 2).map(async (a) => [a, ...await Promise.all([get(`/library/metadata/${a.ratingKey}/children`), get(`/library/metadata/${a.ratingKey}/allLeaves`)])]));
+    const byAlbum = Promise.all(of('album').slice(0, 5).map((al) => get(`/library/metadata/${al.ratingKey}/children`)));
+    for (const [a, ch, leaves] of await byArtist) {
       for (const m of ch.Metadata || []) albums.push(album(m, a.title));
       for (const m of leaves.Metadata || []) tracks.push(track(m));
     }
     // Albums trouvés par leur titre : leurs morceaux correspondent aussi à la recherche
-    for (const al of of('album').slice(0, 5)) for (const m of (await P.plex('get', `/library/metadata/${al.ratingKey}/children`).catch(() => ({}))).Metadata || []) tracks.push(track(m));
+    for (const c2 of await byAlbum) for (const m of c2.Metadata || []) tracks.push(track(m));
     return { tracks, albums, artists };
   },
   /** Lecture : le fichier (Media/Part) tel que Plex le sert ; en MP3, converti ici par ffmpeg. */
@@ -344,14 +346,14 @@ async function list(profileId) {
 /**
  * Contenu des playlists gardé en mémoire (pages du lecteur, cœurs, cases à cocher) : relire « Titres aimés » chez Plex à
  * chaque visite prenait plusieurs secondes. La copie sert tant que la playlist n'a pas changé sur le serveur (date de mise
- * à jour et nombre de titres, donnés par la liste des playlists) ; au-delà d'une minute, elle est aussi relue derrière, pour
- * les titres renommés. Playlist modifiée par MusicAmp : copie oubliée, puis relue tout de suite en arrière-plan.
+ * à jour et nombre de titres, donnés par la liste des playlists) ; au-delà d'un quart d'heure, elle est aussi relue derrière,
+ * pour les titres renommés. Ces relectures passent après les demandes de la personne (serverGate). Playlist modifiée par MusicAmp : copie oubliée, puis relue tout de suite en arrière-plan.
  * Les grosses playlists sont aussi gardées sur le disque (data/playlist-cache) : un redémarrage ne les fait pas relire.
  * Les opérations qui modifient une playlist (set, removeEntry…) lisent toujours le serveur, jamais cette copie.
  */
 const kept = new Map(); // clé → { stamp, items, at }
 const readings = new Map(); // clé → lecture en cours (partagée)
-const KEPT_MAX = 300; const KEPT_FRESH = 60000;
+const KEPT_MAX = 300; const KEPT_FRESH = 15 * 60 * 1000;
 const contentKey = (server, id) => `${server}|${{ plex: config.PLEX_URL, jellyfin: config.JELLYFIN_URL, emby: config.EMBY_URL, navidrome: config.NAVIDROME_URL }[server] || ''}|${id}`;
 const stampOf = (p) => (p ? `${p.updatedAt || 0}|${p.count || 0}` : '');
 const KEPT_DIR = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'playlist-cache');
@@ -370,17 +372,23 @@ function toDisk(key, c) {
   const file = keptFile(key); const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   fs.outputJson(tmp, { key, ...c }).then(() => fs.move(tmp, file, { overwrite: true })).catch(() => { fs.remove(tmp).catch(() => {}); });
 }
-function readContents(server, id, stamp) {
+function readContents(server, id, stamp, bg = false) { // bg : lecture de fond (personne ne l'attend)
   const key = contentKey(server, id);
-  if (readings.has(key)) return readings.get(key);
+  if (readings.has(key)) {
+    const r = readings.get(key);
+    if (!bg && r.token.bg) { r.token.bg = false; serverGate.wake(); } // quelqu'un l'attend maintenant : prioritaire
+    return r;
+  }
+  const token = { bg };
   let gotFirst; const first = new Promise((r) => { gotFirst = r; });
-  const p = Promise.all([OPS[server].entries(id, gotFirst), stamp]).then(([items, st]) => {
+  const p = Promise.all([serverGate.background(() => OPS[server].entries(id, gotFirst), token), stamp]).then(([items, st]) => {
     if (readings.get(key) === p) { // sinon : modifiée pendant la lecture, pas gardée
       kept.delete(key); const c = { stamp: st, items, at: Date.now() }; kept.set(key, c); toDisk(key, c);
       if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value);
     }
     return items;
   }).finally(() => { if (readings.get(key) === p) readings.delete(key); });
+  p.token = token;
   p.first = first; // premier paquet, dès qu'il arrive (voir head)
   readings.set(key, p);
   return p;
@@ -393,7 +401,7 @@ async function contents(server, id, info) {
   if (!kept.has(key)) return readContents(server, id, stamp);
   const st = await stamp; const c = kept.get(key);
   if (!c || c.stamp !== st) return readContents(server, id, st);
-  if (Date.now() - c.at > KEPT_FRESH) readContents(server, id, st).catch(() => {});
+  if (Date.now() - c.at > KEPT_FRESH) readContents(server, id, st, true).catch(() => {});
   return c.items;
 }
 /**
@@ -421,7 +429,7 @@ async function warm(server, playlists) {
     for (const p of playlists.filter((x) => x.count > PAGE).slice(0, 10)) {
       await fromDisk(contentKey(server, p.id));
       const c = kept.get(contentKey(server, p.id));
-      if (!c || c.stamp !== stampOf(p)) await readContents(server, p.id, stampOf(p)).catch(() => {});
+      if (!c || c.stamp !== stampOf(p)) await readContents(server, p.id, stampOf(p), true).catch(() => {});
     }
   } finally { warming = false; }
 }
@@ -433,7 +441,7 @@ onChange((server, id) => {
   clearTimeout(rereads.get(key)); // plusieurs cœurs de suite : une seule relecture
   const h = setTimeout(async () => {
     rereads.delete(key);
-    try { const p = (await OPS[server].playlists()).playlists.find((x) => x.id === id); if (p) await contents(server, id, p); } catch (e) { /* relue à la prochaine visite */ }
+    try { const p = (await OPS[server].playlists()).playlists.find((x) => x.id === id); if (p) { await fromDisk(key); if (!kept.has(key)) await readContents(server, id, stampOf(p), true); } } catch (e) { /* relue à la prochaine visite */ }
   }, 800);
   if (h.unref) h.unref();
   rereads.set(key, h);
@@ -446,19 +454,24 @@ async function titles(profileId) {
   return withTouched(t.server, playlists).sort(byRecent);
 }
 
+/** Recherche dans l'index local (branchée par playerLibrary) : (t, q) -> { tracks, albums, artists, found } ou null. */
+let indexSearch = null;
+const setIndexSearch = (fn) => { indexSearch = fn; };
 async function search(query, profileId) {
   const q = String(query || '').trim().slice(0, 200);
   if (q.length < 2) return { tracks: [], albums: [] };
   const t = target(profileId);
-  const r = await OPS[t.server].search(q, t.sectionId);
+  const indexed = indexSearch ? await indexSearch(t, q).catch(() => null) : null; // index local à jour : sans interroger le serveur
+  const shared = new Map(); // même saisie, plusieurs recherches (une par mot) : chaque fiche demandée une seule fois
+  const get = (route) => { if (!shared.has(route)) shared.set(route, P.plex('get', route).catch(() => ({}))); return shared.get(route); };
   // Plusieurs mots (« orelsan sale pute ») : le serveur multimédia cherche la phrase entière dans un seul champ, et ne
   // trouve pas un titre dont l'artiste et le titre se partagent les mots. On cherche aussi chaque mot (les 3 plus longs),
   // puis on garde ce qui contient TOUS les mots, répartis entre titre, artiste et album.
   const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const words = [...new Set(fold(q).split(/[^a-z0-9]+/).filter((w) => w.length >= 2))];
-  if (words.length >= 2) {
-    const probes = words.slice().sort((a, b) => b.length - a.length).slice(0, 3);
-    const extra = await Promise.all(probes.map((w) => OPS[t.server].search(w, t.sectionId).catch(() => ({ tracks: [], albums: [], artists: [] }))));
+  const probes = !indexed && words.length >= 2 ? words.slice().sort((a, b) => b.length - a.length).slice(0, 3) : [];
+  const [r, ...extra] = indexed ? [indexed] : await Promise.all([OPS[t.server].search(q, t.sectionId, t.server === 'plex' ? get : undefined), ...probes.map((w) => OPS[t.server].search(w, t.sectionId, t.server === 'plex' ? get : undefined).catch(() => ({ tracks: [], albums: [], artists: [] })))]);
+  if (extra.length) {
     const hasAll = (...fields) => { const text = fold(fields.join(' ')); return words.every((w) => text.includes(w)); };
     for (const x of extra) {
       r.tracks = [...(r.tracks || []), ...(x.tracks || []).filter((tr) => hasAll(tr.title, tr.artist, tr.album, tr.albumArtist))];
@@ -487,7 +500,7 @@ async function search(query, profileId) {
   };
   artists.forEach((a, i) => { a.relevance = relevance(a.name); a._i = i; });
   artists.sort((a, b) => b.relevance - a.relevance || a._i - b._i).forEach((a) => { delete a._i; });
-  return { tracks: tracks.slice(0, MAX_TRACKS), albums, artists, more: Math.max(0, tracks.length - MAX_TRACKS) };
+  return { tracks: tracks.slice(0, MAX_TRACKS), albums, artists, more: Math.max(0, Math.max(tracks.length, (indexed && indexed.found) || 0) - Math.min(tracks.length, MAX_TRACKS)) };
 }
 
 /** Morceaux visés : les morceaux donnés et ceux des albums donnés (sans doublon). */
@@ -808,4 +821,4 @@ function artStats() {
 }
 
 module.exports = { contents, head, warm, _allPages: allPages, forgetArt, artRevisions, artGeneration, touch, onChange, artStats, list, titles, search, set, rename, remove, albumTracks, art, items, removeEntry, stream, plexHls,
-  _player: { target, ids, OPS } }; // lecteur /player (src/playerLibrary.js)
+  _player: { target, ids, OPS, setIndexSearch } }; // lecteur /player (src/playerLibrary.js)

@@ -14,6 +14,7 @@
  */
 const i18n = require('./i18n');
 const path = require('path');
+const serverGate = require('./serverGate');
 const axios = require('axios');
 const config = require('./config');
 const { log } = require('./logger');
@@ -33,6 +34,7 @@ function baseUrl() {
 }
 
 async function plex(method, route, params = {}) {
+  const done = await serverGate.slot(); // travail de fond : après les demandes de la personne
   try {
     const res = await axios.request({
       method,
@@ -48,7 +50,7 @@ async function plex(method, route, params = {}) {
     // upstream : réponse de Plex (le lecteur distingue un morceau qui n'existe plus, 404, d'une panne)
     if (err.response) throw Object.assign(new HttpError(502, `${i18n.t('server.plex_answered_x', err.response.status)}`), { upstream: err.response.status });
     throw new HttpError(502, `${i18n.t('server.plex_unreachable_x', err.message)}`);
-  }
+  } finally { done(); }
 }
 
 function requireConfigured() {

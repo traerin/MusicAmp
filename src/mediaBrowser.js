@@ -19,6 +19,7 @@
  * Un identifiant de bibliothèque Jellyfin est un GUID ; il est gardé sans tirets, en minuscules.
  */
 const i18n = require('./i18n');
+const serverGate = require('./serverGate');
 const axios = require('axios');
 const path = require('path');
 const config = require('./config');
@@ -81,6 +82,7 @@ function isConfigured() {
 async function jf(method, route, { params, data, conn, timeout = TIMEOUT } = {}) {
   const url = baseOf(conn ? conn.url : K.cfg().url);
   const key = conn ? conn.apiKey : K.cfg().apiKey;
+  const done = await serverGate.slot(); // travail de fond : après les demandes de la personne
   try {
     const res = await axios.request({
       method,
@@ -96,7 +98,7 @@ async function jf(method, route, { params, data, conn, timeout = TIMEOUT } = {})
     if (status === 401 || status === 403) throw Object.assign(new HttpError(502, conn ? i18n.t(tk('server.jellyfin_refused_this_api_key')) : i18n.t(tk('server.jellyfin_refused_the_api_key_jellyfin'))), { refused: true });
     if (status) throw new HttpError(502, `${i18n.t(tk('server.jellyfin_answered_x'), status)}`);
     throw new HttpError(502, `${i18n.t(tk('server.jellyfin_unreachable_x'), err.message)}`);
-  }
+  } finally { done(); }
 }
 
 function requireConfigured() {

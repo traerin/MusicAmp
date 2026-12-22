@@ -31,7 +31,9 @@ const fs = require('fs-extra');
 const path = require('path');
 const { log } = require('./logger');
 
-const { target, ids, OPS: PM_OPS } = playlistManager._player;
+const { target, ids, OPS: PM_OPS, setIndexSearch } = playlistManager._player;
+const libraryIndex = require('./libraryIndex');
+const serverGate = require('./serverGate');
 const P = plexPlaylists._ops;
 const N = navidrome._ops;
 
@@ -307,6 +309,55 @@ const OPS = { plex, jellyfin: MB.jellyfin.ops, emby: MB.emby.ops, navidrome: nav
 // ---------------------------------------------------------------------------
 const sectionOf = (t) => (t.server === 'plex' ? (t.sectionId || config.PLEX_SECTION_ID) : t.sectionId);
 
+// --- Index local de la bibliothèque (src/libraryIndex.js) -------------------------------------------------------------
+/** Empreinte de la bibliothèque du serveur : nombres et dernier ajout ## dates de modification (4 ou 5 demandes légères). */
+const STAMP = {
+  async plex(sec) {
+    const one = async (type, sort) => { const c = await P.plex('get', `/library/sections/${sec}/all`, plexPage(type, sort, 0, 1)); return { n: c.totalSize, m: (c.Metadata || [])[0] || {} }; };
+    const edited = (type) => one(type, 'updatedAt:desc').then(({ m }) => `${m.ratingKey || ''}:${m.updatedAt || ''}`, (e) => { if (e.upstream === 400) return ''; throw e; }); // tri refusé par un ancien Plex : sans
+    const [t, al, ar, t2, al2] = await Promise.all([one(10, 'addedAt:desc'), one(9, 'addedAt:desc'), one(8, 'titleSort'), edited(10), edited(9)]);
+    return `${t.n}:${t.m.ratingKey || ''}|${al.n}:${al.m.ratingKey || ''}|${ar.n}##${t2}|${al2}`;
+  },
+  async jellyfin(sec, server = 'jellyfin') {
+    const J = mbOps(server); const userId = await J.playlistUserId();
+    const one = async (type, by) => { const d = await J.jf('get', '/Items', { params: { userId, IncludeItemTypes: type, Recursive: true, ParentId: sec || undefined, SortBy: by, SortOrder: 'Descending', Limit: 1 } }); return `${d.TotalRecordCount}:${((d.Items || [])[0] || {}).Id || ''}`; };
+    return (await Promise.all([one('Audio', 'DateCreated'), one('MusicAlbum', 'DateCreated'), one('MusicAlbum', 'DateLastContentAdded')])).join('|');
+  },
+  emby(sec) { return this.jellyfin(sec, 'emby'); }
+};
+/** Index à jour de la bibliothèque de `t`, ou null : on interroge alors le serveur. Navidrome : jamais. */
+async function indexOf(t) {
+  if (!STAMP[t.server]) return null;
+  const sec = sectionOf(t); const ops = OPS[t.server];
+  const user = isMB(t.server) ? await mbOps(t.server).playlistUserId().catch(() => '') : '';
+  const key = [t.server, { plex: config.PLEX_URL, jellyfin: config.JELLYFIN_URL, emby: config.EMBY_URL }[t.server] || '', sec || '', user || ''].join('|');
+  return libraryIndex.get({ key, stamp: () => STAMP[t.server](sec), tracks: (start, size) => ops.tracks(sec, 'title', start, size, ''), albums: (start, size) => ops.albums(sec, 'name', start, size, ''), artists: (start, size) => ops.artists(sec, 'name', start, size, '') }).catch(() => null);
+}
+const rankOf = (map, id) => { const r = map.get(id); return r === undefined ? Infinity : r; };
+const INDEX_ORDER = { // mêmes ordres que le serveur ; absent : le serveur (écoutés récemment, au hasard)
+  albums: { name: () => null, 'name-desc': () => 'reverse', year: (d) => (a, b) => (b.year || 0) - (a.year || 0) || d.albumRank.get(a.id) - d.albumRank.get(b.id), recent: () => (a, b) => b.added - a.added },
+  artists: { name: () => null, 'name-desc': () => 'reverse' },
+  tracks: { title: () => null, 'title-desc': () => 'reverse',
+    artist: (d) => (a, b) => cmp(rankOf(d.artistRank, a.artistId), rankOf(d.artistRank, b.artistId)) || cmp(rankOf(d.albumRank, a.albumId), rankOf(d.albumRank, b.albumId)) || a.disc - b.disc || a.no - b.no,
+    album: (d) => (a, b) => cmp(rankOf(d.albumRank, a.albumId), rankOf(d.albumRank, b.albumId)) || a.disc - b.disc || a.no - b.no, recent: () => (a, b) => b.added - a.added }
+};
+const cmp = (x, y) => (x === y ? 0 : x < y ? -1 : 1);
+/** Une page de la bibliothèque depuis l'index ({ items, total, sorted }), ou null. */
+async function indexPage(t, kind, sort, q, p) {
+  const make = INDEX_ORDER[kind][sort]; if (!make) return null;
+  const d = await indexOf(t); if (!d) return null;
+  if (sort === 'recent' && t.server !== 'plex') return null; // Jellyfin, Emby : la date d'ajout n'est pas dans l'index
+  const o = make(d); let list = libraryIndex.sorted(d, kind, sort, typeof o === 'function' ? o : null, o === 'reverse');
+  if (q && kind === 'artists') { const f = fold(q); list = list.filter((x) => fold(x.name).includes(f)); } else if (q) { const keep = libraryIndex.containing(d, kind, q); list = list.filter((x) => keep.has(x)); }
+  return { items: list.slice(p.start, p.start + p.size).map((x) => ({ ...x })), total: list.length, sorted: true };
+}
+setIndexSearch(async (t, q) => {
+  const d = await indexOf(t); const r = d && libraryIndex.search(d, q); if (!r) return null;
+  return { found: r.found, artists: r.artists.map((x) => ({ id: x.id, name: x.name, art: x.id })),
+    albums: r.albums.map((x) => ({ id: x.id, title: x.title, artist: x.artist, year: x.year, count: x.count, art: x.art })),
+    tracks: r.tracks.map((x) => ({ id: x.id, title: x.title, artist: x.artist, album: x.album, albumId: x.albumId, art: x.albumId || x.art, year: (d.album.get(x.albumId) || {}).year || null, disc: x.disc, no: x.no, duration: x.duration })) };
+});
+
 /** Accueil : derniers ajouts, écoutés récemment, au hasard, et les playlists. Une rangée en échec reste vide. */
 async function home(profileId) {
   const t = target(profileId); const ops = OPS[t.server]; const sec = sectionOf(t);
@@ -331,19 +382,23 @@ async function albums(q) {
   const t = target(q.profile); const sort = SORTS.includes(q.sort) ? q.sort : 'recent'; const p = page(q.start, q.size);
   const f = filterOf(q.q);
   // fresh=1 : relu sur le serveur (page d'un artiste qui guette l'arrivée d'un téléchargement)
+  const quick = q.fresh === '1' ? null : await indexPage(t, 'albums', sort, f, p);
+  if (quick) return withMore(quick, p, t.server);
   return withMore(f ? await filteredPage(t, 'albums', sort, f, p, q.fresh === '1') : await OPS[t.server].albums(sectionOf(t), sort, p.start, p.size, ''), p, t.server);
 }
 
 /** Artistes, de A à Z ou de Z à A ; `q` : filtre sur le nom. */
 async function artists(q) {
   const t = target(q.profile); const sort = ARTIST_SORTS.includes(q.sort) ? q.sort : 'name'; const p = page(q.start, q.size);
-  return withMore(await OPS[t.server].artists(sectionOf(t), sort, p.start, p.size, filterOf(q.q)), p, t.server);
+  return withMore(await indexPage(t, 'artists', sort, filterOf(q.q), p) || await OPS[t.server].artists(sectionOf(t), sort, p.start, p.size, filterOf(q.q)), p, t.server);
 }
 
 /** Tous les titres, par pages (titre A → Z par défaut) ; `q` : filtre (titre, artiste, album). Navidrome sans filtre : ordre du serveur. */
 async function tracks(q) {
   const t = target(q.profile); const sort = TRACK_SORTS.includes(q.sort) ? q.sort : 'title'; const p = page(q.start, q.size, TRACKS_PAGE_MAX);
   const f = filterOf(q.q);
+  const quick = await indexPage(t, 'tracks', sort, f, p);
+  if (quick) return withMore(quick, p, t.server);
   return withMore(f ? await filteredPage(t, 'tracks', sort, f, p) : await OPS[t.server].tracks(sectionOf(t), sort, p.start, p.size, ''), p, t.server);
 }
 
@@ -398,8 +453,15 @@ async function tracksIndex(q) {
  * autre) : leurs albums sont réunis sur une même page, quel que soit celui qu'on ouvre.
  */
 async function artist(id, profileId) {
-  const t = target(profileId);
+  const t = target(profileId); const byYear = (x, y) => (y.year || 0) - (x.year || 0);
+  const d = await indexOf(t); const own = d && d.artist.get(oneId(id, 'Artiste'));
+  if (own) {
+    const f = fold(own.name); const same = f ? d.artists.filter((x) => x.id !== own.id && fold(x.name) === f).slice(0, 5) : [];
+    const albums = [own, ...same].flatMap((x) => d.byArtist.get(x.id) || []);
+    if (albums.length) return { artist: { ...own }, albums: albums.map((x) => ({ ...x })).sort(byYear) };
+  }
   const r = await OPS[t.server].artist(oneId(id, 'Artiste'));
+  r.albums.sort(byYear); // même ordre que depuis l'index
   const name = fold(r.artist && r.artist.name);
   if (!name) return r;
   try {
@@ -416,7 +478,9 @@ async function artist(id, profileId) {
 }
 
 async function album(id, profileId) {
-  const t = target(profileId); const r = await OPS[t.server].album(oneId(id, 'Album'));
+  const t = target(profileId); const d = await indexOf(t); const own = d && d.album.get(oneId(id, 'Album'));
+  const list = own && d.byAlbum.get(own.id);
+  const r = list && (!own.count || own.count === list.length) ? { album: { ...own }, tracks: list.map((x) => ({ ...x })) } : await OPS[t.server].album(oneId(id, 'Album'));
   r.tracks.sort((a, b) => (a.disc - b.disc) || (a.no - b.no));
   return r;
 }
@@ -436,7 +500,8 @@ async function artistTracksAnywhere(name, profileId) {
   const key = `${t.server}|${t.profile || ''}|${sectionOf(t)}|${f}`;
   const hit = anywhereCache.get(key);
   if (hit && Date.now() - hit.at < 20000) return hit.list;
-  const all = await OPS[t.server].candidates(sectionOf(t), 'tracks', String(name).slice(0, 100)).catch(() => []);
+  const d = await indexOf(t); // recherche dans l'index s'il est à jour
+  const all = d ? [...libraryIndex.containing(d, 'tracks', name)].map((x) => ({ ...x })) : await OPS[t.server].candidates(sectionOf(t), 'tracks', String(name).slice(0, 100)).catch(() => []);
   const list = all.filter((x) => x.id && (fold(x.artist).includes(f) || fold(x.albumArtist).includes(f)));
   if (anywhereCache.size > 50) anywhereCache.delete(anywhereCache.keys().next().value);
   anywhereCache.set(key, { at: Date.now(), list });
@@ -1098,12 +1163,12 @@ async function pruneFeatures() {
 let pruneTimer = null;
 /** Au démarrage : grosses playlists de la bibliothèque active lues d'avance (playlistManager.warm), sans gêner le reste. */
 function startPlaylistWarmup() {
-  const h = setTimeout(() => { (async () => { const t = target(); await playlistManager.warm(t.server, await playlistManager.titles()); })().catch(() => {}); }, 10000);
+  const h = setTimeout(() => { (async () => { const t = target(); await indexOf(t); await playlistManager.warm(t.server, await playlistManager.titles()); })().catch(() => {}); }, 10000);
   if (h.unref) h.unref();
 }
 function startFeaturesCleanup() {
   if (pruneTimer) return;
-  const run = () => pruneFeatures().catch(() => { /* serveur indisponible : demain */ });
+  const run = () => serverGate.background(pruneFeatures).catch(() => { /* serveur indisponible : demain */ });
   setTimeout(run, 4 * 60 * 1000).unref();
   pruneTimer = setInterval(run, 24 * 3600 * 1000); pruneTimer.unref();
 }
@@ -1184,6 +1249,7 @@ async function sectionIds(t) {
   for (const p of libraryProfiles.list()) { try { const x = target(p.id); if (x.server === t.server) all.add(String(sectionOf(x) || '')); } catch (e) { /* serveur non configuré */ } }
   if (all.size < 2) return null;
   if (!OPS[t.server].tracks) return new Set();
+  const d = await indexOf(t); if (d) return new Set(d.tracks.map((x) => x.id));
   const key = `${t.server}|${sectionOf(t) || ''}`; const c = sectionIdsCache.get(key);
   if (c && Date.now() - c.at < 3600 * 1000) return c.ids;
   const ids = trackIdsOf(t).catch((e) => { sectionIdsCache.delete(key); throw e; });
@@ -1691,7 +1757,8 @@ async function newReleases(profileId, { full = false, slow = false } = {}) {
  * 5 minutes après le démarrage, puis chaque nuit à 3 h ; un album analysé n'est relu qu'au bout de 30 jours.
  */
 let indexing = false; let indexLast = null; // { at, albums } : dernier passage terminé
-async function indexFeatures() {
+const indexFeatures = () => serverGate.background(readFeatures); // de fond : après les demandes de la personne
+async function readFeatures() {
   if (indexing) return; indexing = true;
   let done = 0; const t0 = Date.now();
   try {
@@ -1836,7 +1903,7 @@ async function artistTop(id, profileId, fresh) {
 let changeTimers = [];
 function libraryChanged() {
   const forget = () => { filterCache.clear(); indexCache.clear(); anywhereCache.clear(); };
-  forget();
+  forget(); libraryIndex.changed();
   changeTimers.forEach(clearTimeout);
   changeTimers = [20000, 60000, 150000, 300000].map((ms) => { const h = setTimeout(forget, ms); if (h.unref) h.unref(); return h; });
 }

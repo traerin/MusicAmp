@@ -257,12 +257,29 @@
     }).catch((err) => { if (seq === renderSeq) toast(err.message); });
     return d;
   }
-  async function apiSwr(url, seq, { quick = false } = {}) {
+  /**
+   * Page préparée d'avance (voir prefetch) : la réponse déjà demandée est reprise au lieu d'être redemandée.
+   * `keep` (apiSwr) : vrai si la page affichée ne doit pas être redessinée (liste déjà déroulée plus loin que son début).
+   */
+  const ahead = new Map(); // adresse -> { p, at }
+  function prefetch(url) {
+    libReady.then(() => {
+      const full = withProfile(url); const now = Date.now();
+      for (const [k, v] of ahead) if (now - v.at > 15000) ahead.delete(k);
+      if (ahead.has(full) || !Net.reachable()) return;
+      const g = Swr.gen(); const p = api(url).then((d) => { Swr.put(full, d, g); return d; });
+      p.catch(() => ahead.delete(full));
+      ahead.set(full, { p, at: now, g });
+    });
+  }
+  async function apiSwr(url, seq, { quick = false, keep = null } = {}) {
     await libReady; // bibliothèque de l'appareil connue : elle fait partie de l'adresse gardée
     const full = withProfile(url);
     const just = swrJust.get(full);
     if (just && Date.now() - just.at < 60000) { swrJust.delete(full); return JSON.parse(just.text); }
-    const fresh = () => { const g = Swr.gen(); return api(url).then((d) => { Swr.put(full, d, g); return d; }); };
+    const early = ahead.get(full); ahead.delete(full);
+    const ask = () => { const g = Swr.gen(); return api(url).then((d) => { Swr.put(full, d, g); return d; }); };
+    const fresh = () => (early && early.g === Swr.gen() && Date.now() - early.at < 15000 ? early.p.then((d) => JSON.parse(JSON.stringify(d)), ask) : ask());
     const copy = await Swr.get(full);
     if (!copy) return quick ? quickFirst(url, seq, full, fresh) : fresh();
     const kept = copy.data; const net = fresh();
@@ -273,7 +290,7 @@
     const keptText = JSON.stringify(kept); // avant que la page ne s'en serve (elle peut trier, compléter…)
     net.then((d) => {
       const text = JSON.stringify(d);
-      if (text === keptText || seq !== renderSeq) return;
+      if (text === keptText || seq !== renderSeq || (keep && keep())) return;
       swrJust.set(full, { text, at: Date.now() });
       if (Preview.active() || !$('#confirm').hidden || ($('#settings') && !$('#settings').hidden)) return; // pas sous les doigts : à la prochaine visite
       Journal.add('swr', 'refresh', url.split('?')[0]);
@@ -3915,6 +3932,7 @@
 
   // --- Rechercher ---
   let searchTimer = null; let lastQuery = '';
+  let searchCall = null; const searched = new Map(); // recherche en cours (annulée par la suivante) ; dernières réponses, 2 min
   /**
    * « Trouver en ligne » : chercher un titre absent de la bibliothèque dans les catalogues (Deezer, MusicBrainz, Beatport…)
    * et le faire télécharger. Mêmes routes que l'API externe (src/extApi.js), avec la session : /api/player/online.
@@ -4192,7 +4210,7 @@
         const url = input.value.trim() ? `/player/search?q=${enc(input.value.trim())}` : '/player/search';
         history.replaceState(history.state, '', url);
         runSearch(input.value.trim(), seq);
-      }, 300);
+      }, 160);
     });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { input.blur(); saveRecent(input.value.trim()); } });
     $('#q-clear').addEventListener('click', () => { input.value = ''; input.dispatchEvent(new Event('input')); input.focus(); });
@@ -4227,6 +4245,7 @@
     const box = $('#results');
     if (!box || q === lastQuery) return;
     lastQuery = q;
+    if (searchCall) { searchCall.abort(); searchCall = null; }
     if (q.length < 2) {
       const recent = store.get('recent-searches', []);
       box.innerHTML = recent.length ? `<section class="section recent-searches"><div class="section-head"><h2>${I18N.t('player.recent_searches')}</h2><a href="#" data-rs-clear>${I18N.t('common.clear')}</a></div>
@@ -4237,9 +4256,19 @@
     // Filtre « Morceaux disponibles hors ligne », ou serveur injoignable : recherche parmi les morceaux de l'appareil
     if (deviceOnly()) return searchDevice(box, q, seq, false);
     if (!Net.reachable()) return searchDevice(box, q, seq, true);
-    box.innerHTML = loading('small');
-    let r;
-    try { r = await api(`/api/playlists/search?q=${enc(q)}`); } catch (err) {
+    const skey = `${withProfile(`/s?q=${enc(q)}`)}|${Swr.gen()}`; const kept = searched.get(skey);
+    let r = kept && Date.now() - kept.at < 120000 ? JSON.parse(kept.text) : null;
+    // Résultats précédents laissés à l'écran pendant la frappe : la roue seulement si la réponse tarde
+    const wait = r ? 0 : setTimeout(() => { if (lastQuery === q && seq === renderSeq) box.innerHTML = loading('small'); }, box.firstElementChild ? 250 : 0);
+    try {
+      if (!r) {
+        const ctl = searchCall = new AbortController(); const limit = setTimeout(() => ctl.abort(new Error('timeout')), 45000);
+        try { r = await api(`/api/playlists/search?q=${enc(q)}`, { signal: ctl.signal }); } finally { clearTimeout(limit); if (searchCall === ctl) searchCall = null; }
+        searched.set(skey, { text: JSON.stringify(r), at: Date.now() }); if (searched.size > 20) searched.delete(searched.keys().next().value);
+      }
+      clearTimeout(wait);
+    } catch (err) {
+      clearTimeout(wait);
       if (seq !== renderSeq || lastQuery !== q) return;
       if (err.offline) return searchDevice(box, q, seq, true); // pas de réseau : on cherche parmi les morceaux de l'appareil
       box.innerHTML = errorHtml(err); return;
@@ -4329,7 +4358,7 @@
 
     if (tab === 'playlists') {
       try {
-        let lists = homeData ? homeData.playlists : (await api('/api/player/home')).playlists;
+        let lists = homeData ? homeData.playlists : (await apiSwr('/api/player/home', seq)).playlists;
         if (seq !== renderSeq) return;
         lists = lists.slice();
         if (sort === 'name' || sort === 'name-desc') lists.sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }) * (sort === 'name-desc' ? -1 : 1));
@@ -4354,7 +4383,8 @@
       if (busy || done || seq !== renderSeq) return;
       busy = true;
       try {
-        const r = await api(url(start));
+        // Début de liste : copie de l'appareil tout de suite (sauf « Au hasard ») ; redessiné si le serveur dit autre chose
+        const r = start || sort === 'random' ? await api(url(start)) : await apiSwr(url(0), seq, { keep: () => start > 60 });
         if (seq !== renderSeq) return;
         if (serverChanged(r)) return;
         grid.insertAdjacentHTML('beforeend', r.items.map(tab === 'albums' ? cardHtml.album : cardHtml.artist).join(''));
@@ -4463,12 +4493,19 @@
       win.busy = true;
       try {
         const gen = win.gen;
-        const r = await api(url(win.start + pageTracks.length, PAGE));
+        const at = win.start + pageTracks.length;
+        const r = at ? await api(url(at, PAGE)) : await apiSwr(url(0, PAGE), seq, { keep: () => win.start > 0 || pageTracks.length > PAGE });
         if (seq !== renderSeq || gen !== win.gen) return;
         if (serverChanged(r)) return;
         const from = pageTracks.length;
         pageTracks.push(...r.items);
-        list.insertAdjacentHTML('beforeend', rowsHtml(r.items, from));
+        // Premier paquet : 100 lignes affichées tout de suite, les autres juste après (sauf retour à une position plus basse)
+        if (!from && !win.start && r.items.length > 150 && !scrolls.get(location.pathname + location.search)) {
+          list.insertAdjacentHTML('beforeend', rowsHtml(r.items.slice(0, 100), 0)); status.innerHTML = loading();
+          await new Promise((ok) => { const h = setTimeout(ok, 60); requestAnimationFrame(() => setTimeout(() => { clearTimeout(h); ok(); }, 0)); });
+          if (seq !== renderSeq || gen !== win.gen) return;
+          list.insertAdjacentHTML('beforeend', r.items.slice(100).map((t, k) => trackRowHtml(t, 100 + k, { pos: 101 + k })).join(''));
+        } else list.insertAdjacentHTML('beforeend', rowsHtml(r.items, from));
         primeHearts();
         win.done = !r.more || !r.items.length;
         if (r.total) win.total = r.total;
@@ -5063,7 +5100,7 @@
     view.classList.add('no-hero'); setTitle(I18N.t('player.your_stats'));
     const period = STATS_PERIODS.some(([k]) => k === new URLSearchParams(location.search).get('periode')) ? new URLSearchParams(location.search).get('periode') : 'month';
     view.innerHTML = loading();
-    const d = await api(`/api/player/stats?period=${period}`);
+    const d = await apiSwr(`/api/player/stats?period=${period}`, seq);
     if (seq !== renderSeq) return;
     const hours = Math.floor(d.seconds / 3600); const mins = Math.round((d.seconds % 3600) / 60);
     const time = hours ? `${hours} h ${String(mins).padStart(2, '0')}` : `${mins} min`;
@@ -5975,7 +6012,7 @@
   async function viewMixes(seq) {
     view.classList.add('no-hero'); setTitle(I18N.t('player.your_mixes'));
     view.innerHTML = loading('grid');
-    let d; try { d = await api(withProfile('/api/player/home/mixes?all=1')); } catch (e) { view.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    let d; try { d = await apiSwr('/api/player/home/mixes?all=1', seq); } catch (e) { view.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
     if (seq !== renderSeq) return;
     const grid = (list, extra = '') => `<div class="grid">${list.map(cardHtml.mix).join('')}${extra}</div>`;
     view.innerHTML = `<h1 class="greeting">${I18N.t('player.your_mixes')}</h1>
@@ -6990,6 +7027,25 @@
     if (window.matchMedia('(max-width: 1200px)').matches) openQueue(false);
     go(href, { replace: a.hasAttribute('data-replace') });
   });
+  /**
+   * Album ou artiste demandé un peu avant le clic : au survol (souris, 60 ms) ou dès que le doigt se pose. Sa page est alors
+   * souvent prête quand elle s'ouvre. Pas les playlists (déjà leur propre départ rapide), ni avec l'économie de données.
+   */
+  const PREFETCH = { album: (id) => `/api/player/album?id=${enc(id)}`, artist: (id) => `/api/player/artist?id=${enc(id)}` };
+  let hoverTimer = null; let hovered = null;
+  function linkApi(target) {
+    const el = target.closest && target.closest('a[data-go], [data-href]');
+    const m = el && /^\/player\/(album|artist)\/([^/?]+)$/.exec(el.getAttribute('href') || el.dataset.href || '');
+    return m && !el.closest('.is-missing') ? { el, kind: m[1], url: PREFETCH[m[1]](decodeURIComponent(m[2])) } : null;
+  }
+  const mayPrefetch = () => !(navigator.connection && navigator.connection.saveData);
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const l = linkApi(e.target); if ((l && l.el) === hovered) return;
+    hovered = l && l.el; clearTimeout(hoverTimer);
+    if (l && mayPrefetch()) hoverTimer = setTimeout(() => prefetch(l.url), 60);
+  }, { passive: true });
+  document.addEventListener('pointerdown', (e) => { const l = linkApi(e.target); if (l && !e.button && mayPrefetch()) prefetch(l.url); }, { passive: true, capture: true });
   window.addEventListener('popstate', () => render(true));
   $('#nav-back').addEventListener('click', () => { if (history.length > 1) history.back(); else go('/player'); });
 

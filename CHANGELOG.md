@@ -5,6 +5,21 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Much faster player pages and search** (player v210).
+  - **Local library index** (`src/libraryIndex.js`, Plex, Jellyfin and Emby): MusicAmp keeps the list of tracks, albums
+    and artists in memory and in `data/library-index`, so search, Library lists and filters, artist and album pages
+    answer without asking the server. On a simulated Plex with 30,000 tracks: 3-word search 1.35 s to 0.01 s, track
+    filter 1.48 s to 0.01 s, artist page 0.37 s to 0.002 s. It is used only when it matches the server (counts, last
+    addition, checked regularly) and dropped as soon as MusicAmp changes the library; the server is asked directly
+    while it is read again. A search with no exact match still uses the server's own (typo-tolerant) search.
+  - **Fixed: search had become 2 to 3 times slower** while playlists were read in the background (since v205, and
+    after each search for the hearts). Background reads now wait for what you asked (`src/serverGate.js`), and kept
+    playlists are read again every 15 minutes instead of every minute.
+  - Searches asked directly to Plex send their requests in parallel and never twice.
+  - Player: a new search cancels the previous one and starts sooner; Library lists, stats and mixes show their saved
+    copy at once; an album or artist is requested on hover or as soon as the finger touches it; the first tracks of
+    the Library are drawn first.
+  - Tests: `npm run test:index`.
 - **Autoplay and radio no longer play one artist's albums in a row.** Most candidates came from three albums of the
   current artist, the ranking favoured them, and "Artist feat. X" counted as someone else. Candidates now come from the
   whole library (closest genres, tempo, year, key and mood in the tag analysis), plus the server's similar tracks and a

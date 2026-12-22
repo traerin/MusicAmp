@@ -27,7 +27,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const { $, esc, api, size, when, header } = Lite;
   header('/lite/settings.html');
   let state = null; let lib = null; let queueKind = 'direct'; let editing = null; const serverSections = {}; let libServer = 'plex';
-  const serverLabel = (s) => ({ jellyfin: I18N.t('common.jellyfin'), navidrome: I18N.t('common.navidrome') }[s] || I18N.t('common.plex'));
+  const serverLabel = (s) => ({ jellyfin: I18N.t('common.jellyfin'), emby: I18N.t('common.emby'), navidrome: I18N.t('common.navidrome') }[s] || I18N.t('common.plex'));
 
   // --- Petits gabarits de formulaire -------------------------------------------------------------------------------
   const input = (id, label, value, type = 'text', extra = '') => `<label class="field"><span>${label}</span><input type="${type}" id="${id}" value="${esc(value ?? '')}" ${extra}></label>`;
@@ -175,13 +175,13 @@ document.addEventListener('DOMContentLoaded', () => {
       ? select('lib-section', `${I18N.t('server.library_x_2', label)}`, [['', '— choisir —'], ...sections.map((s) => [s.id, s.title]), ...(wanted && !sections.some((s) => s.id === wanted) ? [[wanted, (profile && profile.sectionTitle) || `n° ${wanted}`]] : [])], wanted)
       : input('lib-section-manual', `${what} (${label} ${info.configured === false ? I18N.t('lite.not_connected') : 'injoignable'})`, wanted);
     const connect = info.configured === false
-      ? `<p class="muted">${I18N.t('lite.x_is_not_connected_yet_address', label, { jellyfin: I18N.t('lite.api_key_dashboard_api_keys'), navidrome: I18N.t('lite.navidrome_account_the_playlists_will_be') }[libServer] || I18N.t('lite.plex_token'))}</p>
-        ${input('lib-connect-url', I18N.t('settings.address'), '', 'url', `placeholder="${{ jellyfin: 'http://192.168.x.x:8096', navidrome: 'http://192.168.x.x:4533' }[libServer] || 'http://192.168.x.x:32400'}"`)}${libServer === 'navidrome' ? input('lib-connect-user', I18N.t('common.username'), '', 'text', 'autocomplete="off" autocapitalize="none"') : ''}${input('lib-connect-token', { jellyfin: I18N.t('common.api_key'), navidrome: I18N.t('common.password') }[libServer] || I18N.t('settings.token'), '', 'password', 'autocomplete="new-password"')}
+      ? `<p class="muted">${I18N.t('lite.x_is_not_connected_yet_address', label, { jellyfin: I18N.t('lite.api_key_dashboard_api_keys'), emby: I18N.t('lite.api_key_emby_settings'), navidrome: I18N.t('lite.navidrome_account_the_playlists_will_be') }[libServer] || I18N.t('lite.plex_token'))}</p>
+        ${input('lib-connect-url', I18N.t('settings.address'), '', 'url', `placeholder="${{ jellyfin: 'http://192.168.x.x:8096', emby: 'http://192.168.x.x:8096', navidrome: 'http://192.168.x.x:4533' }[libServer] || 'http://192.168.x.x:32400'}"`)}${libServer === 'navidrome' ? input('lib-connect-user', I18N.t('common.username'), '', 'text', 'autocomplete="off" autocapitalize="none"') : ''}${input('lib-connect-token', { jellyfin: I18N.t('common.api_key'), navidrome: I18N.t('common.password') }[libServer] || I18N.t('settings.token'), '', 'password', 'autocomplete="new-password"')}
         <p class="row"><button type="button" id="lib-connect">${I18N.t('common.sign_in_2')}</button></p>`
       : '';
     $('lib-form').innerHTML = `<section class="card"><h2>${profile ? `${I18N.t('settings.edit_x', esc(profile.name))}` : I18N.t('settings.new_profile')}</h2>
       ${input('lib-name', I18N.t('settings.name'), keep ? keep.name : (profile ? profile.name : ''))}
-      ${select('lib-server', I18N.t('common.media_server'), [['plex', I18N.t('common.plex')], ['jellyfin', I18N.t('common.jellyfin')], ['navidrome', I18N.t('common.navidrome')]], libServer)}${connect}${libServer === 'navidrome' ? realPathHtml() : ''}
+      ${select('lib-server', I18N.t('common.media_server'), [['plex', I18N.t('common.plex')], ['jellyfin', I18N.t('common.jellyfin')], ['emby', I18N.t('common.emby')], ['navidrome', I18N.t('common.navidrome')]], libServer)}${connect}${libServer === 'navidrome' ? realPathHtml() : ''}
       ${sectionField}${input('lib-dir', I18N.t('lite.folder_as_seen_by_the_application'), keep ? keep.dir : (profile ? profile.musicDir : ''))}
       ${input('lib-path-default', I18N.t('lite.album_filing_beets'), paths.default)}${input('lib-path-singleton', I18N.t('lite.single_track_filing'), paths.singleton)}${input('lib-path-comp', I18N.t('lite.compilation_filing'), paths.comp)}
       <p class="row"><button type="button" class="main" id="lib-save">${I18N.t('settings.save_the_profile')}</button><button type="button" id="lib-cancel">${I18N.t('common.cancel')}</button></p></section>`;

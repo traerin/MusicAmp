@@ -19,9 +19,9 @@ cd MusicAmp
 
 ### With or without a media server
 
-A media server (Plex, Jellyfin or Navidrome) is **optional**. You choose at the "Media server" step of the wizard:
+A media server (Plex, Jellyfin, Emby or Navidrome) is **optional**. You choose at the "Media server" step of the wizard:
 
-| | Without a media server | With Plex, Jellyfin or Navidrome |
+| | Without a media server | With Plex, Jellyfin, Emby or Navidrome |
 |---|---|---|
 | Search, downloads, imports, filing into `MUSIC_DIR` (Beets) | ✅ | ✅ |
 | Library tools (duplicates, tags, covers, Beets…) | ✅ | ✅ |
@@ -75,7 +75,7 @@ Use this to add MusicAmp to an existing docker-compose setup. The rest of this d
 | Linux server with **Docker** and **Docker Compose** | ✅ | Everything runs in containers |
 | **Soulseek** account (free, created by slskd on first login) | ✅ | Where the files come from |
 | A storage folder (NAS, disk) | ✅ | Downloads and library |
-| **Plex**, **Jellyfin** or **Navidrome** | ➖ optional | Automatic rescan, playlists, the player's library |
+| **Plex**, **Jellyfin**, **Emby** or **Navidrome** | ➖ optional | Automatic rescan, playlists, the player's library |
 | **Telegram** bot | ➖ optional | Request tracks from Telegram |
 | **Beatport** account, **Brave Search** key, **SMTP** server | ➖ optional | Beatport search through its API, Bandcamp results, e-mail digest |
 
@@ -96,7 +96,7 @@ Example (adjust the paths):
 
 /mnt/nas/                          ← NAS_PATH (seen as /NAS in the containers)
 ├── downloads/                     ← DOWNLOADS_DIR = /NAS/downloads
-└── Music/                         ← MUSIC_DIR     = /NAS/Music (your Plex, Jellyfin or Navidrome library)
+└── Music/                         ← MUSIC_DIR     = /NAS/Music (your Plex, Jellyfin, Emby or Navidrome library)
 ```
 
 Both containers see the storage at the **same path** (`/NAS`). MusicAmp needs that to find the files slskd downloaded.
@@ -242,7 +242,7 @@ Open `http://SERVER-IP:3000`. Until setup is done, every page leads to the **wiz
 2. **Admin account** (or "no password" for home-only use).
 3. **slskd**: address and API key, a "Generate" button, a block ready to paste into `slskd.yml`, and a "Test" button.
 4. **Folders**: downloads and library, checked (and created if needed); `beets-config.yaml` is created, or its `directory` line updated.
-5. **Media server** (optional): Plex, Jellyfin or Navidrome, connect then pick the music library from a list (for Jellyfin, also the playlist owner). Or "Continue without a media server".
+5. **Media server** (optional): Plex, Jellyfin, Emby or Navidrome, connect then pick the music library from a list (for Jellyfin and Emby, also the playlist owner). Or "Continue without a media server".
 6. **Options** (optional): Telegram bot, Beatport account, Brave Search key.
 7. **Summary** › "Finish": everything applies without a restart, then you land on the home page.
 
@@ -256,7 +256,7 @@ Gear icon, top right:
 |---|---|
 | **Security** | Username and password if the site can be reached from outside your home; allowed Telegram chats |
 | **Downloads** | Sources, failure retries, e-mail digest (SMTP), slskd sleep mode, Brave Search key for Bandcamp |
-| **Library** | Profiles (several folders / Plex, Jellyfin or Navidrome libraries) and Beets naming |
+| **Library** | Profiles (several folders / Plex, Jellyfin, Emby or Navidrome libraries) and Beets naming |
 | **Look** | Accent color, app name, interface language |
 
 Settings made in the interface are saved in `data/settings.json` and **take precedence** over `.env`.
@@ -300,7 +300,7 @@ Key: 🟢 required · ⚪ optional · 🔧 advanced (rarely needed).
 
 ### Jellyfin (instead of Plex)
 
-Each library profile uses Plex, Jellyfin or Navidrome (Settings › Library). These variables are for the "Default" profile and the connection; the wizard and Settings fill them in too.
+Each library profile uses Plex, Jellyfin, Emby or Navidrome (Settings › Library). These variables are for the "Default" profile and the connection; the wizard and Settings fill them in too.
 
 | Variable | | Default | Purpose |
 |---|---|---|---|
@@ -310,6 +310,20 @@ Each library profile uses Plex, Jellyfin or Navidrome (Settings › Library). Th
 | `JELLYFIN_LIBRARY_ID` | ⚪ | — | Music library ID (32 characters) |
 | `JELLYFIN_USER_ID` | ⚪ | — | Owner of created playlists (empty = first admin) |
 | `JELLYFIN_RESCAN_DELAYS` | 🔧 | `5000,10000,15000` | Like `PLEX_RESCAN_DELAYS`, for Jellyfin |
+
+### Emby (instead of Plex)
+
+Emby works exactly like Jellyfin (same API family, same code in MusicAmp): rescan after each import, playlists, the
+player's library, liked tracks (Emby favourites), maintenance tasks.
+
+| Variable | | Default | Purpose |
+|---|---|---|---|
+| `MEDIA_SERVER` | ⚪ | `plex` | `emby`: the "Default" profile uses Emby |
+| `EMBY_URL` | ⚪ | — | For example `http://192.168.x.x:8096` |
+| `EMBY_API_KEY` | ⚪ | — | Emby › Server settings › Advanced › API Keys › "New API Key" |
+| `EMBY_LIBRARY_ID` | ⚪ | — | Music library ID (a number) |
+| `EMBY_USER_ID` | ⚪ | — | Owner of created playlists (empty = first admin) |
+| `EMBY_RESCAN_DELAYS` | 🔧 | `5000,10000,15000` | Like `PLEX_RESCAN_DELAYS`, for Emby |
 
 ### Navidrome (instead of Plex)
 
@@ -395,7 +409,7 @@ Then press **Ctrl + F5** in the browser. The `data/` folder (settings, history, 
 |---|---|
 | "Slskd offline" badge | `SLSKD_URL` must be the server's IP (not `localhost`); `SLSKD_API_KEY` must match `slskd.yml`; restart slskd after changing it |
 | Downloaded but not in the library | `docker logs musicamp`; check that `MUSIC_DIR` = Beets' `directory`, and write permissions on the NAS |
-| Nothing shows up in Plex, Jellyfin or Navidrome | The server connection (Settings › Library, or `PLEX_*`, `JELLYFIN_*`, `NAVIDROME_*`); the server's library folder must be `MUSIC_DIR` |
+| Nothing shows up in Plex, Jellyfin, Emby or Navidrome | The server connection (Settings › Library, or `PLEX_*`, `JELLYFIN_*`, `EMBY_*`, `NAVIDROME_*`); the server's library folder must be `MUSIC_DIR` |
 | Incomplete Navidrome playlists | Settings › Library: "Real paths turned off" warning? See the Navidrome section above |
 | Nothing shows up in Jellyfin | Settings › Library › "Connection" (address, API key); the Jellyfin library folder must be the profile's folder; `[Jellyfin]` lines in the logs |
 | Telegram bot doesn't answer | `TELEGRAM_TOKEN`; your chat ID in the allow-list (Settings › Security › Telegram) |

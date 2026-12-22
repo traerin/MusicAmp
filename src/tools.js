@@ -300,7 +300,7 @@ const TOOLS = [
     run: (a, f) => beet(['scrub', ...splitQuery(f.query)])
   },
 
-  // ---------------------------------------------------------------- Serveur (Plex / Jellyfin / Navidrome)
+  // ---------------------------------------------------------------- Serveur (Plex / Jellyfin / Emby / Navidrome)
   ...[
     ['connexion', 'fa-plug', 'Connexion', 'Vérifie que le serveur répond, que la bibliothèque du profil existe et ce qu\'il en voit.', 'read', 'Vérifier'],
     ['comparer', 'fa-scale-unbalanced', 'Beets et serveur comparés', 'Albums que le serveur ne montre pas, albums du serveur inconnus de Beets, nombres de morceaux différents.', 'read', 'Comparer'],
@@ -316,6 +316,8 @@ const TOOLS = [
       : act === 'entretien' ? [select('task', 'Tâche', {
         plex: [['corbeille', 'Vider la corbeille'], ['nettoyer', 'Nettoyer les fichiers inutiles'], ['optimiser', 'Optimiser la base']],
         jellyfin: [['RefreshLibrary', 'Analyser la médiathèque'], ['CleanCollectionsAndPlaylists', 'Nettoyer collections et playlists'], ['DeleteCacheFiles', 'Vider le cache']],
+        // Emby : mêmes clés de tâches planifiées que Jellyfin (Jellyfin en vient), sans « Nettoyer collections et playlists »
+        emby: [['RefreshLibrary', 'Analyser la médiathèque'], ['DeleteCacheFiles', 'Vider le cache']],
         navidrome: [['scan-complet', 'Scan complet']]
       })] : [],
     // « Albums en double » : une analyse (vue « Résultat » ensuite), d'où l'action « scan » ; corrections lancées depuis le résultat

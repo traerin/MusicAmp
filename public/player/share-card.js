@@ -6,6 +6,7 @@
  *   story    vertical 1080×1920 (stories) : même composition que le carré, centrée, hors des zones que les applications
  *            couvrent en haut et en bas (nom du compte, champ de réponse)
  *   compact  horizontal 1200×630 : capsule du mini-lecteur (petite pochette, titre, artiste)
+ * Thème : 'dark' (fond assombri, texte blanc) ou 'light' (fond éclairci, texte noir).
  * Couleurs tirées de la pochette (fond dégradé, pochette floutée derrière). Volontairement sans barre de progression,
  * sans bouton de lecture, sans nom d'album et sans nom d'application.
  */
@@ -16,8 +17,9 @@
   const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
   const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
 
-  /** Couleurs de la pochette : moyenne (fond, assombrie) et la plus vive ; texte blanc ou noir selon le fond. */
-  function palette(img) {
+  /** Couleurs de la pochette : moyenne (fond, assombrie ou éclaircie) et la plus vive ; texte blanc ou noir selon le fond. */
+  function palette(img, light) {
+    if (!img && light) return { bg: [240, 240, 243], bg2: [222, 222, 228], fg: [20, 20, 20], muted: [92, 92, 98], vivid: [170, 170, 180] };
     if (!img) return { bg: [40, 40, 44], bg2: [18, 18, 20], fg: [255, 255, 255], muted: [190, 190, 196], vivid: [120, 120, 130] };
     const c = document.createElement('canvas'); c.width = c.height = 24;
     const x = c.getContext('2d'); x.drawImage(img, 0, 0, 24, 24);
@@ -29,6 +31,10 @@
       if (score > best) { best = score; vivid = p; }
     }
     const avg = sum.map((s) => Math.round(s / (d.length / 4)));
+    if (light) {
+      const bg = mix(avg, [255, 255, 255], 0.8);
+      return { bg, bg2: mix(avg, [255, 255, 255], 0.68), fg: [20, 20, 20], muted: mix([20, 20, 20], bg, 0.28), vivid: vivid || avg };
+    }
     const bg = mix(avg, [0, 0, 0], 0.55);
     const fg = lum(bg) > 0.35 ? [20, 20, 20] : [255, 255, 255];
     return { bg, bg2: mix(bg, [0, 0, 0], 0.5), fg, muted: mix(fg, bg, 0.4), vivid: vivid || avg };
@@ -68,6 +74,27 @@
     if (rows.length > lines) { rows.length = lines; rows[lines - 1] = fit(x, `${rows[lines - 1]} …`, maxW); }
     return { size: min, rows: rows.map((r) => fit(x, r, maxW)) };
   }
+  /**
+   * Pochette floutée sans ctx.filter (Safari, donc tous les navigateurs d'iPhone, l'ignore : la pochette restait nette
+   * derrière la carte). Réduite à 64 × 64, floutée ici (trois moyennes glissantes, proches d'un flou gaussien), puis
+   * agrandie par l'appelant. `ratio` : rayon du flou, en part de la largeur de l'image.
+   */
+  function blurred(img, ratio) {
+    const N = 64; const c = document.createElement('canvas'); c.width = c.height = N;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0, N, N);
+    const im = x.getImageData(0, 0, N, N); let a = Float32Array.from(im.data); let b = new Float32Array(a.length);
+    const r = Math.max(1, Math.round(ratio * N)); const at = (v) => Math.min(N - 1, Math.max(0, v));
+    for (let pass = 0; pass < 6; pass++) { // en alternance : lignes, colonnes
+      for (let i = 0; i < N; i++) for (let k = 0; k < N; k++) for (let ch = 0; ch < 4; ch++) {
+        let sum = 0;
+        for (let d = -r; d <= r; d++) sum += a[(pass % 2 ? at(i + d) * N + k : i * N + at(k + d)) * 4 + ch];
+        b[(i * N + k) * 4 + ch] = sum / (2 * r + 1);
+      }
+      [a, b] = [b, a];
+    }
+    im.data.set(a); x.putImageData(im, 0, 0);
+    return c;
+  }
   function cover(x, img, X, Y, S, r, pal) {
     x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = S * 0.08; x.shadowOffsetY = S * 0.03;
     rr(x, X, Y, S, S, r); x.fillStyle = rgb(pal.bg2); x.fill(); x.restore();
@@ -76,23 +103,26 @@
 
   /**
    * @param {HTMLCanvasElement} canvas
-   * @param {{ format: 'full'|'compact', title: string, artist: string, cover: CanvasImageSource|null, font?: string }} o
+   * @param {{ format: 'full'|'story'|'compact', theme?: 'dark'|'light', title: string, artist: string, cover: CanvasImageSource|null, font?: string }} o
    */
   function draw(canvas, o) {
     const [W, H] = SIZES[o.format] || SIZES.full; canvas.width = W; canvas.height = H;
-    const x = canvas.getContext('2d'); const pal = palette(o.cover);
+    const x = canvas.getContext('2d'); const light = o.theme === 'light'; const pal = palette(o.cover, light);
     const font = o.font || 'system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif';
     const g = x.createLinearGradient(0, 0, W * 0.4, H); g.addColorStop(0, rgb(mix(pal.bg, pal.vivid, 0.18))); g.addColorStop(1, rgb(pal.bg2));
     x.fillStyle = g; x.fillRect(0, 0, W, H);
     if (o.cover) {
-      x.save(); x.globalAlpha = 0.35; x.filter = `blur(${Math.round(Math.min(W, H) * 0.08)}px)`;
-      const S = Math.max(W, H) * 1.3; x.drawImage(o.cover, (W - S) / 2, (H - S) / 2, S, S); x.restore();
-      x.fillStyle = rgb(pal.bg2, 0.35); x.fillRect(0, 0, W, H);
+      const S = Math.max(W, H) * 1.3; const radius = Math.min(W, H) * 0.08;
+      x.save(); x.globalAlpha = light ? 0.28 : 0.35;
+      if (typeof x.filter === 'string') { x.filter = `blur(${Math.round(radius)}px)`; x.drawImage(o.cover, (W - S) / 2, (H - S) / 2, S, S); }
+      else { x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(blurred(o.cover, radius / S), (W - S) / 2, (H - S) / 2, S, S); }
+      x.restore();
+      x.fillStyle = light ? rgb(pal.bg, 0.6) : rgb(pal.bg2, 0.35); x.fillRect(0, 0, W, H);
     }
     const U = Math.min(W, H) / 100;
     if (o.format === 'compact') {
       const PW = Math.min(W * 0.86, 1000); const PH = PW * 0.22; const PX = (W - PW) / 2; const PY = (H - PH) / 2;
-      x.save(); x.shadowColor = 'rgba(0,0,0,.3)'; x.shadowBlur = PH * 0.2; rr(x, PX, PY, PW, PH, PH * 0.16); x.fillStyle = rgb(mix(pal.bg2, pal.fg, 0.08), 0.92); x.fill(); x.restore();
+      x.save(); x.shadowColor = 'rgba(0,0,0,.3)'; x.shadowBlur = PH * 0.2; rr(x, PX, PY, PW, PH, PH * 0.16); x.fillStyle = light ? rgb(mix(pal.bg, [255, 255, 255], 0.6), 0.94) : rgb(mix(pal.bg2, pal.fg, 0.08), 0.92); x.fill(); x.restore();
       const pad = PH * 0.12; const C = PH - pad * 2; cover(x, o.cover, PX + pad, PY + pad, C, PH * 0.09, pal);
       const TX = PX + pad * 2 + C; const TW = PW - (TX - PX) - pad * 1.5;
       // Titre et artiste : police réduite jusqu'à tenir en entier ; titre très long : deux lignes

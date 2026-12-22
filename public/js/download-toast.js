@@ -38,7 +38,7 @@
 
   // Message de fin : PlexAmp pour un profil Plex, Jellyfin ou Navidrome sinon (serveur du profil actif, lu une fois,
   // au premier toast de la page : voir mediaServerOnce)
-  const FINAL_MESSAGES = { plex: I18N.t('site.files_moved_and_available_on_plexamp'), jellyfin: I18N.t('site.files_moved_and_available_on_jellyfin'), navidrome: I18N.t('site.files_moved_and_available_on_navidrome') };
+  const FINAL_MESSAGES = { plex: I18N.t('site.files_moved_and_available_on_plexamp'), jellyfin: I18N.t('site.files_moved_and_available_on_jellyfin'), emby: I18N.t('site.files_moved_and_available_on_emby'), navidrome: I18N.t('site.files_moved_and_available_on_navidrome') };
   let mediaServer = 'plex';
   let mediaServerAsked = false;
   function mediaServerOnce() {

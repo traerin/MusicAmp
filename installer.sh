@@ -6,7 +6,7 @@
 #                             in this folder, starts MusicAmp + slskd, then shows the address and the installation code.
 #   ./installer.sh --force    replaces an existing docker-compose.yml / slskd.yml (the old one is kept as a dated copy)
 #
-# Everything else (site account, Soulseek account, Plex / Jellyfin / Navidrome, Telegram…) is set up afterwards in the browser.
+# Everything else (site account, Soulseek account, Plex / Jellyfin / Emby / Navidrome, Telegram…) is set up afterwards in the browser.
 # Touches nothing outside this folder: a "main" docker-compose elsewhere (e.g. /opt/docker) is never read or changed.
 # =============================================================================
 set -euo pipefail

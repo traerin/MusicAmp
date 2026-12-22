@@ -10,12 +10,17 @@ const axios = require('axios');
 const config = require('./config');
 const plexPlaylists = require('./plexPlaylists');
 const jellyfin = require('./jellyfin');
+const emby = require('./emby');
 const navidrome = require('./navidrome');
 
-const SERVERS = Object.freeze(['plex', 'jellyfin', 'navidrome']);
-const LABELS = Object.freeze({ plex: 'Plex', jellyfin: 'Jellyfin', navidrome: 'Navidrome' });
+const SERVERS = Object.freeze(['plex', 'jellyfin', 'emby', 'navidrome']);
+const LABELS = Object.freeze({ plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', navidrome: 'Navidrome' });
+/** Jellyfin et Emby : même famille d'API (src/mediaBrowser.js), même code partout ; mbOf(server) rend son module. */
+const MEDIA_BROWSER = Object.freeze({ jellyfin, emby });
+const isMediaBrowser = (server) => Object.prototype.hasOwnProperty.call(MEDIA_BROWSER, server);
+const mbOf = (server) => MEDIA_BROWSER[server] || null;
 
-/** 'plex', 'jellyfin' ou 'navidrome' (tout le reste, ancien profil compris, vaut Plex). */
+/** 'plex', 'jellyfin', 'emby' ou 'navidrome' (tout le reste, ancien profil compris, vaut Plex). */
 const normalize = (server) => (SERVERS.includes(server) ? server : 'plex');
 const serverOf = (profile) => normalize(profile && profile.server);
 const labelOf = (server) => LABELS[normalize(server)];
@@ -53,6 +58,16 @@ const BACKENDS = {
     listPlaylists: () => jellyfin.listPlaylists(),
     addFilesToPlaylist: (files, target) => jellyfin.addFilesToPlaylist(files, target)
   },
+  emby: {
+    label: 'Emby',
+    isConfigured: () => emby.isConfigured(),
+    envHint: 'EMBY_URL / EMBY_API_KEY',
+    requestScan: (libraryId) => emby.requestScan(libraryId),
+    isScanning: (libraryId) => emby.isScanning(libraryId),
+    listMusicSections: () => emby.listMusicSections(),
+    listPlaylists: () => emby.listPlaylists(),
+    addFilesToPlaylist: (files, target) => emby.addFilesToPlaylist(files, target)
+  },
   navidrome: {
     label: 'Navidrome',
     isConfigured: () => navidrome.isConfigured(),
@@ -72,7 +87,7 @@ const isConfigured = (server) => backend(server).isConfigured();
 /** Identifiant de bibliothèque valide pour ce serveur (Plex : numéro ; Jellyfin : GUID sans tirets) ; '' sinon. */
 function cleanLibraryId(server, value) {
   const raw = String(value ?? '').trim();
-  if (normalize(server) === 'jellyfin') return jellyfin.normId(raw);
+  if (isMediaBrowser(normalize(server))) return mbOf(normalize(server)).normId(raw);
   if (normalize(server) === 'navidrome') return navidrome.normId(raw);
   return /^\d{1,9}$/.test(raw) ? raw : '';
 }
@@ -87,4 +102,4 @@ function statusView() {
   return out;
 }
 
-module.exports = { SERVERS, LABELS, normalize, serverOf, labelOf, backend, isConfigured, cleanLibraryId, statusView };
+module.exports = { SERVERS, LABELS, normalize, serverOf, labelOf, backend, isConfigured, cleanLibraryId, statusView, isMediaBrowser, mbOf };

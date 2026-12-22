@@ -1,5 +1,5 @@
 /*
- * Lecteur maison (/player) : écouter sa bibliothèque Plex, Jellyfin ou Navidrome, comme dans Deezer ou Spotify.
+ * Lecteur maison (/player) : écouter sa bibliothèque Plex, Jellyfin, Emby ou Navidrome, comme dans Deezer ou Spotify.
  *
  * Une seule page : les vues (Accueil, Rechercher, Bibliothèque, album, artiste, playlist) changent sans recharger,
  * la musique continue. La file d'attente, la position et les réglages (aléatoire, répétition, volume) sont gardés
@@ -185,41 +185,50 @@
    * playlist s'affichent tout de suite avec la copie de l'appareil, pendant que le serveur est interrogé ; si sa réponse
    * diffère, la page est redessinée (défilement gardé). Sans réseau, la copie reste consultable.
    *   - une copie par adresse, et l'adresse contient la bibliothèque (profil) : rien ne se mélange d'un profil à l'autre ;
-   *   - copies d'une autre version du lecteur ignorées (format de données qui a pu changer) ; gardées 7 jours, 300 au plus ;
-   *   - tout est oublié dès qu'une action change la bibliothèque (favori, playlist, tags, suppression, téléchargement
-   *     arrivé…), et à la déconnexion. Jamais gardés : états de téléchargement, file, réglages, connexion, flux audio.
+   *   - gardées 7 jours, 300 au plus, d'une version du lecteur à l'autre ; FORMAT est à augmenter si la forme des réponses
+   *     du serveur change (les anciennes copies sont alors ignorées) ;
+   *   - une action qui change la bibliothèque (favori, playlist, tags, suppression, téléchargement arrivé…) les marque
+   *     « à vérifier » : la page attend alors la réponse du serveur, un court instant (STALE_WAIT), et n'affiche la copie que
+   *     s'il tarde. À la déconnexion, elles sont effacées. Adresse en http (sans Cache Storage) : 30 pages en mémoire.
+   * Jamais gardés : états de téléchargement, file, réglages, connexion, flux audio.
    * Cache « lecteur-donnees », à part du cache des fichiers du lecteur : sw.js ne l'efface pas aux mises à jour.
    */
   const Swr = (() => {
-    const NAME = 'lecteur-donnees'; const MAX = 300; const TTL = 7 * 24 * 3600 * 1000;
+    const NAME = 'lecteur-donnees'; const FORMAT = '1'; const MAX = 300; const TTL = 7 * 24 * 3600 * 1000;
     const usable = typeof caches !== 'undefined' && window.isSecureContext !== false;
     let gen = 0; // incrémenté à chaque oubli : une réponse arrivée après un oubli n'est pas gardée
     const open = () => caches.open(NAME);
+    const memory = new Map(); // sans Cache Storage
+    let staleAt = Number(store.get('swr-stale', 0)) || 0;
+    /** -> { data, stale } ou null */
     async function get(url) {
-      if (!usable) return null;
+      if (!usable) { const m = memory.get(url); return m ? { data: JSON.parse(m.body), stale: m.at <= staleAt } : null; }
       try {
         const hit = await (await open()).match(url);
-        if (!hit || hit.headers.get('X-Player') !== PLAYER_VERSION || Date.now() - Number(hit.headers.get('X-At') || 0) > TTL) return null;
-        return await hit.json();
+        if (!hit || hit.headers.get('X-Player') !== FORMAT || Date.now() - Number(hit.headers.get('X-At') || 0) > TTL) return null;
+        return { data: await hit.json(), stale: Number(hit.headers.get('X-At') || 0) <= staleAt };
       } catch (e) { return null; }
     }
     async function put(url, data, g) {
-      if (!usable || g !== gen) return;
+      if (g !== gen) return;
       const body = JSON.stringify(data); // tout de suite : la page peut modifier l'objet ensuite
+      if (!usable) { memory.delete(url); memory.set(url, { body, at: Date.now() }); if (memory.size > 30) memory.delete(memory.keys().next().value); return; }
       try {
         const c = await open();
         if (g !== gen) return;
-        await c.put(url, new Response(body, { headers: { 'Content-Type': 'application/json', 'X-Player': PLAYER_VERSION, 'X-At': String(Date.now()) } }));
+        await c.put(url, new Response(body, { headers: { 'Content-Type': 'application/json', 'X-Player': FORMAT, 'X-At': String(Date.now()) } }));
         const keys = await c.keys();
         for (let i = 0; i < keys.length - MAX; i++) await c.delete(keys[i]); // les plus anciennes d'abord
       } catch (e) { /* stockage plein ou refusé : sans copie */ }
     }
-    function forget() {
+    function forget(why) {
       gen++;
-      if (usable) caches.delete(NAME).catch(() => {});
+      staleAt = Date.now(); store.set('swr-stale', staleAt);
+      if (why !== '401') return;
+      memory.clear(); if (usable) caches.delete(NAME).catch(() => {}); // autre compte possible : effacées
     }
     // Écritures qui ne changent pas la bibliothèque (lectures déguisées en POST) : pas d'oubli
-    const READS = /^\/api\/(player\/(downloads\/status|online\/failures\/match|played|covers\/preload)|voice\/prepare|podcasts\/progress)\b/;
+    const READS = /^\/api\/(player\/(downloads\/status|online\/failures\/match|played|covers\/preload|smart-shuffle|prompt\/(parse|suggest))|voice\/|ai\/|podcasts\/progress|settings\/(player-prefs|appearance))\b/;
     return { get, put, forget, gen: () => gen, keepsAfter: (url, method) => method === 'GET' || READS.test(url) };
   })();
 
@@ -231,17 +240,38 @@
   // Réponses du serveur qui viennent de redessiner une page : la page redessinée les reprend telles quelles, sans
   // redemander au serveur. Sinon, une page dont les données changent à chaque demande (étagère aléatoire…) se
   // redessinerait sans fin (« clignote »). Au plus une mise à jour par page et par minute.
+  const STALE_WAIT = 900;
   const swrJust = new Map(); // adresse -> { text, at }
-  async function apiSwr(url, seq) {
+  /**
+   * Première visite d'une playlist : ses premiers titres tout de suite (&quick=1, réponse « partial »), la liste entière
+   * dès qu'elle arrive ; la page est alors redessinée sur place, et une lecture déjà lancée reçoit les titres suivants.
+   */
+  async function quickFirst(url, seq, full, fresh) {
+    const g = Swr.gen(); const d = await api(`${url}&quick=1`);
+    if (!d.partial) { Swr.put(full, d, g); return d; }
+    fresh().then((all) => {
+      completeQueue(d, all);
+      if (seq !== renderSeq) return;
+      swrJust.set(full, { text: JSON.stringify(all), at: Date.now() });
+      render(true, true).catch(() => {});
+    }).catch((err) => { if (seq === renderSeq) toast(err.message); });
+    return d;
+  }
+  async function apiSwr(url, seq, { quick = false } = {}) {
     await libReady; // bibliothèque de l'appareil connue : elle fait partie de l'adresse gardée
     const full = withProfile(url);
     const just = swrJust.get(full);
     if (just && Date.now() - just.at < 60000) { swrJust.delete(full); return JSON.parse(just.text); }
     const fresh = () => { const g = Swr.gen(); return api(url).then((d) => { Swr.put(full, d, g); return d; }); };
-    const kept = await Swr.get(full);
-    if (!kept) return fresh();
+    const copy = await Swr.get(full);
+    if (!copy) return quick ? quickFirst(url, seq, full, fresh) : fresh();
+    const kept = copy.data; const net = fresh();
+    if (copy.stale) { // quelque chose a changé depuis : le serveur d'abord, s'il répond vite
+      const d = await Promise.race([net.catch(() => null), new Promise((r) => setTimeout(r, STALE_WAIT))]);
+      if (d) return d;
+    }
     const keptText = JSON.stringify(kept); // avant que la page ne s'en serve (elle peut trier, compléter…)
-    fresh().then((d) => {
+    net.then((d) => {
       const text = JSON.stringify(d);
       if (text === keptText || seq !== renderSeq) return;
       swrJust.set(full, { text, at: Date.now() });
@@ -274,6 +304,7 @@
       throw Object.assign(new Error(I18N.t('player.no_connection_to_the_server')), { offline: true }); // réseau coupé, serveur injoignable
     }
     Net.set(true, 'api');
+    if (!Swr.keepsAfter(url, method)) Swr.forget(); // une page lue pendant l'envoi peut dater d'avant le changement
     if (res.status === 401) {
       // Session expirée ou révoquée : page de connexion, sauf pendant une écoute (on ne la coupe pas ; message à la place)
       let idle = true; try { idle = audio.paused; } catch (e) { /* lecteur pas encore prêt */ }
@@ -467,7 +498,7 @@
    */
   const audioNeedsData = () => !audio.paused && !audio.ended && (audio.readyState < 3 || (Number.isFinite(audio.duration) && audio.duration - audio.currentTime > 10 && bufferedAhead() < 10));
   let hls = null;
-  let SERVER = store.get('server', null); // plex | jellyfin | navidrome (donné par /api/player/home)
+  let SERVER = store.get('server', null); // plex | jellyfin | emby | navidrome (donné par /api/player/home)
 
   const P = {
     queue: [],        // morceaux { id, title, artist, album, albumId, art, duration, uid }
@@ -482,7 +513,7 @@
   const current = () => P.queue[P.index] || null;
   /** « Titre — Artiste (id) », pour le journal de diagnostic. */
   const trackLabel = (t) => (t ? `${t.title || ''} — ${t.artist || ''} (${t.id})` : '');
-  const withUid = (t) => ({ id: t.id, title: t.title, artist: t.artist || '', album: t.album || '', albumId: t.albumId || '', art: t.art || '', duration: Number(t.duration) || 0, ...(t.auto ? { auto: t.auto } : {}), ...(t.kind === 'episode' ? { kind: 'episode', epId: t.epId, podcastId: t.podcastId, pos: t.pos || 0, done: !!t.done, posAt: t.posAt || 0 } : {}), profile: t.profile || Lib.effective() || '', uid: P.uidSeq++ });
+  const withUid = (t) => ({ id: t.id, title: t.title, artist: t.artist || '', album: t.album || '', albumId: t.albumId || '', art: t.art || '', duration: Number(t.duration) || 0, ...(t.auto ? { auto: t.auto } : {}), ...(t.man ? { man: 1 } : {}), ...(t.kind === 'episode' ? { kind: 'episode', epId: t.epId, podcastId: t.podcastId, pos: t.pos || 0, done: !!t.done, posAt: t.posAt || 0 } : {}), profile: t.profile || Lib.effective() || '', uid: P.uidSeq++ });
 
   function shuffled(list) { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
@@ -597,6 +628,7 @@
     return { has: (id) => Boolean(id) && Object.prototype.hasOwnProperty.call(load(), String(id)), add: (list) => { const v = load(); list.forEach((id) => { v[String(id)] = Date.now(); }); store.set('gone', v); } };
   })();
   function playList(tracks, start = 0, { source = null, shuffle = null } = {}) {
+    P.partial = tracks.partial && source ? source.href : null; // playlist encore incomplète : voir completeQueue
     if (tracks[start] && Gone.has(tracks[start].id)) start = 0;
     const startTrack = tracks[start];
     tracks = tracks.filter((t) => t && !Gone.has(t.id));
@@ -616,6 +648,54 @@
     load(true, 0, 'list');
     P.smart = null;
     if (P.shuffle) SmartShuffle.apply();
+  }
+
+  /** Lecture lancée sur les premiers titres d'une playlist : la suite (all), arrivée depuis, rejoint la file. */
+  function completeQueue(first, all) {
+    const href = `/player/playlist/${enc(first.playlist.id)}`;
+    if (P.partial !== href || !P.source || P.source.href !== href || !current()) return;
+    P.partial = null;
+    const had = new Set(first.tracks.map((t) => t.entry || t.id));
+    const rest = all.tracks.filter((t) => t.id && !had.has(t.entry || t.id) && !Gone.has(t.id)).map(withUid);
+    if (!rest.length) return;
+    if (P.shuffle && P.original) {
+      P.original.push(...rest);
+      P.queue = [...P.queue.slice(0, P.index + 1), ...shuffled([...P.queue.slice(P.index + 1), ...rest])];
+      P.smart = null; SmartShuffle.apply();
+    } else P.queue.push(...rest);
+    saveState(); renderQueue();
+  }
+
+  /**
+   * Playlist en cours d'écoute (`href`) triée autrement : la suite de la file prend ce nouvel ordre à partir du titre en
+   * cours, comme s'il venait d'être lancé depuis la page. Les titres ajoutés à la main restent où ils sont : « lire
+   * ensuite » juste après le titre en cours, les autres (et la lecture automatique) à la fin. En aléatoire, la file ne
+   * bouge pas : le nouvel ordre servira quand l'aléatoire sera coupé.
+   */
+  function reorderQueue(href, tracks) {
+    if (!current() || !P.source || String(P.source.href).split('?')[0] !== href) return;
+    const free = new Map(); // titre -> ses places dans la playlist (il peut y être deux fois)
+    tracks.forEach((t, i) => { const k = String(t.id); if (free.has(k)) free.get(k).push(i); else free.set(k, [i]); });
+    const list = P.original || P.queue; const pos = new Map();
+    const claim = (t) => { const f = !t.auto && !t.man && free.get(String(t.id)); if (f && f.length) pos.set(t.uid, f.pop()); };
+    const cur = current(); claim(cur);
+    list.forEach((t) => { if (t.uid !== cur.uid) claim(t); });
+    const own = (t) => pos.has(t.uid);
+    const sorted = list.filter((t) => own(t) && t.uid !== cur.uid).sort((a, b) => pos.get(a.uid) - pos.get(b.uid));
+    if (P.original) {
+      const s = own(cur) ? [...sorted, cur].sort((a, b) => pos.get(a.uid) - pos.get(b.uid)) : sorted;
+      P.original = [...s, ...list.filter((t) => !own(t))];
+    } else {
+      const before = list.slice(0, P.index); const after = list.slice(P.index + 1);
+      // Titre en cours ajouté à la main : la suite reprend après le dernier titre de la playlist joué avant lui
+      const from = own(cur) ? cur : before.slice().reverse().find(own);
+      const at = from ? pos.get(from.uid) : -1;
+      let n = 0; while (n < after.length && !own(after[n]) && !after[n].auto) n++;
+      const head = [...before.filter((t) => !own(t)), ...sorted.filter((t) => pos.get(t.uid) <= at)];
+      P.queue = [...head, cur, ...after.slice(0, n), ...sorted.filter((t) => pos.get(t.uid) > at), ...after.slice(n).filter((t) => !own(t))];
+      P.index = head.length;
+    }
+    saveState(); renderQueue();
   }
 
   function setShuffle(on) {
@@ -648,14 +728,14 @@
   }
 
   function playNext(tracks) {
-    const list = tracks.map(withUid);
+    const list = tracks.map((t) => ({ ...withUid(t), man: 1 })); // man : ajouté à la main (voir reorderQueue)
     if (!current()) return playList(tracks, 0);
     P.queue.splice(P.index + 1, 0, ...list);
     if (P.original) P.original.push(...list);
     saveState(); renderQueue(); toast(list.length > 1 ? `${I18N.t('player.x_tracks_played_next', list.length)}` : I18N.t('player.playing_next'));
   }
   function addToQueue(tracks) {
-    const list = tracks.map(withUid);
+    const list = tracks.map((t) => ({ ...withUid(t), man: 1 })); // man : ajouté à la main (voir reorderQueue)
     if (!current()) return playList(tracks, 0);
     P.queue.push(...list);
     if (P.original) P.original.push(...list);
@@ -2533,14 +2613,29 @@
 
   /**
    * Partager le morceau en image (menu « … ») : carte dessinée sur l'appareil (public/player/share-card.js), au format
-   * carré (écran « En cours ») ou horizontal (mini-lecteur), aux couleurs de la pochette. Aperçu, puis le partage du
-   * téléphone (Web Share, avec le fichier) quand il existe, ou le téléchargement du PNG. Rien n'est envoyé au serveur.
+   * carré (écran « En cours »), story ou horizontal (mini-lecteur), clair ou foncé, aux couleurs de la pochette. Aperçu, puis
+   * le partage du téléphone (Web Share, avec le fichier) quand il existe ; sinon une liste d'applications, à la place de
+   * l'aperçu (SHARE_APPS). « Artiste - Titre » est aussi proposé en texte à copier. Rien n'est envoyé au serveur.
    */
+  // Sans partage du navigateur : aucun site n'accepte une image par un lien. L'image est donc copiée (ou téléchargée si la
+  // copie est impossible), puis l'application s'ouvre, avec le texte déjà écrit quand elle le permet.
+  const SHARE_APPS = [
+    { id: 'whatsapp', icon: 'fa-brands fa-whatsapp', label: 'WhatsApp', url: (x) => `https://wa.me/?text=${enc(x)}` },
+    { id: 'telegram', icon: 'fa-brands fa-telegram', label: 'Telegram', url: () => 'https://web.telegram.org/' },
+    { id: 'messenger', icon: 'fa-brands fa-facebook-messenger', label: 'Messenger', url: () => 'https://www.messenger.com/' },
+    { id: 'discord', icon: 'fa-brands fa-discord', label: 'Discord', url: () => 'https://discord.com/channels/@me' },
+    { id: 'instagram', icon: 'fa-brands fa-instagram', label: 'Instagram', url: () => 'https://www.instagram.com/direct/inbox/' },
+    { id: 'x', icon: 'fa-brands fa-x-twitter', label: 'X', url: (x) => `https://x.com/intent/post?text=${enc(x)}` },
+    { id: 'bluesky', icon: 'fa-brands fa-bluesky', label: 'Bluesky', url: (x) => `https://bsky.app/intent/compose?text=${enc(x)}` },
+    { id: 'email', icon: 'fa-solid fa-envelope', label: I18N.t('player.share_email'), url: (x) => `mailto:?subject=${enc(x)}&body=${enc(x)}` }
+  ];
   async function shareCard(t) {
     const el = $('#confirm');
     if (confirmResolve) closeConfirm(false);
     el.classList.add('is-share');
     let fmt = ['compact', 'story'].includes(store.get('share-format', 'full')) ? store.get('share-format', 'full') : 'full';
+    let theme = store.get('share-theme', 'dark') === 'light' ? 'light' : 'dark';
+    const text = [t.artist, t.title].filter(Boolean).join(' - ');
     let img = null;
     try { // pochette du même site : le canvas reste exportable
       const r = await fetch(artUrl(t.art, true, t.profile), { credentials: 'same-origin' });
@@ -2552,25 +2647,32 @@
     const canvas = document.createElement('canvas');
     // Image préparée DÈS l'affichage (et à chaque changement de format) : sur iPhone, l'écran de partage ne s'ouvre que
     // si navigator.share() est appelé tout de suite au toucher, sans attente (la fabrication du PNG en serait une).
-    let file = null; let fileFor = null;
+    let file = null; let fileFor = null; let ready = Promise.resolve(); // ready : image prête (clic arrivé trop tôt : on l'attend)
     const prepare = () => {
-      const want = fmt; file = null; fileFor = want;
-      canvas.toBlob((b) => { if (b && fileFor === want) file = new File([b], `${name}.png`, { type: 'image/png' }); }, 'image/png');
+      const want = `${fmt} ${theme}`; file = null; fileFor = want;
+      ready = new Promise((done) => canvas.toBlob((b) => { if (b && fileFor === want) file = new File([b], `${name}.png`, { type: 'image/png' }); done(); }, 'image/png'));
     };
     // Fenêtre construite une fois ; changer de format ne remplace que l'image et l'état des boutons. L'aperçu est dans
     // un cadre de taille fixe : la fenêtre ne change pas de forme et les boutons de format ne bougent pas.
     el.innerHTML = `<div class="ti-head"><h2>${I18N.t('player.share_image')}</h2><span class="share-size" aria-live="polite"></span><button type="button" class="round" data-confirm="0" aria-label="${I18N.ta('common.close')}" title="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div>
-        <div class="seg share-seg" role="radiogroup" aria-label="${I18N.ta('player.share_format')}">${[['full', 'fa-square', I18N.t('player.share_full')], ['story', 'fa-mobile-screen', I18N.t('player.share_story')], ['compact', 'fa-grip-lines', I18N.t('player.share_compact')]].map(([id, icon, label]) =>
+        <div class="share-options"><div class="seg share-seg" role="radiogroup" aria-label="${I18N.ta('player.share_format')}">${[['full', 'fa-square', I18N.t('player.share_full')], ['story', 'fa-mobile-screen', I18N.t('player.share_story')], ['compact', 'fa-grip-lines', I18N.t('player.share_compact')]].map(([id, icon, label]) =>
           `<button type="button" role="radio" data-share-fmt="${id}" class="chip"><i class="fa-solid ${icon}"></i> ${label}</button>`).join('')}</div>
-        <div class="share-stage"><img class="share-preview" alt="${I18N.ta('player.share_preview_x', esc(t.title))}"></div>
+          <button type="button" class="round share-theme" data-share-theme></button></div>
+        <div class="share-stage"><img class="share-preview" alt="${I18N.ta('player.share_preview_x', esc(t.title))}">
+          <div class="share-apps" hidden><div class="share-apps-head"><b>${I18N.t('player.share_to')}</b><button type="button" class="round" data-share-back aria-label="${I18N.ta('player.share_back')}" title="${I18N.ta('player.share_back')}"><i class="fa-solid fa-arrow-left"></i></button></div>
+            <div class="share-apps-grid">${SHARE_APPS.map((a) => `<button type="button" data-share-app="${a.id}"><i class="${a.icon}"></i><span>${a.label}</span></button>`).join('')}</div>
+            <p class="muted">${I18N.t(canCopy ? 'player.share_to_hint_copy' : 'player.share_to_hint_download')}</p></div></div>
+        <div class="share-text"><input type="text" readonly value="${esc(text)}" aria-label="${I18N.ta('player.share_text')}"><button type="button" data-share-text aria-label="${I18N.ta('player.share_copy_text')}" title="${I18N.ta('player.share_copy_text')}"><i class="fa-solid fa-copy"></i></button></div>
         <div class="confirm-actions share-actions">
           ${canCopy ? `<button type="button" class="chip" data-share-copy><i class="fa-solid fa-copy"></i> ${I18N.t('player.share_copy')}</button>` : ''}
           <button type="button" class="chip" data-share-dl><i class="fa-solid fa-download"></i> ${I18N.t('player.share_download')}</button>
           <button type="button" class="btn-accent" data-share-go><i class="fa-solid fa-share-nodes"></i> ${I18N.t('player.share')}</button></div>`;
     const paint = () => {
-      ShareCard.draw(canvas, { format: fmt, title: t.title, artist: t.artist, cover: img, font });
+      ShareCard.draw(canvas, { format: fmt, theme, title: t.title, artist: t.artist, cover: img, font });
       prepare();
       el.querySelectorAll('[data-share-fmt]').forEach((b) => { const on = b.dataset.shareFmt === fmt; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', String(on)); });
+      const th = el.querySelector('[data-share-theme]'); const thLabel = I18N.t(theme === 'light' ? 'player.share_dark' : 'player.share_light');
+      th.innerHTML = `<i class="fa-solid ${theme === 'light' ? 'fa-moon' : 'fa-sun'}"></i>`; th.title = thLabel; th.setAttribute('aria-label', thLabel);
       el.querySelector('.share-size').innerHTML = `<i class="fa-solid fa-expand" aria-hidden="true"></i>${canvas.width} × ${canvas.height} px`; // taille réelle de l'image
       el.querySelector('.share-preview').src = canvas.toDataURL('image/png'); // l'ancienne image reste jusqu'à ce que la nouvelle soit prête
     };
@@ -2579,31 +2681,59 @@
     // Copier l'image dans le presse-papiers (à coller dans une conversation, un document…). Appelé tout de suite au
     // clic, avec l'image déjà prête : Safari refuse sinon. Navigateur sans copie d'image : pas de bouton.
     const copy = () => {
-      if (!file) return;
+      if (!file) { ready.then(() => { if (file) copy(); }); return; }
       navigator.clipboard.write([new ClipboardItem({ 'image/png': file })])
         .then(() => toast(I18N.t('player.share_copied')))
         .catch(() => toast(I18N.t('player.share_copy_failed')));
     };
     const download = () => {
-      if (!file) return;
+      if (!file) { ready.then(() => { if (file) download(); }); return; }
       const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); // lien hors de la page : le routeur du lecteur ne le voit pas
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     };
+    /** Liste d'applications, par-dessus l'aperçu (la fenêtre garde sa forme). */
+    const showApps = (on) => { el.querySelector('.share-apps').hidden = !on; el.querySelector('.share-preview').style.visibility = on ? 'hidden' : ''; };
+    const copyText = () => {
+      const field = el.querySelector('.share-text input'); field.focus({ preventScroll: true }); field.select();
+      const byHand = () => { let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* refusé */ } toast(I18N.t(ok ? 'player.share_text_copied' : 'player.share_text_copy_failed')); };
+      if (!navigator.clipboard || !window.isSecureContext) { byHand(); return; } // adresse en http : ancienne méthode
+      navigator.clipboard.writeText(text).then(() => toast(I18N.t('player.share_text_copied'))).catch(byHand);
+    };
+    const openApp = async (a) => {
+      if (!file) await ready;
+      if (!file) return;
+      // Copie d'abord : le navigateur la refuse une fois qu'un autre onglet est devant
+      let copied = false;
+      if (canCopy) { try { await Promise.race([navigator.clipboard.write([new ClipboardItem({ 'image/png': file })]), new Promise((r, no) => setTimeout(no, 2500))]); copied = true; } catch (e) { /* refusée ou sans réponse : téléchargée */ } }
+      if (!copied) download();
+      const url = a.url(text);
+      if (url.startsWith('mailto:')) { const l = document.createElement('a'); l.href = url; l.click(); } else {
+        const w = window.open(url, '_blank');
+        if (!w) { toast(I18N.t('player.share_popup_blocked', a.label)); return; }
+        try { w.opener = null; } catch (e) { /* déjà coupé */ }
+      }
+      toast(I18N.t(copied ? 'player.share_opened_paste_x' : 'player.share_opened_attach_x', a.label));
+    };
     const onClick = (e) => {
       const f = e.target.closest('[data-share-fmt]');
-      if (f) { fmt = f.dataset.shareFmt; store.set('share-format', fmt); paint(); return; }
+      if (f) { fmt = f.dataset.shareFmt; store.set('share-format', fmt); showApps(false); paint(); return; }
+      if (e.target.closest('[data-share-theme]')) { theme = theme === 'light' ? 'dark' : 'light'; store.set('share-theme', theme); showApps(false); paint(); return; }
+      if (e.target.closest('[data-share-text]')) { copyText(); return; }
+      if (e.target.closest('[data-share-back]')) { showApps(false); return; }
+      const app = e.target.closest('[data-share-app]');
+      if (app) { openApp(SHARE_APPS.find((a) => a.id === app.dataset.shareApp)); return; }
       if (e.target.closest('[data-share-dl]')) { download(); return; }
       if (e.target.closest('[data-share-copy]')) { copy(); return; }
       if (e.target.closest('[data-share-go]')) {
-        if (!file) return; // image pas encore prête (une fraction de seconde après l'ouverture)
-        const data = { files: [file], title: `${t.artist} – ${t.title}`, text: `${t.artist} – ${t.title}` };
-        // Écran de partage du téléphone / navigateur, avec l'image (appelé sans attente : voir prepare)
-        if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-          navigator.share(data).catch((err) => { if (err && err.name !== 'AbortError') { toast(I18N.t('player.share_not_supported')); } });
-          return;
-        }
-        // Navigateur sans partage de fichiers (Firefox sur ordinateur…) : on le dit, et l'image est téléchargée
-        toast(I18N.t('player.share_not_supported')); download();
+        // Écran de partage du téléphone / navigateur, avec l'image : appelé sans attente dès qu'elle est prête (voir prepare)
+        const share = () => {
+          if (!file) return;
+          if (navigator.canShare && !navigator.canShare({ files: [file] })) { showApps(true); return; }
+          navigator.share({ files: [file], title: text, text }).catch((err) => { if (err && err.name !== 'AbortError') showApps(true); });
+        };
+        // Navigateur sans partage (Firefox sur ordinateur, adresse en http…) : notre liste d'applications
+        if (!navigator.share) showApps(el.querySelector('.share-apps').hidden);
+        else if (file) share(); else ready.then(share);
       }
     };
     el.addEventListener('click', onClick);
@@ -2638,7 +2768,7 @@
       + row(I18N.t('player.ti_album_artist'), esc(albumArtist)) + row(I18N.t('common.album'), esc(d.album || t.album || '')) + row(I18N.t('player.ti_year'), d.year ? esc(String(d.year)) : '')
       + row(I18N.t('player.ti_track_no'), esc(trackNo)) + row(I18N.t('player.ti_duration'), (d.duration || t.duration) ? fmt(d.duration || t.duration) : '')
       + row(I18N.t('player.ti_genres'), esc((d.genres || []).join(', '))) + row(I18N.t('player.ti_added'), d.added ? date(d.added) : ''));
-    const SERVERS = { plex: 'Plex', jellyfin: 'Jellyfin', navidrome: 'Navidrome' };
+    const SERVERS = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', navidrome: 'Navidrome' };
     const file = group(I18N.t('player.ti_original_file'), row(I18N.t('player.ti_format'), d.format ? esc(String(d.format).toUpperCase()) : '')
       + row(I18N.t('player.ti_quality'), esc(TrackInfo.label(d.quality) || '')) + row(I18N.t('player.ti_channels'), chan(d.channels))
       + row(I18N.t('player.ti_size'), d.size ? fmtBytes(d.size) : '') + row(I18N.t('player.ti_server'), SERVERS[d.server] || '')
@@ -3240,7 +3370,8 @@
       while (shown < tracks.length && guard++ < 100 && box.getBoundingClientRect().bottom - main.getBoundingClientRect().top + main.scrollTop < y + main.clientHeight + 600) more();
     };
   }
-  function trackRowHtml(t, i, { numbered = false, showArt = true, showAlbum = true, pos = null } = {}) {
+  function trackRowHtml(t, i, { numbered = false, showArt = true, showAlbum = true, pos = null, posOf = null } = {}) {
+    if (posOf) pos = posOf(t); // liste filtrée : le numéro reste la place dans la playlist entière
     return `<div class="trow${numbered ? ' numbered' : ''}" data-i="${i}" data-id="${esc(t.id)}"${Gone.has(t.id) ? ' hidden' : ''}>
         <div class="trow-no"><span class="n">${numbered ? (t.no || i + 1) : (pos || i + 1)}</span><span class="p"><i class="fa-solid fa-play"></i></span><span class="eq"><b></b><b></b><b></b></span></div>
         <div class="trow-main">${showArt ? imgHtml(t.art, t.album || t.title, 'fa-music', false) : ''}<div class="trow-text"><div class="trow-title" translate="no">${Offline.keptNow(t.id) ? keptBadge : ''}${esc(t.title)}</div><div class="trow-artist" translate="no">${artistLink(t.artist, t.artistId, t.albumArtist || '')}</div></div>${rowHeart(t)}</div>
@@ -3249,13 +3380,13 @@
         <button type="button" class="trow-more" data-more="${i}" aria-label="${I18N.ta('player.more_options')}" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button>
       </div>`;
   }
-  function trackRowsHtml(tracks, { numbered = false, showArt = true, showAlbum = true, discs = false, limit = Infinity } = {}) {
+  function trackRowsHtml(tracks, { numbered = false, showArt = true, showAlbum = true, discs = false, limit = Infinity, posOf = null } = {}) {
     let lastDisc = null;
     const multiDisc = discs && new Set(tracks.map((t) => t.disc)).size > 1;
     const rows = tracks.slice(0, limit).map((t, i) => {
       let head = '';
       if (multiDisc && t.disc !== lastDisc) { lastDisc = t.disc; head = `<div class="disc"><i class="fa-solid fa-compact-disc"></i>${I18N.t('player.disc_x', t.disc)}</div>`; }
-      return head + trackRowHtml(t, i, { numbered, showArt, showAlbum });
+      return head + trackRowHtml(t, i, { posOf, numbered, showArt, showAlbum });
     }).join('');
     return `<div class="tracks${showAlbum ? '' : ' no-album'}${numbered ? ' numbered' : ''}">
       <div class="tracks-head"><span style="text-align:right">#</span><span>${I18N.t('common.title')}</span>${showAlbum ? `<span>${I18N.t('common.album')}</span>` : ''}<span style="text-align:right"><i class="fa-regular fa-clock"></i></span><span></span></div>
@@ -6299,27 +6430,51 @@
   const albumsKey = (list) => list.map((x) => String(x.id)).sort().join(',');
 
   // --- Playlist ---
+  /**
+   * Tri d'une playlist, retenu sur l'appareil pour chacune. « Date d'ajout » = l'ordre de la playlist sur le serveur (un
+   * ajout va toujours à la fin) : c'est le tri de départ, les serveurs ne donnent pas tous la date elle-même.
+   */
+  const PlSort = (() => {
+    const KINDS = [['added-desc', 'player.date_added_newest_first'], ['added', 'player.date_added_oldest_first'], ['title', 'common.title_a_z'], ['title-desc', 'player.title_z_a']];
+    const get = (id) => { const v = store.get('pl-sort', {})[id]; return KINDS.some(([k]) => k === v) ? v : 'added'; };
+    const set = (id, kind) => { const all = store.get('pl-sort', {}); if (kind === 'added') delete all[id]; else all[id] = kind; store.set('pl-sort', all); };
+    const abc = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+    /** `tracks` dans l'ordre du serveur -> dans l'ordre du tri (la liste reçue n'est pas modifiée). */
+    function apply(tracks, kind) {
+      if (kind === 'added-desc') return tracks.slice().reverse();
+      if (kind !== 'title' && kind !== 'title-desc') return tracks;
+      const way = kind === 'title' ? 1 : -1;
+      return tracks.slice().sort((a, b) => way * abc.compare(a.title, b.title) || abc.compare(a.artist || '', b.artist || ''));
+    }
+    const html = (id, off) => `<select class="select" id="pl-sort" aria-label="${I18N.ta('player.sort_this_playlist')}" title="${I18N.ta('player.sort_this_playlist')}"${off ? ' disabled' : ''}>${KINDS.map(([k, l]) => `<option value="${k}"${k === get(id) ? ' selected' : ''}>${I18N.t(l)}</option>`).join('')}</select>`;
+    return { get, set, apply, html };
+  })();
   async function viewPlaylist(seq, id) {
+    // Page relue pendant qu'on tape dans le filtre (données rafraîchies) : le champ garde le curseur
+    const typing = document.activeElement && document.activeElement.id === 'pl-q' ? document.activeElement.selectionStart : null;
     view.classList.remove('no-hero'); view.innerHTML = loading('hero');
     let d; let fromDevice = false;
-    try { d = await apiSwr(`/api/player/playlist?id=${enc(id)}`, seq); } catch (err) {
+    // Triée autrement que dans l'ordre du serveur : ses premiers titres seuls ne suffisent pas (pas de quick)
+    try { d = await apiSwr(`/api/player/playlist?id=${enc(id)}`, seq, { quick: PlSort.get(id) === 'added' }); } catch (err) {
       d = await Offline.saved(id).catch(() => null); // sans réseau : la playlist gardée sur l'appareil
       if (!d) throw err;
       fromDevice = true;
     }
     if (seq !== renderSeq) return;
-    if (!fromDevice && Offline.all()[id]) Offline.refresh(id, d).catch(() => {});
-    const p = d.playlist; const tracks = d.tracks; const href = `/player/playlist/${enc(p.id)}`;
+    const partial = Boolean(d.partial); // premiers titres seulement : la suite arrive (quickFirst)
+    if (!fromDevice && !partial && Offline.all()[id]) Offline.refresh(id, d).catch(() => {});
+    if (partial) d.tracks.partial = true;
+    const p = d.playlist; const tracks = d.tracks; const href = `/player/playlist/${enc(p.id)}`; // tracks : ordre du serveur (bindPlaylistTools trie)
     pageTracks = tracks; pageSource = { label: p.title, href };
     setTitle(p.title);
     const arts = [...new Set(tracks.map((t) => t.art).filter(Boolean))].slice(0, 4);
     // Image de la playlist sur le serveur ; sinon une mosaïque des pochettes de ses titres
     const cover = p.art ? imgHtml(p.art, p.title, 'fa-list', 'big') : arts.length >= 4 ? `<div class="mosaic">${arts.map((x) => `<img src="${esc(artUrl(x, false))}" alt="">`).join('')}</div>` : arts.length ? imgHtml(arts[0], p.title, 'fa-list', 'big') : phHtml(p.title, 'fa-list');
-    const total = tracks.reduce((s, t) => s + (t.duration || 0), 0);
+    const total = partial ? 0 : tracks.reduce((s, t) => s + (t.duration || 0), 0);
     view.innerHTML = `<div class="hero" style="--hero:hsl(${hue(p.title)} 45% 35%)">
         <div class="hero-art">${cover}</div>
         <div class="hero-text"><div class="hero-kind">${I18N.t('common.playlist')}</div><h1 class="hero-title" translate="no">${esc(p.title)}</h1>
-          <div class="hero-meta">${I18N.n('common.count_titles', tracks.length)}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
+          <div class="hero-meta">${I18N.n('common.count_titles', partial ? p.count : tracks.length)}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
       <div class="actions">
         <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_the_playlist')}"${tracks.length ? '' : ' disabled'}><i class="fa-solid fa-play"></i></button>
         <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"><i class="fa-solid fa-shuffle"></i></button>
@@ -6330,10 +6485,56 @@
         <button type="button" class="chip off-pause-chip" id="offline-pause" data-off-pause-pl="${esc(p.id)}" hidden></button>
         <span class="offline-status" id="offline-status" aria-live="polite">${fromDevice ? I18N.t('player.offline_playlist_kept_on_this_device') : ''}</span>
       </div>
-      ${tracks.length ? trackRowsHtml(tracks, { limit: ROWS_FIRST }) : `<p class="empty">${I18N.t('player.this_playlist_is_empty_add_tracks')}</p>`}`;
-    progressiveRows($('.tracks', view), tracks);
+      ${tracks.length ? `<div class="lib-tools pl-tools"><div class="lib-filter"><i class="fa-solid fa-filter"></i>
+          <input type="search" id="pl-q" placeholder="${I18N.ta('player.filter_this_playlist')}" autocomplete="off" enterkeyhint="search" aria-label="${I18N.ta('player.filter_this_playlist')}">
+          <button type="button" class="clear" id="pl-q-clear" aria-label="${I18N.ta('common.clear_the_filter')}" hidden><i class="fa-solid fa-xmark"></i></button></div>
+          ${PlSort.html(p.id, partial)}
+          <span class="muted" id="pl-count" aria-live="polite"></span></div><div id="pl-rows"></div>`
+        : `<p class="empty">${I18N.t('player.this_playlist_is_empty_add_tracks')}</p>`}`;
+    if (tracks.length) bindPlaylistTools(p, tracks, href, typing);
+    // Actions sur la playlist entière (menu « … », hors ligne) : quand elle est complète, une seconde plus tard
+    if (partial) $$('.actions [data-page-more], .actions [data-offline]', view).forEach((b) => { b.disabled = true; });
     markCurrent(); renderPlayState();
     if (Offline.all()[p.id]) paintOffline(p.id);
+  }
+  /**
+   * Filtre d'une playlist (Titres aimés compris) : sur place, la liste est déjà toute chargée. Chaque mot est cherché dans le
+   * titre, l'artiste et l'album, sans accents ni majuscules. Comme dans Bibliothèque › Titres, ▶, l'aléatoire et un clic sur
+   * une ligne jouent les titres affichés. Le filtre est dans l'adresse (?q=) : gardé quand on revient sur la page.
+   * Tri (PlSort) : l'ordre affiché est celui de la lecture ; si cette playlist est en cours, sa file suit (reorderQueue).
+   */
+  function bindPlaylistTools(p, all, href, typing) {
+    const input = $('#pl-q'); const box = $('#pl-rows'); const playBtn = $('[data-play-page]', view);
+    let tracks; let place; let hay; // titres dans l'ordre du tri, leur numéro, et textes comparés (préparés à la première lettre)
+    const posOf = (t) => place.get(t);
+    const order = () => { tracks = PlSort.apply(all, PlSort.get(p.id)); place = new Map(tracks.map((t, i) => [t, i + 1])); hay = null; };
+    order();
+    const show = () => {
+      const q = input.value.trim(); const words = fold(q).split(/\s+/).filter(Boolean);
+      if (words.length && !hay) hay = tracks.map((t) => fold(`${t.title} ${t.artist} ${t.album || ''}`));
+      const list = words.length ? tracks.filter((t, i) => words.every((w) => hay[i].includes(w))) : tracks;
+      const here = words.length ? `${href}?q=${enc(q)}` : href;
+      pageTracks = list; pageSource = { label: p.title, href: here };
+      playBtn.dataset.playPage = here; playBtn.disabled = !list.length;
+      $('#pl-q-clear').hidden = !input.value;
+      $('#pl-count').textContent = words.length ? I18N.n('common.count_titles', list.length) : '';
+      if (cleanup) { cleanup(); cleanup = null; } // suite de la liste d'avant
+      box.innerHTML = list.length ? trackRowsHtml(list, { limit: ROWS_FIRST, posOf }) : `<p class="empty">${I18N.t('player.no_track_matches_x', esc(q))}</p>`;
+      progressiveRows($('.tracks', box), list, { posOf });
+      return here;
+    };
+    let timer = null;
+    const apply = () => { clearTimeout(timer); const here = show(); history.replaceState({}, '', here); markCurrent(); renderPlayState(); };
+    input.addEventListener('input', () => { $('#pl-q-clear').hidden = !input.value; clearTimeout(timer); timer = setTimeout(() => { if (input.isConnected) apply(); }, 150); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { apply(); input.blur(); } // téléphone : le clavier se ferme
+      if (e.key === 'Escape' && input.value) { e.stopPropagation(); input.value = ''; apply(); }
+    });
+    $('#pl-q-clear').addEventListener('click', () => { input.value = ''; apply(); input.focus(); });
+    $('#pl-sort').addEventListener('change', (e) => { PlSort.set(p.id, e.target.value); order(); reorderQueue(href, tracks); apply(); });
+    input.value = (new URLSearchParams(location.search).get('q') || '').slice(0, 100);
+    show();
+    if (typing !== null) { input.focus({ preventScroll: true }); input.setSelectionRange(typing, typing); }
   }
   /** État hors ligne de la playlist affichée : avancement du téléchargement, ou nombre de titres gardés. */
   async function paintOffline(pid) {
@@ -6604,7 +6805,7 @@
   // --- Lancer un album, un artiste ou une playlist depuis une carte ---
   async function tracksOf(kind, id) {
     if (kind === 'album') { const d = await api(`/api/player/album?id=${enc(id)}`); return { tracks: d.tracks.map((t) => ({ ...t, album: t.album || d.album.title, albumId: t.albumId || d.album.id, art: t.art || d.album.art })), source: { label: d.album.title, href: `/player/album/${enc(id)}` } }; }
-    if (kind === 'playlist') { const d = await api(`/api/player/playlist?id=${enc(id)}`).catch(async (err) => { const k = await Offline.saved(id).catch(() => null); if (!k) throw err; return k; }); return { tracks: d.tracks, source: { label: d.playlist.title, href: `/player/playlist/${enc(id)}` } }; }
+    if (kind === 'playlist') { const d = await api(`/api/player/playlist?id=${enc(id)}`).catch(async (err) => { const k = await Offline.saved(id).catch(() => null); if (!k) throw err; return k; }); return { tracks: PlSort.apply(d.tracks, PlSort.get(id)), source: { label: d.playlist.title, href: `/player/playlist/${enc(id)}` } }; }
     // Artiste : tous ses albums, du plus récent au plus ancien (15 albums au plus)
     const d = await api(`/api/player/artist?id=${enc(id)}`);
     const lists = await Promise.all(d.albums.slice(0, 15).map((al) => api(`/api/player/album?id=${enc(al.id)}`).then((x) => x.tracks.map((t) => ({ ...t, album: t.album || x.album.title, albumId: t.albumId || x.album.id, art: t.art || x.album.art }))).catch(() => [])));

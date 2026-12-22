@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Les playlists suivent les morceaux déplacés par les outils (Nettoyage des tags, Audit des albums, Albums éclatés,
- * Doublons…). Plex, Jellyfin et Navidrome.
+ * Doublons…). Plex, Jellyfin, Emby et Navidrome.
  *
  * Quand un fichier change de place, le serveur de musique y voit un nouveau morceau : l'ancien disparaît des playlists
  * (titres aimés compris). Pour l'éviter :
@@ -94,8 +94,9 @@ const ADAPTERS = {
     };
     return self;
   },
-  jellyfin: () => {
-    const J = require('./jellyfin')._ops; const norm = require('./jellyfin').normId;
+  // Jellyfin et Emby : même API (src/mediaBrowser.js), chacun avec son client
+  jellyfin: (mod = './jellyfin') => {
+    const J = require(mod)._ops; const norm = require(mod).normId;
     const self = {
       async lists() {
         const userId = await J.playlistUserId();
@@ -150,6 +151,7 @@ const ADAPTERS = {
     };
     return self;
   },
+  emby: () => ADAPTERS.jellyfin('./emby'),
   navidrome: () => {
     const N = require('./navidrome')._ops;
     const self = {

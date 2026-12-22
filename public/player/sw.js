@@ -19,7 +19,7 @@ const ART_CACHE = 'lecteur-pochettes-2'; // -2 : pochettes gardées avant les nu
 const DATA_CACHE = 'lecteur-donnees';    // pages de la bibliothèque déjà vues (player.js, Swr)
 const KEEP = [OFFLINE_CACHE, ART_CACHE, DATA_CACHE];
 const ART_MAX = 4000;
-const CACHE = 'lecteur-v202';
+const CACHE = 'lecteur-v208';
 // Fichiers fixes du lecteur ; ceux de la page (scripts et styles versionnés) sont lus dans la page elle-même (install)
 const SHELL = ['/player', '/css/theme.css', '/css/fonts.css', '/css/apple.css', '/js/accent.js', '/js/ui-style.js', '/js/theme-mode.js', '/js/tutorial.js', '/css/tutorial.css',
   '/vendor/fontawesome/css/all.min.css', '/js/hls.min.js', '/player/icons/icon-192.png'];

@@ -171,7 +171,7 @@
     <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><div class="row" style="flex:0"><button class="btn" id="b-test-dirs" type="button">{{common.check}}</button><button class="btn primary" data-next="dirs">{{setup.continue}}</button></div></div>
   </section>
 
-  <!-- 4. SERVEUR MULTIMÉDIA (Plex, Jellyfin ou Navidrome) -->
+  <!-- 4. SERVEUR MULTIMÉDIA (Plex, Jellyfin, Emby ou Navidrome) -->
   <section class="card" data-step="plex" hidden>
     <h1>{{common.media_server}} <span class="optional">{{setup.optional}}</span></h1>
     <p class="lead">{{setup.to_rescan_the_library_after_each}}</p>
@@ -179,6 +179,7 @@
     <div class="choice" role="radiogroup" aria-label="{{common.media_server}}">
       <label><input type="radio" name="f-server" value="plex" checked>{{common.plex}}</label>
       <label><input type="radio" name="f-server" value="jellyfin">{{common.jellyfin}}</label>
+      <label><input type="radio" name="f-server" value="emby">{{common.emby}}</label>
       <label><input type="radio" name="f-server" value="navidrome">{{common.navidrome}}</label>
     </div>
     <div id="plex-box">
@@ -207,6 +208,22 @@
           <label for="f-jf-user">{{setup.playlists_user}}</label>
           <select id="f-jf-user"></select>
           <p class="hint">{{setup.jellyfin_playlists_belong_to_a_user}}</p>
+        </div>
+      </div>
+    <div id="em-box" hidden>
+      <label for="f-em-url">{{setup.emby_address}}</label>
+      <input type="url" id="f-em-url" placeholder="http://192.168.x.x:8096">
+      <label for="f-em-key">{{setup.emby_api_key}}</label>
+      <input type="password" id="f-em-key" autocomplete="new-password">
+      <p class="hint">{{setup.in_emby_dashboard_api_keys_then}}</p>
+      <div class="row" style="margin-top:10px"><button class="btn" id="b-test-em" type="button">{{common.sign_in_2}}</button></div>
+      <div id="em-section-box" hidden>
+        <label for="f-em-section">{{setup.music_library}}</label>
+        <select id="f-em-section"></select>
+        <div id="em-user-box" hidden>
+          <label for="f-em-user">{{setup.playlists_user}}</label>
+          <select id="f-em-user"></select>
+          <p class="hint">{{setup.emby_playlists_belong_to_a_user}}</p>
         </div>
       </div>
     </div>
@@ -276,7 +293,7 @@
   const $ = (id) => document.getElementById(id);
   const ORDER = ['code', 'admin', I18N.t('stored.slskd'), 'dirs', 'plex', 'options', 'recap', 'done'];
   const state = { token: '', slskdOk: false, dirsOk: null, plexSections: null, plexSkipped: false, jfSections: null, ndSections: null };
-  const chosenServer = () => { const v = (document.querySelector('input[name="f-server"]:checked') || {}).value; return v === 'jellyfin' || v === 'navidrome' ? v : 'plex'; };
+  const chosenServer = () => { const v = (document.querySelector('input[name="f-server"]:checked') || {}).value; return v === 'jellyfin' || v === 'emby' || v === 'navidrome' ? v : 'plex'; };
   let current = 'code';
 
   try { state.token = sessionStorage.getItem('setupToken') || ''; } catch (e) { /* ignoré */ }
@@ -334,9 +351,10 @@
     $('f-music').value = d.musicDir || '';
     $('f-plex-url').value = d.plexUrl || '';
     $('f-jf-url').value = d.jellyfinUrl || '';
+    $('f-em-url').value = d.embyUrl || '';
     $('f-nd-url').value = d.navidromeUrl || '';
     $('f-nd-user').value = d.navidromeUser || '';
-    if (d.mediaServer === 'jellyfin' || d.mediaServer === 'navidrome') { document.querySelector(`input[name="f-server"][value="${d.mediaServer}"]`).checked = true; showServer(); }
+    if (d.mediaServer === 'jellyfin' || d.mediaServer === 'emby' || d.mediaServer === 'navidrome') { document.querySelector(`input[name="f-server"][value="${d.mediaServer}"]`).checked = true; showServer(); }
     updateYml();
     if (s.managed) {
       state.managed = true;
@@ -472,6 +490,23 @@
         : I18N.t('setup.jellyfin_answers_but_there_s_no'), r.music.length ? 'ok' : 'warn');
     } catch (err) { msg('m-plex', err.message); }
   }));
+  $('b-test-em').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    msg('m-plex', '');
+    try {
+      const r = await api('/api/setup/test/emby', { url: $('f-em-url').value, apiKey: $('f-em-key').value });
+      state.emSections = r.music;
+      state.plexSkipped = false;
+      $('f-em-section').innerHTML = r.music.map((s) => `<option value="${s.id}">${esc(s.title)}${s.locations.length ? ` — ${esc(s.locations.join(', '))}` : ''}</option>`).join('');
+      const users = r.users || [];
+      $('f-em-user').innerHTML = users.map((u) => `<option value="${u.id}">${esc(u.name)}${u.admin ? ` ${I18N.t('setup.administrator')}` : ''}</option>`).join('');
+      const admin = users.find((u) => u.admin);
+      if (admin) $('f-em-user').value = admin.id;
+      $('em-user-box').hidden = users.length < 2;
+      $('em-section-box').hidden = r.music.length === 0;
+      msg('m-plex', r.music.length ? `${I18N.t('setup.emby_answers_x_x_music_librar', r.serverName ? ` (« ${r.serverName} »${r.version ? `, version ${r.version}` : ''})` : '', r.music.length)}`
+        : I18N.t('setup.emby_answers_but_there_s_no'), r.music.length ? 'ok' : 'warn');
+    } catch (err) { msg('m-plex', err.message); }
+  }));
   $('b-test-nd').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     msg('m-plex', ''); msg('m-nd-path', '');
     try {
@@ -495,13 +530,14 @@
     const server = chosenServer();
     $('plex-box').hidden = server !== 'plex';
     $('jf-box').hidden = server !== 'jellyfin';
+    $('em-box').hidden = server !== 'emby';
     $('nd-box').hidden = server !== 'navidrome';
     msg('m-plex', ''); msg('m-nd-path', '');
   }
   document.querySelectorAll('input[name="f-server"]').forEach((r) => r.addEventListener('change', showServer));
   $('b-skip-plex').addEventListener('click', () => {
-    state.plexSkipped = true; state.plexSections = null; state.jfSections = null; state.ndSections = null;
-    ['f-plex-url', 'f-plex-token', 'f-jf-url', 'f-jf-key', 'f-nd-url', 'f-nd-user', 'f-nd-pass'].forEach((id) => { $(id).value = ''; });
+    state.plexSkipped = true; state.plexSections = null; state.jfSections = null; state.emSections = null; state.ndSections = null;
+    ['f-plex-url', 'f-plex-token', 'f-jf-url', 'f-jf-key', 'f-em-url', 'f-em-key', 'f-nd-url', 'f-nd-user', 'f-nd-pass'].forEach((id) => { $(id).value = ''; });
     show('options');
   });
 
@@ -542,6 +578,13 @@
         if (!state.jfSections || !state.jfSections.length) throw new Error(I18N.t('setup.click_connect_then_choose_the_library'));
         return;
       }
+      if (chosenServer() === 'emby') {
+        const filled = $('f-em-url').value.trim() || $('f-em-key').value.trim();
+        if (!filled) { state.plexSkipped = true; return; }
+        state.plexSkipped = false;
+        if (!state.emSections || !state.emSections.length) throw new Error(I18N.t('setup.click_connect_then_choose_the_library'));
+        return;
+      }
       const filled = $('f-plex-url').value.trim() || $('f-plex-token').value.trim();
       if (!filled) { state.plexSkipped = true; return; }
       state.plexSkipped = false;
@@ -560,6 +603,7 @@
     const language = window.I18N ? I18N.lang : 'fr';
     const plexOn = server === 'plex' && !state.plexSkipped && $('f-plex-url').value.trim();
     const jfOn = server === 'jellyfin' && !state.plexSkipped && $('f-jf-url').value.trim();
+    const emOn = server === 'emby' && !state.plexSkipped && $('f-em-url').value.trim();
     const ndOn = server === 'navidrome' && !state.plexSkipped && $('f-nd-url').value.trim();
     return {
       language,
@@ -570,6 +614,7 @@
       mediaServer: server,
       plex: plexOn ? { url: $('f-plex-url').value.trim(), token: $('f-plex-token').value.trim(), sectionId: $('f-plex-section').value } : null,
       jellyfin: jfOn ? { url: $('f-jf-url').value.trim(), apiKey: $('f-jf-key').value.trim(), sectionId: $('f-jf-section').value, userId: $('f-jf-user').value || '' } : null,
+      emby: emOn ? { url: $('f-em-url').value.trim(), apiKey: $('f-em-key').value.trim(), sectionId: $('f-em-section').value, userId: $('f-em-user').value || '' } : null,
       navidrome: ndOn ? { url: $('f-nd-url').value.trim(), user: $('f-nd-user').value.trim(), password: $('f-nd-pass').value, sectionId: $('f-nd-section').value } : null,
       options: {
         telegramToken: $('f-tg-token').value.trim(), telegramChatIds: $('f-tg-ids').value.trim(),
@@ -589,6 +634,8 @@
         ? [I18N.t('common.navidrome'), `${I18N.t('setup.x_account_x_library_x', p.navidrome.url, p.navidrome.user, ((state.ndSections || []).find((s) => s.id === p.navidrome.sectionId) || {}).title || '')}`]
         : p.jellyfin
         ? [I18N.t('common.jellyfin'), `${I18N.t('setup.x_library_x', p.jellyfin.url, ((state.jfSections || []).find((s) => s.id === p.jellyfin.sectionId) || {}).title || '')}`]
+        : p.emby
+        ? [I18N.t('common.emby'), `${I18N.t('setup.x_library_x', p.emby.url, ((state.emSections || []).find((s) => s.id === p.emby.sectionId) || {}).title || '')}`]
         : [I18N.t('common.plex'), p.plex ? `${I18N.t('setup.x_library_no_x', p.plex.url, p.plex.sectionId)}` : I18N.t('common.not_set_up')],
       [I18N.t('common.telegram'), p.options.telegramToken ? `${I18N.t('setup.bot_on_x', p.options.telegramChatIds ? ` · ${p.options.telegramChatIds}` : ` · ${I18N.t('setup.open_to_everyone')}`)}` : I18N.t('common.not_set_up')],
       [I18N.t('common.beatport'), p.options.beatportUsername || I18N.t('common.not_set_up')],

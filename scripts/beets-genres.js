@@ -6,6 +6,7 @@
  *
  *   node scripts/beets-genres.js scan  [--query "artist:Air"] [--source mb-deezer|mb|deezer|none] [--strategy fill|add|replace|normalize] [--max 1|2|3] [--profil <id>]
  *   node scripts/beets-genres.js apply --yes [--profil <id>]        (applique le dernier aperçu, tel quel)
+ *   --plan <fichier> : aperçu gardé dans ce fichier (genres automatiques après un import, src/postProcess.js)
  *
  * Portée : une recherche Beets (un morceau, un album, un artiste, une sélection…) ; vide : toute la bibliothèque.
  * Les genres sont posés au niveau de l'ALBUM (beet modify -a) : tous ses morceaux reçoivent les mêmes.
@@ -51,7 +52,8 @@ function resolveProfile() {
 }
 const PROFILE = resolveProfile();
 const OUT_DIR = process.env.BEETS_GENRES_DIR || path.join(__dirname, '..', 'data', 'beets-genres');
-const PLAN = path.join(OUT_DIR, `plan-${PROFILE.id || 'env'}.json`);
+// --plan : fichier d'aperçu à part (genres automatiques après un import : l'aperçu de la page Outils n'est pas touché)
+const PLAN = option('--plan') || path.join(OUT_DIR, `plan-${PROFILE.id || 'env'}.json`);
 const SEP = '\u001f';
 const JOIN = '; ';
 const SHOWN = 300; // lignes détaillées dans la console (le plan garde tout)

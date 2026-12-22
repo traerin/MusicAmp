@@ -306,7 +306,7 @@ effect at the restart following the plugin's activation.
 | `download:completed` | An album or track was just filed into the library. | `{ id, mode, title, artist, album, year, trackCount, tracks, username, completedAt, destination, libraryFiles, imported }` |
 | `download:failed` | A search found nothing (it will be retried according to Settings). | `{ mode, artist, title, album, query, message, attempts, origin }` |
 | `plex:scan` | A Plex library scan was just requested (Plex profiles only). | `{ library, profile }` |
-| `library:scan` | A library scan was just requested, whether the profile uses Plex, Jellyfin or Navidrome (Navidrome scans all its libraries). | `{ server ('plex', 'jellyfin' or 'navidrome'), library, profile }` |
+| `library:scan` | A library scan was just requested, whether the profile uses Plex, Jellyfin, Emby or Navidrome (Navidrome scans all its libraries). | `{ server ('plex', 'jellyfin', 'emby' or 'navidrome'), library, profile }` |
 | `set:analyzed` | Track recognition for a DJ set has finished. | `{ title, url, duration, found, tracks }` |
 | `library:deleted` | Files were deleted from the library. | `{ files }` |
 | `library:moved` | Files were moved to another profile. | `{ profile, moved: [{ from, to }] }` |

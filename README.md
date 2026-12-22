@@ -4,7 +4,7 @@
 
 # MusicAmp
 
-**Search for a track or an album, pick a quality, and it shows up in your Plex, Jellyfin or Navidrome library, tagged and filed.**
+**Search for a track or an album, pick a quality, and it shows up in your Plex, Jellyfin, Emby or Navidrome library, tagged and filed.**
 
 A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) and your media server. It also comes with its own music player, podcasts included.
 
@@ -32,6 +32,7 @@ A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slsk
 
 - [How it works](#how-it-works)
 - [Features](#features)
+- [What's new since 2.1](#whats-new-since-21)
 - [What's new in 2.1](#whats-new-in-21)
 - [Quick install](#quick-install)
 - [Documentation](#documentation)
@@ -50,8 +51,8 @@ A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slsk
         ├──► slskd (Soulseek): finds files, picks the best source,
         │                       starts the download
         ├──► Beets: tags, cover art, renaming, filing
-        └──► Plex, Jellyfin or Navidrome: rescan, the track appears
-                       in your player (Plexamp, Jellyfin, any Subsonic app…)
+        └──► Plex, Jellyfin, Emby or Navidrome: rescan, the track appears
+                       in your player (Plexamp, Jellyfin, Emby, any Subsonic app…)
 ```
 
 If nothing is found, the request goes to the **Failures** list and is retried later on its own.
@@ -85,19 +86,21 @@ A media server is optional. Without one, MusicAmp still downloads, tags and file
 
 - **Beets**: tags, embedded covers, customizable folder and file naming.
 - **Library profiles**: several folders or server libraries (say "Music" and "Electronic"), each with its own Beets naming, accent color and app name.
-- **Plex, Jellyfin or Navidrome**, chosen per library: automatic rescan after each import, playlists. All three work the same way.
-- **Tools page**: split albums, files outside Beets, quality duplicates, missing tags or covers, empty folders, duplicate tracks across albums and compilations; Beets actions; server sync and maintenance. Anything that changes files runs in two steps (analyze, then apply), with live output.
-- **Playlists tool**: create, rename, delete and fill your server playlists by searching the library.
+- **Plex, Jellyfin, Emby or Navidrome**, chosen per library: automatic rescan after each import, playlists. All four work the same way.
+- **Tools page**: split albums, files outside Beets, quality duplicates, missing tags or covers, genres, empty folders, duplicate tracks across albums and compilations; Beets actions; server sync and maintenance. Anything that changes files runs in two steps (analyze, then apply), with live output.
+- **Playlists tool**: create, rename, delete and fill your server playlists by searching the library, or copy tracks from one playlist into another.
 
 ### Player
 
-A full music player at `/player`, for your Plex, Jellyfin or Navidrome library.
+A full music player at `/player`, for your Plex, Jellyfin, Emby or Navidrome library.
 
-- Home with recommendations and new releases, search, library (albums, artists, tracks, playlists), queue, shuffle, repeat, a "Now playing" screen, liked tracks.
+- Home with recommendations and new releases, search, library (albums, artists, tracks, playlists), queue, shuffle, repeat, a "Now playing" screen, liked tracks (a heart on every library track).
+- Playlists you can sort (date added, title) and filter; playback follows the order shown.
+- Share a track as an image (square, story or mini player).
 - Installs as an app on phone and desktop, with lock-screen controls.
 - **Offline**: keep playlists and episodes on the device and play them without a network. Downloads are checked so a cut-off file is caught and fetched again.
 - Switches between server and device copies on its own when the network drops and comes back, without losing your place.
-- Shows the quality of what's actually playing (device copy, server transcode or original file), and a "Track info" panel with tags, file details and locations.
+- Shows the quality of what's actually playing (device copy, server transcode or original file), and a "Track info" panel with tags (editable), file details and locations.
 - "Find online" to grab a track that isn't in your library yet.
 - Artist pages show the full discography, including albums you don't have yet; missing tracks can be downloaded in one tap.
 - **Podcasts**: search by show or host, 19 categories to browse, resume where you stopped, episodes kept offline.
@@ -112,7 +115,7 @@ Send a link or "artist title" to the bot, pick the result and the quality, and t
 - Login page, per-device sessions (list and remote sign-out), anti-bot check after repeated failures, Telegram allow-list, security policy.
 - Cover cache, source selection, failure retries, e-mail digest (built-in SMTP client, no extra dependency).
 - slskd sleep mode: disconnects from Soulseek when nobody is using the site, reconnects when someone comes back.
-- Look: bundled themes, each with its own accent color for light and dark mode, your own themes dropped into `themes/` without rebuilding anything, a logo color per library profile, and the app name.
+- Look: bundled themes (Spotify, Deezer and Infinite Loop among them), each with its own accent color for light and dark mode, your own themes dropped into `themes/` without rebuilding anything, a logo color per library profile, and the app name.
 - Light, dark, or **automatic by time of day**: light from 7:00 to 20:00 by default (you pick the hours), with a slow fade between the two. The choice follows you on every device, and the player can have its own.
 - Interface in **English** or **French**. Adding a language is documented in [docs/ADDING-A-LANGUAGE.md](docs/ADDING-A-LANGUAGE.md).
 
@@ -120,11 +123,35 @@ Send a link or "artist title" to the bot, pick the result and the quality, and t
 
 Add pages, buttons, Telegram commands or tools, react to downloads, or restyle the site, without touching MusicAmp's code: plugins live in their own folder and survive updates. See [docs/PLUGINS.md](docs/PLUGINS.md).
 
+## What's new since 2.1
+
+Already in this repository, and part of the next version. Full list in [CHANGELOG.md](CHANGELOG.md).
+
+**Library**
+
+- **Emby**, at the same level as Plex, Jellyfin and Navidrome: setup, rescans, playlists, server tools and the whole player.
+- **Genres**: a tool fills in, adds, replaces or tidies up genres (MusicBrainz, then Deezer), with a preview before anything is written. An option, off by default, does it for each album that arrives without a genre.
+- **Edit tags from the player**: title, artist, album, year, track number, genre. Beets rewrites the files and the server is rescanned.
+- **"Not the right track"**: report a mislabeled file. It is set aside, never picked again, and the track is requested again.
+
+**Player**
+
+- **Playlists**: sort by date added or title, filter by title, artist or album, and play in the order shown. Long playlists open much faster.
+- **Hearts** in every list of library tracks, to like a track in one tap.
+- **Share a track as an image**: square, story or mini player, on a light or dark card made from the cover. Copy it, download it or send it to an app.
+- Opens at once, even on a slow network, and updates without cutting the music.
+- Picks up where it was after a phone call, a reload, or a file that moved.
+- Downloads show up and become playable without reloading the page.
+
+**Look**
+
+- New **Spotify**, **Deezer** and **Infinite Loop** themes, a card size slider, and an accent color that comes from the theme.
+
 ## What's new in 2.1
 
 Full details in [CHANGELOG.md](CHANGELOG.md).
 
-**Works without a media server.** The setup wizard now asks whether you have one. If you don't, downloads, tagging, filing, the player's offline mode and podcasts all work; pages that need Plex, Jellyfin or Navidrome explain why instead of failing. Plug a server in later from the settings, no reinstall needed.
+**Works without a media server.** The setup wizard now asks whether you have one. If you don't, downloads, tagging, filing, the player's offline mode and podcasts all work; pages that need Plex, Jellyfin, Emby or Navidrome explain why instead of failing. Plug a server in later from the settings, no reinstall needed.
 
 **Podcasts.** Subscribe by searching a show or a host's name (Apple Podcasts directory and gpodder.net), by pasting an RSS feed, an Apple Podcasts link or the show's web page, or by importing an OPML file. Browse 19 categories with the most popular shows in each. Episodes resume where you stopped, with −15 s / +30 s and speed controls. Download episodes for offline listening; played episodes are cleaned up after 7 days. All episodes are kept, and long feeds (thousands of entries) load as you scroll.
 
@@ -154,7 +181,7 @@ Full details in [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick install
 
-You need a Linux server with **Docker** and **Docker Compose**. A media server (Plex, Jellyfin or Navidrome) and Telegram are optional.
+You need a Linux server with **Docker** and **Docker Compose**. A media server (Plex, Jellyfin, Emby or Navidrome) and Telegram are optional.
 
 ```bash
 git clone https://github.com/traerin/MusicAmp.git
@@ -189,6 +216,6 @@ Never publish your `.env` file or the `data/` folder: they hold your passwords a
 
 ## Disclaimer
 
-This tool automates existing software (slskd, Beets, Plex, Jellyfin, Navidrome). You alone are responsible for what you download: respect copyright and the terms of the services involved. Support artists and buy their music (Bandcamp, Beatport, Qobuz…).
+This tool automates existing software (slskd, Beets, Plex, Jellyfin, Emby, Navidrome). You alone are responsible for what you download: respect copyright and the terms of the services involved. Support artists and buy their music (Bandcamp, Beatport, Qobuz…).
 
 <!-- License: pick one on GitHub (Add file > Create new file > name it "LICENSE" > "Choose a license template"), then add a line here such as "Released under the MIT License". -->

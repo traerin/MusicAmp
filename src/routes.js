@@ -32,6 +32,7 @@ const express = require('express');
 const localAi = require('./localAi'); // assistant local (optionnel)
 const mediaServer = require('./mediaServer'); // Plex ou Jellyfin, selon le profil de bibliothèque
 const jellyfin = require('./jellyfin');
+const emby = require('./emby');
 const navidrome = require('./navidrome');
 const settings = require('./settingsStore'); // connexion Plex / Jellyfin enregistrée depuis les Réglages
 const axios = require('axios');
@@ -709,9 +710,18 @@ async function deleteDownloadRoute(req, res) {
  *   POST   /api/playlists/rename              { id, title }
  *   POST   /api/playlists/delete              { id }
  */
+/** Réponse JSON, compressée si elle est longue (une playlist de 2 000 titres : environ 500 Ko → 60 Ko) : utile à distance. */
+const gzipAsync = require('util').promisify(require('zlib').gzip);
+async function sendJson(req, res, data) {
+  const text = JSON.stringify(data);
+  if (text.length < 8192 || !/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) return res.type('json').send(text);
+  const gz = await gzipAsync(text, { level: 5 });
+  res.setHeader('Content-Encoding', 'gzip'); res.vary('Accept-Encoding');
+  return res.type('json').send(gz);
+}
 const playlistRoute = (fn) => async (req, res) => {
   try {
-    return res.json({ success: true, ...(await fn(req)) });
+    return await sendJson(req, res, { success: true, ...(await fn(req)) });
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500;
     if (status >= 500) log(`${i18n.t('log.playlists_x', err.message)}`);
@@ -767,7 +777,7 @@ const profilesUpdateRoute = profilesGuard((b) => libraryProfiles.update(String(b
 const profilesDeleteRoute = profilesGuard((b) => libraryProfiles.remove(String(b.id || '')));
 const profilesActivateRoute = profilesGuard((b) => libraryProfiles.setActive(String(b.id || '')));
 /** POST /api/library-profiles/options { id, lossless?, tagging?, defaultQuality?, qualityFallback?, qualityFallbackWhen? } : réglages propres à un profil. */
-const profilesOptionsRoute = profilesGuard((b) => libraryProfiles.setOptions(String(b.id || ''), { lossless: b.lossless, tagging: b.tagging, defaultQuality: b.defaultQuality, qualityFallback: b.qualityFallback, qualityFallbackWhen: b.qualityFallbackWhen }));
+const profilesOptionsRoute = profilesGuard((b) => libraryProfiles.setOptions(String(b.id || ''), { lossless: b.lossless, tagging: b.tagging, defaultQuality: b.defaultQuality, qualityFallback: b.qualityFallback, qualityFallbackWhen: b.qualityFallbackWhen, autoGenres: b.autoGenres }));
 
 /**
  * POST /api/plex/playlist/add { groupId | historyIds[] | historyItems[{id, files?}], playlistId | title }
@@ -798,7 +808,7 @@ async function plexPlaylistAddRoute(req, res) {
 
 // --- Serveur multimédia (Plex ou Jellyfin) : mêmes fonctions que /api/plex/…, pour le serveur du profil concerné ---
 
-/** Serveur demandé dans la requête ('plex' / 'jellyfin') ; Plex par défaut. */
+/** Serveur demandé dans la requête ('plex' / 'jellyfin' / 'emby' / 'navidrome') ; Plex par défaut. */
 const serverParam = (value) => mediaServer.normalize(String(value || ''));
 
 /** GET /api/media/sections?server=plex|jellyfin : bibliothèques de musique de ce serveur (choix de la bibliothèque d'un profil). */
@@ -827,11 +837,11 @@ async function mediaConnectRoute(req, res) {
   const token = String(body.token || '').trim();
   let parsed = null;
   try { parsed = new URL(url); } catch (e) { /* signalé ci-dessous */ }
-  const example = { plex: 'http://192.168.x.x:32400', jellyfin: 'http://192.168.x.x:8096', navidrome: 'http://192.168.x.x:4533' }[server];
+  const example = { plex: 'http://192.168.x.x:32400', jellyfin: 'http://192.168.x.x:8096', emby: 'http://192.168.x.x:8096', navidrome: 'http://192.168.x.x:4533' }[server];
   if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || url.length > 300) return res.status(400).json({ error: `Adresse de ${label} invalide (ex. ${example}).` });
   const user = String(body.user || '').trim();
   if (server === 'navidrome' && (!user || user.length > 100 || /[\r\n\0]/.test(user))) return res.status(400).json({ error: 'Identifiant Navidrome manquant.' });
-  if (!token || token.length > 200 || /[\r\n\0]/.test(token)) return res.status(400).json({ error: { jellyfin: 'Clé d\'API Jellyfin manquante.', navidrome: 'Mot de passe Navidrome manquant.' }[server] || 'Token Plex manquant.' });
+  if (!token || token.length > 200 || /[\r\n\0]/.test(token)) return res.status(400).json({ error: { jellyfin: 'Clé d\'API Jellyfin manquante.', emby: i18n.t('server.emby_api_key_missing'), navidrome: 'Mot de passe Navidrome manquant.' }[server] || 'Token Plex manquant.' });
   try {
     let sections;
     let realPath;
@@ -844,6 +854,10 @@ async function mediaConnectRoute(req, res) {
       const tested = await jellyfin.testConnection({ url, apiKey: token });
       sections = tested.music;
       settings.setCore({ jellyfinUrl: url, jellyfinApiKey: token });
+    } else if (server === 'emby') {
+      const tested = await emby.testConnection({ url, apiKey: token });
+      sections = tested.music;
+      settings.setCore({ embyUrl: url, embyApiKey: token });
     } else {
       let data;
       try {
@@ -1278,7 +1292,7 @@ function registerRoutes(app) {
   app.get('/api/player/album', playlistRoute((req) => playerLibrary.album(req.query.id, req.query.profile)));
   app.get('/api/player/album/missing', playlistRoute((req) => playerLibrary.albumMissing(req.query.id, req.query.profile, { fresh: req.query.fresh === '1' })));
   app.post('/api/player/downloads/status', playlistRoute((req) => require('./albumMissing').statuses((req.body || {}).tracks)));
-  app.get('/api/player/playlist', playlistRoute((req) => playerLibrary.playlist(req.query.id, req.query.profile)));
+  app.get('/api/player/playlist', playlistRoute((req) => playerLibrary.playlist(req.query.id, req.query.profile, req.query.quick === '1')));
   app.get('/api/player/covers', playlistRoute(() => playerLibrary.coverStats()));
   app.post('/api/player/covers/preload', playlistRoute((req) => playerLibrary.preloadCovers(req.body || {})));
   // Écoute terminée : notée dans le journal de MusicAmp (statistiques, rangées de l'accueil), puis comptée par le serveur

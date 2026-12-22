@@ -632,8 +632,12 @@ async function processWithBeetsNow(tracked) {
       }
       if (sourceDir) await removeIfNoAudioLeft(sourceDir);
 
-      // 5. Plex / Jellyfin (regroupé avec les téléchargements sur le point de finir) + Telegram
+      // 5. Plex / Jellyfin / Emby / Navidrome (regroupé avec les téléchargements sur le point de finir) + Telegram
       scanAfterImports(profile);
+      // 6. Genres automatiques (option du profil, désactivée par défaut) : après cet import, à son tour dans la file Beets
+      if (finalDestination && profiles.optionsFor(profile.id).autoGenres) {
+        runBeetsExclusive(() => autoGenresAfterImport(profile, finalDestination)).catch(() => {});
+      }
       await notifyTelegram(tracked, profile);
     } catch (error) {
       log(`${i18n.t('log.beets_error_x', error.message)}`);
@@ -642,6 +646,31 @@ async function processWithBeetsNow(tracked) {
     log(`${i18n.t('log.error_during_beets_processing_x', err.message)}`);
   }
   return { files: libraryFiles, destination, imported };
+}
+
+/**
+ * Genres automatiques après un import (option « autoGenres » du profil) : l'outil Genres (scripts/beets-genres.js),
+ * stratégie « Compléter », sur l'album qui vient d'arriver : rien ne change s'il a déjà un genre ; sinon MusicBrainz, puis
+ * Deezer. Seul le genre est écrit (beet modify -a -M). Aperçu dans un fichier à part : celui de la page Outils n'est pas
+ * touché. Genre posé : le serveur multimédia relit la bibliothèque (scan regroupé, comme après un import).
+ */
+async function autoGenresAfterImport(profile, destination) {
+  let dir = destination;
+  try { if (!(await fs.stat(destination)).isDirectory()) dir = path.dirname(destination); } catch (e) { dir = path.dirname(destination); }
+  if (!dir || /["\r\n]/.test(dir) || dir === path.resolve(profile.musicDir || '')) return; // jamais toute la bibliothèque
+  const script = path.join(__dirname, '..', 'scripts', 'beets-genres.js');
+  const plan = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'beets-genres', `auto-${profile.id || 'env'}.json`);
+  const run = (args) => execFileAsync(process.execPath, [script, ...args, '--profil', profile.id || 'env', '--plan', plan], { timeout: 5 * 60 * 1000, maxBuffer: 16 * 1024 * 1024 });
+  try {
+    await run(['scan', '--query', `path:"${dir}"`, '--strategy', 'fill', '--source', 'mb-deezer', '--max', '1']);
+    const changes = ((await fs.readJson(plan).catch(() => null)) || {}).changes || [];
+    if (!changes.length) { await fs.remove(plan).catch(() => {}); log(i18n.t('log.auto_genres_none_x', path.basename(dir))); return; }
+    await run(['apply', '--yes']);
+    for (const c of changes) log(i18n.t('log.auto_genres_set_x_x', `${c.artist} – ${c.album}`, c.after));
+    scanAfterImports(profile);
+  } catch (err) {
+    log(i18n.t('log.auto_genres_failed_x', String(err.stderr || err.message).trim().split('\n').pop().slice(0, 200)));
+  }
 }
 
 // Un seul import à la fois : deux `beet import` simultanés se disputent la base de Beets (« database is locked »)
@@ -663,4 +692,4 @@ function runBeetsExclusive(fn) {
 }
 
 // triggerPlexScan : ancien nom, gardé pour le code qui l'appelle encore (même fonction, Plex ou Jellyfin selon le profil)
-module.exports = { registerInBeets, processWithBeets, triggerLibraryScan, triggerPlexScan: triggerLibraryScan, scanAfterImports, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, STAGING_DIR };
+module.exports = { registerInBeets, processWithBeets, triggerLibraryScan, triggerPlexScan: triggerLibraryScan, scanAfterImports, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, STAGING_DIR , _autoGenres: autoGenresAfterImport };

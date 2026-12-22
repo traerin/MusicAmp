@@ -493,6 +493,8 @@ input[type="range"]:disabled { cursor: not-allowed; }
 /* Bibliothèque : filtre et tri sous les onglets */
 .lib-tools { display: flex; align-items: center; gap: 10px; margin: -6px 0 18px; flex-wrap: wrap; }
 .lib-tools .select { margin-left: 0; height: 38px; }
+.pl-tools { margin: 0 0 14px; }
+.pl-tools #pl-count:empty { display: none; }
 .lib-filter { position: relative; flex: 1; min-width: 200px; max-width: 360px; }
 .lib-filter > i { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; }
 .lib-filter input { width: 100%; height: 38px; border-radius: 8px; border: 1px solid transparent; background: var(--raise); color: var(--text); font: inherit; font-size: 14px; padding: 0 36px; outline: none; }
@@ -1527,7 +1529,24 @@ button.dl-state.is-infail:hover { background: rgb(201 138 0 / .14); }
 /* Partager en image (shareCard) : choix du format, aperçu de la carte */
 #confirm.is-share { width: min(520px, calc(100vw - 24px)); }
 /* Choix du format : bloc à la largeur des deux boutons, centré dans la fenêtre */
-#confirm.is-share .share-seg { display: flex; gap: 8px; width: fit-content; max-width: 100%; margin: 4px auto 12px; }
+#confirm.is-share:not([hidden]) { display: flex; flex-direction: column; }
+#confirm.is-share .share-options { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 12px; }
+#confirm.is-share .share-seg { display: flex; gap: 8px; width: fit-content; max-width: 100%; margin: 0; }
+#confirm.is-share .share-theme { flex: none; background: rgb(var(--n-700) / .55); }
+/* Texte « Artiste - Titre » à copier */
+#confirm.is-share .share-text { display: flex; align-items: center; margin-top: 12px; border-radius: 10px; border: 1px solid rgb(var(--n-500) / .45); background: rgb(var(--n-700) / .4); }
+#confirm.is-share .share-text input { flex: 1; min-width: 0; height: 40px; padding: 0 0 0 14px; border: 0 !important; border-radius: 0; background: none !important; box-shadow: none !important; color: var(--text); font: inherit; font-size: 14px; outline: none; text-overflow: ellipsis; }
+#confirm.is-share .share-text button { flex: none; width: 44px; height: 40px; color: var(--muted); }
+#confirm.is-share .share-text button:hover { color: var(--text); }
+#confirm.is-share .share-text:focus-within { border-color: var(--acc); }
+/* Navigateur sans partage : applications, par-dessus l'aperçu */
+#confirm.is-share .share-apps:not([hidden]) { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+#confirm.is-share .share-apps-head { display: flex; align-items: center; flex-direction: row-reverse; justify-content: flex-end; gap: 10px; }
+#confirm.is-share .share-apps-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#confirm.is-share .share-apps-grid button { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 14px 2px; border-radius: 12px; background: rgb(var(--n-700) / .4); color: var(--text); font-size: 12px; }
+#confirm.is-share .share-apps-grid button:hover { background: var(--hover); }
+#confirm.is-share .share-apps-grid i { font-size: 24px; }
+#confirm.is-share .share-apps p { margin: 0; font-size: 13px; text-align: center; }
 /* Bouton « Partager » de la barre : ordinateur seulement (téléphone : dans l'écran « En cours » agrandi) */
 @media (max-width: 899px) { #bar .bar-share { display: none; } }
 #confirm.is-share .share-seg .chip.is-on { background: var(--acc); color: rgb(var(--onacc)); }
@@ -1536,12 +1555,35 @@ button.dl-state.is-infail:hover { background: rgb(201 138 0 / .14); }
 #confirm.is-share .share-size { margin-left: auto; margin-right: 4px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid rgb(var(--n-500) / .55); background: rgb(var(--n-700) / .55); color: var(--text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #confirm.is-share .share-size i { color: var(--acc-text); font-size: 12px; }
 /* Téléphone : titre sur une ligne, pastille plus compacte (sans l'icône) */
-@media (max-width: 520px) { #confirm.is-share .ti-head h2 { white-space: nowrap; } #confirm.is-share .share-size { padding: 4px 8px; font-size: 12px; } #confirm.is-share .share-size i { display: none; } }
-#confirm.is-share .share-stage { height: min(52vh, 480px); display: flex; align-items: center; justify-content: center; }
+/* (police large ou écran étroit : le titre passe à la ligne plutôt que de pousser la croix hors de la fenêtre) */
+@media (max-width: 520px) { #confirm.is-share .ti-head h2 { font-size: 17px; line-height: 1.2; min-width: 0; flex: 0 1 auto; } #confirm.is-share .ti-head > .round { flex: none; } #confirm.is-share .share-size { padding: 4px 8px; font-size: 12px; } #confirm.is-share .share-size i { display: none; } }
+#confirm.is-share .share-stage { position: relative; height: min(52vh, 480px); display: flex; align-items: center; justify-content: center; }
 #confirm.is-share .share-preview { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .3); }
 #confirm.is-share .confirm-actions { margin-top: 14px; }
 #confirm.is-share .share-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-@media (max-width: 899px) { #confirm.is-share .share-actions > * { flex: 1 1 0; min-width: 0; justify-content: center; white-space: nowrap; } }
+/* Les messages passent en haut : en bas ils couvriraient les boutons de la fenêtre */
+body:has(#confirm.is-share:not([hidden])) #toast { top: calc(env(safe-area-inset-top, 0px) + 14px); bottom: auto; }
+@media (max-width: 370px) { #confirm.is-share .ti-head h2 { font-size: 16px; } #confirm.is-share .share-size { padding: 4px 6px; font-size: 11px; } }
+/* Téléphone : format et thème en bas, sous le pouce, juste au-dessus des boutons d'action */
+@media (max-width: 899px) {
+  /* Croix sous la fenêtre, au centre (comme la file d'attente) : la fenêtre remonte d'autant, et l'aperçu rétrécit sur les
+     petits écrans pour que le tout tienne. L'en-tête n'est plus collant : la croix se place par rapport à la fenêtre. */
+  #confirm.is-share { top: calc(50% - 35px + (env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / 2); }
+  #confirm.is-share .ti-head { position: static; padding-top: 0; }
+  #confirm.is-share .ti-head > .round { position: absolute; top: calc(100% + 14px); left: 50%; transform: translateX(-50%); width: 56px; height: 56px; font-size: 20px; color: var(--text);
+    background: rgb(var(--n-800) / .9); border: 1px solid rgb(var(--n-600) / .45); box-shadow: 0 8px 24px rgb(0 0 0 / .3); }
+  #confirm.is-share .share-size { margin-right: 0; }
+  #confirm.is-share .share-stage { height: clamp(120px, calc(100vh - 420px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), min(46vh, 480px)); margin-top: 8px; }
+  @supports (height: 100dvh) { #confirm.is-share .share-stage { height: clamp(120px, calc(100dvh - 420px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), min(46vh, 480px)); } }
+  #confirm.is-share .share-options { order: 1; margin: 12px 0 0; flex-wrap: wrap; gap: 8px; }
+  #confirm.is-share .share-actions { order: 2; gap: 8px; }
+  #confirm.is-share .share-actions > * { flex: 1 1 auto; padding-left: 10px; padding-right: 10px; }
+  #confirm.is-share .share-seg { gap: 4px; }
+  #confirm.is-share .share-seg .chip { white-space: nowrap; padding-left: 11px; padding-right: 11px; }
+  @media (max-width: 350px) { #confirm.is-share .share-seg .chip { padding-left: 7px; padding-right: 7px; font-size: 13px; } }
+  #confirm.is-share .share-seg .chip i { display: none; } /* trois formats et le bouton clair / foncé sur une ligne */
+}
+@media (max-width: 899px) { #confirm.is-share .share-actions > * { justify-content: center; white-space: nowrap; } }
 
 /* Cœur « Titres aimés » des lignes de titres (js/like-hearts.js) : au bout du titre, toujours visible ;
    vide = discret, plein = accent. */

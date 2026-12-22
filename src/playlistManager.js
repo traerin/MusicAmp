@@ -1,5 +1,5 @@
 /**
- * Outil « Playlists » (page Outils) : gérer les playlists du serveur du profil actif (Plex, Jellyfin ou Navidrome).
+ * Outil « Playlists » (page Outils) : gérer les playlists du serveur du profil actif (Plex, Jellyfin, Emby ou Navidrome).
  *   - liste, la plus récemment modifiée d'abord, avec le contenu de chaque playlist (pour cocher les cases des morceaux) ;
  *   - recherche dans la bibliothèque du serveur : morceaux, albums, et albums des artistes trouvés ;
  *   - ajout de morceaux ou d'albums entiers à une playlist (sans doublon), retrait d'un morceau ou d'un album ;
@@ -11,6 +11,7 @@ const mediaServer = require('./mediaServer');
 const libraryProfiles = require('./libraryProfiles');
 const plexPlaylists = require('./plexPlaylists');
 const jellyfin = require('./jellyfin');
+const emby = require('./emby');
 const navidrome = require('./navidrome');
 const { HttpError } = require('./helpers');
 const config = require('./config');
@@ -48,6 +49,28 @@ function target(profileId) {
 // ---------------------------------------------------------------------------
 const P = plexPlaylists._ops;
 const PAGE = 200;
+/**
+ * Liste entière, par paquets de PAGE. Le premier donne le total ; les suivants sont demandés 6 à la fois (une playlist de
+ * 2 000 titres demandait 10 réponses l'une après l'autre : 4 à 6 s). Total inconnu : l'un après l'autre.
+ * fetchPage(début) -> { items, total } ; onFirst({ items, total }) : appelé dès le premier paquet.
+ */
+async function allPages(fetchPage, onFirst) {
+  const first = await fetchPage(0);
+  if (onFirst && Number.isFinite(first.total)) onFirst(first);
+  const step = first.items.length;
+  if (!step) return [];
+  if (!Number.isFinite(first.total)) {
+    const out = first.items; let last = step;
+    while (last >= PAGE) { const r = await fetchPage(out.length); last = r.items.length; out.push(...r.items); }
+    return out;
+  }
+  const starts = []; for (let x = step; x < first.total; x += step) starts.push(x);
+  const parts = new Array(starts.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, starts.length) }, async () => {
+    while (next < starts.length) { const k = next++; parts[k] = (await fetchPage(starts[k])).items; }
+  }));
+  return first.items.concat(...parts);
+}
 const isSmart = (p) => p.smart === true || String(p.smart) === '1' || String(p.smart) === 'true';
 const plex = {
   async playlists() {
@@ -59,18 +82,10 @@ const plex = {
     return { playlists, skippedSmart: audio.length - playlists.length };
   },
   /** Contenu : [{ key: ratingKey du morceau, entry: playlistItemID (pour le retirer) }] */
-  async entries(id) {
-    const out = []; let start = 0;
-    for (;;) {
-      const c = await P.plex('get', `/playlists/${id}/items`, { 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': PAGE });
-      const items = c.Metadata || [];
-      for (const m of items) out.push({ key: String(m.ratingKey), entry: String(m.playlistItemID || ''), title: m.title || '', artist: m.originalTitle || m.grandparentTitle || '', duration: Math.round((Number(m.duration) || 0) / 1000), art: String(m.parentRatingKey || ''), album: m.parentTitle || '', albumId: String(m.parentRatingKey || '') });
-      start += items.length;
-      const total = Number(c.totalSize);
-      if (!items.length || (Number.isFinite(total) && start >= total) || (!Number.isFinite(total) && items.length < PAGE)) break;
-    }
-    return out;
-  },
+  entries: (id, onFirst) => allPages(async (start) => {
+    const c = await P.plex('get', `/playlists/${id}/items`, { 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': PAGE });
+    return { total: Number(c.totalSize), items: (c.Metadata || []).map((m) => ({ key: String(m.ratingKey), entry: String(m.playlistItemID || ''), title: m.title || '', artist: m.originalTitle || m.grandparentTitle || '', duration: Math.round((Number(m.duration) || 0) / 1000), art: String(m.parentRatingKey || ''), album: m.parentTitle || '', albumId: String(m.parentRatingKey || '') })) };
+  }, onFirst),
   async removeEntries(id, list) { for (const e of list) await P.plex('delete', `/playlists/${id}/items/${e.entry}`); },
   async search(q, sectionId) {
     const c = await P.plex('get', '/hubs/search', { query: q, sectionId: sectionId || undefined, limit: RESULTS });
@@ -138,93 +153,92 @@ const plex = {
 // ---------------------------------------------------------------------------
 // Jellyfin
 // ---------------------------------------------------------------------------
-const J = jellyfin._ops;
-const jelly = {
-  async playlists() {
-    const userId = await J.playlistUserId();
-    const data = await J.jf('get', '/Items', { params: { userId, IncludeItemTypes: 'Playlist', Recursive: true, Fields: 'ChildCount,DateCreated,DateLastMediaAdded' } });
-    const playlists = (data.Items || []).filter((p) => !p.MediaType || ['audio', 'unknown'].includes(String(p.MediaType).toLowerCase()))
-      .map((p) => ({ id: jellyfin.normId(p.Id), title: p.Name || '', count: Number(p.ChildCount) || 0, updatedAt: Date.parse(p.DateLastMediaAdded || p.DateCreated || '') || 0,
-        art: p.ImageTags && p.ImageTags.Primary ? jellyfin.normId(p.Id) : '' })).filter((p) => p.id);
-    return { playlists, skippedSmart: 0 };
-  },
-  async entries(id) {
-    const userId = await J.playlistUserId();
-    const out = []; let start = 0;
-    for (;;) {
-      const data = await J.jf('get', `/Playlists/${id}/Items`, { params: { userId, StartIndex: start, Limit: PAGE } });
-      const items = (data && data.Items) || [];
-      for (const m of items) out.push({ key: jellyfin.normId(m.Id), entry: String(m.PlaylistItemId || ''), title: m.Name || '', artist: (m.Artists || [])[0] || m.AlbumArtist || '', duration: Math.round((Number(m.RunTimeTicks) || 0) / 1e7), art: jellyfin.normId(m.AlbumId || ''), album: m.Album || '', albumId: jellyfin.normId(m.AlbumId || '') });
-      start += items.length;
-      const total = Number(data && data.TotalRecordCount);
-      if (!items.length || (Number.isFinite(total) && start >= total) || (!Number.isFinite(total) && items.length < PAGE)) break;
-    }
-    return out;
-  },
-  async removeEntries(id, list) { for (let i = 0; i < list.length; i += 100) await J.jf('delete', `/Playlists/${id}/Items`, { params: { entryIds: list.slice(i, i + 100).map((e) => e.entry).join(',') } }); },
-  async search(q, sectionId) {
-    const userId = await J.playlistUserId();
-    const base = { userId, searchTerm: q, Recursive: true, ParentId: sectionId || undefined, Limit: RESULTS };
-    const [t, a, ar] = await Promise.all([
-      J.jf('get', '/Items', { params: { ...base, IncludeItemTypes: 'Audio' } }),
-      J.jf('get', '/Items', { params: { ...base, IncludeItemTypes: 'MusicAlbum', Fields: 'ChildCount' } }),
-      J.jf('get', '/Artists', { params: { userId, searchTerm: q, Limit: 2, ParentId: sectionId || undefined } }).catch(() => ({}))
-    ]);
-    const track = (m) => ({ id: jellyfin.normId(m.Id), title: m.Name || '', artist: (m.Artists || [])[0] || m.AlbumArtist || '', album: m.Album || '', albumId: jellyfin.normId(m.AlbumId || ''), art: jellyfin.normId(m.AlbumId || m.Id), year: yearOf(m.ProductionYear), disc: Number(m.ParentIndexNumber) || 1, no: Number(m.IndexNumber) || 0, duration: Math.round((Number(m.RunTimeTicks) || 0) / 1e7) });
-    const album = (m, artist) => ({ id: jellyfin.normId(m.Id), title: m.Name || '', artist: m.AlbumArtist || artist || '', year: yearOf(m.ProductionYear), count: Number(m.ChildCount) || null, art: jellyfin.normId(m.Id) });
-    const tracks = (t.Items || []).map(track);
-    const albums = (a.Items || []).map((m) => album(m));
-    const artists = (ar.Items || []).slice(0, 2).map((x) => ({ id: jellyfin.normId(x.Id), name: x.Name || '', art: jellyfin.normId(x.Id) }));
-    for (const art of (ar.Items || []).slice(0, 2)) {
-      const [more, songs] = await Promise.all([
-        J.jf('get', '/Items', { params: { userId, ArtistIds: art.Id, IncludeItemTypes: 'MusicAlbum', Recursive: true, Fields: 'ChildCount', SortBy: 'ProductionYear,SortName' } }).catch(() => ({})),
-        J.jf('get', '/Items', { params: { userId, ArtistIds: art.Id, IncludeItemTypes: 'Audio', Recursive: true, Limit: 500 } }).catch(() => ({}))]);
-      for (const m of more.Items || []) albums.push(album(m, art.Name));
-      for (const m of songs.Items || []) tracks.push(track(m));
-    }
-    for (const al of (a.Items || []).slice(0, 5)) {
-      const d = await J.jf('get', '/Items', { params: { userId, ParentId: al.Id, IncludeItemTypes: 'Audio', Recursive: true } }).catch(() => ({}));
-      for (const m of d.Items || []) tracks.push(track(m));
-    }
-    return { tracks, albums, artists };
-  },
-  /** Lecture : le fichier d'origine (static), ou converti en MP3 par Jellyfin. */
-  async source(id) {
-    const base = String(config.JELLYFIN_URL).replace(/\/+$/, '');
-    const headers = { Authorization: J.authHeader(config.JELLYFIN_API_KEY) };
-    return { url: `${base}/Audio/${id}/stream?static=true`, headers, mp3: { url: `${base}/Audio/${id}/stream.mp3?audioCodec=mp3&audioBitRate=320000`, headers } };
-  },
-  async art(id, size = 160) {
-    const res = await axios.get(`${String(config.JELLYFIN_URL).replace(/\/+$/, '')}/Items/${id}/Images/Primary`, { params: { maxWidth: size, maxHeight: size, quality: 85 }, headers: { Authorization: J.authHeader(config.JELLYFIN_API_KEY) }, responseType: 'arraybuffer', timeout: 15000 });
-    return { data: Buffer.from(res.data), type: res.headers['content-type'] || 'image/jpeg' };
-  },
-  async albumTracks(albumId) {
-    const userId = await J.playlistUserId();
-    const d = await J.jf('get', '/Items', { params: { userId, ParentId: albumId, IncludeItemTypes: 'Audio', Recursive: true, SortBy: 'ParentIndexNumber,IndexNumber' } });
-    return (d.Items || []).map((m) => ({ id: jellyfin.normId(m.Id), title: m.Name || '', artist: (m.Artists || [])[0] || m.AlbumArtist || '', disc: Number(m.ParentIndexNumber) || 1, no: Number(m.IndexNumber) || 0, duration: Math.round((Number(m.RunTimeTicks) || 0) / 1e7) }));
-  },
-  async append(playlistId, list) {
-    const userId = await J.playlistUserId();
-    for (let i = 0; i < list.length; i += 100) await J.jf('post', `/Playlists/${playlistId}/Items`, { params: { ids: list.slice(i, i + 100).join(','), userId } });
-  },
-  async create(title, list) {
-    const userId = await J.playlistUserId();
-    const made = await J.jf('post', '/Playlists', { data: { Name: title, Ids: list.slice(0, 100), UserId: userId, MediaType: 'Audio' } });
-    const id = jellyfin.normId(made && made.Id);
-    if (!id) throw new HttpError(502, i18n.t('server.jellyfin_did_not_confirm_the_creation'));
-    if (list.length > 100) await jelly.append(id, list.slice(100));
-    return id;
-  },
-  async rename(id, title) {
-    // Jellyfin 10.9 et plus : POST /Playlists/{id} ; avant : mise à jour de la fiche entière
-    try { await J.jf('post', `/Playlists/${id}`, { data: { Name: title } }); } catch (e) {
+/** Jellyfin et Emby (même API, src/mediaBrowser.js) : mêmes opérations, chacune avec son client J. */
+function mbPlaylists(J) {
+  const jelly = {
+    async playlists() {
       const userId = await J.playlistUserId();
-      const item = await J.jf('get', `/Users/${userId}/Items/${id}`);
-      await J.jf('post', `/Items/${id}`, { data: { ...item, Name: title } });
-    }
-  },
-  remove: (id) => J.jf('delete', `/Items/${id}`)
-};
+      const data = await J.jf('get', '/Items', { params: { userId, IncludeItemTypes: 'Playlist', Recursive: true, Fields: 'ChildCount,DateCreated,DateLastMediaAdded' } });
+      const playlists = (data.Items || []).filter((p) => !p.MediaType || ['audio', 'unknown'].includes(String(p.MediaType).toLowerCase()))
+        .map((p) => ({ id: J.normId(p.Id), title: p.Name || '', count: Number(p.ChildCount) || 0, updatedAt: Date.parse(p.DateLastMediaAdded || p.DateCreated || '') || 0,
+          art: p.ImageTags && p.ImageTags.Primary ? J.normId(p.Id) : '' })).filter((p) => p.id);
+      return { playlists, skippedSmart: 0 };
+    },
+    async entries(id, onFirst) {
+      const userId = await J.playlistUserId();
+      return allPages(async (start) => {
+        const data = await J.jf('get', `/Playlists/${id}/Items`, { params: { userId, StartIndex: start, Limit: PAGE } });
+        return { total: data ? Number(data.TotalRecordCount) : NaN, items: ((data && data.Items) || []).map((m) => ({ key: J.normId(m.Id), entry: String(m.PlaylistItemId || ''), title: m.Name || '', artist: (m.Artists || [])[0] || m.AlbumArtist || '', duration: Math.round((Number(m.RunTimeTicks) || 0) / 1e7), art: J.normId(m.AlbumId || ''), album: m.Album || '', albumId: J.normId(m.AlbumId || '') })) };
+      }, onFirst);
+    },
+    async removeEntries(id, list) { for (let i = 0; i < list.length; i += 100) await J.jf('delete', `/Playlists/${id}/Items`, { params: { entryIds: list.slice(i, i + 100).map((e) => e.entry).join(',') } }); },
+    async search(q, sectionId) {
+      const userId = await J.playlistUserId();
+      const base = { userId, searchTerm: q, Recursive: true, ParentId: sectionId || undefined, Limit: RESULTS };
+      const [t, a, ar] = await Promise.all([
+        J.jf('get', '/Items', { params: { ...base, IncludeItemTypes: 'Audio' } }),
+        J.jf('get', '/Items', { params: { ...base, IncludeItemTypes: 'MusicAlbum', Fields: 'ChildCount' } }),
+        J.jf('get', '/Artists', { params: { userId, searchTerm: q, Limit: 2, ParentId: sectionId || undefined } }).catch(() => ({}))
+      ]);
+      const track = (m) => ({ id: J.normId(m.Id), title: m.Name || '', artist: (m.Artists || [])[0] || m.AlbumArtist || '', album: m.Album || '', albumId: J.normId(m.AlbumId || ''), art: J.normId(m.AlbumId || m.Id), year: yearOf(m.ProductionYear), disc: Number(m.ParentIndexNumber) || 1, no: Number(m.IndexNumber) || 0, duration: Math.round((Number(m.RunTimeTicks) || 0) / 1e7) });
+      const album = (m, artist) => ({ id: J.normId(m.Id), title: m.Name || '', artist: m.AlbumArtist || artist || '', year: yearOf(m.ProductionYear), count: Number(m.ChildCount) || null, art: J.normId(m.Id) });
+      const tracks = (t.Items || []).map(track);
+      const albums = (a.Items || []).map((m) => album(m));
+      const artists = (ar.Items || []).slice(0, 2).map((x) => ({ id: J.normId(x.Id), name: x.Name || '', art: J.normId(x.Id) }));
+      for (const art of (ar.Items || []).slice(0, 2)) {
+        const [more, songs] = await Promise.all([
+          J.jf('get', '/Items', { params: { userId, ArtistIds: art.Id, IncludeItemTypes: 'MusicAlbum', Recursive: true, Fields: 'ChildCount', SortBy: 'ProductionYear,SortName' } }).catch(() => ({})),
+          J.jf('get', '/Items', { params: { userId, ArtistIds: art.Id, IncludeItemTypes: 'Audio', Recursive: true, Limit: 500 } }).catch(() => ({}))]);
+        for (const m of more.Items || []) albums.push(album(m, art.Name));
+        for (const m of songs.Items || []) tracks.push(track(m));
+      }
+      for (const al of (a.Items || []).slice(0, 5)) {
+        const d = await J.jf('get', '/Items', { params: { userId, ParentId: al.Id, IncludeItemTypes: 'Audio', Recursive: true } }).catch(() => ({}));
+        for (const m of d.Items || []) tracks.push(track(m));
+      }
+      return { tracks, albums, artists };
+    },
+    /** Lecture : le fichier d'origine (static), ou converti en MP3 par le serveur. */
+    async source(id) {
+      const base = J.base();
+      const headers = J.headers(J.apiKey());
+      return { url: `${base}/Audio/${id}/stream?static=true`, headers, mp3: { url: `${base}/Audio/${id}/stream.mp3?audioCodec=mp3&audioBitRate=320000`, headers } };
+    },
+    async art(id, size = 160) {
+      const res = await axios.get(`${J.base()}/Items/${id}/Images/Primary`, { params: { maxWidth: size, maxHeight: size, quality: 85 }, headers: J.headers(J.apiKey()), responseType: 'arraybuffer', timeout: 15000 });
+      return { data: Buffer.from(res.data), type: res.headers['content-type'] || 'image/jpeg' };
+    },
+    async albumTracks(albumId) {
+      const userId = await J.playlistUserId();
+      const d = await J.jf('get', '/Items', { params: { userId, ParentId: albumId, IncludeItemTypes: 'Audio', Recursive: true, SortBy: 'ParentIndexNumber,IndexNumber' } });
+      return (d.Items || []).map((m) => ({ id: J.normId(m.Id), title: m.Name || '', artist: (m.Artists || [])[0] || m.AlbumArtist || '', disc: Number(m.ParentIndexNumber) || 1, no: Number(m.IndexNumber) || 0, duration: Math.round((Number(m.RunTimeTicks) || 0) / 1e7) }));
+    },
+    async append(playlistId, list) {
+      const userId = await J.playlistUserId();
+      for (let i = 0; i < list.length; i += 100) await J.jf('post', `/Playlists/${playlistId}/Items`, { params: { ids: list.slice(i, i + 100).join(','), userId } });
+    },
+    async create(title, list) {
+      const userId = await J.playlistUserId();
+      const made = await J.createPlaylist(title, list.slice(0, 100), userId);
+      const id = J.normId(made && made.Id);
+      if (!id) throw new HttpError(502, i18n.t(J.tk('server.jellyfin_did_not_confirm_the_creation')));
+      if (list.length > 100) await jelly.append(id, list.slice(100));
+      return id;
+    },
+    async rename(id, title) {
+      // Jellyfin 10.9 et plus : POST /Playlists/{id} ; avant, et Emby : mise à jour de la fiche entière
+      try { await J.jf('post', `/Playlists/${id}`, { data: { Name: title } }); } catch (e) {
+        const userId = await J.playlistUserId();
+        const item = await J.jf('get', `/Users/${userId}/Items/${id}`);
+        await J.jf('post', `/Items/${id}`, { data: { ...item, Name: title } });
+      }
+    },
+    remove: (id) => J.jf('delete', `/Items/${id}`)
+  };
+  return jelly;
+}
+const jelly = mbPlaylists(jellyfin._ops);
+const embyOps = mbPlaylists(emby._ops);
 
 // ---------------------------------------------------------------------------
 // Navidrome (API Subsonic)
@@ -272,7 +286,7 @@ const navi = {
   remove: (id) => N.sub('deletePlaylist', { id })
 };
 
-const OPS = { plex, jellyfin: jelly, navidrome: navi };
+const OPS = { plex, jellyfin: jelly, emby: embyOps, navidrome: navi };
 
 // Une opération d'écriture à la fois (deux ajouts simultanés à la même playlist créeraient des doublons)
 let chain = Promise.resolve();
@@ -322,10 +336,108 @@ async function list(profileId) {
   withTouched(t.server, playlists).sort(byRecent);
   const members = {};
   for (let i = 0; i < playlists.length; i += 4) {
-    await Promise.all(playlists.slice(i, i + 4).map(async (p) => { members[p.id] = (await ops.entries(p.id).catch(() => [])).map((e) => e.key); }));
+    await Promise.all(playlists.slice(i, i + 4).map(async (p) => { members[p.id] = (await contents(t.server, p.id, p).catch(() => [])).map((e) => e.key); }));
   }
   return { server: t.server, label: t.label, profile: t.profile, playlists, members, skippedSmart: skippedSmart || 0 };
 }
+
+/**
+ * Contenu des playlists gardé en mémoire (pages du lecteur, cœurs, cases à cocher) : relire « Titres aimés » chez Plex à
+ * chaque visite prenait plusieurs secondes. La copie sert tant que la playlist n'a pas changé sur le serveur (date de mise
+ * à jour et nombre de titres, donnés par la liste des playlists) ; au-delà d'une minute, elle est aussi relue derrière, pour
+ * les titres renommés. Playlist modifiée par MusicAmp : copie oubliée, puis relue tout de suite en arrière-plan.
+ * Les grosses playlists sont aussi gardées sur le disque (data/playlist-cache) : un redémarrage ne les fait pas relire.
+ * Les opérations qui modifient une playlist (set, removeEntry…) lisent toujours le serveur, jamais cette copie.
+ */
+const kept = new Map(); // clé → { stamp, items, at }
+const readings = new Map(); // clé → lecture en cours (partagée)
+const KEPT_MAX = 300; const KEPT_FRESH = 60000;
+const contentKey = (server, id) => `${server}|${{ plex: config.PLEX_URL, jellyfin: config.JELLYFIN_URL, emby: config.EMBY_URL, navidrome: config.NAVIDROME_URL }[server] || ''}|${id}`;
+const stampOf = (p) => (p ? `${p.updatedAt || 0}|${p.count || 0}` : '');
+const KEPT_DIR = path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'playlist-cache');
+const keptFile = (key) => path.join(KEPT_DIR, `${crypto.createHash('md5').update(key).digest('hex')}.json`);
+const looked = new Map(); // clé → fichier déjà cherché (une fois par démarrage)
+function fromDisk(key) {
+  if (!looked.has(key)) {
+    looked.set(key, fs.readJson(keptFile(key)).then((d) => {
+      if (d && d.key === key && Array.isArray(d.items) && looked.get(key) !== 'changed' && !kept.has(key)) kept.set(key, { stamp: d.stamp, items: d.items, at: Number(d.at) || 0 });
+    }).catch(() => { /* pas de copie */ }));
+  }
+  return looked.get(key);
+}
+function toDisk(key, c) {
+  if (c.items.length <= PAGE) return;
+  const file = keptFile(key); const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.outputJson(tmp, { key, ...c }).then(() => fs.move(tmp, file, { overwrite: true })).catch(() => { fs.remove(tmp).catch(() => {}); });
+}
+function readContents(server, id, stamp) {
+  const key = contentKey(server, id);
+  if (readings.has(key)) return readings.get(key);
+  let gotFirst; const first = new Promise((r) => { gotFirst = r; });
+  const p = Promise.all([OPS[server].entries(id, gotFirst), stamp]).then(([items, st]) => {
+    if (readings.get(key) === p) { // sinon : modifiée pendant la lecture, pas gardée
+      kept.delete(key); const c = { stamp: st, items, at: Date.now() }; kept.set(key, c); toDisk(key, c);
+      if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value);
+    }
+    return items;
+  }).finally(() => { if (readings.get(key) === p) readings.delete(key); });
+  p.first = first; // premier paquet, dès qu'il arrive (voir head)
+  readings.set(key, p);
+  return p;
+}
+/** Contenu d'une playlist. `info` : sa fiche ({ updatedAt, count }), ou une promesse de sa fiche. */
+async function contents(server, id, info) {
+  const key = contentKey(server, id);
+  const stamp = Promise.resolve(info).then(stampOf); stamp.catch(() => {});
+  await fromDisk(key);
+  if (!kept.has(key)) return readContents(server, id, stamp);
+  const st = await stamp; const c = kept.get(key);
+  if (!c || c.stamp !== st) return readContents(server, id, st);
+  if (Date.now() - c.at > KEPT_FRESH) readContents(server, id, st).catch(() => {});
+  return c.items;
+}
+/**
+ * Pour afficher une page sans attendre : { items, partial }. Contenu entier s'il est en mémoire et à jour ; sinon le premier
+ * paquet dès qu'il arrive (partial : true), pendant que la suite est lue (contents la rendra, sans la redemander).
+ */
+async function head(server, id, info) {
+  const key = contentKey(server, id);
+  const stamp = Promise.resolve(info).then(stampOf); stamp.catch(() => {});
+  await fromDisk(key);
+  if (kept.has(key)) {
+    const st = await stamp; const c = kept.get(key);
+    if (c && c.stamp === st) return { items: await contents(server, id, info), partial: false };
+  }
+  const p = readContents(server, id, stamp);
+  p.catch(() => {}); // la suite peut échouer après le premier paquet : l'erreur sera rendue à qui demande la liste entière
+  return Promise.race([p.first.then((f) => ({ items: f.items, partial: f.items.length < f.total })), p.then((items) => ({ items, partial: false }))]);
+}
+/** Grosses playlists lues d'avance, l'une après l'autre (ouverture du lecteur) : leur page s'ouvre ensuite aussitôt. */
+let warming = false;
+async function warm(server, playlists) {
+  if (warming) return;
+  warming = true;
+  try {
+    for (const p of playlists.filter((x) => x.count > PAGE).slice(0, 10)) {
+      await fromDisk(contentKey(server, p.id));
+      const c = kept.get(contentKey(server, p.id));
+      if (!c || c.stamp !== stampOf(p)) await readContents(server, p.id, stampOf(p)).catch(() => {});
+    }
+  } finally { warming = false; }
+}
+const rereads = new Map();
+onChange((server, id) => {
+  const key = contentKey(server, id); const had = kept.has(key) || readings.has(key);
+  kept.delete(key); readings.delete(key); looked.set(key, 'changed'); fs.remove(keptFile(key)).catch(() => {});
+  if (!had && !rereads.has(key)) return;
+  clearTimeout(rereads.get(key)); // plusieurs cœurs de suite : une seule relecture
+  const h = setTimeout(async () => {
+    rereads.delete(key);
+    try { const p = (await OPS[server].playlists()).playlists.find((x) => x.id === id); if (p) await contents(server, id, p); } catch (e) { /* relue à la prochaine visite */ }
+  }, 800);
+  if (h.unref) h.unref();
+  rereads.set(key, h);
+});
 
 /** Playlists seules, sans leur contenu (rapide) : accueil et colonne de gauche du lecteur. */
 async function titles(profileId) {
@@ -695,5 +807,5 @@ function artStats() {
   return { covers: artCount.covers, bytes: artCount.bytes, at: artCount.at || null, counting: !artCount.at };
 }
 
-module.exports = { forgetArt, artRevisions, artGeneration, touch, onChange, artStats, list, titles, search, set, rename, remove, albumTracks, art, items, removeEntry, stream, plexHls,
+module.exports = { contents, head, warm, _allPages: allPages, forgetArt, artRevisions, artGeneration, touch, onChange, artStats, list, titles, search, set, rename, remove, albumTracks, art, items, removeEntry, stream, plexHls,
   _player: { target, ids, OPS } }; // lecteur /player (src/playerLibrary.js)

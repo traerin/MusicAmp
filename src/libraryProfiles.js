@@ -1,7 +1,7 @@
 /**
  * Profils de bibliothèque : « bibliothèque musicale Plex ou Jellyfin + dossier de rangement ».
  *
- * Un profil = { id, name, server ('plex', 'jellyfin' ou 'navidrome', Plex si absent), sectionId (bibliothèque du serveur : numéro
+ * Un profil = { id, name, server ('plex', 'jellyfin', 'emby' ou 'navidrome', Plex si absent), sectionId (bibliothèque du serveur : numéro
  * Plex ou Navidrome, identifiant Jellyfin), sectionTitle (nom, pour l'affichage), musicDir (dossier vu par l'application) }.
  * Un seul profil est « actif » à la fois : c'est lui qui sert à ranger les fichiers (Beets), à scanner Plex / Jellyfin et aux playlists.
  *
@@ -22,6 +22,7 @@
  *       lossless       formats sans perte acceptés (flac / alac / wav / aiff ; tous par défaut) : un fichier sans perte dans un
  *                      autre format n'est jamais téléchargé pour ce profil (certaines platines lisent mal le FLAC, par exemple) ;
  *       tagging        tags des morceaux avant Beets : missing (compléter, défaut) / request (album de la demande) / off ;
+ *       autoGenres     après chaque import, genre complété (MusicBrainz puis Deezer) pour un album arrivé sans genre (false par défaut) ;
  *       defaultQuality qualité proposée par défaut (import par lot, applications externes) : greater (FLAC…, défaut) / exact (320) / lower.
  *       qualityFallback repli de qualité quand la qualité demandée est introuvable (voir qualityChainFor) : none (défaut, aucun
  *                      repli) / lossless-320 / lossless-320-lower / 320-lower.
@@ -69,7 +70,7 @@ const FALLBACK_CHAINS = Object.freeze({
   '320-lower': ['exact', 'lower']
 });
 const FALLBACK_WHEN = Object.freeze(['first', 'retries']);
-const OPTION_DEFAULTS = Object.freeze({ lossless: LOSSLESS_FORMATS, tagging: 'missing', defaultQuality: 'greater', qualityFallback: 'none', qualityFallbackWhen: 'first' });
+const OPTION_DEFAULTS = Object.freeze({ lossless: LOSSLESS_FORMATS, tagging: 'missing', defaultQuality: 'greater', qualityFallback: 'none', qualityFallbackWhen: 'first', autoGenres: false });
 
 /** Options d'un profil, complétées par les valeurs par défaut (ce qui est enregistré peut être partiel ou ancien). */
 function readOptions(stored) {
@@ -80,7 +81,8 @@ function readOptions(stored) {
     tagging: TAGGING_MODES.includes(o.tagging) ? o.tagging : OPTION_DEFAULTS.tagging,
     defaultQuality: QUALITY_MODES.includes(o.defaultQuality) ? o.defaultQuality : OPTION_DEFAULTS.defaultQuality,
     qualityFallback: Object.prototype.hasOwnProperty.call(FALLBACK_CHAINS, o.qualityFallback) ? o.qualityFallback : OPTION_DEFAULTS.qualityFallback,
-    qualityFallbackWhen: FALLBACK_WHEN.includes(o.qualityFallbackWhen) ? o.qualityFallbackWhen : OPTION_DEFAULTS.qualityFallbackWhen
+    qualityFallbackWhen: FALLBACK_WHEN.includes(o.qualityFallbackWhen) ? o.qualityFallbackWhen : OPTION_DEFAULTS.qualityFallbackWhen,
+    autoGenres: o.autoGenres === true
   };
 }
 
@@ -128,6 +130,7 @@ function envProfile() {
     name: i18n.t('server.default_profile_env'),
     server,
     sectionId: server === 'jellyfin' ? mediaServer.cleanLibraryId('jellyfin', config.JELLYFIN_LIBRARY_ID)
+      : server === 'emby' ? mediaServer.cleanLibraryId('emby', config.EMBY_LIBRARY_ID)
       : server === 'navidrome' ? mediaServer.cleanLibraryId('navidrome', config.NAVIDROME_LIBRARY_ID) : String(config.PLEX_SECTION_ID || ''),
     sectionTitle: '',
     musicDir: config.MUSIC_DIR,
@@ -494,6 +497,11 @@ function setOptions(id, patch) {
     if (!FALLBACK_WHEN.includes(patch.qualityFallbackWhen)) throw new ProfileError(i18n.t('server.invalid_request'));
     next.qualityFallbackWhen = patch.qualityFallbackWhen;
   }
+  const genresChanged = patch.autoGenres !== undefined && Boolean(patch.autoGenres) !== Boolean(next.autoGenres);
+  if (patch.autoGenres !== undefined) {
+    if (typeof patch.autoGenres !== 'boolean') throw new ProfileError(i18n.t('server.invalid_request'));
+    next.autoGenres = patch.autoGenres;
+  }
   if (id === ENV_ID) {
     store = { ...store, envOptions: next };
   } else {
@@ -504,6 +512,7 @@ function setOptions(id, patch) {
   }
   writeFile();
   log(`${i18n.t('log.profile_x_lossless_formats_x_tags', profile.name, next.lossless.map((f) => f.toUpperCase()).join(', '), OPTION_LABELS[next.tagging], OPTION_LABELS[next.defaultQuality], OPTION_LABELS[next.qualityFallback || 'none'], next.qualityFallback && next.qualityFallback !== 'none' ? (next.qualityFallbackWhen === 'retries' ? ` ${i18n.t('server.only_for_retries')}` : ` ${i18n.t('server.from_the_first_download')}`) : '')}`);
+  if (genresChanged) log(i18n.t('log.profile_auto_genres_x_x', profile.name, i18n.t(next.autoGenres ? 'common.on_word' : 'common.off_word')));
   return view();
 }
 

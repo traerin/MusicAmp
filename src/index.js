@@ -307,6 +307,7 @@ server.listen(config.PORT, () => {
   extApi.start(); // API externe : reprend les demandes restées en file
   require('./failureDigest').start(); // résumé périodique des échecs par mail (Réglages > Téléchargements)
   require('./playlistFollow').start(); // morceaux déplacés par un outil : remis dans leurs playlists une fois rescannés
+  require('./playerLibrary').startPlaylistWarmup(); // grosses playlists lues d'avance : leur page s'ouvre aussitôt
   require('./playerLibrary').startFeaturesCleanup(); // analyse des titres : numéros disparus du serveur retirés (une fois par jour)
   downloader.startFailureRetries(); // réessaie les recherches sans résultat (voir failedStore.js)
   require('./batchImport').resume(); // reprend la file d'import par lot si elle n'était pas terminée (voir batchImport.js)

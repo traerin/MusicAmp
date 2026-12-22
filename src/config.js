@@ -33,11 +33,17 @@ module.exports = {
   PLEX_SECTION_ID: env.PLEX_SECTION_ID || '4',
 
   // --- Jellyfin (même rôle que Plex : scan après import, playlists), au choix à la place de Plex ---
-  MEDIA_SERVER: ['jellyfin', 'navidrome'].includes(env.MEDIA_SERVER) ? env.MEDIA_SERVER : 'plex', // serveur du profil « Par défaut (.env) »
+  MEDIA_SERVER: ['jellyfin', 'emby', 'navidrome'].includes(env.MEDIA_SERVER) ? env.MEDIA_SERVER : 'plex', // serveur du profil « Par défaut (.env) »
   JELLYFIN_URL: env.JELLYFIN_URL || '',
   JELLYFIN_API_KEY: env.JELLYFIN_API_KEY || '',
   JELLYFIN_LIBRARY_ID: env.JELLYFIN_LIBRARY_ID || '',
   JELLYFIN_USER_ID: env.JELLYFIN_USER_ID || '', // utilisateur propriétaire des playlists (vide = premier administrateur)
+
+  // --- Emby (même rôle et même fonctionnement que Jellyfin : voir src/mediaBrowser.js) ---
+  EMBY_URL: env.EMBY_URL || '',
+  EMBY_API_KEY: env.EMBY_API_KEY || '',
+  EMBY_LIBRARY_ID: env.EMBY_LIBRARY_ID || '',
+  EMBY_USER_ID: env.EMBY_USER_ID || '', // utilisateur propriétaire des playlists (vide = premier administrateur)
 
   // --- Navidrome (même rôle, par l'API Subsonic ; les playlists appartiennent à ce compte) ---
   NAVIDROME_URL: env.NAVIDROME_URL || '',

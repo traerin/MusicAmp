@@ -195,6 +195,19 @@ async function testJellyfin({ url, apiKey }) {
   }
 }
 
+/** Emby : même test que Jellyfin (même API, src/mediaBrowser.js). */
+async function testEmby({ url, apiKey }) {
+  const base = httpUrl(url, i18n.t('setup.emby_address'));
+  const key = text(apiKey, 200);
+  if (!base || !key) throw new SetupError(i18n.t('setup.emby_address_and_api_key_required'));
+  try {
+    const r = await require('./emby').testConnection({ url: base, apiKey: key });
+    return { ok: true, ...r };
+  } catch (err) {
+    throw new SetupError(err.refused ? `${err.message}.` : `${i18n.t('setup.emby_isn_t_answering_correctly_x', err.message)}`);
+  }
+}
+
 async function testNavidrome({ url, user, password }) {
   const base = httpUrl(url, 'Adresse de Navidrome');
   const u = text(user, 100);
@@ -376,10 +389,11 @@ async function finish(body) {
   const dirs = testDirs(MANAGED ? { downloadsDir: config.DOWNLOADS_DIR, musicDir: config.MUSIC_DIR, create: true } : { ...(b.dirs || {}), create: true });
   if (!dirs.downloads.writable) throw new SetupError(`${i18n.t('setup.downloads_folder_not_writable_x', dirs.downloads.path)}`);
   if (!dirs.music.writable) throw new SetupError(`${i18n.t('setup.music_library_not_writable_x', dirs.music.path)}`);
-  // 4. Serveur multimédia (facultatif) : Plex, Jellyfin ou Navidrome
+  // 4. Serveur multimédia (facultatif) : Plex, Jellyfin, Emby ou Navidrome
   const wantsJellyfin = b.mediaServer === 'jellyfin';
+  const wantsEmby = b.mediaServer === 'emby';
   const wantsNavidrome = b.mediaServer === 'navidrome';
-  const plexIn = wantsJellyfin || wantsNavidrome ? {} : (b.plex || {});
+  const plexIn = wantsJellyfin || wantsEmby || wantsNavidrome ? {} : (b.plex || {});
   const ndIn = wantsNavidrome ? (b.navidrome || {}) : {};
   let nd = null;
   if (text(ndIn.url) || text(ndIn.user) || ndIn.password) {
@@ -398,6 +412,17 @@ async function finish(body) {
     if (!sectionId || !tested.music.some((x) => x.id === sectionId)) throw new SetupError(i18n.t('setup.jellyfin_choose_the_music_library'));
     const userId = require('./jellyfin').normId(jfIn.userId);
     jf = { url: httpUrl(jfIn.url, 'Adresse de Jellyfin'), apiKey: text(jfIn.apiKey, 200), sectionId, title: tested.music.find((x) => x.id === sectionId).title,
+      userId: userId && (tested.users || []).some((u) => u.id === userId) ? userId : '' };
+  }
+  const emIn = wantsEmby ? (b.emby || {}) : {};
+  let em = null;
+  if (text(emIn.url) || text(emIn.apiKey)) {
+    const tested = await testEmby(emIn);
+    const E = require('./emby');
+    const sectionId = E.normId(emIn.sectionId);
+    if (!sectionId || !tested.music.some((x) => x.id === sectionId)) throw new SetupError(i18n.t('setup.emby_choose_the_music_library'));
+    const userId = E.normId(emIn.userId);
+    em = { url: httpUrl(emIn.url, i18n.t('setup.emby_address')), apiKey: text(emIn.apiKey, 200), sectionId, title: tested.music.find((x) => x.id === sectionId).title,
       userId: userId && (tested.users || []).some((u) => u.id === userId) ? userId : '' };
   }
   if (text(plexIn.url) || text(plexIn.token)) {
@@ -433,6 +458,7 @@ async function finish(body) {
     }),
     ...(plex ? { plexUrl: plex.url, plexToken: plex.token, plexSectionId: plex.sectionId, mediaServer: 'plex' } : {}),
     ...(jf ? { jellyfinUrl: jf.url, jellyfinApiKey: jf.apiKey, jellyfinLibraryId: jf.sectionId, jellyfinUserId: jf.userId, mediaServer: 'jellyfin' } : {}),
+    ...(em ? { embyUrl: em.url, embyApiKey: em.apiKey, embyLibraryId: em.sectionId, embyUserId: em.userId, mediaServer: 'emby' } : {}),
     ...(nd ? { navidromeUrl: nd.url, navidromeUser: nd.user, navidromePassword: nd.password, navidromeLibraryId: nd.sectionId, mediaServer: 'navidrome' } : {}),
     ...(telegramToken ? { telegramToken } : {}),
     ...(beatportUsername ? { beatportUsername, beatportPassword } : {})
@@ -452,7 +478,7 @@ async function finish(body) {
     `slskd connecté${slskd.username ? ` (compte Soulseek ${slskd.username})` : ''}`,
     MANAGED && process.env.MUSIC_HOST_PATH ? `Bibliothèque : ${process.env.MUSIC_HOST_PATH} (sur le serveur)` : `Téléchargements : ${dirs.downloads.path} · Bibliothèque : ${dirs.music.path}`,
     `Beets : ${beets.action === 'create' ? 'configuration créée' : beets.action === 'update' ? 'dossier de la bibliothèque mis à jour' : 'configuration conservée'}`,
-    nd ? `Navidrome : bibliothèque « ${nd.title} »` : jf ? `Jellyfin : bibliothèque « ${jf.title} »` : plex ? `Plex : bibliothèque n° ${plex.sectionId}` : 'Plex / Jellyfin / Navidrome : non configuré',
+    nd ? `Navidrome : bibliothèque « ${nd.title} »` : jf ? `Jellyfin : bibliothèque « ${jf.title} »` : em ? `Emby : bibliothèque « ${em.title} »` : plex ? `Plex : bibliothèque n° ${plex.sectionId}` : 'Plex / Jellyfin / Emby / Navidrome : non configuré',
     telegramToken ? 'Bot Telegram activé' : 'Bot Telegram : non configuré'
   ];
   log(`${i18n.t('log.installation_finished_from_the_wizard_x', summary.join(' · '))}`);
@@ -493,8 +519,9 @@ function registerSetupRoutes(app) {
         musicDir: core.musicDir.value ? path.posix.normalize(core.musicDir.value) : '/NAS/Musique',
         plexUrl: core.plexUrl.value || '',
         plexSectionId: core.plexSectionId.value || '',
-        mediaServer: ['jellyfin', 'navidrome'].includes(core.mediaServer.value) ? core.mediaServer.value : 'plex',
+        mediaServer: ['jellyfin', 'emby', 'navidrome'].includes(core.mediaServer.value) ? core.mediaServer.value : 'plex',
         jellyfinUrl: core.jellyfinUrl.value || '',
+        embyUrl: core.embyUrl.value || '',
         navidromeUrl: core.navidromeUrl.value || '',
         navidromeUser: core.navidromeUser.value || ''
       },
@@ -540,6 +567,7 @@ function registerSetupRoutes(app) {
   app.post('/api/setup/test/dirs', guarded((b) => testDirs({ ...b, create: b.create === true })));
   app.post('/api/setup/test/plex', guarded((b) => testPlex(b)));
   app.post('/api/setup/test/jellyfin', guarded((b) => testJellyfin(b)));
+  app.post('/api/setup/test/emby', guarded((b) => testEmby(b)));
   app.post('/api/setup/test/navidrome', guarded((b) => testNavidrome(b)));
   app.post('/api/setup/test/telegram', guarded((b) => testTelegram(b)));
   app.post('/api/setup/finish', guarded((b) => finish(b)));

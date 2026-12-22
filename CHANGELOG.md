@@ -5,6 +5,50 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Sort a playlist** (player v208): date added (oldest or newest first) or title (A to Z, Z to A), remembered for each
+  playlist on the device. Playback without shuffle follows the order shown, also when started from a card; changing the
+  sort of the playlist being played reorders its queue from the current track, and tracks added by hand stay in place.
+  "Date added" is the playlist's own order on the server (new tracks go to the end): servers don't all give the date.
+- Share dialog on phones: the close button is now below the window, like the queue; the window moves up to make room.
+- Share image on iPhone: the cover behind the card is now blurred there too (Safari ignores the canvas blur filter, so it stayed sharp).
+- Share dialog on phones: the title, the size badge, the close button and the format buttons stay inside the window on narrow screens and with wider fonts.
+- **Long playlists open much faster** (player v205). The server read them from Plex / Jellyfin / Emby 200 tracks at a time,
+  one after the other (4.5 s for 2,000 tracks on a simulated Plex). Now:
+  - the first tracks show as soon as the first batch arrives (0.5 s), the rest is read 6 batches at a time and joins the
+    page and the queue (1.4 s in all);
+  - contents are kept in memory and, for long playlists, on disk (`data/playlist-cache`), as long as the server says the
+    playlist hasn't changed: 0.1 s, even after a restart. Long playlists are read ahead at startup and when the player
+    opens; one changed by MusicAmp is read again right away in the background;
+  - long answers are compressed (306 KB to 37 KB);
+  - on the device, saved pages survive player updates and unrelated actions; after a change, the page waits up to 0.9 s
+    for the server before showing the saved copy.
+  Liking a track in a long "Liked tracks" playlist is faster too (9.2 s to 2 s on the same simulation).
+- Share dialog: a click made before the image is ready is no longer lost.
+
+- **Filter in playlists**, Liked tracks included (player v204): searches title, artist and album, ignoring accents and
+  case; play, shuffle and a click on a row use the tracks shown, like Library > Tracks. Row numbers stay the place in the
+  whole playlist, and the filter is kept when coming back to the page (?q=).
+- Share dialog (player v204): light or dark card (sun / moon button, remembered); "Artist - Title" as text to copy; on
+  phones the format and theme buttons are at the bottom; messages show at the top so they don't cover the buttons.
+  Browsers without native sharing get a list of apps (WhatsApp, Telegram, Messenger, Discord, Instagram, X, Bluesky,
+  email): the image is copied, or downloaded when copying isn't possible, then the app opens.
+
+- **Automatic genres after each import** (Settings › Library › profile options, **off by default**): when an album
+  arrives without a genre, MusicAmp fills it in from MusicBrainz, then Deezer, like the Genres tool's "Fill in"
+  strategy, then asks the media server to rescan. Only the genre is written; a genre already in the files is kept; the
+  Tools page's preview is untouched (separate plan file, `beets-genres.js --plan`). Each genre set is logged.
+
+- **Emby, at the same level as Plex, Jellyfin and Navidrome**, per library profile: setup wizard, Settings › Library
+  (connection, library list), rescan after each import, playlists (Tools › Playlists, add after a download, playlist
+  following), server tools (connection check, comparison with Beets, duplicates, scan, metadata refresh, maintenance
+  tasks "Scan media library" and "Cache file cleanup", playlists), and the whole player: library, search, filters,
+  A–Z index, album and artist pages, playlists, original or MP3 playback, covers, liked tracks (Emby favourites),
+  plays reported to Emby, autoplay (Instant Mix), track details, offline. Emby and Jellyfin share one code
+  (`src/mediaBrowser.js`; `src/jellyfin.js` and `src/emby.js` are its two instances): Emby differences are the
+  `X-Emby-Token` header, numeric ids and playlist creation by query parameters. Variables `EMBY_URL`, `EMBY_API_KEY`,
+  `EMBY_LIBRARY_ID`, `EMBY_USER_ID`, `EMBY_RESCAN_DELAYS`; `MEDIA_SERVER=emby`. Tested against an imitation of the Emby
+  API (29 checks, setup page, Settings, player in a browser); Jellyfin re-tested the same way, unchanged.
+
 - Share dialog (player v202): Copy / Download / Share centered; the image size is in a framed badge with an icon.
 - Share dialog (player v201): the image size in pixels (e.g. 1080 × 1920) shows next to the close button and follows the
   chosen format; it is only in the dialog, never on the image.

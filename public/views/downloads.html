@@ -978,7 +978,7 @@
       if (servers.size !== 1) return '';
       return SERVER_NAMES[[...servers][0]] || I18N.t('common.plex');
     }
-    const SERVER_NAMES = { plex: I18N.t('common.plex'), jellyfin: I18N.t('common.jellyfin'), navidrome: I18N.t('common.navidrome') };
+    const SERVER_NAMES = { plex: I18N.t('common.plex'), jellyfin: I18N.t('common.jellyfin'), emby: I18N.t('common.emby'), navidrome: I18N.t('common.navidrome') };
     const playlistTitle = (label) => `${I18N.t('downloads.add_to_a_playlist_x', label ? ` ${label}` : '')}`;
 
     const PLAYLIST_BTN_CLASS = 'w-8 h-8 flex items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400 [@media(hover:hover)]:hover:bg-amber-500/25 transition active:scale-95';
@@ -1087,7 +1087,7 @@
                        class="w-full rounded-lg border border-slate-700/60 bg-slate-800 text-slate-100 text-sm px-3 py-2">
               </div>
               ${data.skippedSmart ? `<p class="text-xs text-amber-400 mt-3 mb-0">${I18N.t('downloads.x_plex_doesn_t_allow_adding', plural(data.skippedSmart, I18N.t('downloads.smart_playlist_hidden'), I18N.t('downloads.smart_playlists_hidden')))}</p>` : ''}
-              ${playlists.length === 0 && !data.skippedSmart ? (data.server === 'jellyfin' || data.server === 'navidrome'
+              ${playlists.length === 0 && !data.skippedSmart ? (data.server === 'jellyfin' || data.server === 'emby' || data.server === 'navidrome'
                 ? `<p class="text-xs text-slate-500 mt-3 mb-0">${I18N.t('downloads.no_playlists_yet_in_x_create', escapeHtml(server))}</p>`
                 : `<p class="text-xs text-slate-500 mt-3 mb-0">${I18N.t('downloads.plex_returned_no_music_playlist_for')}</p>`) : ''}
               <p class="text-xs text-slate-500 mt-3 mb-0">${I18N.t('downloads.tracks_already_in_the_playlist_aren')}</p>`;

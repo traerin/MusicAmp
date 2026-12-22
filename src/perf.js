@@ -64,7 +64,7 @@ const hostOf = (u) => { try { return new URL(u).host; } catch (e) { return ''; }
 function serverOf(url) {
   const h = hostOf(url);
   if (!h) return '';
-  for (const [name, base] of [['plex', config.PLEX_URL], ['jellyfin', config.JELLYFIN_URL], ['navidrome', config.NAVIDROME_URL]]) if (base && hostOf(base) === h) return name;
+  for (const [name, base] of [['plex', config.PLEX_URL], ['jellyfin', config.JELLYFIN_URL], ['emby', config.EMBY_URL], ['navidrome', config.NAVIDROME_URL]]) if (base && hostOf(base) === h) return name;
   return '';
 }
 function mediaKey(cfg, server) {

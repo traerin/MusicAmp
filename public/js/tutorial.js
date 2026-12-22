@@ -438,7 +438,7 @@
     try { // nom du serveur du profil actif, pour l'étape « Télécharger »
       const r = await fetch('/api/appearance', { headers: { Accept: 'application/json' } });
       const d = r.ok ? await r.json() : null;
-      if (d && d.mediaServer) serverName = { jellyfin: I18N.t('common.jellyfin'), navidrome: I18N.t('common.navidrome') }[d.mediaServer] || I18N.t('common.plex');
+      if (d && d.mediaServer) serverName = { jellyfin: I18N.t('common.jellyfin'), emby: I18N.t('common.emby'), navidrome: I18N.t('common.navidrome') }[d.mediaServer] || I18N.t('common.plex');
     } catch (e) { /* « ton serveur multimédia » */ }
     lastFocus = document.activeElement;
     list = activeSteps();

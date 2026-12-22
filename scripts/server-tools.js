@@ -58,7 +58,7 @@ async function plex(method, route, params = {}) {
   const { data } = await axios.request({ method, url: `${plexBase()}${route}`, params: { 'X-Plex-Token': config.PLEX_TOKEN, ...params }, headers: { Accept: 'application/json' }, timeout: 60000 });
   return data?.MediaContainer || {};
 }
-const jf = (...a) => require('../src/jellyfin')._internals.jf(...a);
+const jf = (...a) => require(SERVER === 'emby' ? '../src/emby' : '../src/jellyfin')._internals.jf(...a); // Jellyfin ou Emby : même API
 const nd = (...a) => require('../src/navidrome')._internals.sub(...a);
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 const HEALTH_DIR = process.env.LIBRARY_HEALTH_DIR || path.join(__dirname, '..', 'data', 'library-health');
@@ -117,7 +117,7 @@ async function serverAlbums() {
       page.forEach((m) => out.push({ id: String(m.ratingKey), artist: m.parentTitle || '', album: m.title || '', year: Number(m.year) || null, tracks: Number(m.leafCount) || 0 }));
       if (page.length < 500) break;
     }
-  } else if (SERVER === 'jellyfin') {
+  } else if (SERVER === 'jellyfin' || SERVER === 'emby') {
     for (let start = 0; ; start += 500) {
       const data = await jf('get', '/Items', { params: { ParentId: LIB, IncludeItemTypes: 'MusicAlbum', Recursive: true, Fields: 'ChildCount', StartIndex: start, Limit: 500 } });
       const page = data?.Items || [];
@@ -139,7 +139,7 @@ async function serverAlbums() {
  * Plex, après une réécriture des tags : un scan ne rattache pas à une autre fiche un morceau déjà classé. Une fois le scan
  * fini, les fiches sont actualisées (Plex relit les tags) ; si elles restent séparées, elles sont fusionnées (les
  * fichiers portent maintenant les mêmes tags). `prefer(fiche)` : la fiche à garder ({ artist, title, tracks }).
- * Rien à faire pour Jellyfin et Navidrome : leur scan suffit.
+ * Rien à faire pour Jellyfin, Emby et Navidrome : leur scan suffit.
  */
 async function waitAndMergePlex(backend, fiches, prefer) {
   const failed = []; let plexStep = ''; let kept = null;
@@ -503,12 +503,12 @@ ${i18n.t('tools.most_frequent_cause_the_tracks_are', LABEL)}`);
       say(`${label}.`);
       return summary('ok', label);
     }
-    if (SERVER === 'jellyfin') {
+    if (SERVER === 'jellyfin' || SERVER === 'emby') {
       const tasks = await jf('get', '/ScheduledTasks');
       const task = (tasks || []).find((x) => x.Key === t);
-      if (!task) throw new Error(`Tâche Jellyfin introuvable : ${t}. Disponibles : ${(tasks || []).map((x) => x.Key).join(', ')}`);
+      if (!task) throw new Error(`${i18n.t(`tools.${SERVER}_task_not_found_x_available`, t, (tasks || []).map((x) => x.Key).join(', '))}`);
       await jf('post', `/ScheduledTasks/Running/${task.Id}`);
-      say(`${i18n.t('tools.task_x_started_in_jellyfin', task.Name)}`);
+      say(`${i18n.t(`tools.task_x_started_in_${SERVER}`, task.Name)}`);
       return summary('ok', `${i18n.t('tools.task_x_started', task.Name)}`);
     }
     await nd('startScan', { fullScan: true });

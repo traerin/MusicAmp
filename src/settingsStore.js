@@ -71,6 +71,10 @@ const CORE_FIELDS = {
   jellyfinApiKey: ['JELLYFIN_API_KEY', 'config'],
   jellyfinLibraryId: ['JELLYFIN_LIBRARY_ID', 'config'],
   jellyfinUserId: ['JELLYFIN_USER_ID', 'config'],
+  embyUrl: ['EMBY_URL', 'config'],
+  embyApiKey: ['EMBY_API_KEY', 'config'],
+  embyLibraryId: ['EMBY_LIBRARY_ID', 'config'],
+  embyUserId: ['EMBY_USER_ID', 'config'],
   navidromeUrl: ['NAVIDROME_URL', 'config'],
   navidromeUser: ['NAVIDROME_USER', 'config'],
   navidromePassword: ['NAVIDROME_PASSWORD', 'config'],
@@ -79,7 +83,7 @@ const CORE_FIELDS = {
   beatportUsername: ['BEATPORT_USERNAME', 'env'],
   beatportPassword: ['BEATPORT_PASSWORD', 'env']
 };
-const CORE_SECRETS = new Set(['slskdApiKey', 'plexToken', 'jellyfinApiKey', 'navidromePassword', 'telegramToken', 'beatportPassword']);
+const CORE_SECRETS = new Set(['slskdApiKey', 'plexToken', 'jellyfinApiKey', 'embyApiKey', 'navidromePassword', 'telegramToken', 'beatportPassword']);
 // Valeurs d'origine (docker-compose / valeurs par défaut), avant tout réglage de l'interface
 const ORIGINAL = Object.fromEntries(Object.entries(CORE_FIELDS).map(([field, [name, where]]) =>
   [field, where === 'config' ? String(config[name] ?? '') : String(process.env[name] || (name === 'TELEGRAM_TOKEN' ? process.env.TELEGRAM_BOT_TOKEN || '' : ''))]));

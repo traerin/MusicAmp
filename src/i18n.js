@@ -113,9 +113,22 @@ function fill(text, args) {
   return args.length ? text.replace(/\{(\d+)\}/g, (m, i) => (args[i] !== undefined ? String(args[i]) : m)) : text;
 }
 /** Texte d'une clé dans la langue de l'installation : t('player.x_tracks', 12). Accepte encore un texte français (transition). */
+/** Dernières lignes de log traduites : le journal retrouve ainsi la clé d'une ligne, donc son type (src/logKinds.js). */
+const recentLogs = [];
+/** Clé de la plus longue traduction contenue dans `line` ('' si aucune), puis la liste est vidée. */
+function logKeyOf(line) {
+  let best = { key: '', text: '' };
+  for (const x of recentLogs) if (x.text.trim() && x.text.length > best.text.length && line.includes(x.text)) best = x;
+  recentLogs.length = 0;
+  return best.key;
+}
 function t(keyOrFrench, ...args) {
   const d = dictOf(current());
-  if (Object.prototype.hasOwnProperty.call(d, keyOrFrench)) return fill(d[keyOrFrench], args);
+  if (Object.prototype.hasOwnProperty.call(d, keyOrFrench)) {
+    const text = fill(d[keyOrFrench], args);
+    if (keyOrFrench.startsWith('log.')) { recentLogs.push({ key: keyOrFrench, text }); if (recentLogs.length > 12) recentLogs.shift(); }
+    return text;
+  }
   const key = keyOfFrench().get(keyOrFrench);
   return fill(key && d[key] ? d[key] : keyOrFrench, args);
 }
@@ -240,4 +253,4 @@ function registerI18nRoutes(app) {
   app.get('/api/languages', (req, res) => res.json({ ok: true, current: current(), languages: list(), dir: LANG_DIR }));
 }
 
-module.exports = { versionOf: version, middleware, t, n, tr, htmlOf, allValues, list, has, current, localeOf, dictOf, langOfRequest, registerI18nRoutes, SOURCE, LANG_DIR, CODE, KEY };
+module.exports = { logKeyOf, versionOf: version, middleware, t, n, tr, htmlOf, allValues, list, has, current, localeOf, dictOf, langOfRequest, registerI18nRoutes, SOURCE, LANG_DIR, CODE, KEY };

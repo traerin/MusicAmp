@@ -18,6 +18,7 @@
 
 <p class="muted">{{lite.requests_that_did_not_succeed_they}}</p>
 <p class="row"><button type="button" id="retry-all">{{downloads.retry_all}}</button><button type="button" id="pause"></button></p>
+<p><input type="search" id="q" maxlength="100" autocomplete="off" placeholder="{{downloads.search_history}}" aria-label="{{common.search_the_list}}"></p>
 <ul class="list" id="failures"></ul>
 
 <script>
@@ -30,7 +31,15 @@ document.addEventListener('DOMContentLoaded', () => {
   header('/lite/downloads.html');
 
   const QUALITY = { greater: I18N.t('common.lossless'), exact: '320k', lower: '< 320k' };
-  let paused = false;
+  let paused = false; let list = [];
+  /** Recherche : tous les mots tapés, sans accents ni majuscules. */
+  const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const found = (...fields) => { const text = fold(fields.flat().join('\n')); return fold($('q').value).split(/\s+/).filter(Boolean).every((w) => text.includes(w)); };
+  function renderList() {
+    const q = $('q').value.trim();
+    $('failures').innerHTML = list.filter((f) => found(f.title, f.artist, f.album, f.query)).map(failureRow).join('')
+      || `<li class="muted">${q ? I18N.t('downloads.nothing_in_failures_for_x', esc(q)) : I18N.t('lite.no_failure')}</li>`;
+  }
 
   function failureRow(f) {
     const state = f.status === 'retrying' ? I18N.t('lite.attempt_in_progress') : f.status === 'downloading' ? I18N.t('lite.download_in_progress')
@@ -46,12 +55,12 @@ document.addEventListener('DOMContentLoaded', () => {
     $('refresh').disabled = true;
     try {
       const data = await api('/api/failures');
-      const list = data.failures || [];
+      list = data.failures || [];
       paused = Boolean(data.pause?.paused);
       $('pause').textContent = paused ? I18N.t('downloads.resume_retries') : I18N.t('lite.pause_retries');
       $('failures-count').textContent = list.length ? `(${list.length})` : '';
       $('retry-all').disabled = !list.length;
-      $('failures').innerHTML = list.map(failureRow).join('') || `<li class="muted">${I18N.t('lite.no_failure')}</li>`;
+      renderList();
       if (data.bulkRunning && data.bulk) notice(`${I18N.t('lite.grouped_retry_in_progress_x_x', data.bulk.done, data.bulk.total)}`);
     } catch (err) {
       $('failures').innerHTML = `<li class="error">${esc(err.message)}</li>`;
@@ -73,6 +82,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refresh();
   }
 
+  $('q').addEventListener('input', renderList);
   document.body.addEventListener('click', (event) => {
     const b = event.target.closest('button');
     if (!b) return;

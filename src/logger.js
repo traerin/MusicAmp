@@ -9,14 +9,15 @@
 
 const MAX_LOG_HISTORY = 1000;
 
-const logHistory = [];
+const { KINDS, ofKey, ofText, levelOf } = require('./logKinds');
+const logHistory = []; // { text, kind, level } : type et niveau servent aux filtres de la page (src/logKinds.js)
 let logClients = []; // connexions SSE ouvertes (une par onglet « Logs »)
 
 const originalConsoleLog = console.log;
 
-/** Envoie un message à un client SSE. */
-function sendToClient(client, message) {
-  client.write(`data: ${JSON.stringify({ message })}\n\n`);
+/** Envoie une ligne à un client SSE. */
+function sendToClient(client, line) {
+  client.write(`data: ${JSON.stringify({ message: line.text, kind: line.kind, level: line.level })}\n\n`);
 }
 
 /** Horodatage des lignes : date et heure (« 26/10/2026 14:32:05 »), pour s'y retrouver d'un jour à l'autre. */
@@ -30,11 +31,13 @@ function stamp() {
 /** Journalise un message (console + historique + clients SSE connectés). */
 function log(message) {
   // Ligne traduite dans la langue de l'interface (lang/, voir src/i18n.js) ; en français, inchangée
-  let text = message;
+  let text = message; let key = '';
+  try { key = require('./i18n').logKeyOf(String(message)); } catch (e) { /* réglages pas encore chargés */ }
   try { if (typeof text === 'string') text = require('./i18n').tr(text); } catch (e) { /* réglages pas encore chargés */ }
   const formatted = `[${stamp()}] ${text}`;
 
-  logHistory.push(formatted);
+  const line = { text: formatted, kind: key ? ofKey(key) : ofText(String(text)), level: levelOf(text, key) };
+  logHistory.push(line);
   if (logHistory.length > MAX_LOG_HISTORY) logHistory.shift();
 
   originalConsoleLog(formatted);
@@ -42,7 +45,7 @@ function log(message) {
   // On en profite pour retirer les clients dont la connexion est coupée
   logClients = logClients.filter((client) => {
     try {
-      sendToClient(client, formatted);
+      sendToClient(client, line);
       return true;
     } catch (err) {
       return false;
@@ -75,17 +78,21 @@ function registerLogRoutes(app) {
 
     // Rejoue l'historique pour que la page affiche aussi ce qui s'est passé avant
     logHistory.forEach((line) => sendToClient(res, line));
-    sendToClient(res, `[${stamp()}] 🟢 Connecté au flux de logs en temps réel`);
+    sendToClient(res, { text: `[${stamp()}] 🟢 Connecté au flux de logs en temps réel`, kind: 'system', level: 'info' });
 
     req.on('close', () => {
       logClients = logClients.filter((client) => client !== res);
     });
   });
 
-  // Dernières lignes en une fois (version light du site, sans flux en temps réel) : ?last=200 (1000 au plus)
+  // Dernières lignes en une fois (version light du site, sans flux en temps réel) : ?last=200 (1000 au plus) ;
+  // filtres facultatifs : &kind=search,download… et &level=warn (avertissements et erreurs) ou error
   app.get('/api/logs', (req, res) => {
     const last = Math.min(MAX_LOG_HISTORY, Math.max(1, parseInt(req.query.last, 10) || 200));
-    res.json({ lines: logHistory.slice(-last), total: logHistory.length });
+    const wanted = String(req.query.kind || '').split(',').filter((k) => KINDS.includes(k));
+    const levels = { warn: ['warn', 'error'], error: ['error'] }[req.query.level];
+    const list = logHistory.filter((l) => (!wanted.length || wanted.includes(l.kind)) && (!levels || levels.includes(l.level)));
+    res.json({ lines: list.slice(-last).map((l) => l.text), total: logHistory.length });
   });
 
   app.delete('/api/logs', (req, res) => {

@@ -23,6 +23,7 @@
 <ul class="list" id="downloads"></ul>
 
 <h2>{{common.history}}</h2>
+<p><input type="search" id="q" maxlength="100" autocomplete="off" placeholder="{{downloads.search_history}}" aria-label="{{common.search_the_list}}"></p>
 <ul class="list" id="history"></ul>
 <p><button type="button" id="history-more" hidden>{{lite.more}}</button></p>
 
@@ -57,9 +58,13 @@ document.addEventListener('DOMContentLoaded', () => {
       <div class="muted">${esc([h.mode === 'album' ? `${I18N.t('lite.album_x_tracks', h.trackCount)}` : I18N.t('common.title'), h.username ? `chez ${h.username}` : '', when(h.completedAt), h.imported === false ? I18N.t('lite.not_filed') : ''].filter(Boolean).join(' · '))}</div></div></li>`;
   }
 
+  /** Recherche : tous les mots tapés, sans accents ni majuscules. */
+  const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const found = (...fields) => { const text = fold(fields.flat().join('\n')); return fold($('q').value).split(/\s+/).filter(Boolean).every((w) => text.includes(w)); };
   function renderHistory() {
-    $('history').innerHTML = historyItems.slice(0, historyShown).map(historyRow).join('') || `<li class="muted">${I18N.t('lite.no_finished_download')}</li>`;
-    $('history-more').hidden = historyItems.length <= historyShown;
+    const list = historyItems.filter((h) => found(h.title, h.artist, h.album, h.tracks || [], (h.libraryFiles || []).map((f) => String(f).split(/[\\/]/).pop())));
+    $('history').innerHTML = list.slice(0, historyShown).map(historyRow).join('') || `<li class="muted">${$('q').value.trim() ? I18N.t('downloads.nothing_in_history_for_x', esc($('q').value.trim())) : I18N.t('lite.no_finished_download')}</li>`;
+    $('history-more').hidden = list.length <= historyShown;
   }
 
   /** Relit tout (une requête par bloc, en parallèle). Un bloc qui échoue n'empêche pas les autres de s'afficher. */
@@ -98,6 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refresh();
   }
 
+  $('q').addEventListener('input', () => { historyShown = HISTORY_PAGE; renderHistory(); });
   document.body.addEventListener('click', (event) => {
     const b = event.target.closest('button');
     if (!b) return;

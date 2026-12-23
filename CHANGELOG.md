@@ -5,6 +5,14 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Logs: filters.** Six types you can combine (searches, downloads, failures and retries, filing and tags, music server
+  and playlists, system), a level (everything, warnings and errors, errors only) and a text field. Errors and warnings
+  are colored, and Copy and Export take only the lines shown. Types come from `src/logKinds.js`, the same in every
+  language. After a lost connection, lines are no longer shown twice. `GET /api/logs` accepts `kind` and `level`.
+- **Downloads: search the history and the failures** by title, artist, album, track or file name (accents and case
+  ignored). The same text applies to both tabs, with a link when the other one has results too; in Failures it works
+  together with the state filter. "Select all" and the bulk actions only touch the lines shown.
+- Both are in the light version too.
 - **Much faster player pages and search** (player v210).
   - **Local library index** (`src/libraryIndex.js`, Plex, Jellyfin and Emby): MusicAmp keeps the list of tracks, albums
     and artists in memory and in `data/library-index`, so search, Library lists and filters, artist and album pages

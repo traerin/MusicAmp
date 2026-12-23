@@ -37,6 +37,19 @@
       margin-bottom: 4px;
       line-height: 1.4;
     }
+    .log-line[hidden] { display: none; }
+    .log-line.is-error { color: rgb(var(--red-400)); }
+    .log-line.is-warn { color: rgb(var(--amber-400)); }
+    /* Filtres : types (plusieurs à la fois), niveau, texte */
+    .log-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .log-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+    .log-kind { padding: 5px 11px; border-radius: 999px; font-size: 0.8rem; cursor: pointer; background: rgb(var(--n-800)); color: rgb(var(--n-300)); border: 1px solid rgb(var(--n-700)); }
+    .log-kind[aria-pressed="true"] { background: rgb(var(--acc-500) / .18); border-color: rgb(var(--acc-500)); color: rgb(var(--fg)); font-weight: 600; }
+    .log-kind small { opacity: .7; margin-left: 4px; font-weight: 400; }
+    .log-field { padding: 6px 10px; border-radius: 8px; font-size: 0.85rem; background: rgb(var(--n-900)); color: rgb(var(--fg)); border: 1px solid rgb(var(--n-700)); min-width: 0; }
+    #log-text { flex: 1 1 10rem; }
+    .log-shown { font-size: 0.8rem; color: rgb(var(--n-400)); }
+    @media (max-width: 640px) { .log-kinds { flex: 1 1 100%; } .log-field { font-size: 16px; } }
     .btn-actions {
       display: flex;
       flex-wrap: wrap;
@@ -86,6 +99,15 @@
   </div>
   <div class="status" id="status">{{log.connecting}}</div>
 
+  <div class="log-filters">
+    <div class="log-kinds" id="log-kinds" role="group" aria-label="{{log.filter_by_type}}"></div>
+    <select class="log-field" id="log-level" aria-label="{{log.level}}">
+      <option value="all">{{log.level_all}}</option><option value="warn">{{log.level_warn}}</option><option value="error">{{log.level_error}}</option>
+    </select>
+    <input type="search" class="log-field" id="log-text" maxlength="100" autocomplete="off" placeholder="{{log.filter_text}}" aria-label="{{log.filter_text}}">
+    <span class="log-shown" id="log-shown" aria-live="polite"></span>
+  </div>
+
   <!-- Les lignes de log s'ajoutent ici -->
   <div id="log-container"></div>
 </div>
@@ -99,6 +121,53 @@
       const logContainer = document.getElementById('log-container');
       const statusDiv = document.getElementById('status');
       let eventSource = null;
+
+      /**
+       * Filtres : types choisis (aucun = tous), niveau et texte se combinent. Types et niveau sont gardés sur cet appareil.
+       * Copier et Exporter ne prennent que les lignes affichées. Le type de chaque ligne vient du serveur (src/logKinds.js).
+       */
+      const KINDS = [['search', 'log.kind_search'], ['download', 'log.kind_download'], ['failure', 'log.kind_failure'], ['filing', 'log.kind_filing'], ['server', 'log.kind_server'], ['system', 'log.kind_system']];
+      const kindsBox = document.getElementById('log-kinds'); const levelSel = document.getElementById('log-level'); const textInput = document.getElementById('log-text');
+      const picked = new Set(); const counts = {}; let total = 0; let shown = 0; let paintTimer = null;
+      try { const f = JSON.parse(localStorage.getItem('logs_filter') || '{}'); (f.kinds || []).forEach((k) => { if (KINDS.some(([x]) => x === k)) picked.add(k); }); if (['warn', 'error'].includes(f.level)) levelSel.value = f.level; } catch (e) { /* stockage indisponible */ }
+      const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      let words = [];
+      kindsBox.innerHTML = `<button type="button" class="log-kind" data-kind="">${I18N.t('common.all')}</button>` + KINDS.map(([k, l]) => `<button type="button" class="log-kind" data-kind="${k}">${I18N.t(l)}<small></small></button>`).join('');
+      function matches(line) {
+        const { kind, level } = line.dataset;
+        if (picked.size && !picked.has(kind)) return false;
+        if (levelSel.value !== 'all' && level !== 'error' && !(levelSel.value === 'warn' && level === 'warn')) return false;
+        if (!words.length) return true;
+        const text = fold(line.textContent); return words.every((w) => text.includes(w));
+      }
+      function paint() {
+        paintTimer = null;
+        kindsBox.querySelectorAll('.log-kind').forEach((b) => {
+          const k = b.dataset.kind; b.setAttribute('aria-pressed', String(k ? picked.has(k) : !picked.size));
+          if (k) b.querySelector('small').textContent = counts[k] || '';
+        });
+        const filtered = picked.size || levelSel.value !== 'all' || words.length;
+        document.getElementById('log-shown').textContent = !filtered ? '' : total && !shown ? I18N.t('log.no_line_matches') : I18N.t('log.x_of_y_lines', shown, total);
+      }
+      const paintSoon = () => { if (!paintTimer) paintTimer = setTimeout(paint, 100); };
+      function applyFilters() {
+        shown = 0;
+        logContainer.querySelectorAll('.log-line').forEach((l) => { l.hidden = !matches(l); if (!l.hidden) shown++; });
+        try { localStorage.setItem('logs_filter', JSON.stringify({ kinds: [...picked], level: levelSel.value })); } catch (e) { /* sans importance */ }
+        paint(); logContainer.scrollTop = logContainer.scrollHeight;
+      }
+      function resetLines() { logContainer.innerHTML = ''; total = 0; shown = 0; for (const k of Object.keys(counts)) delete counts[k]; paint(); }
+      kindsBox.addEventListener('click', (e) => {
+        const b = e.target.closest('.log-kind'); if (!b) return;
+        const k = b.dataset.kind; if (!k) picked.clear(); else if (picked.has(k)) picked.delete(k); else picked.add(k);
+        if (picked.size === KINDS.length) picked.clear();
+        applyFilters();
+      });
+      levelSel.addEventListener('change', applyFilters);
+      let textTimer = null;
+      textInput.addEventListener('input', () => { clearTimeout(textTimer); textTimer = setTimeout(() => { words = fold(textInput.value).split(/\s+/).filter(Boolean); applyFilters(); }, 150); });
+      paint();
+
       let reconnectTimer = null;
 
       function setStatus(text, color) {
@@ -109,14 +178,19 @@
       function connectSSE() {
         eventSource = new EventSource('/api/logs/stream');
 
-        eventSource.onopen = () => setStatus(I18N.t('log.connected_to_the_log_stream'), 'rgb(var(--green-400))');
+        // Le serveur renvoie tout l'historique à chaque connexion : on repart de zéro (sinon doublons après une coupure)
+        eventSource.onopen = () => { resetLines(); setStatus(I18N.t('log.connected_to_the_log_stream'), 'rgb(var(--green-400))'); };
 
         eventSource.onmessage = (event) => {
           const line = document.createElement('div');
           line.className = 'log-line';
-          line.textContent = JSON.parse(event.data).message;
-          logContainer.appendChild(line);
-          logContainer.scrollTop = logContainer.scrollHeight; // défilement automatique vers le bas
+          const d = JSON.parse(event.data);
+          line.textContent = d.message; line.dataset.kind = d.kind || 'system'; line.dataset.level = d.level || 'info';
+          if (d.level === 'error' || d.level === 'warn') line.classList.add(`is-${d.level}`);
+          total++; counts[line.dataset.kind] = (counts[line.dataset.kind] || 0) + 1;
+          line.hidden = !matches(line); if (!line.hidden) shown++;
+          logContainer.appendChild(line); paintSoon();
+          if (!line.hidden) logContainer.scrollTop = logContainer.scrollHeight; // défilement automatique vers le bas
         };
 
         eventSource.onerror = () => {
@@ -133,12 +207,12 @@
         } catch (err) {
           console.error('Erreur lors de la suppression des logs serveur:', err);
         }
-        logContainer.innerHTML = '';
+        resetLines();
       };
 
       /** Texte de toutes les lignes affichées (l'historique du serveur, jusqu'à 1000 lignes, puis les nouvelles). */
       function logsText() {
-        return Array.from(logContainer.querySelectorAll('.log-line'), (el) => el.textContent).join('\n');
+        return Array.from(logContainer.querySelectorAll('.log-line:not([hidden])'), (el) => el.textContent).join('\n');
       }
 
       /** Petit retour sur le bouton (« Copié ✓ »…) puis son texte d'origine. */

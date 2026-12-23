@@ -276,6 +276,14 @@
       border-radius: 8px;
     }
 
+    /* Recherche dans l'historique et dans les échecs (même texte dans les deux onglets) */
+    .list-search { position: relative; flex: 1 1 100%; min-width: 0; }
+    .list-search > i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); font-size: 13px; color: rgb(var(--n-400)); pointer-events: none; }
+    .list-search > .failure-query { padding-left: 32px; }
+    @media (max-width: 640px) { .list-search > .failure-query { font-size: 16px; } } /* pas de zoom automatique sur iPhone */
+    .list-other { background: none; border: 0; padding: 0; cursor: pointer; font-size: 13px; color: rgb(var(--acc-400)); text-decoration: underline; text-underline-offset: 3px; }
+    .history-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 12px; }
+
     .history-day-input {
       padding: 4px 8px; border-radius: 8px; font-size: 13px; color-scheme: light dark;
       background: rgb(var(--n-800)); border: 1px solid rgb(var(--n-700)); color: rgb(var(--n-200));
@@ -525,6 +533,11 @@
 
       <!-- Historique : tous les téléchargements terminés (fichier JSON côté serveur) -->
       <h2 class="section-title" data-section="history" style="margin-top: 36px;"><i class="fa-solid fa-clock-rotate-left"></i> {{common.history}} <span class="section-count" id="history-count"></span></h2>
+      <div data-section-body="history"><div id="history-search" class="history-search" style="display: none;">
+          <div class="list-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" id="history-q" class="failure-query" data-list-search maxlength="100" autocomplete="off" placeholder="{{downloads.search_history}}" aria-label="{{common.search_the_list}}"></div>
+          <span id="history-shown" class="text-xs text-slate-500" aria-live="polite"></span>
+          <button type="button" class="list-other" id="history-other" hidden></button></div></div>
       <div id="history-toolbar" class="history-toolbar" data-section-body="history" style="display: none;">
         <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer select-none">
           <input type="checkbox" id="history-select-all" class="history-check" aria-label="{{downloads.select_deselect_all}}">
@@ -624,6 +637,8 @@
           </div>
         </div>
         <div id="failures-filters" class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3" style="display: none;">
+          <div class="list-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input type="search" id="failures-q" class="failure-query" data-list-search maxlength="100" autocomplete="off" placeholder="{{downloads.search_history}}" aria-label="{{common.search_the_list}}"></div>
           <label class="inline-flex items-center gap-2 text-xs text-slate-400" style="max-width: 100%;">{{common.show}}
             <select id="failures-filter" class="failure-quality" style="padding:5px 6px; min-width: 0; flex: 1 1 auto;"></select>
           </label>
@@ -636,7 +651,9 @@
               <option value="added">{{downloads.date_added}}</option>
             </select>
           </label>
-          <span id="failures-shown" class="text-xs text-slate-500"></span>
+          <span id="failures-shown" class="text-xs text-slate-500" aria-live="polite"></span>
+          <button type="button" class="list-other" id="failures-all-states" hidden></button>
+          <button type="button" class="list-other" id="failures-other" hidden></button>
         </div>
         <div id="failures-list">
           <div class="empty-state">{{downloads.loading}}</div>
@@ -1190,6 +1207,56 @@
 
     let historyItems = [];
     /**
+     * Recherche dans l'historique et les échecs : tous les mots tapés, sans accents ni majuscules, dans le titre, l'artiste,
+     * l'album, les pistes, les noms de fichiers ou le texte cherché. Le même texte sert aux deux onglets : on voit d'un
+     * coup si un morceau a été téléchargé ou s'il est en échec. Dans les échecs, elle se combine au filtre par état.
+     */
+    const foldText = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’`]/g, "'");
+    let listQuery = ''; let listWords = [];
+    const textCache = new WeakMap(); // ligne -> texte comparé, préparé une fois
+    const hasWords = (item, fields) => {
+      if (!listWords.length) return true;
+      if (!textCache.has(item)) textCache.set(item, foldText(fields(item).filter(Boolean).join('\n')));
+      const text = textCache.get(item); return listWords.every((w) => text.includes(w));
+    };
+    const historyMatch = (i) => hasWords(i, (x) => [x.title, x.artist, x.album, x.year, ...(x.tracks || []), ...itemFiles(x).map(baseName)]);
+    const failureMatch = (i) => hasWords(i, (x) => [x.title, x.artist, x.album, x.query]);
+    const visibleHistory = () => (listWords.length ? historyItems.filter(historyMatch) : historyItems);
+    /** Piste d'un album qui contient les mots cherchés, quand son titre et son artiste ne les contiennent pas tous. */
+    function matchingTrack(item) {
+      if (!listWords.length) return '';
+      const head = foldText([item.title, item.artist, item.album].join('\n')); const rest = listWords.filter((w) => !head.includes(w));
+      if (!rest.length) return '';
+      const names = itemFiles(item).length ? itemFiles(item).map((f) => baseName(f).replace(/\.[^.]+$/, '')) : (item.tracks || []);
+      return names.find((n) => rest.every((w) => foldText(n).includes(w))) || '';
+    }
+    /** « 3 sur 250 », et le lien vers l'autre onglet quand il a aussi des résultats. */
+    function renderSearchInfo() {
+      const box = document.getElementById('history-search'); if (!box) return;
+      box.style.display = historyItems.length || listWords.length ? '' : 'none';
+      const inHistory = visibleHistory().length; const inFailures = listWords.length ? failureItems.filter(failureMatch).length : 0;
+      document.getElementById('history-shown').textContent = listWords.length ? I18N.t('downloads.x_of_y_in_history', inHistory, historyItems.length) : '';
+      const link = (id, n, key) => { const b = document.getElementById(id); b.hidden = !listWords.length || !n; b.textContent = b.hidden ? '' : I18N.t(key, n); };
+      link('history-other', inFailures, 'downloads.also_x_in_failures');
+      link('failures-other', inHistory, 'downloads.also_x_in_history');
+      link('failures-all-states', failureFilter !== 'all' && inFailures > visibleFailures().length ? inFailures : 0, 'downloads.show_all_states_x');
+    }
+    function setListQuery(value) {
+      listQuery = value.trim(); listWords = foldText(listQuery).split(/\s+/).filter(Boolean);
+      document.querySelectorAll('[data-list-search]').forEach((el) => { if (el !== document.activeElement) el.value = value; });
+      renderHistory(); renderFailures();
+    }
+    function setupListSearch() {
+      let timer = null;
+      document.querySelectorAll('[data-list-search]').forEach((el) => {
+        el.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => setListQuery(el.value), 180); });
+        el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el.value) { e.preventDefault(); clearTimeout(timer); el.value = ''; setListQuery(''); } });
+      });
+      document.getElementById('history-other').addEventListener('click', () => { failureFilter = 'all'; selectDownloadsTab('failures'); renderFailures(); });
+      document.getElementById('failures-other').addEventListener('click', () => selectDownloadsTab('downloads'));
+      document.getElementById('failures-all-states').addEventListener('click', () => { failureFilter = 'all'; renderFailures(); });
+    }
+    /**
      * Sélection (conservée d'un rafraîchissement à l'autre) :
      *  - selFiles : morceaux cochés, clé « id de la ligne + fichier » (lignes dont on connaît les fichiers) ;
      *  - selWhole : lignes sélectionnées en entier quand on ne connaît pas leurs fichiers (retrait de l'historique seulement).
@@ -1222,7 +1289,7 @@
     function globalState() {
       let sel = 0;
       let total = 0;
-      for (const item of historyItems) { const c = entryCount(item); sel += c.sel; total += c.total; }
+      for (const item of visibleHistory()) { const c = entryCount(item); sel += c.sel; total += c.total; }
       return stateOf(sel, total);
     }
 
@@ -1319,7 +1386,7 @@
       const count = item.trackCount || (item.tracks || []).length || 1;
       const when = formatDateTime(item.completedAt);
       const profileNames = profilesCount() > 1 && item.profiles?.length ? `${I18N.t('downloads.profile_x', item.profiles.map((p) => p.name).join(' + '))}` : '';
-      const metaParts = [when, `${count} ${count > 1 ? 'morceaux' : 'morceau'}`, profileNames].filter(Boolean);
+      const metaParts = [when, `${count} ${count > 1 ? 'morceaux' : 'morceau'}`, profileNames, matchingTrack(item) && I18N.t('downloads.contains_x', matchingTrack(item))].filter(Boolean);
       const trashLabel = item.canDelete ? I18N.t('downloads.delete_from_the_library') : I18N.t('downloads.can_t_delete_file_location_unknown');
       const importBadge = item.imported
         ? ''
@@ -1414,7 +1481,7 @@
 
       const all = document.getElementById('history-select-all');
       const state = globalState();
-      all.checked = historyItems.length > 0 && state === 'all';
+      all.checked = visibleHistory().length > 0 && state === 'all';
       all.indeterminate = state === 'some';
       all.disabled = historyBusy;
 
@@ -1435,9 +1502,13 @@
       const alive = new Set(historyItems.flatMap((i) => itemFiles(i).map((f) => fileKey(i.id, f))));
       for (const key of Array.from(selFiles)) if (!alive.has(key)) selFiles.delete(key);
       for (const id of Array.from(selWhole)) if (!historyItems.some((i) => i.id === id && itemFiles(i).length === 0)) selWhole.delete(id);
+      // Lignes masquées par la recherche : décochées, pour qu'« Effacer » ou « Déplacer » ne touche que ce qu'on voit
+      const visible = visibleHistory();
+      if (visible.length < historyItems.length) { const seen = new Set(visible); historyItems.forEach((i) => { if (!seen.has(i)) setEntry(i, false); }); }
       listEl.innerHTML = historyItems.length === 0
         ? `<div class="empty-state">${I18N.t('downloads.no_finished_downloads_yet')}</div>`
-        : historyItems.map(historyRowHtml).join('');
+        : visible.map(historyRowHtml).join('') || `<div class="empty-state">${I18N.t('downloads.nothing_in_history_for_x', escapeHtml(listQuery))}</div>`;
+      renderSearchInfo();
       syncSelectionUi();
     }
 
@@ -1676,7 +1747,7 @@
       dayInput.addEventListener('change', paintDayLabel);
       document.getElementById('history-select-day').addEventListener('click', () => {
         const day = dayInput.value || ymd(new Date());
-        const hits = historyItems.filter((i) => { const d = new Date(i.completedAt); return !Number.isNaN(d.getTime()) && ymd(d) === day; });
+        const hits = visibleHistory().filter((i) => { const d = new Date(i.completedAt); return !Number.isNaN(d.getTime()) && ymd(d) === day; });
         hits.forEach((i) => setEntry(i, true));
         syncSelectionUi();
         const label = new Date(`${day}T12:00:00`).toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: 'numeric', month: 'long', year: 'numeric' });
@@ -1686,7 +1757,7 @@
       document.getElementById('history-select-all').addEventListener('change', (event) => {
         // orange ou cochée → tout décocher ; décochée → tout cocher
         const on = globalState() === 'none';
-        historyItems.forEach((i) => setEntry(i, on));
+        visibleHistory().forEach((i) => setEntry(i, on)); // seulement les lignes affichées
         syncSelectionUi();
       });
       document.getElementById('history-delete-selected').addEventListener('click', () => deleteHistoryItems(selectionItems(true)));
@@ -1776,7 +1847,7 @@
     /** Échecs affichés : ceux du filtre choisi, dans l'ordre choisi. */
     function visibleFailures() {
       const test = (FAILURE_FILTERS.find(([k]) => k === failureFilter) || FAILURE_FILTERS[0])[2];
-      return failureItems.filter(test).sort(FAILURE_SORTS[failureSort]);
+      return failureItems.filter((i) => test(i) && failureMatch(i)).sort(FAILURE_SORTS[failureSort]);
     }
     /** Menu « Afficher » : chaque filtre avec son nombre (les filtres rares n'apparaissent que s'ils servent). */
     function renderFailureFilters() {
@@ -1786,14 +1857,14 @@
       box.style.display = failureItems.length ? '' : 'none';
       if (document.activeElement !== sel) {
         sel.innerHTML = FAILURE_FILTERS
-          .map(([k, label, test, rare]) => [k, label, failureItems.filter(test).length, rare])
+          .map(([k, label, test, rare]) => [k, label, failureItems.filter((i) => test(i) && failureMatch(i)).length, rare])
           .filter(([k, , n, rare]) => !rare || n > 0 || k === failureFilter)
           .map(([k, label, n]) => `<option value="${k}" ${k === failureFilter ? 'selected' : ''}>${escapeHtml(label)} (${n})</option>`).join('');
       }
       const sortSel = document.getElementById('failures-sort');
       if (sortSel && document.activeElement !== sortSel) sortSel.value = failureSort;
       const shown = visibleFailures().length;
-      document.getElementById('failures-shown').textContent = failureFilter === 'all' ? '' : `${I18N.t('downloads.x_shown_out_of_x', shown, shown > 1 ? 's' : '', failureItems.length)}`;
+      document.getElementById('failures-shown').textContent = failureFilter === 'all' && !listWords.length ? '' : `${I18N.t('downloads.x_shown_out_of_x', shown, shown > 1 ? 's' : '', failureItems.length)}`;
     }
     const ATTEMPT_CHOICES = [1, 2, 3, 5, 10, 20];
     let attemptsChoice = 3;
@@ -1984,7 +2055,9 @@
       const visible = visibleFailures();
       listEl.innerHTML = failureItems.length === 0
         ? `<div class="empty-state">${I18N.t('downloads.no_failures_every_search_found_a')}</div>`
-        : (visible.length ? visible.map(failureCardHtml).join('') : `<div class="empty-state">${I18N.t('downloads.no_failure_matches_this_filter')}</div>`);
+        : (visible.length ? visible.map(failureCardHtml).join('') : `<div class="empty-state">${!listWords.length ? I18N.t('downloads.no_failure_matches_this_filter') : failureFilter === 'all' ? I18N.t('downloads.nothing_in_failures_for_x', escapeHtml(listQuery))
+          : I18N.t('downloads.nothing_in_failures_for_x_with_filter', escapeHtml(listQuery), escapeHtml((FAILURE_FILTERS.find(([k]) => k === failureFilter) || FAILURE_FILTERS[0])[1]))}</div>`);
+      renderSearchInfo();
       updateFailuresSelectionUi();
     }
 
@@ -2522,6 +2595,7 @@
     setupSections();
     setupHistory();
     setupFailures();
+    setupListSearch();
     setupTabs();
     loadActivity();
   })();

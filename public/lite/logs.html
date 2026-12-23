@@ -15,6 +15,8 @@
 <nav class="tabs" aria-label="{{lite.part_of_the_tools}}"><a href="/lite/tools.html">{{common.library_management}}</a><a href="/lite/logs.html" aria-current="page">{{common.logs}}</a></nav>
 <p class="row">
   <label>{{lite.lines}} <select id="count" style="width:auto"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select></label>
+  <label>{{log.level}} <select id="level" style="width:auto"><option value="">{{log.level_all}}</option><option value="warn">{{log.level_warn}}</option><option value="error">{{log.level_error}}</option></select></label>
+  <label>{{common.show}} <select id="kind" style="width:auto"><option value="">{{common.all}}</option><option value="search">{{log.kind_search}}</option><option value="download">{{log.kind_download}}</option><option value="failure">{{log.kind_failure}}</option><option value="filing">{{log.kind_filing}}</option><option value="server">{{log.kind_server}}</option><option value="system">{{log.kind_system}}</option></select></label>
   <button type="button" id="copy">{{common.copy}}</button>
   <button type="button" id="clear">{{common.clear}}</button>
 </p>
@@ -31,7 +33,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function refresh() {
     $('refresh').disabled = true;
     try {
-      const data = await api(`/api/logs?last=${$('count').value}`);
+      const data = await api(`/api/logs?last=${$('count').value}&kind=${$('kind').value}&level=${$('level').value}`);
       lines = data.lines || [];
       $('logs').textContent = lines.slice().reverse().join('\n') || I18N.t('lite.no_line_yet');
       $('updated').textContent = I18N.t('lite.x_of_y_lines_kept_updated_at_z', lines.length, data.total, new Date().toLocaleTimeString(I18N.locale || undefined));
@@ -42,7 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   $('refresh').addEventListener('click', refresh);
-  $('count').addEventListener('change', refresh);
+  ['count', 'kind', 'level'].forEach((id) => $(id).addEventListener('change', refresh));
   $('copy').addEventListener('click', async () => {
     try {
       const text = lines.join('\n');

@@ -5,6 +5,9 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Menus and the "Add to a playlist" window stay on screen** (player v211): they open below their button, or above it
+  when there is not enough room, and scroll inside on very small windows. The playlist window was placed before its list
+  was loaded, then grew past the bottom of the screen.
 - **Logs: filters.** Six types you can combine (searches, downloads, failures and retries, filing and tags, music server
   and playlists, system), a level (everything, warnings and errors, errors only) and a text field. Errors and warnings
   are colored, and Copy and Export take only the lines shown. Types come from `src/logKinds.js`, the same in every

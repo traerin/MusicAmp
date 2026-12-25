@@ -2587,6 +2587,21 @@
   // MENU « … » D'UN TITRE OU D'UN ALBUM
   // ===========================================================================
   let menuItems = null;
+  /**
+   * Place une petite fenêtre près de son bouton (`r`) : dessous si elle y tient (hauteur `h`), sinon au-dessus, sinon du côté
+   * qui a le plus de place, avec défilement à l'intérieur. Au-dessus, c'est son bas qui est fixé : si elle grandit ensuite
+   * (liste chargée après l'ouverture), elle reste collée au bouton et ne sort pas de l'écran.
+   */
+  function placeNear(el, r, h, max = Infinity) { // max : hauteur maximale prévue par la feuille de style
+    const GAP = 4; const EDGE = 8; const W = window.innerWidth; const H = window.innerHeight;
+    const top = Math.min(Math.max(r.top, EDGE), H - EDGE); const bottom = Math.min(Math.max(r.bottom, EDGE), H - EDGE); // bouton en partie hors de l'écran
+    const below = H - bottom - GAP - EDGE; const above = top - GAP - EDGE;
+    const up = h > below && above > below; const room = up ? above : below;
+    el.style.left = `${Math.max(EDGE, Math.min(W - el.offsetWidth - EDGE, r.right - el.offsetWidth))}px`;
+    el.style.top = up ? 'auto' : `${bottom + GAP}px`; el.style.bottom = up ? `${H - top + GAP}px` : 'auto';
+    el.style.maxHeight = `${Math.min(max, Math.max(120, room))}px`;
+    return h <= room; // faux : le contenu doit défiler
+  }
   let menuAnchor = null; // bouton qui a ouvert le menu : un nouveau clic dessus le referme
   function openMenu(anchor, items, opts = {}) {
     const m = $('#menu');
@@ -2596,9 +2611,8 @@
     m.className = opts.className || ''; // présentation propre à un menu (minuterie de sommeil…)
     m.innerHTML = opts.html ? opts.html(items) : items.map((it, i) => (it.href ? `<a data-go href="${esc(it.href)}" data-mi="${i}">${it.icon ? `<i class="fa-solid ${it.icon}"></i>` : ''}${esc(it.label)}</a>` : `<button type="button" data-mi="${i}"${it.danger ? ' class="is-danger"' : ''}>${it.icon ? `<i class="fa-solid ${it.icon}"></i>` : ''}${esc(it.label)}</button>`)).join('');
     m.hidden = false;
-    const r = anchor.getBoundingClientRect(); const mw = m.offsetWidth; const mh = m.offsetHeight;
-    m.style.left = `${Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw))}px`;
-    m.style.top = `${r.bottom + mh + 8 > window.innerHeight ? Math.max(8, r.top - mh - 4) : r.bottom + 4}px`;
+    m.style.maxHeight = ''; m.style.overflowY = ''; m.scrollTop = 0;
+    if (!placeNear(m, anchor.getBoundingClientRect(), m.offsetHeight)) m.style.overflowY = 'auto'; // écran très bas : le menu défile
   }
   function closeMenu() { $('#menu').hidden = true; $('#menu').className = ''; menuItems = null; menuAnchor = null; $$('[data-card-more][aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); }
   $('#menu').addEventListener('click', (e) => {
@@ -2610,7 +2624,7 @@
   });
   // Clic ailleurs : le menu se ferme. Sur son propre bouton, c'est le clic qui le referme (openMenu) ; sur un autre « … », il s'ouvre là.
   document.addEventListener('pointerdown', (e) => { if (!$('#menu').hidden && !e.target.closest('#menu') && !(menuAnchor && menuAnchor.contains(e.target))) closeMenu(); });
-  document.addEventListener('scroll', closeMenu, true);
+  document.addEventListener('scroll', (e) => { if (!(e.target.closest && e.target.closest('#menu'))) closeMenu(); }, true); // sauf le défilement du menu lui-même
 
   function trackMenu(anchor, t) {
     const inPlaylist = location.pathname.startsWith('/player/playlist/') && t.entry;
@@ -3043,14 +3057,13 @@
     $$('[data-pl-check]', el).forEach((c) => { if (!pop.busy.has(c.dataset.plCheck) && stateOf(c.dataset.plCheck) === 'some') c.indeterminate = true; });
     const wasHidden = el.hidden;
     el.hidden = false;
-    if (isPhone()) { $('#sheet-bg').hidden = false; el.classList.add('is-sheet'); el.style.left = el.style.top = ''; }
+    if (isPhone()) { $('#sheet-bg').hidden = false; el.classList.add('is-sheet'); el.style.left = el.style.top = el.style.bottom = el.style.maxHeight = ''; }
     else {
       $('#sheet-bg').hidden = true; el.classList.remove('is-sheet');
       if (wasHidden) {
         const r = pop.anchor && document.contains(pop.anchor) ? pop.anchor.getBoundingClientRect() : { left: window.innerWidth / 2, right: window.innerWidth / 2, top: 120, bottom: 120 };
-        const w = el.offsetWidth; const h = Math.min(el.offsetHeight, 460);
-        el.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`;
-        el.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, r.bottom + 4))}px`;
+        // Liste pas encore chargée : place prévue pour la fenêtre pleine (460 px, voir player.css)
+        el.style.maxHeight = ''; placeNear(el, r, PL.list ? el.offsetHeight : 460, 460);
       }
     }
     const name = $('#plpop-name', el);

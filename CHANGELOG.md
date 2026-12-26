@@ -5,6 +5,7 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- Back-to-top button: it stays round and in place when the mini player is shown (it stretched to the bar's height).
 - **Menus and the "Add to a playlist" window stay on screen** (player v211): they open below their button, or above it
   when there is not enough room, and scroll inside on very small windows. The playlist window was placed before its list
   was loaded, then grew past the bottom of the screen.

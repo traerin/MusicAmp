@@ -67,8 +67,8 @@
     const playerEl = document.getElementById('global-preview-player');
     if (!playerEl || playerEl.querySelector('#player-play-btn')) return;
 
-    // Le bouton des téléchargements (bas gauche) prend la hauteur de la barre quand elle est visible,
-    // pour être aligné dessus en haut comme en bas (variable lue par css/download-toast.css).
+    // --dock-h : hauteur de la barre quand elle est visible (les notifications et la console de l'éditeur se placent d'après
+    // elle). Les boutons ronds du bas (téléchargements, « Remonter en haut ») gardent leur taille.
     if (window.ResizeObserver) {
       new ResizeObserver(() => {
         const h = playerEl.classList.contains('hidden') ? 0 : Math.round(playerEl.getBoundingClientRect().height);

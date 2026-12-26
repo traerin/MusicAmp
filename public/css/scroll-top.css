@@ -12,7 +12,7 @@
     right: var(--dock-right, 1rem); /* à droite du contenu de la page quand il y a la place (js/dock-edges.js) */
     bottom: 1rem;
     width: 48px;
-    height: var(--dock-h, 48px); /* même hauteur que le bouton des téléchargements (et la barre du lecteur) */
+    height: 48px; /* toujours rond et à la même place, que le mini-lecteur soit affiché ou non */
     align-items: center;
     justify-content: center;
     background-color: rgb(var(--n-900));

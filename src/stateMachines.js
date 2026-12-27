@@ -76,7 +76,7 @@ const MACHINES = {
     },
     final: ['done', 'failed', 'cancelled'],
     transitions: {
-      queued: ['searching'],
+      queued: ['searching', 'cancelled'], // cancelled : annulée depuis la page « Téléchargements » du lecteur
       searching: ['downloading', 'waiting', 'failed'],
       downloading: ['done', 'waiting', 'cancelled', 'failed'],
       waiting: ['searching', 'downloading', 'done', 'failed', 'cancelled'] // searching : redemandé à la main (relance immédiate)

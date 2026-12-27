@@ -69,7 +69,7 @@ const importSourcesRoute = (work) => async (req, res) => {
 
 function batchImportRoute(req, res) {
   try {
-    const result = batchImport.enqueue(req.body?.items, { mode: req.body?.mode, qualityMode: req.body?.qualityMode });
+    const result = batchImport.enqueue(req.body?.items, { mode: req.body?.mode, qualityMode: req.body?.qualityMode, from: req.body?.from === 'player' ? 'player' : '' });
     res.json({ success: true, ...result });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ success: false, message: err.message });
@@ -1249,6 +1249,13 @@ function registerRoutes(app) {
   app.get('/api/playlists/stream', (req, res) => {
     // Épisode de podcast (« ep:<id> ») : relayé par podcasts.js, sans serveur multimédia ; même adresse que la musique,
     // pour que le hors ligne du lecteur (service worker, contrôles) le traite de la même façon
+    // Téléchargement rangé que le serveur multimédia ne connaît pas encore (« dl:<ligne de l'historique> ») : le fichier lui-même
+    if (String(req.query.id || '').startsWith('dl:')) {
+      return require('./fileLocator').fileNow(String(req.query.id).slice(3), 0).then((file) => {
+        if (!file || !libraryProfiles.ownerOf(file)) return res.status(404).end();
+        return req.query.mp3 === '1' ? libraryStream.mp3(req, res, file) : libraryStream.file(req, res, file);
+      }).catch(() => { if (!res.headersSent) res.status(500).end(); });
+    }
     if (String(req.query.id || '').startsWith('ep:')) return podcasts.stream(req, res, String(req.query.id).slice(3));
     return playlistManager.stream(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); });
   });
@@ -1291,6 +1298,15 @@ function registerRoutes(app) {
   app.get('/api/player/artist', playlistRoute((req) => playerLibrary.artist(req.query.id, req.query.profile)));
   app.get('/api/player/album', playlistRoute((req) => playerLibrary.album(req.query.id, req.query.profile)));
   app.get('/api/player/album/missing', playlistRoute((req) => playerLibrary.albumMissing(req.query.id, req.query.profile, { fresh: req.query.fresh === '1' })));
+  // Page « Téléchargements » du lecteur : voir src/playerDownloads.js
+  const pd = () => require('./playerDownloads');
+  app.get('/api/player/downloads', playlistRoute((req) => pd().list({ days: req.query.days, mine: req.query.mine === '1', profile: req.query.profile })));
+  app.get('/api/player/downloads/summary', playlistRoute(() => pd().summary()));
+  app.get('/api/player/downloads/open', playlistRoute((req) => pd().open(req.query.id)));
+  app.post('/api/player/downloads/cancel', playlistRoute((req) => pd().cancel((req.body || {}).id)));
+  app.post('/api/player/downloads/retry', playlistRoute((req) => pd().retry((req.body || {}).id, (req.body || {}).quality, (req.body || {}).profile)));
+  app.post('/api/player/downloads/remove', playlistRoute((req) => pd().remove((req.body || {}).id)));
+  app.post('/api/player/downloads/wait', playlistRoute((req) => pd().wait((req.body || {}).id)));
   app.post('/api/player/downloads/status', playlistRoute((req) => require('./albumMissing').statuses((req.body || {}).tracks)));
   app.get('/api/player/playlist', playlistRoute((req) => playerLibrary.playlist(req.query.id, req.query.profile, req.query.quick === '1')));
   app.get('/api/player/covers', playlistRoute(() => playerLibrary.coverStats()));
@@ -1368,12 +1384,12 @@ function registerRoutes(app) {
   app.get('/api/player/beatport-release/:id', playlistRoute(async (req) => require('./beatport').releaseDetails(req.params.id)));
   app.get('/api/player/home/new-releases', playlistRoute((req) => playerLibrary.newReleases(req.query.profile, { full: req.query.full === '1' })));
   app.get('/api/history/cover', async (req, res) => {
-    const file = history.fileOf(String(req.query.id || ''), req.query.i);
+    const file = await require('./fileLocator').fileNow(String(req.query.id || ''), req.query.i).catch(() => null); // déplacé depuis : retrouvé
     if (!file || !libraryProfiles.ownerOf(file) || !(await fs.pathExists(file))) return res.status(404).end();
-    return libraryStream.cover(req, res, file);
+    return libraryStream.cover(req, res, file, { own: req.query.own === '1' });
   });
   app.get('/api/history/stream', async (req, res) => {
-    const file = history.fileOf(String(req.query.id || ''), req.query.i);
+    const file = await require('./fileLocator').fileNow(String(req.query.id || ''), req.query.i).catch(() => null); // déplacé depuis : retrouvé
     // Seulement un fichier rangé dans une des bibliothèques, et qui existe encore
     if (!file || !libraryProfiles.ownerOf(file) || !(await fs.pathExists(file))) return res.status(404).end();
     return req.query.mp3 === '1' ? libraryStream.mp3(req, res, file) : libraryStream.file(req, res, file);

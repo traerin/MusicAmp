@@ -368,6 +368,6 @@ async function listMusicSections() {
     .map((d) => ({ id: String(d.key), title: d.title || `Bibliothèque ${d.key}`, locations: (d.Location || []).map((l) => l.path).filter(Boolean) }));
 }
 
-module.exports = { isConfigured, listPlaylists, listMusicSections, addFilesToPlaylist, _internals: { segments, commonTail, titleGuess, pickMatch, searchVariants, AUDIO_EXT, MAX_FILES },
+module.exports = { findByFile: findTrackKey, isConfigured, listPlaylists, listMusicSections, addFilesToPlaylist, _internals: { segments, commonTail, titleGuess, pickMatch, searchVariants, AUDIO_EXT, MAX_FILES },
   _ops: { plex, getMachineId, playlistItemKeys, itemUri, requireConfigured, baseUrl, findTrackKey, isSmart } // outil Playlists (src/playlistManager.js)
 };

@@ -446,7 +446,7 @@ function setConcurrency(value) {
  * Ajoute des lignes à la file et démarre le traitement.
  * @returns {{added: number, skipped: number, invalid: number}}
  */
-function enqueue(rawItems, { mode = 'track', qualityMode = 'greater' } = {}) {
+function enqueue(rawItems, { mode = 'track', qualityMode = 'greater', from = '' } = {}) { // from : 'player' si demandé depuis le lecteur
   if (!Array.isArray(rawItems) || rawItems.length === 0) throw new HttpError(400, i18n.t('server.no_line_to_import'));
   if (rawItems.length > MAX_ITEMS_PER_REQUEST) throw new HttpError(400, `${i18n.t('server.too_many_lines_in_a_single', MAX_ITEMS_PER_REQUEST)}`);
   const defaults = {
@@ -464,6 +464,7 @@ function enqueue(rawItems, { mode = 'track', qualityMode = 'greater' } = {}) {
     const key = keyOf(item);
     if (waiting.has(key)) { skipped++; continue; } // déjà en attente
     waiting.add(key);
+    if (from === 'player') { item.from = 'player'; const n = nameOf(item); require('./playerDownloads').note(item.mode, n.artist, n.name); }
     items.push(item);
     added++;
   }
@@ -529,6 +530,23 @@ function exportUnlaunched() {
   });
 }
 
+// --- Page « Téléchargements » du lecteur (src/playerDownloads.js) ---
+/** Artiste et nom d'une ligne ; texte libre ou lien : ce qui est tapé, ou la recherche faite d'après le lien. */
+const nameOf = (i) => ({ artist: i.artist || '', name: (i.mode === 'album' ? i.album || i.title : i.title) || i.resolvedQuery || i.text || i.url || '' });
+const rows = () => items.map((i) => ({ id: i.id, mode: i.mode, album: i.album || '', qualityMode: i.qualityMode, status: i.status, message: i.message || '', createdAt: i.createdAt, endedAt: i.endedAt || null, from: i.from || '', slot: Boolean(i.albumSlot), downloadKey: i.downloadKey || '', dismissed: Boolean(i.dismissed), ...nameOf(i) }));
+function cancelOne(id) {
+  const i = items.find((x) => x.id === id && x.status === 'pending');
+  if (!i) return false;
+  transition('batchItem', i, 'cancelled'); i.message = 'Annulée.'; persist();
+  return true;
+}
+function dismiss(id) {
+  const i = items.find((x) => x.id === id);
+  if (!i) return false;
+  i.dismissed = true; persist();
+  return true;
+}
+
 /** Annule les lignes pas encore traitées (celle en cours se termine). */
 function cancelPending() {
   let n = 0;
@@ -570,4 +588,4 @@ function resume() {
   }
 }
 
-module.exports = { enqueue, state, setConcurrency, setPaused, exportUnlaunched, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest, describeError } };
+module.exports = { rows, cancelOne, dismiss, isPaused: () => paused(), enqueue, state, setConcurrency, setPaused, exportUnlaunched, cancelPending, clearFinished, retryErrors, resume, _internals: { normalizeItem, labelOf, buildRequest, describeError } };

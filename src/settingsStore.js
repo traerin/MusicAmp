@@ -606,6 +606,14 @@ function parseLanguage(value) {
   return code;
 }
 
+/** Format des dates de l'interface (public/js/date-format.js), pour toute l'installation. */
+const DATE_FORMATS = require('../public/js/date-format').FORMATS;
+const getDateFormat = () => (DATE_FORMATS.includes(data.dateFormat) ? data.dateFormat : 'auto');
+function parseDateFormat(value) {
+  if (!DATE_FORMATS.includes(value)) throw new SettingsError(require('./i18n').t('settings.unknown_date_format'));
+  return value;
+}
+
 function getUiStyle() {
   // Thème installé (« theme:… », dossier themes/, voir src/themes.js) : gardé même si son fichier a disparu
   // (il revient tel quel si le fichier est remis ; en attendant, le style Apple s'applique et les Réglages le signalent)
@@ -983,6 +991,7 @@ const SETTING_UPDATERS = [
   { key: 'accent', label: 'couleur d\'accentuation', apply: set('accent', parseAccent) },
   { key: 'appName', label: 'nom de l\'application', apply: set('appName', parseAppName) },
   { key: 'language', label: 'langue', apply: set('language', parseLanguage) },
+  { key: 'dateFormat', label: 'format des dates', apply: set('dateFormat', parseDateFormat) },
   { key: 'look', label: 'thème et mode clair / sombre', apply: set('look', parseLook) },
   { key: 'playerPrefs', label: 'préférences du lecteur', apply: set('playerPrefs', parsePlayerPrefs) },
   {
@@ -1236,6 +1245,7 @@ module.exports = {
   getUploadMaxMb,
   UPLOAD_MAX_CHOICES,
   getLanguage,
+  getDateFormat,
   listApiKeys,
   createApiKey,
   setApiKeyProfile,

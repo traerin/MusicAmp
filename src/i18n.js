@@ -211,7 +211,7 @@ function htmlOf(html, code = current()) {
 function version(code) {
   return cached('version', code, () => {
     let rt = '';
-    try { rt = String(fs.statSync(RUNTIME).mtimeMs); } catch (e) { /* absent */ }
+    try { rt = `${fs.statSync(RUNTIME).mtimeMs}|${fs.statSync(path.join(__dirname, '..', 'public', 'js', 'date-format.js')).mtimeMs}`; } catch (e) { /* absent */ }
     return crypto.createHash('sha1').update(code + rt + cache.sig).digest('hex').slice(0, 12);
   });
 }
@@ -231,26 +231,33 @@ function middleware(req, res, next) {
   next();
 }
 
+// --- Dates : format choisi dans les Réglages (public/js/date-format.js, le même code que dans les pages) ---
+const DATES = path.join(__dirname, '..', 'public', 'js', 'date-format.js');
+const dates = require('../public/js/date-format');
+function dateFormat() { try { return require('./settingsStore').getDateFormat(); } catch (e) { return 'auto'; } }
+const date = (d, opts) => dates.format(dateFormat(), localeOf(current()), d, opts, false);
+const dateTime = (d, opts) => dates.format(dateFormat(), localeOf(current()), d, opts, true);
+
 function registerI18nRoutes(app) {
   // Dictionnaire + moteur, pour toutes les pages (connexion et installation comprises : rien de privé)
   app.get('/i18n.js', (req, res) => {
     const code = langOfRequest(req);
-    const etag = `W/"i18n-${version(code)}"`;
+    const etag = `W/"i18n-${version(code)}-${dateFormat()}"`;
     res.set({ 'Cache-Control': 'no-cache', ETag: etag, Vary: 'Cookie' });
     if (req.headers['if-none-match'] === etag) return res.status(304).end();
     let runtime = '';
-    try { runtime = fs.readFileSync(RUNTIME, 'utf8'); } catch (e) { runtime = 'window.t=function(s){return s};'; }
+    try { runtime = `${fs.readFileSync(DATES, 'utf8')}\n${fs.readFileSync(RUNTIME, 'utf8')}`; } catch (e) { runtime = 'window.t=function(s){return s};'; }
     // dict : clé → texte ; fr : clé → texte français (transition : reconnaître un texte français dans la page)
-    const data = { lang: code, locale: localeOf(code), dict: dictOf(code), fr: code === SOURCE.code ? undefined : (langs().get(SOURCE.code) || {}).dict, langs: list().map(({ code: c, name }) => ({ code: c, name })) };
+    const data = { lang: code, dateFormat: dateFormat(), locale: localeOf(code), dict: dictOf(code), fr: code === SOURCE.code ? undefined : (langs().get(SOURCE.code) || {}).dict, langs: list().map(({ code: c, name }) => ({ code: c, name })) };
     res.type('application/javascript').send(`window.__I18N=${JSON.stringify(data).replace(/</g, '\\u003c')};\n${runtime}`);
   });
   // Même contenu en JSON, pour une langue donnée : changement de langue du lecteur sans recharger la page (I18N.switchTo)
   app.get('/i18n.json', (req, res) => {
     const code = has(String(req.query.lang || '')) ? String(req.query.lang) : langOfRequest(req);
     res.set({ 'Cache-Control': 'no-cache' });
-    res.json({ lang: code, locale: localeOf(code), dict: dictOf(code), fr: code === SOURCE.code ? undefined : (langs().get(SOURCE.code) || {}).dict, langs: list().map(({ code: c, name }) => ({ code: c, name })) });
+    res.json({ lang: code, dateFormat: dateFormat(), locale: localeOf(code), dict: dictOf(code), fr: code === SOURCE.code ? undefined : (langs().get(SOURCE.code) || {}).dict, langs: list().map(({ code: c, name }) => ({ code: c, name })) });
   });
   app.get('/api/languages', (req, res) => res.json({ ok: true, current: current(), languages: list(), dir: LANG_DIR }));
 }
 
-module.exports = { logKeyOf, versionOf: version, middleware, t, n, tr, htmlOf, allValues, list, has, current, localeOf, dictOf, langOfRequest, registerI18nRoutes, SOURCE, LANG_DIR, CODE, KEY };
+module.exports = { date, dateTime, logKeyOf, versionOf: version, middleware, t, n, tr, htmlOf, allValues, list, has, current, localeOf, dictOf, langOfRequest, registerI18nRoutes, SOURCE, LANG_DIR, CODE, KEY };

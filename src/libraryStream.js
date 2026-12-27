@@ -115,11 +115,13 @@ function embeddedCover(input) {
 }
 
 /** Envoie la pochette d'un fichier : image du dossier, sinon pochette intégrée, sinon 404. */
-async function cover(req, res, input) {
+async function cover(req, res, input, { own = false } = {}) { // own : la pochette du fichier d'abord (dossier de titres seuls : une seule image pour tous)
   res.setHeader('Cache-Control', 'private, max-age=86400');
+  const mine = own ? await embeddedCover(input) : null;
+  if (mine) return res.type('image/jpeg').send(mine);
   const img = await folderCover(path.dirname(input));
   if (img) return res.sendFile(img);
-  const buf = await embeddedCover(input);
+  const buf = own ? null : await embeddedCover(input);
   if (buf) return res.type('image/jpeg').send(buf);
   return res.status(404).end();
 }

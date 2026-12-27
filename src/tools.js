@@ -798,7 +798,7 @@ async function start({ tool: toolId, action: actionId, fields = {}, profile: pro
   });
 
   // Une action qui modifie passe dans la file des imports Beets (jamais deux écritures à la fois)
-  const run = action.kind === 'write' ? require('./postProcess').runBeetsExclusive(execute) : execute();
+  const run = action.kind === 'write' ? require('./postProcess').runBeetsExclusive(() => require('./fileLocator').follow(profile.beetsConfig, execute)) : execute();
   run.then((code) => finish(code, out)).catch((err) => { addLine(`❌ ${err.message}`, 'err', out); finish(1, out); });
   return jobView(job);
 }

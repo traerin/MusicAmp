@@ -110,7 +110,8 @@ async function downloadBestTrack(ctx) {
   }
 
   const versionWords = versionWordsOf(payload.matchTitle || title);
-  const trackOptions = { cleanTargetTitle, qualityMode, matchWords: searchWords.length ? searchWords : null, requireWords, versionWords, formats: losslessFormats, queueKind };
+  const wanted = { title: payload.matchTitle || title, artist, text: searchWords.length ? (payload.matchWordsText || inputQuery) : '' }; // voir titleCheck.js
+  const trackOptions = { cleanTargetTitle, qualityMode, matchWords: searchWords.length ? searchWords : null, requireWords, versionWords, wanted, formats: losslessFormats, queueKind };
   // Un seul classement (et un seul tableau des candidats dans les logs) : la source choisie ET ses sources de secours
   const checked = await recheckWhileSearching(searchId, responses, (r) => { const sel = selectBestTrack(r, trackOptions); return sel.best ? sel : null; });
   responses = checked.responses;
@@ -146,7 +147,7 @@ async function downloadBestTrack(ctx) {
   // alternatives : sources de secours (mêmes réponses, même classement), utilisées tout de suite si celle-ci échoue
   const { alternatives = [] } = selection;
   const albumMetadata = {
-    mode: 'track', meta: trackMeta, qualityMode: usedQuality, matchWords: searchWords, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId, queueKind,
+    mode: 'track', meta: trackMeta, qualityMode: usedQuality, matchWords: searchWords, matchText: wanted.text, requireWords, versionWords, failureKey: payload.failureKey, profileId: payload.profileId, queueKind,
     ...(usedQuality !== askedQuality(payload, qualityMode) ? { requestedQuality: askedQuality(payload, qualityMode) } : {}), // repli : qualité demandée au départ
     alternatives: alternatives.filter((c) => String(c.username).toLowerCase() !== String(best.username).toLowerCase())
   };
@@ -372,7 +373,7 @@ async function executeAutoDownloadSearch(albumMetadata = {}) {
       const matchWords = Array.isArray(albumMetadata.matchWords) && albumMetadata.matchWords.length ? albumMetadata.matchWords : null;
       const requireWords = artist ? wordsOf(simplifyArtist(artist) || artist) : null; // l'artiste doit être dans le chemin du fichier
       const versionWords = Array.isArray(albumMetadata.versionWords) ? albumMetadata.versionWords : versionWordsOf(title);
-      const { best } = selectBestTrack(responses, { cleanTargetTitle, qualityMode, matchWords, requireWords, versionWords, formats: losslessFormats, queueKind: albumMetadata.queueKind });
+      const { best } = selectBestTrack(responses, { cleanTargetTitle, qualityMode, matchWords, requireWords, versionWords, wanted: { title: title || deriveTitle(searchText, artist), artist, text: matchWords ? albumMetadata.matchText || '' : '' }, formats: losslessFormats, queueKind: albumMetadata.queueKind });
       if (!best) return retryLater(`❌ Aucun fichier audio compatible pour "${searchText}".`);
 
       // NB : lors d'une relance, on mémorise aussi le dossier distant du morceau (`parentDir`).

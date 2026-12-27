@@ -418,6 +418,6 @@ async function testConnection({ url, user, password }) {
   return { music, serverVersion: ping.serverVersion || ping.version || '', realPath };
 }
 
-module.exports = { isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, checkRealPath, realPathStatus, CLIENT, _internals: { pickMatch, isRealPath, sub },
+module.exports = { findByFile: findSongId, isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, checkRealPath, realPathStatus, CLIENT, _internals: { pickMatch, isRealPath, sub },
   _ops: { sub, playlistSongIds, list, requireConfigured, coverArt, streamUrl } // outil Playlists (src/playlistManager.js)
 };

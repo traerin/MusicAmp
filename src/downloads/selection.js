@@ -4,6 +4,7 @@
  *
  * Partie du moteur de téléchargement (voir src/downloader.js pour la vue d'ensemble).
  */
+const { judge, holdsWord } = require('./titleCheck');
 const i18n = require('../i18n');
 const path = require('path');
 const fuzzball = require('fuzzball');
@@ -172,7 +173,8 @@ const wordsOf = (text) => norm(text).split(' ').filter((w) => w && !WORD_STOP.ha
 function hasAllWords(words, filePath) {
   const parts = String(filePath || '').split('/').slice(-3).join(' '); // fichier + 2 dossiers (« Artiste/Album/01 Titre »)
   const haystack = norm(parts.replace(/\.[a-z0-9]{2,4}$/i, ''));
-  return words.length > 0 && words.every((word) => haystack.includes(word));
+  const list = haystack.split(' ');
+  return words.length > 0 && words.every((word) => holdsWord(list, word, words)); // « hank » n'est pas dans « thanks »
 }
 
 /**
@@ -269,7 +271,8 @@ function titleFitsTrack(officialTitle, fileName) {
 const OTHER_VERSION_WORDS = new Set(['remix', 'mix', 'edit', 'dub', 'vip', 'bootleg', 'rework', 'refix', 'flip', 'extended', 'club', 'radio', 'live', 'acoustic', 'instrumental', 'cover', 'session', 'karaoke', 'acapella', 'sped', 'slowed']);
 
 /** Le fichier correspond-il au morceau voulu (nom, artiste imposé) ? Sans tenir compte de la qualité ni de la file d'attente. */
-function trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords }) {
+function trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords, wanted }) {
+  if (wanted && judge({ ...wanted, words: matchWords }, f.normalizedPath) === 'no') return false;
   const cleanFileTitle = fileMatchKey(path.parse(path.basename(f.normalizedPath)).name);
   if (requireWords?.length && !hasAllWords(requireWords, f.normalizedPath)) return false;
   if (versionWords?.length && !hasAllWords(versionWords, f.normalizedPath)) return false;
@@ -281,12 +284,12 @@ function trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versi
  * Pourquoi aucun morceau n'a été retenu, quand des fichiers au bon nom existent : mauvaise qualité, ou files d'attente trop longues.
  * @returns {string|null} un message précis, ou null s'il n'y a aucun fichier au bon nom
  */
-function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, formats = null, queueKind = 'direct' }) {
+function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, wanted = null, formats = null, queueKind = 'direct' }) {
   const found = new Set();
   let named = 0;
   let rightQuality = 0;
   for (const f of iterateAudioFiles(responses, Infinity)) {
-    if (!trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords })) continue;
+    if (!trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords, wanted })) continue;
     named++;
     const bitrate = f.bitrate > 2000 ? Math.round(f.bitrate / 1000) : f.bitrate;
     found.add(f.isLossless ? f.codec : bitrate === 320 ? 'MP3 320k' : 'MP3 < 320k');
@@ -298,10 +301,10 @@ function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords =
     return `Le morceau existe dans la qualité demandée mais seulement chez des sources dont la file d'attente dépasse ${hardLimit}${relaxed === null ? ` (limite réglée dans Réglages › Téléchargements › File d'attente des sources, « ${queueKind === 'retry' ? 'Relances et import par lot' : 'Recherche'} »)` : ''}.`;
   }
   const lossless = formats ? formats.map((f) => f.toUpperCase()).join(' / ') : 'FLAC';
-  const wanted = { greater: lossless, exact: '320k', lower: '< 320k' }[qualityMode] || qualityMode;
+  const asked = { greater: lossless, exact: '320k', lower: '< 320k' }[qualityMode] || qualityMode;
   const note = qualityMode === 'greater' && formats && [...found].some((c) => /^(FLAC|ALAC|WAV|AIFF)$/.test(c))
     ? ' (formats sans perte acceptés : Réglages › Bibliothèque)' : '';
-  return `Le morceau existe mais pas en ${wanted}${note} : disponible en ${[...found].join(', ')}. Essaie l'autre bouton de qualité.`;
+  return `Le morceau existe mais pas en ${asked}${note} : disponible en ${[...found].join(', ')}. Essaie l'autre bouton de qualité.`;
 }
 
 /**
@@ -312,10 +315,10 @@ function explainNoTrack(responses, { cleanTargetTitle, qualityMode, matchWords =
  * Sert aux filtres de la page Échecs (« qualité supérieure / inférieure disponible »).
  * @returns {string[]} sous-ensemble ordonné de ['greater', 'exact', 'lower']
  */
-function availableQualities(responses, { cleanTargetTitle, matchWords = null, requireWords = null, versionWords = null, formats = null }) {
+function availableQualities(responses, { cleanTargetTitle, matchWords = null, requireWords = null, versionWords = null, wanted = null, formats = null }) {
   const found = new Set();
   for (const f of iterateAudioFiles(responses, Infinity)) {
-    if (!trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords })) continue;
+    if (!trackNameMatches(f, { cleanTargetTitle, matchWords, requireWords, versionWords, wanted })) continue;
     const bitrate = f.bitrate > 2000 ? Math.round(f.bitrate / 1000) : f.bitrate;
     if (f.isLossless) { if (!formats || formats.includes(String(f.codec).toLowerCase())) found.add('greater'); } else found.add(bitrate === 320 ? 'exact' : 'lower');
   }
@@ -331,7 +334,8 @@ function noteQualityFallback(requested, used, what) {
   activity.step({ tone: 'info', text: `Repli de qualité : ${QUALITY_LABELS[used] || used}`, detail: `Rien en ${QUALITY_LABELS[requested] || requested} ; repli réglé dans le profil de bibliothèque.` });
 }
 
-function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, maxQueue, formats = null }) {
+const DOUBT_PENALTY = 100000; // plus que tout ce qui sépare deux sources
+function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWords = null, requireWords = null, versionWords = null, wanted = null, maxQueue, formats = null }) {
   const candidates = [];
 
   for (const f of iterateAudioFiles(responses, maxQueue)) {
@@ -348,6 +352,10 @@ function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWo
     } else if (cleanTargetTitle && !titlesMatch(cleanTargetTitle, cleanFileTitle)) continue;
     if (!checkQualityMatch(qualityMode, f.isLossless, f.bitrate, f.codec, formats)) continue;
 
+    // Bon mot au mauvais endroit (nom d'album, d'artiste…) : voir titleCheck.js. Dans le doute : après tous les autres
+    const verdict = wanted ? judge({ ...wanted, words: matchWords }, f.normalizedPath) : 'ok';
+    if (verdict === 'no') continue;
+
     const lenDiff = Math.abs(cleanFileTitle.length - cleanTargetTitle.length);
 
     candidates.push({
@@ -359,7 +367,7 @@ function selectBestTrackPass(responses, { cleanTargetTitle, qualityMode, matchWo
       bitrate: f.bitrate,
       isLossless: f.isLossless,
       codec: f.codec,
-      score: scorePeer({ ...f.peer, isLossless: f.isLossless }, { bitrate: f.bitrate, lenDiff })
+      score: scorePeer({ ...f.peer, isLossless: f.isLossless }, { bitrate: f.bitrate, lenDiff }) - (verdict === 'doubt' ? DOUBT_PENALTY : 0)
     });
   }
 

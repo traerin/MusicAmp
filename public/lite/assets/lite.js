@@ -68,7 +68,7 @@
   /** Date et heure courtes (« 07/11 14:32 »). */
   const when = (value) => {
     const d = new Date(typeof value === 'number' ? value : String(value || ''));
-    return isNaN(d) ? '' : d.toLocaleString(I18N.locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return isNaN(d) ? '' : I18N.dateTime(d, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
   /** Message en haut de la page (remplace les notifications du site normal). */

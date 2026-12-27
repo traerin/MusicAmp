@@ -65,7 +65,7 @@ async function edit({ kind, files, changes, profile }) {
   const set = assignments(kind, changes);
   const cfg = profile.beetsConfig;
   const { runBeetsExclusive } = require('./postProcess');
-  return runBeetsExclusive(async () => {
+  return runBeetsExclusive(() => require('./fileLocator').follow(cfg, async () => {
     // Ce que Beets connaît de ces fichiers (requête par chemin exact). La sortie est lue ligne par ligne avec un
     // marqueur : un message d'extension ou un avertissement de Beets ne doit pas passer pour un morceau trouvé.
     // Ensuite on travaille par identifiant Beets (id:…, album_id:…) plutôt que par chemin.
@@ -136,7 +136,7 @@ async function edit({ kind, files, changes, profile }) {
     }
     log(i18n.t('log.tags_edited_from_player_x_x', known.length, set.join(' · ')));
     return { changed: known.length, skipped: files.length - known.length };
-  });
+  }));
 }
 
 module.exports = { edit, FIELDS };

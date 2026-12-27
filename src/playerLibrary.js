@@ -1908,4 +1908,38 @@ function libraryChanged() {
   changeTimers = [20000, 60000, 150000, 300000].map((ms) => { const h = setTimeout(forget, ms); if (h.unref) h.unref(); return h; });
 }
 
-module.exports = { startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+/** Index à jour de cette bibliothèque pour la page « Téléchargements » (src/playerDownloads.js), ou null (jamais plus de 1,5 s). */
+const downloadsIndex = (profileId) => Promise.race([(async () => indexOf(target(profileId)))().catch(() => null), new Promise((r) => { const h = setTimeout(() => r(null), 1500); if (h.unref) h.unref(); })]);
+
+/** Morceau de la bibliothèque dont voici le fichier (chemin vu par MusicAmp), ou null si le serveur ne le connaît pas. */
+const BY_FILE = {
+  async plex(file, sec) {
+    const id = await plexPlaylists.findByFile(file, sec, new Map());
+    const m = id && ((await P.plex('get', `/library/metadata/${id}`)).Metadata || [])[0];
+    return m ? plexTrack(m) : null;
+  },
+  async jellyfin(file, sec, server = 'jellyfin') {
+    const J = mbOps(server); const userId = await J.playlistUserId();
+    const id = await (server === 'emby' ? emby : jellyfin).findByFile(file, sec, userId, new Map());
+    const m = id && ((await J.jf('get', '/Items', { params: { userId, Ids: id } })).Items || [])[0];
+    return m ? MB[server].track(m) : null;
+  },
+  emby(file, sec) { return this.jellyfin(file, sec, 'emby'); },
+  async navidrome(file, sec) {
+    const id = await require('./navidrome').findByFile(file, sec, new Map());
+    const x = id && (await N.sub('getSong', { id })).song;
+    return x ? ndTrack(x) : null;
+  }
+};
+async function trackOfFile(file, profileId) {
+  const t = target(profileId);
+  return BY_FILE[t.server](file, sectionOf(t));
+}
+/** Fichier (vu par MusicAmp) d'un morceau de la bibliothèque, ou null. */
+async function fileOfTrack(id, profileId) {
+  const t = target(profileId); const prof = (profileId && libraryProfiles.byId(String(profileId))) || libraryProfiles.current();
+  const items = await FILES[t.server]('track', String(ids([id])[0] || ''));
+  return (items[0] ? items[0].files : []).map((f) => localFile(f, prof.musicDir)).find(Boolean) || null;
+}
+
+module.exports = { trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

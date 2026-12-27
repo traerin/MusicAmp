@@ -1095,7 +1095,7 @@
     const scan = tool && tool.actions.find((a) => a.id === 'scan');
     const sentDir = (it) => (it.sections || []).map((x) => x.upload && x.upload.dir).find(Boolean) || (it.sections || []).map((x) => x.coverDir).find(Boolean);
     const shown = r.items.filter((it) => resultsFilter === 'all' || it.filter === resultsFilter || (resultsFilter === 'again' && it.again) || coverSends.has(sentDir(it) || ''));
-    const date = r.createdAt ? new Date(r.createdAt).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const date = r.createdAt ? I18N.dateTime(r.createdAt, { dateStyle: 'short', timeStyle: 'short' }) : '';
     box.innerHTML = `${back}
       ${reportHtml(r)}
       <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-4 flex flex-col gap-3">
@@ -1142,7 +1142,7 @@
     const failedRun = fix.status !== 'done';
     const lvl = failedRun ? 'error' : (fix.summary?.level || 'ok');
     const tone = { ok: ['border-emerald-500/40', 'text-emerald-400', 'fa-circle-check', I18N.t('common.finished')], warn: ['border-amber-500/40', 'text-amber-300', 'fa-triangle-exclamation', I18N.t('tools.finished_with_failures')], error: ['border-red-500/40', 'text-red-400', 'fa-circle-xmark', I18N.t('common.failed')], info: ['border-slate-600/50', 'text-slate-300', 'fa-circle-info', I18N.t('common.finished')] }[lvl];
-    const date = new Date(fix.at).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { dateStyle: 'short', timeStyle: 'short' });
+    const date = I18N.dateTime(fix.at, { dateStyle: 'short', timeStyle: 'short' });
     const block = (label, body) => `<div><h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">${label}</h4>${body}</div>`;
     const list = (items, cls = 'text-slate-300') => `<ul class="text-sm ${cls} list-disc pl-5 space-y-1 mb-0">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
     const remaining = r.items.filter((i) => i.filter !== 'done').length;

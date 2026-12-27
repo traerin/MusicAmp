@@ -312,6 +312,7 @@ function retryWaitingNow(r) {
 function relaunchFailure(apiKey, failureId, quality) {
   let entry = failures.get(String(failureId || ''));
   if (!entry) throw new ApiError(404, i18n.t('player.failure_not_found_anymore'));
+  noteAsked(apiKey, entry.mode, entry.artist, entry.mode === 'album' ? (entry.album || entry.title) : entry.title);
   const mode = QUALITIES[String(quality || '').toLowerCase()];
   if (mode && mode !== entry.qualityMode) entry = failures.updateQuality(entry.id, mode) || entry;
   const q = QUALITY_IDS[entry.qualityMode] || 'flac';
@@ -357,6 +358,7 @@ function addRequest(apiKey, body) {
   if (mine.filter((r) => ['queued', 'searching'].includes(r.status)).length >= MAX_PENDING_PER_KEY) throw new ApiError(429, i18n.t('server.too_many_requests_waiting_try_again'), 'too_many_pending');
   // Même morceau, même qualité, déjà en cours : on renvoie la demande existante
   const kind = b.kind === 'album' ? 'album' : 'track';
+  noteAsked(apiKey, kind, artist, title);
   const same = mine.find((r) => ['queued', 'searching', 'downloading', 'waiting'].includes(r.status)
     && (r.kind || 'track') === kind && r.quality === quality && r.artist.toLowerCase() === artist.toLowerCase() && r.title.toLowerCase() === title.toLowerCase());
   if (same && same.status === 'waiting' && retryWaitingNow(same)) return { request: same, duplicate: true, retried: true };
@@ -508,4 +510,20 @@ function start() {
   if (requests.some((r) => r.status === 'queued')) setTimeout(pump, 10 * 1000).unref?.();
 }
 
-module.exports = { createRouter, start, PLAYER_KEY, addRequest, relaunchFailure, ApiError, _internals: { QUALITIES, refresh, get requests() { return requests; } } };
+/** Annule une demande pas encore commencée. @returns {boolean} false si elle l'est déjà (ou n'existe plus) */
+function cancelQueued(id) {
+  const r = requests.find((x) => x.id === id && x.status === 'queued');
+  if (!r) return false;
+  setState(r, 'cancelled', 'Annulée.');
+  return true;
+}
+/** Demande terminée en erreur, retirée de la page « Téléchargements » du lecteur (son état ne change pas). */
+function dismiss(id) {
+  const r = requests.find((x) => x.id === id);
+  if (!r) return false;
+  r.dismissed = true; persist();
+  return true;
+}
+const noteAsked = (apiKey, kind, artist, title) => { if (apiKey.id === PLAYER_KEY.id) require('./playerDownloads').note(kind, artist, title); };
+
+module.exports = { cancelQueued, dismiss, createRouter, start, PLAYER_KEY, addRequest, relaunchFailure, ApiError, _internals: { QUALITIES, refresh, get requests() { return requests; } } };

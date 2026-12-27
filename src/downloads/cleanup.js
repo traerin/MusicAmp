@@ -34,6 +34,7 @@ function recordInHistory(entries, imported) {
     const meta = first.meta || {};
     const isAlbum = first.mode === 'album';
     history.add({
+      player: require('../playerDownloads').cameFromPlayer(first.albumMetadata?.failureKey, first.mode, meta.artist || first.artist, isAlbum ? (meta.title || meta.album) : meta.title),
       mode: isAlbum ? 'album' : 'track',
       title: isAlbum ? (meta.title || meta.album || first.parentDir) : (meta.title || cleanTrackTitle(first.filename || '')),
       artist: meta.artist || first.artist || '',

@@ -575,7 +575,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <span class="row">${s.files && !c ? `<button type="button" data-up-finish="${esc(s.id)}">${I18N.t('batch.import_the_x_received_file_s', s.files)}</button>` : ''}<button type="button" data-up-abort="${esc(s.id)}">${I18N.t('batch.cancel_the_upload')}</button></span>` : '';
       const head = receiving ? `${I18N.t('batch.uploading_x_file_s_received_x', s.files, s.bytes ? ` · ${size(s.bytes)}` : '')}` : s.status === 'cancelled' ? I18N.t('batch.upload_cancelled') : `${s.files} fichier(s)`;
       const groups = s.groups.map((g) => `<div>${esc(g.name || '')} <span class="muted">(${plural(g.files || 0, 'fichier', 'fichiers')})</span> <span class="muted">${receiving ? I18N.t('lite.receiving') : s.status === 'cancelled' ? I18N.t('lite.canceled') : (GROUP_STATUS[g.status] || g.status)}${g.status === 'done' && g.destination ? ` → ${esc(g.destination)}` : g.message ? ` · ${esc(g.message)}` : ''}</span></div>`).join('');
-      return `<li><div class="info"><b>${esc(head)}</b><span class="muted">${new Date(s.createdAt).toLocaleString(I18N.locale)}</span>${groups}${live}</div></li>`;
+      return `<li><div class="info"><b>${esc(head)}</b><span class="muted">${I18N.dateTime(s.createdAt)}</span>${groups}${live}</div></li>`;
     }).join('') || `<li class="muted">${I18N.t('lite.no_recent_import')}</li>`;
   }
   $('recent-refresh').addEventListener('click', refreshRecent);

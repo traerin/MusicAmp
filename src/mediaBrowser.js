@@ -396,6 +396,7 @@ const createPlaylist = (name, ids, userId) => jf('post', '/Playlists', K.createR
 return { kind, label: K.label, isConfigured, normId, listMusicSections, listPlaylists, addFilesToPlaylist, isScanning, requestScan, testConnection, listUsers, _internals: { pickMatch, authHeader, jf },
   // outil Playlists (src/playlistManager.js), lecteur (src/playerLibrary.js), suivi des playlists… :
   //   base() / apiKey() : adresse et clé du serveur ; headers(key) : en-têtes d'authentification (flux audio, images)
+  findByFile: findTrackId,
   _ops: { kind, label: K.label, jf, playlistUserId, playlistItemIds, requireConfigured, authHeader, headers: K.headers, createPlaylist, normId, tk,
     base: () => baseOf(K.cfg().url), apiKey: () => K.cfg().apiKey }
 };

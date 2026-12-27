@@ -179,7 +179,7 @@ async function splitAlbums(profileId) {
     // Déjà réuni et revenu : pourquoi (doublons laissés, même album dans plusieurs dossiers, autre)
     let again = null;
     if (g.again && !g.done) {
-      const when = new Date(g.again).toLocaleString(i18n.localeOf(i18n.current()), { dateStyle: 'short', timeStyle: 'short' });
+      const when = i18n.dateTime(g.again, { dateStyle: 'short', timeStyle: 'short' });
       const sameAlbum = parts.some((p) => p.albumId) && new Set(parts.map((p) => p.albumId).filter(Boolean)).size === 1 && parts.every((p) => p.albumId);
       const ghostsHere = parts.reduce((n, p) => n + p.items.filter((it) => it.missing).length, 0);
       again = ghostsHere ? N('sp_again_ghosts', ghostsHere, when)
@@ -583,7 +583,7 @@ async function libraryCleanup() {
       badge: mine ? { level: 'done', text: T('cm_badge_sent') } : done ? { level: 'done', text: i18n.t('results.cover_badge_replaced') } : kept ? { level: 'done', text: i18n.t('results.cover_badge_kept') }
         : probable ? { level: 'warn', text: i18n.t('results.cover_badge_check_cover') } : { level: 'ok', text: i18n.t('results.cover_badge_safe') },
       sections: [
-        ...(mine ? [{ label: T('cm_label_yours'), coverDir: dir, compare: { before: mine.image ? img(mine.image) : `/api/tools/embedded-cover?path=${encodeURIComponent(mine.file)}`, beforeLabel: T('cm_sent_on_x', new Date(mine.at).toLocaleDateString(i18n.localeOf(i18n.current()))), single: true } }] : []),
+        ...(mine ? [{ label: T('cm_label_yours'), coverDir: dir, compare: { before: mine.image ? img(mine.image) : `/api/tools/embedded-cover?path=${encodeURIComponent(mine.file)}`, beforeLabel: T('cm_sent_on_x', i18n.date(mine.at)), single: true } }] : []),
         ...(mine ? [] : [{ label: i18n.t('results.cover_label_compare'), compare: { before: beforeOf(e), after: afterOf(e),
           beforeLabel: i18n.t('results.cover_current'), afterLabel: e.coverFix.after || e.coverFix.url ? i18n.t('results.cover_found_x', e.coverFix.source || '?') : i18n.t('results.cover_none_found') } }]),
         ...(done || kept || mine ? [] : [{ label: T('cm_label_upload'), upload: { dir } }]),
@@ -752,7 +752,7 @@ async function coverManager(profileId) {
   for (const [dir, s] of Object.entries(sent)) {
     seen.add(dir);
     items.push({ id: `sent:${dir}`, filter: 'done', title: rel(dir) || dir, badge: { level: 'done', text: T('cm_badge_sent') },
-      sections: [{ label: T('cm_label_yours'), compare: { before: s.image ? img(s.image) : embedded(s.file), after: null, beforeLabel: T('cm_sent_on_x', new Date(s.at).toLocaleDateString(i18n.localeOf(i18n.current()))), afterLabel: '', single: true } },
+      sections: [{ label: T('cm_label_yours'), compare: { before: s.image ? img(s.image) : embedded(s.file), after: null, beforeLabel: T('cm_sent_on_x', i18n.date(s.at)), afterLabel: '', single: true } },
         upload(dir)], parts: [], actions: [], selectable: false, done: true });
   }
   // 2. Pochettes repérées par « Nettoyage des tags » (dernière analyse)

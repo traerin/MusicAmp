@@ -199,6 +199,11 @@ function registerSettingsRoutes(app) {
     res.json({ ok: true, language: code });
   }));
 
+  app.post('/api/settings/date-format', limiter, guarded(async (req, res) => {
+    settings.update({ dateFormat: String((req.body || {}).dateFormat || '') });
+    res.json({ ok: true, dateFormat: settings.getDateFormat() });
+  }));
+
   app.post('/api/settings/appearance', limiter, guarded(async (req, res) => {
     const body = req.body || {};
     if (body.accent === undefined && body.appName === undefined && body.style === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });

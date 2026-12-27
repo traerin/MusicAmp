@@ -5,6 +5,31 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Tracks: the right words in the wrong place no longer match.** Searching "Kaplan - Hank" could pick "Tour Eiffel" when
+  "Hank" was the album, the artist or one of the credited musicians in the file path, or a short title found inside another word ("thank"). The check is
+  in `src/downloads/titleCheck.js` (`npm run test:choice`); doubtful files come after all the others.
+- **Download history follows files that move.** When tags are edited in the player or a tool runs, files moved by Beets
+  are updated in the history. A file moved earlier is found again through the media server when it is played.
+- **Player, Downloads page** (player v216): a finished download is also found by its file, even if its tags differ from
+  the request. A file the media server does not know yet is played directly, and a library scan is requested.
+- **Date format setting**: Automatic (follows the language), 31 Dec 2026, 31/12/2026, 12/31/2026 or 2026-12-31. In
+  Settings › Appearance › Language and dates, and in the player's settings (player v215). One choice for the whole app:
+  site, player, light version, Telegram and the failure summary. Log lines keep their fixed format. Code shared by the
+  server and the pages: `public/js/date-format.js`.
+- **Player, Downloads page: finished downloads are now regular library rows** (player v213): library cover, clickable
+  artist and album, heart, duration and the same "…" menu, for tracks and albums. Dates are written in full. Covers were
+  wrong for single tracks sharing a folder: the folder image was used instead of the one in the file.
+- Downloads: a cross clears the search field, in the history and in Failures.
+- Player, Downloads page: **the "From the player" filter no longer misses downloads**. It now recognizes every way to
+  download from the player ("Find online" and catalog pages, an artist's tracks, "Complete the album", "Not the right
+  track", retried failures), including requests made before the page existed. The origin is saved with each finished
+  download, and follows the request even if its title or artist is corrected in Failures.
+- **Downloads page in the player** (player v212), below "Your stats" and in Library on a phone, with a counter in the
+  menu while something is in progress. It shows everything requested in MusicAmp, or only what was requested from the
+  player: in progress (progress, speed, place in the source's queue), failures (next attempt, retry in another quality)
+  and finished (play the track, open the album). Items in progress are always listed; the rest covers 7 days, or 30.
+  A single queued request or import line can now be cancelled. New module `src/playerDownloads.js`, which only reads the
+  existing lists; requests made from the player are remembered for 30 days in `data/player-downloads.json`.
 - Back-to-top button: it stays round and in place when the mini player is shown (it stretched to the bar's height).
 - **Menus and the "Add to a playlist" window stay on screen** (player v211): they open below their button, or above it
   when there is not enough room, and scroll inside on very small windows. The playlist window was placed before its list

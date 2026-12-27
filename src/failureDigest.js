@@ -20,7 +20,7 @@ let timer = null;
 let sending = false;
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtDate = (ms) => new Date(ms).toLocaleString(i18n.localeOf(i18n.current()), { dateStyle: 'short', timeStyle: 'short', timeZone: process.env.TZ || undefined });
+const fmtDate = (ms) => i18n.dateTime(ms, { dateStyle: 'short', timeStyle: 'short', timeZone: process.env.TZ || undefined });
 
 function labelOf(f) {
   const name = f.mode === 'album' ? (f.album || f.title) : f.title;

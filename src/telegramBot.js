@@ -381,7 +381,7 @@ async function handleButtonClick(query, { triggerDownload }) {
       const tried = result?.retriedWith ? i18n.t('telegram.initial_then_simplified') : '';
       // Rien trouvé : la demande est gardée dans « Échecs » et sera réessayée toute seule (si la relance est activée)
       const later = result?.nextAttemptAt
-        ? `\n${i18n.t('telegram.i_will_retry_around_x', new Date(result.nextAttemptAt).toLocaleString(i18n.localeOf(i18n.current()), { dateStyle: 'short', timeStyle: 'short' }))}`
+        ? `\n${i18n.t('telegram.i_will_retry_around_x', i18n.dateTime(result.nextAttemptAt, { dateStyle: 'short', timeStyle: 'short' }))}`
         : (result?.failureId ? `\n${i18n.t('telegram.kept_in_failures')}` : '');
       return send(
         chatId,

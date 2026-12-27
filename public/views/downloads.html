@@ -279,7 +279,11 @@
     /* Recherche dans l'historique et dans les échecs (même texte dans les deux onglets) */
     .list-search { position: relative; flex: 1 1 100%; min-width: 0; }
     .list-search > i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); font-size: 13px; color: rgb(var(--n-400)); pointer-events: none; }
-    .list-search > .failure-query { padding-left: 32px; }
+    .list-search > .failure-query { padding-left: 32px; padding-right: 36px; }
+    .list-search > .failure-query::-webkit-search-cancel-button { -webkit-appearance: none; display: none; } /* la croix ci-dessous, la même partout */
+    .list-search-x { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 9999px; color: rgb(var(--n-400)); font-size: 14px; }
+    .list-search-x[hidden] { display: none; }
+    .list-search-x:hover, .list-search-x:focus-visible { color: rgb(var(--fg)); }
     @media (max-width: 640px) { .list-search > .failure-query { font-size: 16px; } } /* pas de zoom automatique sur iPhone */
     .list-other { background: none; border: 0; padding: 0; cursor: pointer; font-size: 13px; color: rgb(var(--acc-400)); text-decoration: underline; text-underline-offset: 3px; }
     .history-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 12px; }
@@ -535,7 +539,7 @@
       <h2 class="section-title" data-section="history" style="margin-top: 36px;"><i class="fa-solid fa-clock-rotate-left"></i> {{common.history}} <span class="section-count" id="history-count"></span></h2>
       <div data-section-body="history"><div id="history-search" class="history-search" style="display: none;">
           <div class="list-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-            <input type="search" id="history-q" class="failure-query" data-list-search maxlength="100" autocomplete="off" placeholder="{{downloads.search_history}}" aria-label="{{common.search_the_list}}"></div>
+            <input type="search" id="history-q" class="failure-query" data-list-search maxlength="100" autocomplete="off" placeholder="{{downloads.search_history}}" aria-label="{{common.search_the_list}}"><button type="button" class="list-search-x" data-list-clear hidden title="{{common.clear_the_search}}" aria-label="{{common.clear_the_search}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
           <span id="history-shown" class="text-xs text-slate-500" aria-live="polite"></span>
           <button type="button" class="list-other" id="history-other" hidden></button></div></div>
       <div id="history-toolbar" class="history-toolbar" data-section-body="history" style="display: none;">
@@ -638,7 +642,7 @@
         </div>
         <div id="failures-filters" class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3" style="display: none;">
           <div class="list-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-            <input type="search" id="failures-q" class="failure-query" data-list-search maxlength="100" autocomplete="off" placeholder="{{downloads.search_history}}" aria-label="{{common.search_the_list}}"></div>
+            <input type="search" id="failures-q" class="failure-query" data-list-search maxlength="100" autocomplete="off" placeholder="{{downloads.search_history}}" aria-label="{{common.search_the_list}}"><button type="button" class="list-search-x" data-list-clear hidden title="{{common.clear_the_search}}" aria-label="{{common.clear_the_search}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
           <label class="inline-flex items-center gap-2 text-xs text-slate-400" style="max-width: 100%;">{{common.show}}
             <select id="failures-filter" class="failure-quality" style="padding:5px 6px; min-width: 0; flex: 1 1 auto;"></select>
           </label>
@@ -738,7 +742,7 @@
       if (ms < 3600000) return I18N.t('downloads.in_x', `${Math.round(ms / 60000)} min`);
       const d = new Date(ts); const hm = d.toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' });
       const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
-      return days === 0 ? `à ${hm}` : days === 1 ? `${I18N.t('downloads.tomorrow_at_x', hm)}` : `${I18N.t('common.on_x_at_x', d.toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: 'numeric', month: 'short' }), hm)}`;
+      return days === 0 ? `à ${hm}` : days === 1 ? `${I18N.t('downloads.tomorrow_at_x', hm)}` : `${I18N.t('common.on_x_at_x', I18N.date(d, { day: 'numeric', month: 'short' }), hm)}`;
     }
     /** Patience de la file d'attente : quand la source sera abandonnée (Réglages › Téléchargements), ou « sans limite ». */
     function patienceHtml(album) {
@@ -1241,15 +1245,18 @@
       link('failures-other', inHistory, 'downloads.also_x_in_history');
       link('failures-all-states', failureFilter !== 'all' && inFailures > visibleFailures().length ? inFailures : 0, 'downloads.show_all_states_x');
     }
+    const paintListClear = () => document.querySelectorAll('[data-list-clear]').forEach((b) => { b.hidden = !b.parentElement.querySelector('[data-list-search]').value; });
     function setListQuery(value) {
       listQuery = value.trim(); listWords = foldText(listQuery).split(/\s+/).filter(Boolean);
       document.querySelectorAll('[data-list-search]').forEach((el) => { if (el !== document.activeElement) el.value = value; });
+      paintListClear();
       renderHistory(); renderFailures();
     }
     function setupListSearch() {
       let timer = null;
       document.querySelectorAll('[data-list-search]').forEach((el) => {
-        el.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => setListQuery(el.value), 180); });
+        el.parentElement.querySelector('[data-list-clear]').addEventListener('click', () => { clearTimeout(timer); el.value = ''; setListQuery(''); el.focus(); });
+        el.addEventListener('input', () => { paintListClear(); clearTimeout(timer); timer = setTimeout(() => setListQuery(el.value), 180); });
         el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el.value) { e.preventDefault(); clearTimeout(timer); el.value = ''; setListQuery(''); } });
       });
       document.getElementById('history-other').addEventListener('click', () => { failureFilter = 'all'; selectDownloadsTab('failures'); renderFailures(); });
@@ -1318,7 +1325,7 @@
     function formatDateTime(iso) {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return '';
-      return d.toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return I18N.dateTime(d, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
 
     function historyTitle(item) {
@@ -1344,7 +1351,7 @@
       const file = itemFiles(item)[i];
       const base = `/api/history/stream?id=${encodeURIComponent(item.id)}&i=${i}`;
       const data = { url: base, fallbackUrl: `${base}&mp3=1`, title: baseName(file).replace(/\.[a-z0-9]{2,5}$/i, '').replace(/^\d{1,3}[\s._-]+/, ''), artist: item.artist || '', album: item.album || '', inLibrary: true,
-        cover: `/api/history/cover?id=${encodeURIComponent(item.id)}&i=${i}` };
+        cover: `/api/history/cover?id=${encodeURIComponent(item.id)}&i=${i}${item.mode === 'album' ? '' : '&own=1'}` };
       return `data-play-track="${escapeHtml(JSON.stringify(data))}"`;
     }
     const HIST_PLAY_CLASS = 'hist-play w-8 h-8 flex items-center justify-center rounded-full border border-teal-500/40 text-teal-400 [@media(hover:hover)]:hover:bg-teal-500/15 transition active:scale-95';
@@ -1750,7 +1757,7 @@
         const hits = visibleHistory().filter((i) => { const d = new Date(i.completedAt); return !Number.isNaN(d.getTime()) && ymd(d) === day; });
         hits.forEach((i) => setEntry(i, true));
         syncSelectionUi();
-        const label = new Date(`${day}T12:00:00`).toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: 'numeric', month: 'long', year: 'numeric' });
+        const label = I18N.date(new Date(`${day}T12:00:00`), { day: 'numeric', month: 'long', year: 'numeric' });
         window.showToast?.(hits.length ? I18N.t('downloads.x_downloads_of_x_selected', hits.length, label) : I18N.t('downloads.no_download_on_x', label), hits.length ? 'success' : 'info');
       });
 
@@ -1892,7 +1899,7 @@
       return `${I18N.t('common.x_d_ago', Math.floor(hours / 24))}`;
     }
 
-    const formatClock = (ts) => new Date(ts).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const formatClock = (ts) => I18N.dateTime(ts, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const QUALITY_NAMES = { greater: I18N.t('common.lossless'), exact: '320 kbps', lower: '< 320 kbps' };
 
     function nextAttemptHtml(item) {
@@ -2400,7 +2407,7 @@
     function nextAttemptText(ms) {
       const d = new Date(ms);
       const hm = d.toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' });
-      return d.toDateString() === new Date().toDateString() ? I18N.t('downloads.at_x', hm) : `${I18N.t('common.on_x_at_x', d.toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit' }), hm)}`;
+      return d.toDateString() === new Date().toDateString() ? I18N.t('downloads.at_x', hm) : `${I18N.t('common.on_x_at_x', I18N.date(d, { day: '2-digit', month: '2-digit' }), hm)}`;
     }
 
     function activityCardHtml(a) {

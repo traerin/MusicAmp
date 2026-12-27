@@ -86,6 +86,7 @@ Un titre demandé par l'API externe (/api/ext).
 stateDiagram-v2
   [*] --> queued
   queued --> searching
+  queued --> cancelled
   searching --> downloading
   searching --> waiting
   searching --> failed
@@ -93,6 +94,7 @@ stateDiagram-v2
   downloading --> waiting
   downloading --> cancelled
   downloading --> failed
+  waiting --> searching
   waiting --> downloading
   waiting --> done
   waiting --> failed

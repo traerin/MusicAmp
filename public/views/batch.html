@@ -1464,7 +1464,7 @@
   }
   /** Heure (HH:MM) d'un instant donné par le serveur, recalée sur l'horloge de l'appareil. */
   /** Date et heure complètes, sur l'horloge de l'appareil : « le 07/11/2026 à 08:33 ». */
-  const dateTimeText = (d) => `${I18N.t('common.on_x_at_x', d.toLocaleDateString(((window.I18N && I18N.locale) || 'fr-FR'), { day: '2-digit', month: '2-digit', year: 'numeric' }), d.toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' }))}`;
+  const dateTimeText = (d) => `${I18N.t('common.on_x_at_x', I18N.date(d, { day: '2-digit', month: '2-digit', year: 'numeric' }), d.toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' }))}`;
   const clockOf = (serverTs, job) => new Date(serverTs + (Date.now() - (job.now || Date.now()))).toLocaleTimeString(((window.I18N && I18N.locale) || 'fr-FR'), { hour: '2-digit', minute: '2-digit' });
 
   /**
@@ -2381,7 +2381,7 @@
       const head = receiving ? `<span class="text-teal-300 font-semibold">${I18N.t('batch.uploading_x_file_s_received_x', s.files, s.bytes ? ` · ${fmtSize(s.bytes)}` : '')}</span>`
         : s.status === 'cancelled' ? `<span class="text-slate-400 font-semibold">${I18N.t('batch.upload_cancelled')}</span>` : `<span>${s.files} fichier(s)</span>`;
       return `<div class="rounded-lg border border-slate-700/60 overflow-hidden">
-      <div class="px-3 py-1.5 text-xs text-slate-400 bg-slate-800/60 flex flex-wrap justify-between gap-x-3"><span>${new Date(s.createdAt).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'))}</span>${head}</div>
+      <div class="px-3 py-1.5 text-xs text-slate-400 bg-slate-800/60 flex flex-wrap justify-between gap-x-3"><span>${I18N.dateTime(s.createdAt)}</span>${head}</div>
       ${live}
       ${s.groups.map((g) => {
         const [label, cls] = receiving ? [I18N.t('batch.receiving'), 'text-teal-300 border-teal-500/40'] : s.status === 'cancelled' ? [I18N.t('common.cancelled'), 'text-slate-400 border-slate-600/50'] : (GROUP_STATUS[g.status] || GROUP_STATUS.waiting);

@@ -908,11 +908,13 @@
     </section>
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
-      <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-language text-emerald-400 text-sm"></i>{{common.language}}</h2>
+      <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-1"><i class="fa-solid fa-language text-emerald-400 text-sm"></i>{{settings.language_and_dates}}</h2>
       <p class="text-sm text-slate-400 mb-4">{{settings.the_language_of_the_whole_app}}</p>
       <div class="flex flex-wrap items-end gap-2">
         <div class="max-w-xs w-full"><label for="s-lang" class="block text-xs font-semibold text-slate-400 mb-1">{{common.language}}</label>
           <select id="s-lang" translate="no" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent"></select></div>
+        <div class="max-w-xs w-full"><label for="s-datefmt" class="block text-xs font-semibold text-slate-400 mb-1">{{settings.date_format}}</label>
+          <select id="s-datefmt" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent"></select></div>
         <button type="button" id="lang-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">{{common.apply}}</button>
         <span id="lang-msg" class="text-sm"></span>
       </div>
@@ -1647,7 +1649,7 @@
       $('s-smtp-pass-hint').textContent = sm.hasPass ? I18N.t('settings.a_password_is_saved_leave_empty') : I18N.t('settings.never_shown_again_once_saved');
       $('digest-smtp-state').textContent = sm.configured ? `✓ ${sm.host}:${sm.port}` : I18N.t('common.not_set_up');
       renderDigestWays();
-      $('digest-last').textContent = (digest.enabled || digest.telegram) && digest.lastSentAt ? `${I18N.t('settings.last_summary_or_activation_x', new Date(digest.lastSentAt).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { dateStyle: 'short', timeStyle: 'short' }))}` : '';
+      $('digest-last').textContent = (digest.enabled || digest.telegram) && digest.lastSentAt ? `${I18N.t('settings.last_summary_or_activation_x', I18N.dateTime(digest.lastSentAt, { dateStyle: 'short', timeStyle: 'short' }))}` : '';
       renderDigestHint();
       const soulseek = state.soulseek;
       $('s-soulseek-autosleep').checked = soulseek.autoSleep;
@@ -2021,8 +2023,10 @@
         $('lang-help').textContent = `${I18N.t('settings.add_a_language_copy_the_app', broken.length ? ` ${I18N.t('settings.ignored_x', broken.join(' ; '))}` : '')}`;
       } catch (e) { $('lang-help').textContent = e.message; }
     })();
+    $('s-datefmt').innerHTML = I18N.dateFormats().map(([k, ex]) => `<option value="${k}"${k === I18N.dateFormat ? ' selected' : ''} translate="no">${MusicUI.escapeHtml(k === 'auto' ? I18N.t('settings.date_format_auto') : ex)}</option>`).join('');
     $('lang-save').addEventListener('click', () => save($('lang-save'), 'lang-msg', async () => {
       await api('POST', '/api/settings/language', { language: $('s-lang').value });
+      if ($('s-datefmt').value !== I18N.dateFormat) await api('POST', '/api/settings/date-format', { dateFormat: $('s-datefmt').value });
       // Copie de la page du lecteur gardée sur l'appareil (service worker) : traduite par le serveur, donc oubliée
       try { const ks = (await caches.keys()).filter((k) => /^lecteur-v\d+$/.test(k)); await Promise.all(ks.map((k) => caches.open(k).then((c) => c.delete('/player')))); } catch (e) { /* sans cache */ }
       setTimeout(() => location.reload(), 400);
@@ -2116,7 +2120,7 @@
       let list = [];
       try { list = (await api('GET', '/api/auth/sessions')).sessions || []; } catch (e) { box.innerHTML = `<p class="text-sm text-slate-500">${MusicUI.escapeHtml(e.message)}</p>`; return; }
       const esc = MusicUI.escapeHtml;
-      const when = (t) => new Date(t).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      const when = (t) => I18N.dateTime(t, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
       if (!list.length) { box.innerHTML = `<p class="text-sm text-slate-500">${I18N.t('settings.no_sessions_authentication_is_turned_off')}</p>`; $('sessions-others').style.display = 'none'; $('sessions-logout').style.display = 'none'; return; }
       box.innerHTML = list.map((x) => `
         <div class="flex items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-900/60 px-4 py-3">
@@ -2160,7 +2164,7 @@
       const ak = state.apiKeys;
       if (!ak) return;
       const esc = MusicUI.escapeHtml;
-      const when = (ms) => (ms ? new Date(ms).toLocaleString(((window.I18N && I18N.locale) || 'fr-FR'), { dateStyle: 'short', timeStyle: 'short' }) : 'jamais');
+      const when = (ms) => (ms ? I18N.dateTime(ms, { dateStyle: 'short', timeStyle: 'short' }) : 'jamais');
       setBadge('apikeys-badge', ak.keys.length ? `${I18N.t('settings.x_key_x', ak.keys.length, ak.keys.length > 1 ? 's' : '')}` : 'aucune', ak.keys.length ? 'ok' : 'off');
       $('apikeys-list').innerHTML = ak.keys.length ? ak.keys.map((k) => `
         <div class="rounded-xl border border-slate-700/60 bg-slate-900/40 px-4 py-3 flex flex-wrap items-center gap-3">

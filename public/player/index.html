@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <script src="/i18n.js?p=211&amp;lang={{=lang}}"></script>
+  <script src="/i18n.js?p=216&amp;lang={{=lang}}"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>{{player.player_musicamp}}</title>
   <!-- Application installable (écran d'accueil du téléphone, ordinateur) : voir manifest.webmanifest et sw.js -->
@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/css/apple.css">
   <link rel="stylesheet" href="/css/tutorial.css">
-  <link rel="stylesheet" href="/player/player.css?v=211">
+  <link rel="stylesheet" href="/player/player.css?v=216">
   <!-- Thème installé (dossier themes/) : en dernier, il peut retoucher le lecteur (sa partie « Lecteur ») -->
   <script>window.UiStyle && UiStyle.writeCachedLink();</script>
 </head>
@@ -41,6 +41,7 @@
         <a href="/player/podcasts" data-go data-nav="podcasts"><i class="fa-solid fa-podcast"></i><span data-i18n="player.podcasts">{{player.podcasts}}</span></a>
         <a href="/player/offline" data-go data-nav="offline"><i class="fa-solid fa-circle-down"></i><span data-i18n="player.on_this_device_2">{{player.on_this_device_2}}</span></a>
         <a href="/player/stats" data-go data-nav="stats"><i class="fa-solid fa-chart-simple"></i><span data-i18n="player.your_stats">{{player.your_stats}}</span></a>
+        <a href="/player/downloads" data-go data-nav="downloads"><i class="fa-solid fa-cloud-arrow-down"></i><span data-i18n="common.downloads">{{common.downloads}}</span><b class="dl-count" data-dl-count hidden></b></a>
       </nav>
       <!-- Un clic sur « Playlists » réduit ou rouvre la liste (choix gardé) -->
       <div class="side-head">
@@ -121,7 +122,7 @@
   <nav id="tabs">
     <a href="/player" data-go data-nav="home"><i class="fa-solid fa-house"></i><span data-i18n="common.home">{{common.home}}</span></a>
     <a href="/player/search" data-go data-nav="search"><i class="fa-solid fa-magnifying-glass"></i><span data-i18n="player.search">{{player.search}}</span></a>
-    <a href="/player/library" data-go data-nav="library"><i class="fa-solid fa-layer-group"></i><span data-i18n="common.library">{{common.library}}</span></a>
+    <a href="/player/library" data-go data-nav="library"><i class="fa-solid fa-layer-group"></i><span data-i18n="common.library">{{common.library}}</span><b class="dl-count" data-dl-count hidden></b></a>
     <button type="button" id="tab-settings" aria-label="{{player.player_settings_2}}" data-i18n-a="aria-label:player.player_settings_2"><i class="fa-solid fa-gear"></i><span data-i18n="common.settings">{{common.settings}}</span></button>
   </nav>
 
@@ -177,8 +178,8 @@
 
   <script src="/js/hls.min.js"></script>
   <script src="/js/tutorial.js"></script>
-  <script src="/player/share-card.js?v=211"></script>
-  <script src="/js/like-hearts.js?v=211"></script>
-  <script src="/player/player.js?v=211"></script>
+  <script src="/player/share-card.js?v=216"></script>
+  <script src="/js/like-hearts.js?v=216"></script>
+  <script src="/player/player.js?v=216"></script>
 </body>
 </html>

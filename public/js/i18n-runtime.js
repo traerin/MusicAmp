@@ -8,7 +8,8 @@
  * playlists…) n'est jamais touchée.
  *
  * Dans le code : t('Texte français', a, b) pour un texte qui n'est pas dans la page (confirm, titre d'onglet, notification),
- * I18N.locale pour les dates et les nombres.
+ * I18N.locale pour les nombres et les heures, I18N.date(d, options) et I18N.dateTime(d, options) pour les dates (format choisi
+ * dans les Réglages, voir js/date-format.js).
  */
 (function () {
   'use strict';
@@ -175,8 +176,22 @@
     while ((n = walker.nextNode())) { if (n.nodeType === 3) doText(n); else doAttrs(n); }
   }
 
+  // js/date-format.js est ajouté devant ce fichier par le serveur. Absent (fichiers mis à jour, serveur pas encore redémarré) :
+  // dates habituelles du navigateur, jamais une page bloquée.
+  var plain = { FORMATS: ['auto'], format: function (kind, locale, value, opts, time) {
+    var d = value instanceof Date ? value : new Date(value);
+    return isNaN(d.getTime()) ? '' : time ? d.toLocaleString(locale, opts) : d.toLocaleDateString(locale, opts);
+  } };
+  var dates = function () { return window.DateFormat || plain; };
+
   var api = {
     lang: D.lang, locale: D.locale || 'fr-FR', langs: D.langs || [], t: t, ta: ta, n: n, tr: tr,
+    dateFormat: D.dateFormat || 'auto',
+    /** Comme toLocaleDateString / toLocaleString (mêmes options), dans la langue et le format de date choisis. */
+    date: function (d, opts) { return dates().format(api.dateFormat, api.locale, d, opts, false); },
+    dateTime: function (d, opts) { return dates().format(api.dateFormat, api.locale, d, opts, true); },
+    /** Choix du format (Réglages) : [valeur, exemple], un 31 décembre pour que l'ordre se voie. */
+    dateFormats: function () { var ex = new Date(new Date().getFullYear(), 11, 31); return dates().FORMATS.map(function (k) { return [k, k === 'auto' ? '' : dates().format(k, api.locale, ex)]; }); },
     /** Traduit tout de suite un morceau de page (rarement utile : la page est suivie d'elle-même). */
     apply: function (root) { doTree(root || document.documentElement); },
     /**
@@ -186,7 +201,7 @@
      */
     switchTo: function (data) {
       setup(data);
-      api.lang = D.lang; api.locale = D.locale || 'fr-FR'; api.langs = D.langs || api.langs;
+      api.lang = D.lang; api.locale = D.locale || 'fr-FR'; api.langs = D.langs || api.langs; api.dateFormat = D.dateFormat || api.dateFormat;
       document.documentElement.setAttribute('lang', D.lang);
       document.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
       document.querySelectorAll('[data-i18n-a]').forEach(function (el) {

@@ -101,6 +101,7 @@ function add(entry) {
     completedAt: entry.completedAt || new Date().toISOString(),
     destination: text(entry.destination) || null,
     libraryFiles: files,
+    ...(entry.player ? { player: true } : {}), // demandé depuis le lecteur (src/playerDownloads.js)
     imported: entry.imported !== false
   };
   list.unshift(record);
@@ -309,9 +310,22 @@ async function moveSelection(items, profileId) {
   return { moved: result.moved.length, skipped: result.skipped };
 }
 
+/** Fichiers déplacés (ancien chemin → nouveau) : les lignes de l'historique suivent. @returns {number} fichiers suivis */
+function followMoves(moved) {
+  let n = 0;
+  for (const e of load()) {
+    if (!Array.isArray(e.libraryFiles) || !e.libraryFiles.some((f) => moved.has(path.resolve(f)))) continue;
+    e.libraryFiles = e.libraryFiles.map((f) => { const to = moved.get(path.resolve(f)); if (to) n++; return to || f; });
+    const dirs = new Set(e.libraryFiles.map((f) => path.dirname(f)));
+    if (e.destination && dirs.size === 1) [e.destination] = dirs;
+  }
+  if (n) { save(); notify(); }
+  return n;
+}
+
 /** Attend la fin des écritures en cours (pour les tests). */
 function flush() {
   return writeChain;
 }
 
-module.exports = { HISTORY_FILE, add, list, remove, removeMany, deleteFiles, fileOf, libraryFilesOf, libraryFilesOfSelection, removeSelection, deleteSelection, moveSelection, onChange, flush };
+module.exports = { followMoves, HISTORY_FILE, add, list, remove, removeMany, deleteFiles, fileOf, libraryFilesOf, libraryFilesOfSelection, removeSelection, deleteSelection, moveSelection, onChange, flush };

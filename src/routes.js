@@ -1286,6 +1286,9 @@ function registerRoutes(app) {
   app.post('/api/player/liked/lookup', playlistRoute((req) => playerLibrary.likedLookup(req.body)));
   // Supprimer un titre ou un album (fichiers effacés du disque, entrée Beets retirée, rescan) : confirmation demandée par le lecteur
   app.post('/api/player/delete', playlistRoute((req) => playerLibrary.deleteFiles(req.body || {})));
+  app.get('/api/player/artist-tracks', playlistRoute((req) => playerLibrary.artistTracks(req.query.id, req.query.profile)));
+  app.post('/api/player/rename-artist', playlistRoute((req) => playerLibrary.renameArtist(req.body || {})));
+  app.get('/api/player/rename-artist', playlistRoute(() => playerLibrary.renameStatus()));
   app.post('/api/player/edit-tags', playlistRoute((req) => playerLibrary.editTags(req.body || {})));
   app.post('/api/player/wrong-track', playlistRoute((req) => playerLibrary.wrongTrack(req.body || {})));
   app.get('/api/player/relocate', playlistRoute((req) => playerLibrary.relocate(req.query || {})));

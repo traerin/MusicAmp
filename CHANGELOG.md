@@ -5,6 +5,18 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Colors follow the theme everywhere**, in the tool and in the player: checkboxes and radio buttons (always turquoise in the tool
+  outside the Apple style), text on accent-colored buttons in the player, status colors, section icons in Settings.
+- **Rename an artist from the player** (v220), with the pen on the artist page or in the artist card menu: the artist page, the album
+  artist of all their files, and the artist of the tracks you tick (a duo can keep its own name). If the new name already exists,
+  both artists are merged.
+- Fix: files moved by Beets were not followed in the download history with recent Beets versions (relative paths).
+- **Editing an artist or album artist is now complete.** Beets only changed the name: the artist list (`ALBUMARTISTS`,
+  `ARTISTS`), the sort name and the MusicBrainz artist id kept the previous artist, so the media server could still show it. An album
+  marked as a compilation is no longer one when it is given a real artist. Plex often keeps the old artist of a file it
+  already knows, even after a refresh: MusicAmp now fixes it in Plex too. If it is still wrong after two minutes, the logs say so.
+- Player (v217): an album without a name (empty album tag) shows the title of its only track, or "No album", instead of a
+  blank card, on the home page, in the library and on its own page.
 - **Tracks: the right words in the wrong place no longer match.** Searching "Kaplan - Hank" could pick "Tour Eiffel" when
   "Hank" was the album, the artist or one of the credited musicians in the file path, or a short title found inside another word ("thank"). The check is
   in `src/downloads/titleCheck.js` (`npm run test:choice`); doubtful files come after all the others.

@@ -139,7 +139,7 @@
 
   /** Entrées du menu de téléchargement mobile (partagées avec le lecteur). */
   const MENU_ITEMS = {
-    greater: { icon: 'fa-gem text-indigo-400', label: I18N.t('common.lossless'), extra: '' },
+    greater: { icon: 'fa-gem text-teal-400', label: I18N.t('common.lossless'), extra: '' },
     exact: { icon: 'fa-download text-emerald-400', label: I18N.t('site.mp3_320kbps'), extra: '' },
     lower: { icon: 'fa-bolt text-slate-400', label: '&lt; 320kbps', extra: ' border-t border-zinc-800' }
   };

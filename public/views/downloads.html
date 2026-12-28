@@ -297,7 +297,7 @@
       height: 18px;
       flex-shrink: 0;
       cursor: pointer;
-      accent-color: rgb(var(--teal-500, 20 184 166));
+      accent-color: rgb(var(--acc-600));
     }
 
     /* Sélection partielle (certains morceaux seulement) : trait blanc sur fond orange */
@@ -305,8 +305,8 @@
       -webkit-appearance: none;
       appearance: none;
       border-radius: 3px;
-      border: 1px solid #f59e0b;
-      background: linear-gradient(#fff, #fff) center / 10px 2px no-repeat, #f59e0b;
+      border: 1px solid rgb(var(--amber-500));
+      background: linear-gradient(#fff, #fff) center / 10px 2px no-repeat, rgb(var(--amber-500));
     }
 
     .history-file-row {
@@ -490,7 +490,7 @@
 
     .failure-query:focus {
       outline: none;
-      border-color: rgb(var(--teal-500, 20 184 166));
+      border-color: rgb(var(--acc-600));
     }
 
     .failure-actions {
@@ -1039,7 +1039,7 @@
             <div id="pl-body" class="mt-4 text-sm text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-2"></i>${I18N.t('downloads.loading_playlists')}</div>
             <div class="flex justify-end gap-2 mt-5">
               <button type="button" data-answer="no" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-300 border border-slate-700/60 [@media(hover:hover)]:hover:bg-slate-700 transition active:scale-95">${I18N.t('common.cancel')}</button>
-              <button type="button" data-answer="yes" disabled class="px-4 py-2 rounded-xl text-sm font-semibold bg-amber-600 text-snow [@media(hover:hover)]:hover:bg-amber-500 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">${I18N.t('common.add')}</button>
+              <button type="button" data-answer="yes" disabled class="px-4 py-2 rounded-xl text-sm font-semibold bg-amber-500 text-snow transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">${I18N.t('common.add')}</button>
             </div>
           </div>`;
 

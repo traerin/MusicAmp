@@ -358,6 +358,22 @@ setIndexSearch(async (t, q) => {
     tracks: r.tracks.map((x) => ({ id: x.id, title: x.title, artist: x.artist, album: x.album, albumId: x.albumId, art: x.albumId || x.art, year: (d.album.get(x.albumId) || {}).year || null, disc: x.disc, no: x.no, duration: x.duration })) };
 });
 
+/**
+ * Albums sans nom (morceaux dont le tag « album » est vide) : `name` = titre de leur seul morceau, pour ne pas afficher une carte vide.
+ * `title` reste vide : c'est lui qui sert à comparer les albums. Plusieurs morceaux : pas de `name`, le lecteur écrit « Sans album ».
+ */
+async function withNames(t, items) {
+  const bare = (a) => !String(a.title || '').trim();
+  if (!items.some(bare)) return items;
+  const d = await indexOf(t).catch(() => null); let asks = 0;
+  return Promise.all(items.map(async (a) => {
+    if (!bare(a) || (a.count && a.count > 1)) return a;
+    let list = d && d.byAlbum.get(a.id);
+    if (!list && asks++ < 12) list = await cached(`bare|${t.server}|${a.id}`, 10 * 60 * 1000, () => OPS[t.server].album(a.id).then((r) => r.tracks)).catch(() => null);
+    return list && list.length === 1 ? { ...a, name: list[0].title } : a;
+  }));
+}
+
 /** Accueil : derniers ajouts, écoutés récemment, au hasard, et les playlists. Une rangée en échec reste vide. */
 async function home(profileId) {
   const t = target(profileId); const ops = OPS[t.server]; const sec = sectionOf(t);
@@ -372,7 +388,8 @@ async function home(profileId) {
   const [recent, played, randomItems, lists] = await Promise.all([short('recent'), short('played'), random(),
     playlistManager.titles(profileId).catch(() => [])]);
   playlistManager.warm(t.server, lists).catch(() => {}); // sans attendre
-  return { server: t.server, label: t.label, recent, played, random: randomItems, playlists: lists }; // déjà triées : modifiées dans MusicAmp d'abord (playlistManager.titles)
+  const [r1, r2, r3] = await Promise.all([recent, played, randomItems].map((l) => withNames(t, l)));
+  return { server: t.server, label: t.label, recent: r1, played: r2, random: r3, playlists: lists }; // déjà triées : modifiées dans MusicAmp d'abord (playlistManager.titles)
 }
 
 const withMore = (r, p, server) => ({ ...r, server, sorted: r.sorted !== false, more: r.total != null ? p.start + r.items.length < r.total : r.items.length >= p.size });
@@ -383,8 +400,8 @@ async function albums(q) {
   const f = filterOf(q.q);
   // fresh=1 : relu sur le serveur (page d'un artiste qui guette l'arrivée d'un téléchargement)
   const quick = q.fresh === '1' ? null : await indexPage(t, 'albums', sort, f, p);
-  if (quick) return withMore(quick, p, t.server);
-  return withMore(f ? await filteredPage(t, 'albums', sort, f, p, q.fresh === '1') : await OPS[t.server].albums(sectionOf(t), sort, p.start, p.size, ''), p, t.server);
+  const r = quick || (f ? await filteredPage(t, 'albums', sort, f, p, q.fresh === '1') : await OPS[t.server].albums(sectionOf(t), sort, p.start, p.size, ''));
+  return withMore({ ...r, items: await withNames(t, r.items) }, p, t.server);
 }
 
 /** Artistes, de A à Z ou de Z à A ; `q` : filtre sur le nom. */
@@ -453,6 +470,10 @@ async function tracksIndex(q) {
  * autre) : leurs albums sont réunis sur une même page, quel que soit celui qu'on ouvre.
  */
 async function artist(id, profileId) {
+  const r = await artistPage(id, profileId);
+  return { ...r, albums: await withNames(target(profileId), r.albums) };
+}
+async function artistPage(id, profileId) {
   const t = target(profileId); const byYear = (x, y) => (y.year || 0) - (x.year || 0);
   const d = await indexOf(t); const own = d && d.artist.get(oneId(id, 'Artiste'));
   if (own) {
@@ -482,6 +503,7 @@ async function album(id, profileId) {
   const list = own && d.byAlbum.get(own.id);
   const r = list && (!own.count || own.count === list.length) ? { album: { ...own }, tracks: list.map((x) => ({ ...x })) } : await OPS[t.server].album(oneId(id, 'Album'));
   r.tracks.sort((a, b) => (a.disc - b.disc) || (a.no - b.no));
+  if (!String(r.album.title || '').trim() && r.tracks.length === 1) r.album.name = r.tracks[0].title; // voir withNames
   return r;
 }
 
@@ -1452,8 +1474,120 @@ async function editTags({ kind, id, changes, profile }) {
   refresh();
   setTimeout(() => { refresh(); libraryChanged(); }, 30000).unref();
   libraryChanged();
-  return r;
+  const { paths = [], ...answer } = r;
+  if (paths[0]) followEdit(t, prof, paths, what, changes || {});
+  return answer;
 }
+
+/**
+ * Le serveur multimédia montre-t-il les nouvelles informations ? Vérifié 15 s, 45 s et 2 min après la modification, sur les fichiers
+ * modifiés. Plex garde souvent l'ancien artiste d'un fichier déjà connu, même relu : il est alors corrigé directement chez lui (APPLY).
+ * Encore faux au dernier passage : dit dans les journaux (le fichier, lui, est bon). Une nouvelle modification remplace le suivi en cours.
+ */
+const SHOWN = (kind, x) => [['albumArtist', x.albumArtist], ['album', x.album], ...(kind === 'track' ? [['title', x.title], ['artist', x.artist]] : [])];
+const wrongFields = (kind, x, changes) => SHOWN(kind, x).filter(([key, shown]) => { const want = String(changes[key] || '').trim(); return want && want.normalize('NFC') !== String(shown || '').trim().normalize('NFC'); }).map(([key, shown]) => ({ key, shown: shown || '-', want: String(changes[key]).trim() }));
+/**
+ * Plex (documentation « Edit… all » : /library/sections/{id}/all, type 9 = albums, 10 = morceaux) : `artist.title.value` rattache un album à
+ * un artiste (créé s'il n'existe pas) ; pour un seul morceau d'un album, avec `album.title.value`. Titres et artiste du morceau :
+ * verrouillés, sinon la prochaine actualisation remettrait l'ancien.
+ */
+const APPLY = {
+  async plex(sec, kind, x, wrong) {
+    const put = (type, id, params) => P.plex('put', `/library/sections/${sec}/all`, { type, id, ...params });
+    const val = (key) => (wrong.find((w) => w.key === key) || {}).want;
+    const artist = val('albumArtist'); const album = val('album');
+    if ((artist || album) && x.albumId) {
+      const whole = kind === 'album' || ((await P.plex('get', `/library/metadata/${x.albumId}/children`)).Metadata || []).length === 1;
+      if (!whole) await put(10, x.id, { 'artist.title.value': artist || x.albumArtist, 'album.title.value': album || x.album });
+      else {
+        if (album) await put(9, x.albumId, { 'artist.id.value': x.artistId, 'title.value': album, 'title.locked': 1 });
+        if (artist) await put(9, x.albumId, { 'artist.title.value': artist });
+      }
+    }
+    if (val('title')) await put(10, x.id, { 'title.value': val('title'), 'title.locked': 1 });
+    if (val('artist')) await put(10, x.id, { 'originalTitle.value': val('artist'), 'originalTitle.locked': 1 });
+  }
+};
+const EDIT_CHECKS = (process.env.EDIT_CHECKS_MS || '15000,45000,120000').split(',').map(Number);
+const editRuns = new Map(); // fichier → numéro du dernier suivi
+function followEdit(t, prof, paths, kind, changes) {
+  const key = `${kind}|${paths[0]}`; const run = (editRuns.get(key) || 0) + 1; editRuns.set(key, run); if (editRuns.size > 200) editRuns.delete(editRuns.keys().next().value);
+  const label = t.label || t.server; const field = (k) => i18n.t(`player.tag_${k}`);
+  const check = async (last) => {
+    if (editRuns.get(key) !== run) return true;
+    const seen = new Set(); let ok = true;
+    for (const file of paths) {
+      const x = await trackOfFile(file, prof.id);
+      if (!x) { ok = false; if (last) log(i18n.t('log.tags_edit_x_does_not_see_x', label, file)); if (kind === 'album') break; continue; }
+      if (kind === 'album' && seen.has(x.albumId)) continue; // un fichier par album du serveur suffit
+      seen.add(x.albumId);
+      const wrong = wrongFields(kind, x, changes); if (!wrong.length) continue;
+      ok = false;
+      if (last) { for (const w of wrong) log(i18n.t('log.tags_edit_x_still_shows_x_instead_of_x', label, w.shown, w.want, file, field(w.key))); continue; }
+      if (!APPLY[t.server]) continue;
+      try {
+        await APPLY[t.server](sectionOf(t), kind, x, wrong);
+        log(i18n.t('log.tags_edit_fixed_in_x_x', label, wrong.map((w) => `${field(w.key)} : ${w.shown} → ${w.want}`).join(' · ')));
+        libraryChanged();
+      } catch (err) { log(i18n.t('log.tags_edit_x_refused_x', label, err.message)); }
+    }
+    return ok;
+  };
+  let settled = false;
+  EDIT_CHECKS.forEach((ms, i) => { const h = setTimeout(async () => { if (!settled) settled = await check(i === EDIT_CHECKS.length - 1).catch(() => false); }, ms); if (h.unref) h.unref(); });
+}
+
+// --- Renommer un artiste ---------------------------------------------------------------------------------------------
+/** Ses morceaux, avec l'artiste affiché de chacun : pour choisir ceux où le nom change aussi (un duo garde le sien). */
+async function artistTracks(id, profileId) {
+  const { artist: a, albums: list } = await artistPage(id, profileId); const out = [];
+  for (let i = 0; i < list.length; i += 5) {
+    for (const r of await Promise.all(list.slice(i, i + 5).map((al) => album(al.id, profileId)))) for (const x of r.tracks) out.push({ id: x.id, title: x.title, artist: x.artist, album: x.album || r.album.title, albumId: r.album.id });
+  }
+  return { artist: a, tracks: out };
+}
+let renaming = null; // { id, name, to, status: 'running' | 'done' | 'error', message }
+/** Lancé en arrière-plan (plusieurs dizaines d'albums : une minute ou plus) ; suivi par renameStatus. */
+async function renameArtist({ id, name, tracks: chosen, profile }) {
+  const to = String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!to) throw new HttpError(400, i18n.t('player.tag_required_x', i18n.t('player.tag_artist')));
+  if (renaming && renaming.status === 'running') throw new HttpError(409, i18n.t('player.rename_artist_busy'));
+  const t = target(profile); const prof = (profile && libraryProfiles.byId(String(profile))) || libraryProfiles.current();
+  const job = renaming = { id: String(id), name: '', to, status: 'running', message: '', count: 0 };
+  const work = async () => {
+    const { artist: a, tracks: list } = await artistTracks(id, profile); job.name = a.name; job.count = list.length;
+    if (!list.length) throw new HttpError(404, i18n.t('player.nothing_to_play_here'));
+    if (a.name === to) throw new HttpError(400, i18n.t('player.tag_nothing_to_change'));
+    const same = (x) => fold(x.artist) === fold(a.name); const picked = Array.isArray(chosen) ? new Set(chosen.map(String)) : null;
+    const wants = new Map(list.map((x) => [String(x.id), !same(x) ? null : !picked || picked.has(String(x.id)) ? to : x.artist])); // null : autre artiste affiché, pas touché
+    const files = []; const fileOf = new Map(); const lost = [];
+    for (const albumId of new Set(list.map((x) => x.albumId))) for (const it of await FILES[t.server]('album', albumId)) {
+      const f = it.files.map((y) => localFile(y, prof.musicDir)).filter(Boolean);
+      if (f.length) { files.push(...f); fileOf.set(String(it.id), f[0]); } else lost.push(it.title);
+    }
+    if (lost.length) throw new HttpError(409, i18n.t('server.file_not_found_in_musicamp_s', prof.musicDir, lost.slice(0, 5).join(', '), lost.length > 5 ? '…' : ''));
+    const own = new Set([...fileOf].filter(([tid]) => wants.get(tid) === to).map(([, f]) => f));
+    const r = await require('./tagEditor').renameArtist({ files: [...new Set(files)], own, name: to, profile: prof });
+    log(i18n.t('log.tags_artist_renamed_x_x_x', a.name, to, r.changed));
+    // Plex : sa fiche porte maintenant ce nom (réunie avec celle qui l'avait déjà), avant qu'il ne relise les fichiers
+    if (t.server === 'plex') await P.plex('put', `/library/sections/${sectionOf(t)}/all`, { type: 8, id: String(a.id), 'title.value': to, 'title.locked': 1 }).catch((err) => log(i18n.t('log.tags_edit_x_refused_x', t.label || t.server, err.message)));
+    require('./postProcess').triggerLibraryScan(prof).catch(() => {});
+    const refresh = async () => { for (const al of new Set(list.map((x) => x.albumId))) await REFRESH[t.server]('album', al).catch(() => {}); libraryChanged(); };
+    if (t.server !== 'plex') { refresh(); setTimeout(refresh, 30000).unref(); }
+    libraryChanged();
+    const now = (f) => r.paths.get(f);
+    followEdit(t, prof, [...new Set(r.paths.values())], 'album', { albumArtist: to });
+    // Artiste de chaque morceau : le nouveau nom, ou celui du duo gardé (Plex ne montre plus que l'artiste de l'album si le sien n'est pas noté)
+    for (const want of new Set([...wants.values()].filter(Boolean))) {
+      const l = [...fileOf].filter(([tid, f]) => wants.get(tid) === want && now(f)).map(([, f]) => now(f)).slice(0, 200);
+      if (l.length) followEdit(t, prof, l, 'track', { artist: want });
+    }
+    if (r.skipped.length) job.message = i18n.t('player.rename_artist_x_skipped', r.skipped.length);
+  };
+  work().then(() => { job.status = 'done'; }, (err) => { job.status = 'error'; job.message = err.message; log(i18n.t('log.tags_artist_rename_failed_x', err.message)); });
+  return { started: true };
+}
+const renameStatus = () => (renaming ? { ...renaming } : { status: 'none' });
 
 /**
  * « Ce n'est pas le bon morceau » (menu « … » d'un morceau) : voir wrongTrack.js. Le titre, l'artiste et l'album sont ceux
@@ -1942,4 +2076,4 @@ async function fileOfTrack(id, profileId) {
   return (items[0] ? items[0].files : []).map((f) => localFile(f, prof.musicDir)).find(Boolean) || null;
 }
 
-module.exports = { trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+module.exports = { artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

@@ -346,6 +346,8 @@
   }).catch(() => {});
   /** Téléchargement que le serveur multimédia ne connaît pas encore : lu depuis son fichier (« dl:… »), sans cœur, fiche ni statistiques. */
   const isLoose = (t) => Boolean(t) && String(t.id || '').startsWith('dl:');
+  /** Nom affiché d'un album : tag « album » vide → titre de son seul morceau, sinon « Sans album » (voir withNames, côté serveur). */
+  const albumName = (a) => (String(a.title || '').trim() ? a.title : a.name || I18N.t('player.no_album_name'));
   const artUrl = (id, size = true, profile) => (id && String(id).startsWith('dl:') ? `/api/history/cover?id=${enc(String(id).slice(3))}&i=0&own=1` : id && String(id).startsWith('pod:') ? `/api/podcasts/art/${enc(String(id).slice(4))}` : id ? withProfile(`/api/playlists/art?id=${enc(id)}${size === 'card' ? '&size=card' : size ? '&size=big' : ''}&g=2${ART_REV[id] ? `&r=${ART_REV[id]}` : ''}`, profile || Lib.effective()) : '');
   const fmt = (s) => { s = Math.max(0, Math.floor(Number(s) || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const fmtLong = (s) => { const m = Math.round((Number(s) || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
@@ -2920,7 +2922,56 @@
         for (const wait of [10000, 25000, 50000, 90000]) setTimeout(() => { if (location.pathname + location.search === here && $('#confirm').hidden) render(true); }, wait);
       });
     }
-    return { open };
+    /**
+     * Renommer un artiste : sa fiche, l'« artiste de l'album » de tous ses fichiers, et l'artiste des morceaux cochés (un duo garde le sien).
+     * Le serveur travaille en arrière-plan ; la fiche du nouveau nom est ouverte à la fin.
+     */
+    async function renameArtist(id, name) {
+      const sent = Lib.effective() || undefined; let d;
+      try { d = await api(`/api/player/artist-tracks?id=${enc(id)}`); } catch (err) { toast(err.message); return; }
+      const same = d.tracks.filter((t) => sameName(t.artist, name));
+      const el = $('#confirm'); if (confirmResolve) closeConfirm(false);
+      el.classList.add('is-info');
+      el.innerHTML = `<div class="ti-head"><h2>${I18N.t('player.rename_artist')}</h2><button type="button" class="round" data-confirm="0" aria-label="${I18N.ta('common.close')}" title="${I18N.ta('common.close')}"><i class="fa-solid fa-xmark"></i></button></div>
+        <form class="ti-body tag-form" novalidate>
+          <label class="tag-field"><span>${I18N.t('player.tag_artist')}</span><span class="tag-input"><input name="artist" maxlength="200" autocomplete="off" value="${esc(name)}"></span></label>
+          <p class="set-note">${I18N.t('player.rename_artist_note', d.tracks.length)}</p>
+          ${same.length ? `<fieldset class="ren-list"><legend>${I18N.t('player.rename_artist_tracks')}</legend>${same.length > 1 ? `<label class="plpop-row ren-all"><input type="checkbox" data-ren-all checked> <span class="plpop-name">${I18N.t('player.rename_artist_all')}</span><span class="plpop-count" data-ren-n></span></label>` : ''}<div class="ren-scroll">${same.map((t) => `<label class="plpop-row"><input type="checkbox" name="track" value="${esc(t.id)}" checked> <span class="plpop-name">${esc(t.title)}</span>${t.album && !sameName(t.album, t.title) ? `<span class="plpop-count">${esc(t.album)}</span>` : ''}</label>`).join('')}</div></fieldset>` : ''}
+          <p class="tag-msg" role="status"></p>
+          <div class="tag-actions"><button type="button" class="btn-ghost" data-confirm="0">${I18N.t('common.cancel')}</button><button type="submit" class="btn-accent">${I18N.t('player.rename')}</button></div>
+        </form>`;
+      el.hidden = false; $('#sheet-bg').hidden = false;
+      new Promise((resolve) => { confirmResolve = resolve; }).then(() => el.classList.remove('is-info'));
+      const form = $('form', el); const input = form.elements.artist; const msg = $('.tag-msg', form); suggest(input);
+      // « Tout cocher » : coché, vide, ou à moitié quand seuls certains morceaux le sont
+      const boxes = $$('.ren-list input[name="track"]', form); const all = $('[data-ren-all]', form);
+      const count = () => { const n = boxes.filter((x) => x.checked).length; if (!all) return; all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; $('[data-ren-n]', form).textContent = `${n} / ${boxes.length}`; };
+      form.addEventListener('change', (e) => { if (e.target === all) boxes.forEach((x) => { x.checked = all.checked; }); if (e.target === all || boxes.includes(e.target)) count(); });
+      count();
+      setTimeout(() => { input.focus(); input.select(); }, 50);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const to = input.value.trim(); if (!to || to === name) { closeConfirm(false); return; }
+        const chosen = boxes.filter((x) => x.checked).map((x) => x.value);
+        const btn = $('button[type="submit"]', form); btn.disabled = true; msg.textContent = I18N.t('player.rename_artist_running');
+        try {
+          await post('/api/player/rename-artist', { id, name: to, tracks: chosen, profile: sent });
+          let s; do { await new Promise((r) => setTimeout(r, 1500)); s = await api('/api/player/rename-artist').catch(() => ({ status: 'running' })); } while (s.status === 'running');
+          if (s.status !== 'done') throw new Error(s.message || I18N.t('common.failed'));
+          const here = location.pathname; if (form.isConnected && !el.hidden) closeConfirm(true);
+          toast(s.message ? esc(s.message) : I18N.t('player.rename_artist_done'), s.message ? { sticky: true, html: true } : undefined);
+          Arrivals.note();
+          for (const wait of [1500, 20000, 50000, 90000]) setTimeout(() => { if (location.pathname === here && $('#confirm').hidden) showRenamed(id, to, here); }, wait);
+        } catch (err) { msg.textContent = err.message; btn.disabled = false; }
+      });
+    }
+    /** La fiche peut avoir changé de numéro (réunie avec une autre, ou refaite par le serveur) : ouverte par son nom. */
+    async function showRenamed(id, to, here) {
+      let a = null; try { a = ((await api(`/api/player/artist-suggest?q=${enc(to)}`)).items || []).find((x) => x.name === to); } catch (e) { /* au prochain passage */ }
+      if (location.pathname !== here) return;
+      if (a && String(a.id) !== String(id)) go(`/player/artist/${enc(a.id)}`); else render(true).catch(() => {});
+    }
+    return { open, renameArtist };
   })();
 
   /**
@@ -3294,8 +3345,8 @@
       <div class="card-cover">${a.cover ? `<img data-art="${esc(a.cover)}" alt="" data-ph="${esc(a.title)}" data-icon="fa-compact-disc">` : phHtml(a.title, 'fa-compact-disc')}</div>
       <div class="card-title" translate="no" title="${esc(a.title)}">${esc(a.title)}</div><div class="card-sub">${esc([fmtRelease(a.date), a.artist, (a.sources || []).includes('beatport') && !(a.sources || []).includes('deezer') ? I18N.t('common.beatport') : ''].filter(Boolean).join(' · '))}</div></div>`),
     album: (a) => `<div class="card"${Gone.has(a.id) ? ' hidden' : ''} data-href="/player/album/${enc(a.id)}" data-play-href="/player/album/${enc(a.id)}" data-play-album="${esc(a.id)}">
-      <div class="card-cover">${imgHtml(a.art, a.title, 'fa-compact-disc')}<button type="button" class="card-play" aria-label="${I18N.ta('player.play_x_3', esc(a.title))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="${I18N.ta('player.more_options_for_x', esc(a.title))}" aria-haspopup="menu" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button></div>
-      <div class="card-title" translate="no" title="${esc(a.title)}">${esc(a.title)}</div><div class="card-sub">${[a.year ? esc(a.year) : '', artistLink(a.artist, a.artistId)].filter(Boolean).join(' · ')}</div></div>`,
+      <div class="card-cover">${imgHtml(a.art, albumName(a), 'fa-compact-disc')}<button type="button" class="card-play" aria-label="${I18N.ta('player.play_x_3', esc(albumName(a)))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="${I18N.ta('player.more_options_for_x', esc(albumName(a)))}" aria-haspopup="menu" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no" title="${esc(albumName(a))}">${esc(albumName(a))}</div><div class="card-sub">${[a.year ? esc(a.year) : '', artistLink(a.artist, a.artistId)].filter(Boolean).join(' · ')}</div></div>`,
     artist: (a) => `<div class="card is-round" data-href="/player/artist/${enc(a.id)}" data-play-href="/player/artist/${enc(a.id)}" data-play-artist="${esc(a.id)}">
       <div class="card-cover">${imgHtml(a.art, a.name, null)}<button type="button" class="card-play" aria-label="${I18N.ta('player.play_x_3', esc(a.name))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-card-more aria-label="${I18N.ta('player.more_options_for_x', esc(a.name))}" aria-haspopup="menu" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button></div>
       <div class="card-title" translate="no">${esc(a.name)}</div><div class="card-sub">${I18N.t('common.artist')}</div></div>`,
@@ -4629,12 +4680,12 @@
     if (seq !== renderSeq) return;
     const a = d.album; const tracks = d.tracks.map((t) => ({ ...t, album: t.album || a.title, albumId: t.albumId || a.id, art: t.art || a.art }));
     const href = `/player/album/${enc(a.id)}`;
-    pageTracks = tracks; pageSource = { label: a.title, href };
-    setTitle(a.title);
+    pageTracks = tracks; pageSource = { label: albumName(a), href };
+    setTitle(albumName(a));
     const total = tracks.reduce((s, t) => s + (t.duration || 0), 0);
-    view.innerHTML = `<div class="hero" style="--hero:hsl(${hue(a.title)} 45% 35%)">
-        <div class="hero-art">${imgHtml(a.art, a.title, 'fa-compact-disc', 'big')}</div>
-        <div class="hero-text"><div class="hero-kind">${I18N.t('common.album')}</div><h1 class="hero-title" translate="no">${esc(a.title)}</h1>
+    view.innerHTML = `<div class="hero" style="--hero:hsl(${hue(albumName(a))} 45% 35%)">
+        <div class="hero-art">${imgHtml(a.art, albumName(a), 'fa-compact-disc', 'big')}</div>
+        <div class="hero-text"><div class="hero-kind">${I18N.t('common.album')}</div><h1 class="hero-title" translate="no">${esc(albumName(a))}</h1>
           <div class="hero-meta">${a.artistId ? `<a data-go href="/player/artist/${enc(a.artistId)}">${esc(a.artist)}</a>` : `<b>${esc(a.artist)}</b>`}${a.year ? ` · ${a.year}` : ''} · ${I18N.n('common.count_titles', tracks.length)}${total ? `, ${fmtLong(total)}` : ''}</div></div></div>
       <div class="actions">
         <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_the_album')}"><i class="fa-solid fa-play"></i></button>
@@ -6621,11 +6672,13 @@
         <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_3')}"><i class="fa-solid fa-play"></i></button>
         <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"><i class="fa-solid fa-shuffle"></i></button>
         <button type="button" class="btn-icon" data-artist-radio="${esc(a.id)}" data-artist-name="${esc(a.name)}" aria-label="${I18N.ta('player.start_a_radio')}" title="${I18N.ta('player.start_a_radio_the_artist_and')}"><i class="fa-solid fa-tower-broadcast"></i></button>
+        <button type="button" class="btn-icon" id="artist-rename" aria-label="${I18N.ta('player.rename_artist')}" title="${I18N.ta('player.rename_artist')}"><i class="fa-solid fa-pen"></i></button>
       </div>
       <section class="section" id="artist-top-sec" hidden><div class="section-head"><h2>${I18N.t('common.popular_tracks')}</h2></div><div id="artist-top"></div></section>
       <section class="section"><div class="section-head"><h2>${I18N.t('common.discography')}</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
         <div class="grid" id="artist-disco">${d.albums.map(cardHtml.album).join('')}</div></section>`;
     renderPlayState();
+    $('#artist-rename').addEventListener('click', () => TagEdit.renameArtist(a.id, a.name));
     artistTop(seq, a);
     if (showMissing()) Online.artistDiscography(seq, a, d.albums);
     // Un album ou un titre de l'artiste arrive dans la bibliothèque (téléchargé d'ici ou d'ailleurs) : discographie et
@@ -7057,7 +7110,7 @@
       { icon: 'fa-forward', label: I18N.t('player.play_after_the_current_track'), run: add(playNext) },
       { icon: 'fa-list-ul', label: I18N.t('player.add_to_the_end_of_the'), run: add(addToQueue) },
       { icon: 'fa-shuffle', label: I18N.t('player.shuffle'), run: () => playCollection(kind, id, true) },
-      ...(kind === 'artist' ? [{ icon: 'fa-tower-broadcast', label: I18N.t('player.start_a_radio'), run: () => artistRadio(id, name) }] : []),
+      ...(kind === 'artist' ? [{ icon: 'fa-tower-broadcast', label: I18N.t('player.start_a_radio'), run: () => artistRadio(id, name) }, { icon: 'fa-pen', label: I18N.t('player.rename_artist'), run: () => TagEdit.renameArtist(id, name) }] : []),
       { icon: 'fa-plus', label: I18N.t('player.add_to_a_playlist'), run: add((tracks) => openPlaylistPop(btn, tracks, name)) },
       ...(kind === 'playlist' ? [{ icon: 'fa-trash-can', label: I18N.t('player.delete_the_playlist'), danger: true, run: () => deletePlaylist(id, name) }] : []),
       ...(kind === 'album' ? [{ icon: 'fa-pen', label: I18N.t('player.tag_edit_album'), run: async () => {

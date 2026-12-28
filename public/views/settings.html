@@ -157,7 +157,7 @@
     <!-- Sessions ouvertes (appareils connectés) -->
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-mobile-screen text-sky-400 text-sm"></i>{{settings.connected_devices}}</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-mobile-screen text-teal-400 text-sm"></i>{{settings.connected_devices}}</h2>
       </div>
       <p class="text-sm text-slate-400 mb-4">{{settings.each_connected_device_has_its_own}}</p>
       <div id="sessions-list" class="flex flex-col gap-2 mb-4"><p class="text-sm text-slate-500">{{common.loading}}</p></div>
@@ -171,7 +171,7 @@
     <!-- Clés d'API -->
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-plug text-violet-400 text-sm"></i>{{settings.access_for_other_applications}}</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-plug text-teal-400 text-sm"></i>{{settings.access_for_other_applications}}</h2>
         <span id="apikeys-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
       <p class="text-sm text-slate-400 mb-4">{{settings.a_key_lets_another_application}}<strong class="text-slate-200">fadarr</strong> {{settings.for_example_to_start_searches_and}}</p>
@@ -322,15 +322,15 @@
       <p id="queue-kind-hint" class="text-xs text-slate-500 mb-4"></p>
       <div class="grid grid-cols-1 gap-3">
         <label class="flex items-start gap-3 cursor-pointer select-none">
-          <input type="radio" name="s-queue-mode" value="auto" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <input type="radio" name="s-queue-mode" value="auto" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
           <span class="text-sm text-slate-200">{{settings.automatic_default}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.avoids_sources_with_more_than_50}}</span></span>
         </label>
         <label class="flex items-start gap-3 cursor-pointer select-none">
-          <input type="radio" name="s-queue-mode" value="all" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <input type="radio" name="s-queue-mode" value="all" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
           <span class="text-sm text-slate-200">{{settings.accept_all_sources}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.like_automatic_with_no_limit_a}}</span></span>
         </label>
         <label class="flex items-start gap-3 cursor-pointer select-none">
-          <input type="radio" name="s-queue-mode" value="limit" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <input type="radio" name="s-queue-mode" value="limit" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
           <span class="text-sm text-slate-200">{{settings.refuse_overloaded_sources}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.a_source_beyond_the_maximum_below}}</span></span>
         </label>
       </div>
@@ -385,11 +385,11 @@
           <p class="text-xs font-semibold text-slate-400 mb-2">{{settings.if_a_track_still_can_t}}</p>
           <div class="grid grid-cols-1 gap-3">
           <label class="flex items-start gap-3 cursor-pointer select-none">
-            <input type="radio" name="s-albums-incomplete" value="wait" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="radio" name="s-albums-incomplete" value="wait" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
             <span class="text-sm text-slate-200">{{settings.wait_for_the_full_album_default}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.the_album_goes_to_failures_received}}</span></span>
           </label>
           <label class="flex items-start gap-3 cursor-pointer select-none">
-            <input type="radio" name="s-albums-incomplete" value="import" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="radio" name="s-albums-incomplete" value="import" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
             <span class="text-sm text-slate-200">{{settings.file_what_has_arrived_right_away}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.the_album_is_filed_without_the}}</span></span>
           </label>
           </div>
@@ -418,13 +418,13 @@
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-moon text-indigo-400 text-sm"></i>{{settings.slskd_automatic_sleep}}</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-moon text-teal-400 text-sm"></i>{{settings.slskd_automatic_sleep}}</h2>
         <span id="soulseek-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
       <p class="text-sm text-slate-400 mb-4">{{settings.when_no_page_of_the_site}}</p>
 
       <label class="flex items-center gap-3 mb-1 cursor-pointer select-none">
-        <input type="checkbox" id="s-soulseek-autosleep" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <input type="checkbox" id="s-soulseek-autosleep" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--acc-600));">
         <span class="text-sm text-slate-200">{{settings.put_slskd_to_sleep_when_i}}</span>
       </label>
       <p class="text-xs text-slate-500">{{settings.default_off}}</p>
@@ -439,7 +439,7 @@
     <!-- Dossier des téléchargements (là où slskd dépose les fichiers) -->
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5" id="dl-dir-card">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-folder-open text-sky-400 text-sm"></i>{{common.downloads_folder}}</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-folder-open text-teal-400 text-sm"></i>{{common.downloads_folder}}</h2>
         <span id="dl-dir-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
       <p class="text-sm text-slate-400 mb-4">{{settings.temporary_folder_where_slskd_drops_the}}</p>
@@ -463,7 +463,7 @@
     <!-- Taille maximale des fichiers envoyés depuis l'ordinateur (Import › Envoyer des fichiers) -->
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-cloud-arrow-up text-sky-400 text-sm"></i>{{settings.upload_max_size}}</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-cloud-arrow-up text-teal-400 text-sm"></i>{{settings.upload_max_size}}</h2>
         <span id="upmax-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
       <p class="text-sm text-slate-400 mb-4">{{settings.upload_max_size_lead}}</p>
@@ -483,7 +483,7 @@
       <p class="text-sm text-slate-400 mb-4">{{settings.when_no_source_is_found_the}}</p>
 
       <label class="flex items-center gap-3 mb-4 cursor-pointer select-none">
-        <input type="checkbox" id="s-retry-enabled" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <input type="checkbox" id="s-retry-enabled" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--acc-600));">
         <span class="text-sm text-slate-200">{{settings.retry_failures_automatically}}</span>
       </label>
 
@@ -506,7 +506,7 @@
           <input type="number" id="s-retry-max" min="1" max="50" step="1" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm disabled:opacity-50">
           <p class="text-xs text-slate-500 mt-1">{{settings.default_5_first_attempt_included_after}}</p>
           <label class="flex items-center gap-2 mt-2 cursor-pointer select-none">
-            <input type="checkbox" id="s-retry-unlimited" class="w-4 h-4 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="checkbox" id="s-retry-unlimited" class="w-4 h-4 shrink-0" style="accent-color: rgb(var(--acc-600));">
             <span class="text-sm text-slate-200">{{settings.no_limit_retry_until_a_source}}</span>
           </label>
         </div>
@@ -521,7 +521,7 @@
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-envelope text-sky-400 text-sm"></i>{{settings.failures_summary}}</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-envelope text-teal-400 text-sm"></i>{{settings.failures_summary}}</h2>
         <span id="digest-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
       <p class="text-sm text-slate-400 mb-4">{{settings.regularly_receive_by_email_or_telegram}}</p>
@@ -529,11 +529,11 @@
       <!-- Par mail -->
       <div class="rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 mb-3">
         <label class="flex items-center gap-3 mb-3 cursor-pointer select-none">
-          <input type="checkbox" id="s-digest-enabled" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <input type="checkbox" id="s-digest-enabled" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--acc-600));">
           <span class="text-sm font-semibold text-slate-200"><i class="fa-solid fa-envelope text-slate-400 mr-1"></i>{{settings.by_email}}</span>
         </label>
         <div id="digest-mail-fields">
-          <div id="digest-smtp-warn" style="display:none" class="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          <div id="digest-smtp-warn" style="display:none" class="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
             {{settings.email_sending_isn_t_set_up_2}} <code>smtp.gmail.com</code>, {{settings.port_587_your_gmail_address_and}}
           </div>
         <details id="digest-smtp-box" class="mb-4 rounded-xl border border-slate-700/60 bg-slate-900/40 px-4 py-3">
@@ -593,11 +593,11 @@
       <!-- Par Telegram -->
       <div class="rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 mb-4">
         <label class="flex items-center gap-3 mb-3 cursor-pointer select-none">
-          <input type="checkbox" id="s-digest-telegram" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <input type="checkbox" id="s-digest-telegram" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--acc-600));">
           <span class="text-sm font-semibold text-slate-200"><i class="fa-brands fa-telegram text-slate-400 mr-1"></i>{{settings.by_telegram}}</span>
         </label>
         <div id="digest-tg-fields">
-          <div id="digest-tg-warn" style="display:none" class="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"></div>
+          <div id="digest-tg-warn" style="display:none" class="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-300"></div>
           <p class="block text-xs font-semibold text-slate-400 mb-2">{{settings.recipients}}</p>
           <div id="digest-tg-list" class="flex flex-col gap-2"></div>
           <p class="text-xs text-slate-500 mt-2">{{settings.only_allowed_accounts_security_telegram_can}}</p>
@@ -620,7 +620,7 @@
         </div>
         <div class="flex items-end">
           <label class="flex items-center gap-3 mb-2 cursor-pointer select-none">
-            <input type="checkbox" id="s-digest-onlyifany" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="checkbox" id="s-digest-onlyifany" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--acc-600));">
             <span class="text-sm text-slate-200">{{settings.send_nothing_if_there_are_no}}</span>
           </label>
         </div>
@@ -644,7 +644,7 @@
       <p class="text-sm text-slate-400 mb-4">{{settings.by_default_youtube_music_only_returns}}</p>
 
       <label class="flex items-center gap-3 mb-1 cursor-pointer select-none">
-        <input type="checkbox" id="s-youtube-videos" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <input type="checkbox" id="s-youtube-videos" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--acc-600));">
         <span class="text-sm text-slate-200">{{settings.include_videos_in_youtube_music_results}}</span>
       </label>
       <p class="text-xs text-slate-500">{{settings.default_off_results_may_be_less}}</p>
@@ -658,17 +658,17 @@
 
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
       <div class="flex items-start justify-between gap-3 mb-1">
-        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-magnifying-glass text-sm" style="color: rgb(var(--teal-400, 45 212 191));"></i>{{settings.bandcamp_and_beatport}}</h2>
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-magnifying-glass text-sm" style="color: rgb(var(--acc-400));"></i>{{settings.bandcamp_and_beatport}}</h2>
         <span id="sources-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
       <p class="text-sm text-slate-400 mb-4">{{settings.these_two_sites_have_no_public}}</p>
 
       <label class="flex items-center gap-3 mb-2 cursor-pointer select-none">
-        <input type="checkbox" id="s-source-bandcamp" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <input type="checkbox" id="s-source-bandcamp" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--acc-600));">
         <span class="text-sm text-slate-200">{{settings.bandcamp_tracks}}</span>
       </label>
       <label class="flex items-center gap-3 mb-1 cursor-pointer select-none">
-        <input type="checkbox" id="s-source-beatport" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+        <input type="checkbox" id="s-source-beatport" class="w-5 h-5 shrink-0" style="accent-color: rgb(var(--acc-600));">
         <span class="text-sm text-slate-200">{{settings.beatport_tracks_with_the_mix_name}}</span>
       </label>
       <p class="text-xs text-slate-500">{{settings.default_on_each_search_queries_them}}</p>
@@ -745,7 +745,7 @@
           </select>
           <p class="text-xs text-slate-500 mt-1">{{settings.for_example_lossless_320_kbps_a}}</p>
           <label id="po-fallback-first-row" class="flex items-start gap-2 cursor-pointer select-none text-sm text-slate-200 mt-3">
-            <input type="checkbox" id="po-fallback-first" class="w-4 h-4 shrink-0 mt-0.5" checked style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="checkbox" id="po-fallback-first" class="w-4 h-4 shrink-0 mt-0.5" checked style="accent-color: rgb(var(--acc-600));">
             <span>{{settings.try_the_fallback_from_the_first}}
               <span class="block text-xs text-slate-500 mt-0.5">{{settings.on_if_nothing_arrives_in_the}}</span>
             </span>
@@ -763,15 +763,15 @@
           <p class="text-xs text-slate-500 mb-2">{{settings.beets_files_each_file_according_to}}</p>
           <div class="grid grid-cols-1 gap-3">
 <label class="flex items-start gap-3 cursor-pointer select-none">
-            <input type="radio" name="po-tagging" value="missing" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="radio" name="po-tagging" value="missing" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
             <span class="text-sm text-slate-200">{{settings.fill_in_missing_tags}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.empty_tags_title_artist_album_year}}</span></span>
           </label>
 <label class="flex items-start gap-3 cursor-pointer select-none">
-            <input type="radio" name="po-tagging" value="request" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="radio" name="po-tagging" value="request" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
             <span class="text-sm text-slate-200">{{settings.file_into_the_requested_album}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.in_addition_the_album_its_artist}}</span></span>
           </label>
 <label class="flex items-start gap-3 cursor-pointer select-none">
-            <input type="radio" name="po-tagging" value="off" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="radio" name="po-tagging" value="off" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
             <span class="text-sm text-slate-200">{{settings.change_nothing}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.files_are_filed_with_the_source}}</span></span>
           </label>
           </div>
@@ -780,7 +780,7 @@
         <div>
           <p class="text-sm font-semibold text-slate-200 mb-1">{{settings.auto_genres_title}}</p>
           <label class="flex items-start gap-3 cursor-pointer select-none">
-            <input type="checkbox" id="po-auto-genres" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));">
+            <input type="checkbox" id="po-auto-genres" class="w-4 h-4 mt-0.5 shrink-0" style="accent-color: rgb(var(--acc-600));">
             <span class="text-sm text-slate-200">{{settings.auto_genres_label}}<span class="block text-xs text-slate-500 mt-0.5">{{settings.auto_genres_hint}}</span></span>
           </label>
         </div>
@@ -1002,7 +1002,7 @@
       </div>
       <p class="text-sm text-slate-400 mb-3">{{settings.they_add_features_or_change_the}} <code class="text-slate-300">plugins/</code> {{settings.next_to}} <code class="text-slate-300">src/</code>{{settings.then_turn_it_on_here}}</p>
       <p class="text-xs rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-300 px-3 py-2 mb-4"><i class="fa-solid fa-triangle-exclamation mr-1.5"></i>{{settings.a_plugin_with_a_server_part}}</p>
-      <p id="plugins-restart" class="hidden text-xs rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-300 px-3 py-2 mb-4"><i class="fa-solid fa-power-off mr-1.5"></i>{{settings.restart_the_app}}<code>docker restart musicamp</code>{{settings.to_apply_the_changes_to_the}}</p>
+      <p id="plugins-restart" class="hidden text-xs rounded-xl border border-teal-500/40 bg-teal-500/10 text-teal-300 px-3 py-2 mb-4"><i class="fa-solid fa-power-off mr-1.5"></i>{{settings.restart_the_app}}<code>docker restart musicamp</code>{{settings.to_apply_the_changes_to_the}}</p>
       <div id="plugins-list" class="flex flex-col gap-3"><p class="text-sm text-slate-400">{{common.loading}}</p></div>
       <p id="plugins-message" class="text-sm text-slate-400 mt-3"></p>
     </section>
@@ -1137,7 +1137,7 @@
       let status = '';
       if (!usable) status = `<p class="text-xs text-red-400 mt-2"><i class="fa-solid fa-circle-exclamation mr-1"></i>${p.problems.map(escapeHtml).join('<br>')}</p>`;
       else if (p.error) status = `<p class="text-xs text-red-400 mt-2"><i class="fa-solid fa-circle-exclamation mr-1"></i>${I18N.t('settings.startup_error_x_details_in_the', escapeHtml(p.error))}</p>`;
-      else if (p.needsRestart) status = `<p class="text-xs text-sky-300 mt-2"><i class="fa-solid fa-power-off mr-1"></i>${p.enabled ? I18N.t('settings.server_part_active_at_the_next') : I18N.t('settings.server_part_fully_stopped_at_the')}</p>`;
+      else if (p.needsRestart) status = `<p class="text-xs text-blue-400 mt-2"><i class="fa-solid fa-power-off mr-1"></i>${p.enabled ? I18N.t('settings.server_part_active_at_the_next') : I18N.t('settings.server_part_fully_stopped_at_the')}</p>`;
       const meta = [p.version && `v${escapeHtml(p.version)}`, p.author && I18N.t('settings.by_author', escapeHtml(p.author))].filter(Boolean).join(' · ');
       return `<div class="rounded-xl border border-slate-700/60 bg-slate-950/40 p-4">
         <div class="flex items-start justify-between gap-3">
@@ -2424,7 +2424,7 @@
         ? ids.map((id) => {
           const i = infoFor(id);
           const label = [i.name, i.username ? `@${i.username}` : '', i.groupTitle ? `${I18N.t('settings.x_group', i.groupTitle)}` : ''].filter(Boolean).join(' · ') || I18N.t('settings.account_with_no_known_name');
-          return `<label class="flex items-center gap-3 cursor-pointer select-none"><input type="checkbox" data-tg-to="${escapeHtml(id)}" ${digestTgSel.has(id) ? 'checked' : ''} ${on ? '' : 'disabled'} class="w-4 h-4 shrink-0" style="accent-color: rgb(var(--teal-500, 20 184 166));"><span class="text-sm text-slate-200">${escapeHtml(label)}</span><span class="text-xs text-slate-500 font-mono" translate="no">${escapeHtml(id)}</span></label>`;
+          return `<label class="flex items-center gap-3 cursor-pointer select-none"><input type="checkbox" data-tg-to="${escapeHtml(id)}" ${digestTgSel.has(id) ? 'checked' : ''} ${on ? '' : 'disabled'} class="w-4 h-4 shrink-0" style="accent-color: rgb(var(--acc-600));"><span class="text-sm text-slate-200">${escapeHtml(label)}</span><span class="text-xs text-slate-500 font-mono" translate="no">${escapeHtml(id)}</span></label>`;
         }).join('')
         : `<p class="text-sm text-slate-400">${I18N.t('settings.no_allowed_account_first_add_your')}</p>`;
       let warn = '';
@@ -2800,7 +2800,7 @@
       const choices = (lib.optionChoices && lib.optionChoices.lossless) || [];
       $('po-lossless').innerHTML = choices.map((c) => `
         <label class="flex items-center gap-2 cursor-pointer select-none text-sm text-slate-200">
-          <input type="checkbox" class="w-4 h-4 shrink-0" data-po-lossless="${esc(c.id)}" ${(o.lossless || []).includes(c.id) ? 'checked' : ''} style="accent-color: rgb(var(--teal-500, 20 184 166));">
+          <input type="checkbox" class="w-4 h-4 shrink-0" data-po-lossless="${esc(c.id)}" ${(o.lossless || []).includes(c.id) ? 'checked' : ''} style="accent-color: rgb(var(--acc-600));">
           ${esc(c.label)}
         </label>`).join('');
       document.querySelectorAll('input[name="po-tagging"]').forEach((r) => { r.checked = r.value === (o.tagging || 'missing'); });

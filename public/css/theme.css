@@ -116,6 +116,9 @@ body {
 /* Un peu de relief typographique : chiffres et petites étiquettes en police à chasse fixe */
 .font-mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
 
+/* Cases à cocher et boutons radio : la couleur d'accentuation du thème, partout (outil et lecteur) */
+input[type="checkbox"], input[type="radio"] { accent-color: rgb(var(--acc-600)); }
+
 ::selection { background: rgb(var(--acc-600)); color: rgb(var(--onacc)); }
 
 /* Barres de défilement discrètes */

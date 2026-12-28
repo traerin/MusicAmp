@@ -256,13 +256,13 @@ html[lang="en"] .tl-con-out:empty::before { content: "The tools' output is shown
 .tl-edit-btn:disabled { opacity: .35; cursor: not-allowed; }
 @media (hover: hover) { .tl-edit-btn:not(:disabled):hover { color: rgb(var(--acc-400)); border-color: rgb(var(--acc-500) / .6); } }
 .tl-edit-ok, .tl-edit-cancel { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; flex-shrink: 0; border-radius: .5rem; color: #fff; font-size: .875rem; transition: transform .1s, filter .15s; }
-.tl-edit-ok { background: #059669; }
-.tl-edit-cancel { background: #dc2626; }
+.tl-edit-ok { background: rgb(var(--acc-600)); color: rgb(var(--onacc)); }
+.tl-edit-cancel { background: rgb(var(--red-600)); }
 .tl-edit-ok:active, .tl-edit-cancel:active { transform: scale(.94); }
 @media (hover: hover) { .tl-edit-ok:hover, .tl-edit-cancel:hover { filter: brightness(1.1); } }
 .tl-edit-input { height: 2rem; padding: 0 .625rem; border-radius: .5rem; font-size: .875rem; color: rgb(var(--fg)); background: rgb(var(--n-950)); border: 1px solid rgb(var(--acc-500) / .7); outline: none; }
 .tl-edit-input:focus { box-shadow: 0 0 0 3px rgb(var(--acc-500) / .25); }
-.tl-edit-input[aria-invalid="true"] { border-color: #dc2626; box-shadow: 0 0 0 3px rgb(220 38 38 / .2); }
+.tl-edit-input[aria-invalid="true"] { border-color: rgb(var(--red-600)); box-shadow: 0 0 0 3px rgb(var(--red-600) / .2); }
 
 .tl-selbar { position: sticky; top: 0.5rem; z-index: 20; box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); background: rgb(var(--n-900)) !important; backdrop-filter: none !important; }
 
@@ -306,19 +306,19 @@ html[lang="en"] .tl-con-out:empty::before { content: "The tools' output is shown
 
 /* Outil Playlists : résultats façon lecteur (pochette, titre, sous-titre, durée, bouton rond) */
 .tl-plrow { display: flex; align-items: center; gap: 0.75rem; padding: 0.375rem 0.5rem; border-radius: 0.625rem; transition: background-color 0.12s; }
-@media (hover: hover) { .tl-plrow:hover { background: rgb(148 163 184 / 0.08); } }
-.tl-plart { position: relative; flex-shrink: 0; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; background: rgb(148 163 184 / 0.14); color: rgb(148 163 184 / 0.8); font-size: 0.875rem; }
+@media (hover: hover) { .tl-plrow:hover { background: rgb(var(--n-400) / 0.08); } }
+.tl-plart { position: relative; flex-shrink: 0; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; background: rgb(var(--n-400) / 0.14); color: rgb(var(--n-400) / 0.8); font-size: 0.875rem; }
 .tl-plart img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.tl-plno { width: 1.5rem; flex-shrink: 0; text-align: right; font-size: 0.8125rem; color: rgb(148 163 184); font-variant-numeric: tabular-nums; }
-.tl-pladd { flex-shrink: 0; width: 2rem; height: 2rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; border: 1.5px solid rgb(148 163 184 / 0.6); color: rgb(148 163 184); background: transparent; transition: transform 0.12s, background-color 0.12s, color 0.12s, border-color 0.12s; }
+.tl-plno { width: 1.5rem; flex-shrink: 0; text-align: right; font-size: 0.8125rem; color: rgb(var(--n-400)); font-variant-numeric: tabular-nums; }
+.tl-pladd { flex-shrink: 0; width: 2rem; height: 2rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; border: 1.5px solid rgb(var(--n-400) / 0.6); color: rgb(var(--n-400)); background: transparent; transition: transform 0.12s, background-color 0.12s, color 0.12s, border-color 0.12s; }
 .tl-pladd:active { transform: scale(0.92); }
-@media (hover: hover) { .tl-pladd:hover { border-color: rgb(var(--teal-400, 45 212 191)); color: rgb(var(--teal-400, 45 212 191)); } }
-.tl-pladd.is-open { border-color: rgb(var(--teal-400, 45 212 191)); color: rgb(var(--teal-400, 45 212 191)); }
+@media (hover: hover) { .tl-pladd:hover { border-color: rgb(var(--acc-400)); color: rgb(var(--acc-400)); } }
+.tl-pladd.is-open { border-color: rgb(var(--acc-400)); color: rgb(var(--acc-400)); }
 
 /* Outil Playlists : retirer un titre d'une playlist dépliée */
-.tl-plrm { flex-shrink: 0; width: 2rem; height: 2rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; border: 1.5px solid rgb(148 163 184 / 0.45); color: rgb(148 163 184); background: transparent; transition: transform 0.12s, color 0.12s, border-color 0.12s; }
+.tl-plrm { flex-shrink: 0; width: 2rem; height: 2rem; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; border: 1.5px solid rgb(var(--n-400) / 0.45); color: rgb(var(--n-400)); background: transparent; transition: transform 0.12s, color 0.12s, border-color 0.12s; }
 .tl-plrm:active { transform: scale(0.92); }
-@media (hover: hover) { .tl-plrm:hover { border-color: rgb(248 113 113); color: rgb(248 113 113); } }
+@media (hover: hover) { .tl-plrm:hover { border-color: rgb(var(--red-400)); color: rgb(var(--red-400)); } }
 
 /* Outil Playlists : écoute (▶ sur la pochette ou à la place du numéro de piste) */
 .tl-plplay { position: relative; flex-shrink: 0; padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
@@ -329,7 +329,7 @@ html[lang="en"] .tl-con-out:empty::before { content: "The tools' output is shown
 .tl-plplay-no { width: 1.5rem; height: 2rem; overflow: visible; }
 .tl-plplay-no > i { background: none; color: inherit; font-size: 0.75rem; }
 @media (hover: hover) { .tl-plrow:hover .tl-plplay-no .tl-plno, .tl-plplay-no.is-active .tl-plno { visibility: hidden; } }
-.tl-plplay-no.is-active > i { color: rgb(45 212 191); }
+.tl-plplay-no.is-active > i { color: rgb(var(--acc-400)); }
 @media (hover: none) { .tl-plplay-no .tl-plno { visibility: hidden; } .tl-plplay-no > i { opacity: 1; } }
 
 /* Téléphone et tablette : pas de zoom automatique de Safari en touchant un champ (il zoome sous 16 px), pas de zoom au
@@ -346,7 +346,7 @@ html[data-library="none"] .only-without-library { display: block !important; }
 /* Accueil : taille des cartes en vue grille (curseur à côté de Grille / Liste ; views/home.html). Ordinateur et
    tablette seulement : sur téléphone, la grille garde ses 2 colonnes. */
 .card-size { display: none; align-items: center; gap: 0.5rem; color: rgb(var(--n-400)); font-size: 0.75rem; }
-.card-size input[type="range"] { width: 7rem; accent-color: rgb(var(--acc-500)); cursor: pointer; }
+.card-size input[type="range"] { width: 7rem; accent-color: rgb(var(--acc-600)); cursor: pointer; }
 @media (min-width: 640px) {
   .card-size { display: flex; }
   .card-size[hidden] { display: none; }

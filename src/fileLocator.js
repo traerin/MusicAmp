@@ -18,30 +18,34 @@ const READ = `
 import json, sqlite3, sys, urllib.parse
 db = sqlite3.connect('file:' + urllib.parse.quote(sys.argv[1]) + '?mode=ro', uri=True, timeout=10)
 f = lambda p: p.decode('utf-8', 'surrogateescape') if isinstance(p, bytes) else str(p or '')
-print(json.dumps([[i, f(p)] for i, p in db.execute('select id, path from items')]))`;
+print(json.dumps([[i, f(p), a] for i, p, a in db.execute('select id, path, album_id from items')]))`;
 
-function libraryDb(cfg) {
-  const m = /^library:\s*(.+?)\s*(?:#.*)?$/m.exec(fs.readFileSync(cfg, 'utf8'));
+/** Valeur d'une ligne simple de la configuration Beets (« library: », « directory: »), en chemin complet. */
+function configPath(cfg, key) {
+  const m = new RegExp(`^${key}:\\s*(.+?)\\s*(?:\\s#.*)?$`, 'm').exec(fs.readFileSync(cfg, 'utf8'));
   return m ? path.resolve(path.dirname(cfg), m[1].replace(/^(['"])(.*)\1$/, '$2')) : null;
 }
-/** Numéro Beets → emplacement, ou null si la base n'est pas lisible (le suivi est alors sauté, rien d'autre). */
-function snapshot(cfg) {
+const libraryDb = (cfg) => configPath(cfg, 'library');
+/** Morceaux de la base Beets : [{ id, albumId, path }], ou null si elle n'est pas lisible. Beets récent : emplacements relatifs au dossier de musique. */
+function rows(cfg) {
   return new Promise((resolve) => {
-    let db; try { db = libraryDb(cfg); } catch (e) { db = null; }
+    let db; let dir; try { db = libraryDb(cfg); dir = configPath(cfg, 'directory') || '/'; } catch (e) { db = null; }
     if (!db || !fs.existsSync(db)) { resolve(null); return; }
     execFile('python3', ['-c', READ, db], { timeout: 30000, maxBuffer: 256 * 1024 * 1024 }, (err, out) => {
       if (err) { resolve(null); return; }
-      try { resolve(new Map(JSON.parse(out))); } catch (e) { resolve(null); }
+      try { resolve(JSON.parse(out).map(([id, p, albumId]) => ({ id, albumId: albumId || null, path: path.resolve(dir, p) }))); } catch (e) { resolve(null); }
     });
   });
 }
+/** Numéro Beets → emplacement, ou null (le suivi est alors sauté, rien d'autre). */
+const snapshot = async (cfg) => { const l = await rows(cfg); return l && new Map(l.map((r) => [r.id, r.path])); };
 async function follow(cfg, work) {
   const before = cfg ? await snapshot(cfg) : null;
   try { return await work(); } finally {
     const after = before && before.size ? await snapshot(cfg) : null;
     if (after) {
       const moved = new Map();
-      for (const [id, was] of before) { const now = after.get(id); if (now && now !== was && path.isAbsolute(was) && path.isAbsolute(now) && fs.existsSync(now) && !fs.existsSync(was)) moved.set(path.resolve(was), path.resolve(now)); }
+      for (const [id, was] of before) { const now = after.get(id); if (now && now !== was && fs.existsSync(now) && !fs.existsSync(was)) moved.set(path.resolve(was), path.resolve(now)); }
       const n = moved.size ? require('./downloadHistory').followMoves(moved) : 0;
       if (n) log(i18n.t('log.history_x_moved_files_followed', n));
     }
@@ -62,4 +66,4 @@ async function fileNow(id, i) {
   return file;
 }
 
-module.exports = { follow, fileNow, _internals: { snapshot, libraryDb } };
+module.exports = { rows, follow, fileNow, _internals: { snapshot, libraryDb } };

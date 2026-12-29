@@ -206,19 +206,19 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
     const top = mineOnly(await attempt(() => deezer(`/artist/${dz.id}/top`, { limit: 6 })));
     // Dernière sortie (moins d'un an) : ni compilation, ni réédition, ni concert
     const albums = listOf((await attempt(() => deezer(`/artist/${dz.id}/albums`, { limit: 100 })) || {}).data);
-    const dates = new Map(albums.map((al) => [String(al.id), al.release_date || '']));
+    const dates = new Map(albums.map((al) => [String(al.id), al.release_date || ''])); const types = new Map(albums.map((al) => [String(al.id), al.record_type || '']));
     const fresh = albums.filter((al) => { const d = Date.parse(al.release_date || ''); return d && d <= now && now - d < NEW && al.record_type !== 'compile' && !REISSUE.test(al.title || ''); }).sort((x, y) => (x.release_date < y.release_date ? 1 : -1))[0];
     const whole = fresh && ['album', 'ep'].includes(fresh.record_type);
     const news = fresh && !whole ? mineOnly(await attempt(() => deezer(`/album/${fresh.id}/tracks`, { limit: 50 }))).sort((x, y) => (y.rank || 0) - (x.rank || 0)) : [];
     if (!top.length && !news.length && !whole) continue;
     artists.push({ ...dz, picture: getCachedCoverUrl(dz.picture), because, kind: c.kind, recent: c.recent }); perSeed.set(from.name, (perSeed.get(from.name) || 0) + 1);
     if (whole) albumsOut.push(asAlbum(fresh, dz, { ...tag, isNew: true }));
-    if (news.length) put(asTrack({ ...news[0], album: fresh }, { ...tag, date: fresh.release_date, isNew: true }));
+    if (news.length) put(asTrack({ ...news[0], album: fresh }, { ...tag, date: fresh.release_date, albumType: fresh.record_type, isNew: true }));
     // Pas de sortie récente : une fois sur deux, l'album le plus suivi de l'artiste plutôt qu'un deuxième titre
     const classic = !fresh && Math.random() < 0.5 ? albums.filter((al) => al.record_type === 'album' && !REISSUE.test(al.title || '')).sort((x, y) => (y.fans || 0) - (x.fans || 0))[0] : null;
     if (classic) albumsOut.push(asAlbum(classic, dz, tag));
     const known = [...top.slice(0, 1), ...draw(top.slice(1).map((x) => ({ x, weight: 1 })), 1).map((d) => d.x)];
-    for (const t of news.length || whole || classic ? known.slice(0, 1) : known) put(asTrack(t, { ...tag, date: dates.get(String((t.album || {}).id)) || '' }));
+    for (const t of news.length || whole || classic ? known.slice(0, 1) : known) put(asTrack(t, { ...tag, date: dates.get(String((t.album || {}).id)) || '', albumType: types.get(String((t.album || {}).id)) || '' }));
   }
   for (const s of songHits.slice(0, 14)) {
     const d = await attempt(() => deezer('/search', { q: `artist:"${s.artist.replace(/"/g, '')}" track:"${s.title.replace(/"/g, '')}"`, limit: 5 }));
@@ -226,7 +226,7 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
     if (t) put(asTrack(t, { because: s.because, why: 'track', kind: s.recent ? 'recent' : 'liked', recent: s.recent }));
   }
   // Date de sortie des titres dont l'album n'était pas dans la liste de l'artiste
-  for (const t of tracks) if (!t.date && t.albumId) { const al = await attempt(() => deezer(`/album/${t.albumId}`)); t.date = (al && al.release_date) || ''; }
+  for (const t of tracks) if (!t.date && t.albumId) { const al = await attempt(() => deezer(`/album/${t.albumId}`)); t.date = (al && al.release_date) || ''; t.albumType = (al && al.record_type) || ''; }
   // Les sorties récentes d'abord ; jamais deux titres du même artiste à la suite : un titre de chacun, puis les seconds
   const rounds = [[], []]; const seen = new Set();
   for (const t of tracks) { const k = fold(t.artist); rounds[seen.has(k) ? 1 : 0].push(t); seen.add(k); }
@@ -258,7 +258,7 @@ function build(pid, input) {
 }
 /** Part (en %) des titres qui viennent des écoutes récentes. */
 const share = (list) => (list.length ? Math.round((list.filter((t) => t.recent).length / list.length) * 100) : 0);
-const signature = () => { const s = sources(); return `4${s.lastfm ? 'l' : ''}${s.deezer ? 'd' : ''}`; };
+const signature = () => { const s = sources(); return `5${s.lastfm ? 'l' : ''}${s.deezer ? 'd' : ''}`; };
 
 /** Liste du moment ; refaite derrière si elle a plus d'un jour, ou si les sources ont changé. */
 function get(pid, input, { refresh = false } = {}) {

@@ -1320,7 +1320,7 @@ html[data-style="apple"] .set-nav { background: var(--material); -webkit-backdro
 
 /* Nom d'artiste cliquable sur les cartes et les lignes de titres */
 .artist-link { color: inherit; text-decoration: none; }
-.card-sub .artist-link:hover, .card-sub .artist-link:focus-visible { color: var(--text); text-decoration: underline; }
+:is(.card-sub, .on-sub) .artist-link:hover, :is(.card-sub, .on-sub) .artist-link:focus-visible { color: var(--text); text-decoration: underline; }
 
 /* Pause / reprise du téléchargement hors ligne (page de la playlist) */
 .off-pause-chip[hidden] { display: none; }
@@ -1650,7 +1650,6 @@ body:has(#confirm.is-share:not([hidden])) #toast { top: calc(env(safe-area-inset
 :is(.card.is-disco, .card.is-disco-album) .card-dl:empty { display: none; }
 .card.is-disco .card-cover::before { content: ''; position: absolute; left: 0; bottom: 0; z-index: 2; height: 3px; width: 0; background: var(--acc); }
 .card.is-disco.is-previewing .card-cover::before { width: var(--pv, 0%); transition: width .25s linear; }
-.card.is-disco.is-previewing .card-play { opacity: 1; display: flex; transform: translate(-50%, -50%); }
 .disco-actions { flex-wrap: wrap; row-gap: 8px; } .disco-from { font-size: 13px; } .disco-from a { text-decoration: underline; }
 .disco-error { font-size: 13px; color: rgb(var(--amber-400)); margin: 8px 0; }
 .disco-hidden { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; }
@@ -1660,3 +1659,23 @@ body:has(#confirm.is-share:not([hidden])) #toast { top: calc(env(safe-area-inset
 .shelf.disco-sk { overflow: hidden; } .disco-sk .sk-card { padding-bottom: 44px; }
 .disco-date { font-size: 12px; } .disco-date.is-new { color: var(--acc-text, var(--acc)); font-weight: 600; opacity: 1; }
 .on-row .disco-why { white-space: normal; }
+/* Cartes : la date tient toujours en entier, la raison sur deux lignes au plus ; « Nouveau » est une étiquette sur la pochette */
+.card .disco-date { white-space: normal; overflow: visible; text-overflow: clip; }
+.card .disco-why { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.disco-new { position: absolute; z-index: 1; left: 8px; top: 8px; padding: 2px 8px; border-radius: inherit; /* les coins de la pochette : carrés ou ronds selon le thème */ background: var(--acc); color: rgb(var(--onacc)); font-size: 11px; font-weight: 700; line-height: 1.5; pointer-events: none; }
+/* Titre proposé dont on ne connaît pas l'album (rare) : pas de page à ouvrir, ▶ au milieu de la pochette, comme sur les autres cartes */
+.card.is-disco .card-cover .card-play { display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; font-size: 20px; background: var(--acc); color: rgb(var(--onacc)); }
+.card.is-disco.is-previewing .card-cover .card-play { opacity: 1; transform: translate(-50%, -50%); }
+.card.is-disco.is-previewing .card-cover::after { opacity: 1; }
+.disco-new { z-index: 2; }
+/* Pas sur le serveur (« Recommandés pour toi », « Nouveautés de tes artistes », discographies) : le même effet passé partout, en pleine
+   couleur au survol. Seulement la pochette et le nom : l'étiquette, les boutons et « … » restent nets. */
+:is(.card.is-disco, .card.is-disco-album, .card.is-soft) .card-cover img { filter: grayscale(.8); opacity: .5; transition: filter .2s, opacity .2s; }
+:is(.card.is-disco, .card.is-disco-album, .card.is-soft):hover .card-cover img, .card.is-disco.is-previewing .card-cover img { filter: none; opacity: 1; }
+.card.is-missing.is-soft { cursor: pointer; } .card.is-missing.is-soft:hover { background: var(--hover); }
+.card.is-missing.is-soft .card-cover { filter: none; opacity: 1; }
+.card.is-missing.is-soft .card-title { opacity: .7; } .card.is-missing.is-soft .card-sub { opacity: 1; }
+:is(.card.is-disco, .card.is-disco-album, .card.is-soft) .card-title { opacity: .7; }
+/* Page d'un album ouverte depuis un titre recommandé : ce titre */
+.trow.is-missing.is-picked { background: var(--hover); } .trow.is-picked .trow-title { color: var(--acc-text); font-weight: 600; }
+html.lefty .disco-new { left: auto; right: 8px; } /* main gauche : « … » est dans ce coin */

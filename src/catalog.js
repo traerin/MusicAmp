@@ -669,6 +669,7 @@ async function fetchAlbumDetails(id) {
       cover: getCachedCoverUrl(pickCover(data)),
       tracks: data.tracks?.data?.map((t, idx) => ({
         index: idx + 1,
+        dzId: String(t.id || ''), // le lecteur met en évidence le titre recommandé d'où l'on vient
         title: t.title,
         featuring: deezerTrackFeaturing(t, data.artist?.name, t.title),
         duration: t.duration,

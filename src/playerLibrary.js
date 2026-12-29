@@ -1947,6 +1947,7 @@ async function discovery(profileId, { refresh = false } = {}) {
   r.albums = require('./discovery').balance(r.albums);
   r.tracks = require('./discovery').balance(r.tracks); // après les retraits : toujours 70 % au moins d'après les écoutes récentes
   let releases = []; try { releases = freshReleases(profileId, pid); } catch (e) { /* pas encore de vérification des sorties */ }
+  const no = new Set((r.hidden || []).map(fold)); releases = releases.filter((a) => !no.has(fold(a.artist))); // « Ne plus proposer cet artiste »
   return { ...r, recentShare: require('./discovery').share([...r.tracks, ...r.albums]), releases };
 }
 const discoveryHide = ({ profile, artist, on }) => require('./discovery').hide(pidOf(profile), artist, on !== false);

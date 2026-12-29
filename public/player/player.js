@@ -3842,7 +3842,7 @@
       return;
     }
     // Titres et albums mêlés : un album ou un EP tous les deux titres, jamais deux fois le même artiste à la suite
-    const tr = d.tracks.slice(0, 16).map(Online.fromDiscovery); const al = (d.albums || []).slice(0, 10).map(Online.fromAlbum); const items = [];
+    const tr = d.tracks.slice(0, 16).map(Online.fromDiscovery); const al = (d.albums || []).filter((a) => !a.spare).slice(0, 10).map(Online.fromAlbum); const items = [];
     while (tr.length || al.length) {
       const last = items.slice(-2).map((x) => x.artist); const from = al.length && (items.length % 3 === 0 || !tr.length) ? al : tr; if (!from.length) break;
       const k = from.findIndex((x) => !last.includes(x.artist)); items.push(from.splice(Math.max(0, k), 1)[0]);
@@ -6409,6 +6409,28 @@
   }
 
   /**
+   * Grilles aux rangées toujours pleines ([data-fit]) : les cartes qui commenceraient une rangée incomplète sont masquées, selon la largeur de
+   * la page. data-fit="12" : juste assez de rangées (deux au moins) pour 12 cartes ; sans nombre : toutes les rangées pleines.
+   */
+  const FitRows = (() => {
+    let ro = null;
+    function fit(grid) {
+      const cards = [...grid.children]; const tracks = getComputedStyle(grid).gridTemplateColumns.split(' ');
+      if (!grid.clientWidth || !/px$/.test(tracks[0])) return;
+      const cols = tracks.length; const want = Number(grid.dataset.fit) || 0; const full = Math.floor(cards.length / cols);
+      const rows = want ? Math.min(full, Math.max(2, Math.ceil(want / cols))) : full;
+      cards.forEach((c, i) => c.classList.toggle('is-over', rows > 0 && i >= rows * cols)); // moins d'une rangée en tout : tout reste
+    }
+    const apply = () => $$('[data-fit]').forEach(fit);
+    function watch() {
+      apply();
+      if (!window.ResizeObserver) return;
+      if (ro) ro.disconnect();
+      ro = new ResizeObserver((l) => l.forEach((e) => fit(e.target))); $$('[data-fit]').forEach((g) => ro.observe(g));
+    }
+    return { apply, watch };
+  })();
+  /**
    * « Recommandés pour toi » (/player/recommended) : ce que la bibliothèque n'a pas et qui ressemble à ce qu'on écoute (src/discovery.js) :
    * titres à découvrir (extrait, téléchargement), artistes, et sorties récentes de ses propres artistes. Refait une fois par jour.
    */
@@ -6427,11 +6449,12 @@
           <span class="muted disco-from">${any && d.at ? I18N.t('player.disco_from_x_x', esc(from), esc(I18N.dateTime(d.at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))) : ''} ${any && d.days && d.recentShare ? `${esc(I18N.t('player.disco_share_x_x', d.recentShare, d.days))} ` : ''}${settingsLink}</span></div>
         ${d.error && !d.building ? `<p class="disco-error"><i class="fa-solid fa-triangle-exclamation"></i> ${I18N.t('player.disco_error_x', esc(d.error))}</p>` : ''}
         ${!any ? `<p class="empty">${d.building ? I18N.t('player.disco_first_time') : d.empty ? I18N.t('player.not_enough_plays_yet_to_recommend') : I18N.t('player.disco_nothing')}</p>` : ''}
-        ${albumsD.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_albums')}</h2></div><div class="grid" id="disco-albums" data-on-list>${albumsD.map(cardHtml.discoAlbum).join('')}</div></section>` : ''}
+        ${albumsD.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_albums')}</h2></div><div class="grid" id="disco-albums" data-on-list data-fit="12">${albumsD.map(cardHtml.discoAlbum).join('')}</div></section>` : ''}
         ${items.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_tracks')}</h2></div><div id="disco-tracks" data-on-list></div></section>` : ''}
-        ${d.artists.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_artists')}</h2></div><div class="grid" id="disco-artists">${d.artists.map(cardHtml.discoArtist).join('')}</div></section>` : ''}
-        ${(d.releases || []).length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.new_from_your_artists')}</h2><span class="section-tools"><a data-go href="/player/new-releases">${I18N.t('player.show_all')}</a></span></div><div class="grid" id="disco-news" data-on-list>${d.releases.map((a) => cardHtml.discoAlbum(Online.fromRelease(a))).join('')}</div></section>` : ''}
+        ${d.artists.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_artists')}</h2></div><div class="grid" id="disco-artists" data-fit>${d.artists.map(cardHtml.discoArtist).join('')}</div></section>` : ''}
+        ${(d.releases || []).length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.new_from_your_artists')}</h2><span class="section-tools"><a data-go href="/player/new-releases">${I18N.t('player.show_all')}</a></span></div><div class="grid" id="disco-news" data-on-list data-fit>${d.releases.map((a) => cardHtml.discoAlbum(Online.fromRelease(a))).join('')}</div></section>` : ''}
         ${(d.hidden || []).length ? `<details class="cm-learned"><summary>${I18N.t('player.disco_hidden_x', d.hidden.length)}</summary><div class="disco-hidden">${d.hidden.map((n) => `<button type="button" class="chip" data-disco-unhide="${esc(n)}" title="${I18N.ta('player.disco_unhide')}">${esc(n)} <i class="fa-solid fa-xmark"></i></button>`).join('')}</div></details>` : ''}`;
+      FitRows.watch();
       const box = $('#disco-tracks'); if (box) Online.mountRows(box, items, seq);
       const abox = $('#disco-albums'); if (abox) Online.follow(abox, albumsD, seq);
       const nbox = $('#disco-news'); if (nbox) Online.follow(nbox, d.releases.map(Online.fromRelease), seq);
@@ -6464,7 +6487,7 @@
       { icon: 'fa-user', label: I18N.t('player.view_the_artist'), href: `/player/catalog/artist?${id ? `id=${enc(id)}` : `q=${enc(name)}`}` },
       { icon: 'fa-ban', label: I18N.t('player.disco_hide'), run: async () => {
         try { await post('/api/player/discovery/hide', { profile: Lib.effective() || undefined, artist: name }); } catch (err) { toast(err.message); return; }
-        $$('[data-disco-more]').filter((b) => b.dataset.name === name).forEach((b) => b.closest('.card')?.remove());
+        $$('[data-disco-more]').filter((b) => b.dataset.name === name).forEach((b) => b.closest('.card')?.remove()); FitRows.apply();
         toast(I18N.t('player.disco_hidden_done_x', name));
         if (kind === 'artist' && location.pathname === '/player/recommended') render(false, true);
       } }

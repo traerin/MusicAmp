@@ -11,6 +11,7 @@
  *     Un artiste proposé par plusieurs points de départ remonte. Ceux qu'on a déjà, ou qu'on a écartés, sont ignorés.
  *  3. Par artiste : sa dernière sortie si elle a moins d'un an (album ou EP proposé en entier, single : son titre), et un de ses titres les plus
  *     écoutés. Sans sortie récente : deux titres, ou un titre et son album le plus suivi, une fois sur deux. Les nouveautés passent devant.
+ *     Les autres artistes laissent leur album le plus suivi en réserve (spare) : la page s'en sert pour finir ses rangées, jamais l'accueil.
  *     Chacun avec sa date de sortie. Avec Last.fm, aussi les titres proches de nos titres préférés.
  *     Titres, pochettes et extraits viennent de Deezer (d'où la page artiste et le téléchargement).
  *
@@ -187,7 +188,7 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
     const seen = now - (shown[fold(c.name)] || 0) < SHOWN_FOR; const lost = c.dz && c.dz.fans > 0 && c.dz.fans < 200;
     return { ...c, recent: c.from[0].kind === 'recent', kind: c.from[0].kind, rank: c.score * (0.75 + Math.random() * 0.5) * (seen ? 0.35 : 1) * (lost ? 0.3 : 1) };
   }).sort((a, b) => b.rank - a.rank);
-  const artists = []; const albumsOut = []; const tracks = []; const taken = new Set(); const perArtist = new Map();
+  const artists = []; const albumsOut = []; const spares = []; const tracks = []; const taken = new Set(); const perArtist = new Map();
   const put = (t) => {
     const k = `${fold(t.artist)}|${fold(t.title)}`; const a = fold(t.artist);
     if (!t.id || taken.has(k) || (perArtist.get(a) || 0) >= PER_ARTIST) return false;
@@ -215,8 +216,9 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
     if (whole) albumsOut.push(asAlbum(fresh, dz, { ...tag, isNew: true }));
     if (news.length) put(asTrack({ ...news[0], album: fresh }, { ...tag, date: fresh.release_date, albumType: fresh.record_type, isNew: true }));
     // Pas de sortie récente : une fois sur deux, l'album le plus suivi de l'artiste plutôt qu'un deuxième titre
-    const classic = !fresh && Math.random() < 0.5 ? albums.filter((al) => al.record_type === 'album' && !REISSUE.test(al.title || '')).sort((x, y) => (y.fans || 0) - (x.fans || 0))[0] : null;
-    if (classic) albumsOut.push(asAlbum(classic, dz, tag));
+    const best = whole ? null : albums.filter((al) => al.record_type === 'album' && !REISSUE.test(al.title || '')).sort((x, y) => (y.fans || 0) - (x.fans || 0))[0];
+    const classic = best && !fresh && Math.random() < 0.5 ? best : null;
+    if (classic) albumsOut.push(asAlbum(classic, dz, tag)); else if (best) spares.push(asAlbum(best, dz, { ...tag, spare: true }));
     const known = [...top.slice(0, 1), ...draw(top.slice(1).map((x) => ({ x, weight: 1 })), 1).map((d) => d.x)];
     for (const t of news.length || whole || classic ? known.slice(0, 1) : known) put(asTrack(t, { ...tag, date: dates.get(String((t.album || {}).id)) || '', albumType: types.get(String((t.album || {}).id)) || '' }));
   }
@@ -232,7 +234,7 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
   for (const t of tracks) { const k = fold(t.artist); rounds[seen.has(k) ? 1 : 0].push(t); seen.add(k); }
   const mix = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.max(0, i - Math.floor(Math.random() * 6)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
   const newFirst = (l) => [...mix(l.filter((t) => t.isNew)), ...mix(l.filter((t) => !t.isNew))];
-  return { artists: balance(artists), albums: balance(newFirst(albumsOut)), tracks: balance([...newFirst(rounds[0]), ...newFirst(rounds[1])]).slice(0, TRACKS), warning, lastError };
+  return { artists: balance(artists), albums: balance([...newFirst(albumsOut), ...spares]), tracks: balance([...newFirst(rounds[0]), ...newFirst(rounds[1])]).slice(0, TRACKS), warning, lastError };
 }
 
 const building = new Map(); // profil -> promesse
@@ -250,7 +252,7 @@ function build(pid, input) {
       for (const [k, at] of Object.entries(me.shown)) if (now - at > SHOWN_FOR) delete me.shown[k];
       for (const a of r.artists) me.shown[fold(a.name)] = now;
       Object.assign(me, { at: now, tracks: r.tracks, albums: r.albums, artists: r.artists, empty: false, error: r.warning, source: signature(), days });
-      log(i18n.t('log.discovery_x_x', r.artists.length, r.tracks.length, share([...r.tracks, ...r.albums]), r.albums.length));
+      log(i18n.t('log.discovery_x_x', r.artists.length, r.tracks.length, share([...r.tracks, ...r.albums]), r.albums.filter((a) => !a.spare).length));
     } catch (e) { me.error = String(e.message).slice(0, 200); me.triedAt = Date.now(); log(i18n.t('log.discovery_failed_x', me.error)); }
   })().finally(() => { building.delete(pid); save(); });
   building.set(pid, run);
@@ -258,7 +260,7 @@ function build(pid, input) {
 }
 /** Part (en %) des titres qui viennent des écoutes récentes. */
 const share = (list) => (list.length ? Math.round((list.filter((t) => t.recent).length / list.length) * 100) : 0);
-const signature = () => { const s = sources(); return `5${s.lastfm ? 'l' : ''}${s.deezer ? 'd' : ''}`; };
+const signature = () => { const s = sources(); return `6${s.lastfm ? 'l' : ''}${s.deezer ? 'd' : ''}`; };
 
 /** Liste du moment ; refaite derrière si elle a plus d'un jour, ou si les sources ont changé. */
 function get(pid, input, { refresh = false } = {}) {

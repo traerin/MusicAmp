@@ -1672,6 +1672,11 @@ body:has(#confirm.is-share:not([hidden])) #toast { top: calc(env(safe-area-inset
    couleur au survol. Seulement la pochette et le nom : l'étiquette, les boutons et « … » restent nets. */
 :is(.card.is-disco, .card.is-disco-album, .card.is-soft) .card-cover img { filter: grayscale(.8); opacity: .5; transition: filter .2s, opacity .2s; }
 :is(.card.is-disco, .card.is-disco-album, .card.is-soft):hover .card-cover img, .card.is-disco.is-previewing .card-cover img { filter: none; opacity: 1; }
+.grid[data-fit] > .is-over { display: none; }
+/* Titres de la page « Recommandés pour toi » : des lignes, le même effet ; ▶ reste net */
+#disco-tracks .on-row:not(.is-arrived) .on-art img { filter: grayscale(.8); opacity: .5; transition: filter .2s, opacity .2s; }
+#disco-tracks .on-row:is(:hover, .is-previewing) .on-art img { filter: none; opacity: 1; }
+#disco-tracks .on-row:not(.is-arrived, .is-previewing) .on-title { opacity: .7; }
 .card.is-missing.is-soft { cursor: pointer; } .card.is-missing.is-soft:hover { background: var(--hover); }
 .card.is-missing.is-soft .card-cover { filter: none; opacity: 1; }
 .card.is-missing.is-soft .card-title { opacity: .7; } .card.is-missing.is-soft .card-sub { opacity: 1; }

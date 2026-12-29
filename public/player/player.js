@@ -2888,6 +2888,16 @@
       box.addEventListener('mousedown', (e) => { const li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); pick(Number(li.dataset.i)); } });
       input.addEventListener('blur', () => setTimeout(close, 120));
     }
+    /** File d'attente et titre en cours : les nouvelles informations aussi (la file est gardée telle qu'elle a été lancée). */
+    function inQueue(kind, id, changes) {
+      const next = kind === 'track' ? { title: changes.title, artist: changes.artist, album: changes.album, albumArtist: changes.albumArtist } : { album: changes.album, albumArtist: changes.albumArtist };
+      const list = Object.entries(next).filter(([, v]) => v); let n = 0; if (!list.length) return;
+      for (const t of new Set([...P.queue, ...(P.original || [])])) {
+        if (t.kind === 'episode' || String(kind === 'track' ? t.id : t.albumId) !== String(id)) continue;
+        for (const [k, v] of list) t[k] = v; n++;
+      }
+      if (n) { saveState(); renderAll(); }
+    }
     function open(kind, id, profile, values) {
       const el = $('#confirm');
       if (confirmResolve) closeConfirm(false);
@@ -2914,7 +2924,7 @@
         try {
           await post('/api/player/edit-tags', { kind, id, changes, profile: profile || Lib.effective() || undefined });
         } catch (err) { msg.textContent = err.message; btn.disabled = false; return; }
-        closeConfirm(true);
+        closeConfirm(true); inQueue(kind, id, changes);
         toast(I18N.t('player.tag_saved'));
         // Le serveur multimédia relit les fichiers (scan lancé par le serveur) : la page est rechargée quand c'est fait
         const here = location.pathname + location.search;

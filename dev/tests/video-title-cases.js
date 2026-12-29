@@ -3,6 +3,12 @@
  * Mêmes cas dans l'extension MusicAmp pour Firefox (tests/title-cleaning.test.js) : les deux doivent donner le même résultat.
  */
 module.exports = [
+  // Crochets ordinaires : label ou chaîne retiré, version et invité gardés, titre jamais vidé
+  ['Donald Dust - The Muscle and the Sinew (The Wicked Dub) [Enter Planet Dust]', 'Enter Planet Dust', 'Donald Dust', 'The Muscle and the Sinew (The Wicked Dub)'],
+  ['Artist - Song [Some Label]', '', 'Artist', 'Song'],
+  ['Artist - Song [Club Remix] [LABEL012]', '', 'Artist', 'Song [Club Remix]'],
+  ['Artist - Song [feat. Joe]', '', 'Artist', 'Song [feat. Joe]'],
+  ['[Some Label] Artist - Song', '', 'Artist', 'Song'],
   ['marino2 - Wildest Word【useless seconds】', 'useless seconds', 'marino2', 'Wildest Word'],
   ['Wildest Word【useless seconds】', 'marino2', null, 'Wildest Word'],
   ['Artist - Song【Club Remix】', '', 'Artist', 'Song [Club Remix]'],

@@ -311,6 +311,9 @@ function forgetPlaylistArt(server, id) {
   for (const size of [160, ...Object.values(ART_SIZES).filter((x) => x !== 160), 600]) {
     const file = path.join(config.COVER_CACHE_DIR, `srv-${crypto.createHash('md5').update(`${server}|pl-${id}${size !== 160 ? `|${size}` : ''}`).digest('hex')}`);
     fs.remove(file).catch(() => {}); fs.remove(`${file}.json`).catch(() => {});
+    if (server === 'plex') continue;
+    const own = path.join(config.COVER_CACHE_DIR, `srv-${crypto.createHash('md5').update(`${server}|${id}${size !== 160 ? `|${size}` : ''}`).digest('hex')}`); // Jellyfin, Emby : image demandée sous le numéro de la playlist
+    fs.remove(own).catch(() => {}); fs.remove(`${own}.json`).catch(() => {});
   }
 }
 function touch(server, id, gone = false) {
@@ -434,7 +437,8 @@ async function warm(server, playlists) {
   } finally { warming = false; }
 }
 const rereads = new Map();
-onChange((server, id) => {
+onChange((server, id) => dropContents(server, id));
+function dropContents(server, id) {
   const key = contentKey(server, id); const had = kept.has(key) || readings.has(key);
   kept.delete(key); readings.delete(key); looked.set(key, 'changed'); fs.remove(keptFile(key)).catch(() => {});
   if (!had && !rereads.has(key)) return;
@@ -445,7 +449,25 @@ onChange((server, id) => {
   }, 800);
   if (h.unref) h.unref();
   rereads.set(key, h);
-});
+}
+/**
+ * Morceaux modifiés (titre, artiste, album) ou supprimés : la date de leurs playlists ne bouge pas chez le serveur, leurs copies
+ * montreraient encore les anciennes informations. Celles qui contiennent un de ces morceaux sont oubliées, puis relues derrière.
+ */
+async function forgetTracks(server, trackIds) {
+  const want = new Set([...(trackIds || [])].map(String)); if (!want.size) return 0;
+  const pre = contentKey(server, ''); const hit = new Set();
+  const holds = (items) => items.some((e) => want.has(e.key));
+  for (const [key, c] of kept) if (key.startsWith(pre) && holds(c.items)) hit.add(key);
+  for (const key of readings.keys()) if (key.startsWith(pre)) hit.add(key); // lecture commencée avant le changement
+  for (const name of await fs.readdir(KEPT_DIR).catch(() => [])) {
+    if (!name.endsWith('.json')) continue;
+    const d = await fs.readJson(path.join(KEPT_DIR, name)).catch(() => null);
+    if (d && typeof d.key === 'string' && d.key.startsWith(pre) && !kept.has(d.key) && Array.isArray(d.items) && holds(d.items)) hit.add(d.key);
+  }
+  for (const key of hit) dropContents(server, key.slice(pre.length));
+  return hit.size;
+}
 
 /** Playlists seules, sans leur contenu (rapide) : accueil et colonne de gauche du lecteur. */
 async function titles(profileId) {
@@ -820,5 +842,5 @@ function artStats() {
   return { covers: artCount.covers, bytes: artCount.bytes, at: artCount.at || null, counting: !artCount.at };
 }
 
-module.exports = { contents, head, warm, _allPages: allPages, forgetArt, artRevisions, artGeneration, touch, onChange, artStats, list, titles, search, set, rename, remove, albumTracks, art, items, removeEntry, stream, plexHls,
+module.exports = { contents, forgetTracks, head, warm, _allPages: allPages, forgetArt, artRevisions, artGeneration, touch, onChange, artStats, list, titles, search, set, rename, remove, albumTracks, art, items, removeEntry, stream, plexHls,
   _player: { target, ids, OPS, setIndexSearch } }; // lecteur /player (src/playerLibrary.js)

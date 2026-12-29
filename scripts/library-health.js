@@ -117,11 +117,16 @@ async function trashNext() {
 }
 const say = (line) => console.log(line);
 
+/** Beets écrit ses nombres pour être lus par une personne (« 320kbps », « 4:23 ») : remis en bits/s et en secondes. */
+const NUMBERS = {
+  bitrate: (v) => { const n = parseFloat(v) || 0; return Math.round(/kbps/i.test(v) ? n * 1000 : n); },
+  length: (v) => (v.includes(':') ? v.split(':').reduce((s, x) => s * 60 + (Number(x) || 0), 0) : Number(v) || 0)
+};
 async function readItems(fields) {
   const { stdout } = await beet('ls', '-f', fields.map((f) => `$${f}`).join(SEP));
   return stdout.split('\n').filter(Boolean).map((line) => {
     const v = line.split(SEP);
-    return Object.fromEntries(fields.map((f, i) => [f, (v[i] || '').trim()]));
+    return Object.fromEntries(fields.map((f, i) => { const x = (v[i] || '').trim(); return [f, NUMBERS[f] ? NUMBERS[f](x) : x]; }));
   });
 }
 
@@ -224,7 +229,7 @@ const CHECKS = {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(it);
     }
-    const RANK = { FLAC: 6, ALAC: 6, WAV: 5, AIFF: 5, APE: 5, WavPack: 5, DSD: 6 };
+    const RANK = { FLAC: 6, ALAC: 6, WAV: 5, WAVE: 5, AIFF: 5, APE: 5, WavPack: 5, DSD: 6, 'DSD Stream File': 6 }; // noms donnés par Beets (« WAVE »)
     const score = (it) => (RANK[it.format] || 1) * 10000 + (Number(it.bitrate) || 0) / 1000;
     const trashed = await trashIndex();
     const found = [];
@@ -253,7 +258,7 @@ const CHECKS = {
       if (real.length < 2 && !restore.length && !ghosts.length && !extraRows.length) continue;
       found.push({ keep: real[0] || null, drop: real.slice(1), extraRows, ghosts, restore });
     }
-    await save('dupes', { groups: found });
+    await save('dupes', { version: 2, groups: found }); // 2 : débits lus correctement
     const q = (it) => `${it.format}${Number(it.bitrate) ? ` ${Math.round(it.bitrate / 1000)}k` : ''}`;
     found.slice(0, LIST_MAX).forEach((g) => {
       const ref = g.keep || g.restore[0] || g.ghosts[0];
@@ -694,7 +699,9 @@ const FIXES = {
     return true;
   },
   async dupes() {
-    const { groups } = await load('dupes');
+    const { groups, version } = await load('dupes');
+    // Analyse d'avant : débits illisibles, l'exemplaire gardé pouvait être le moins bon
+    if (version !== 2 && groups.some((g) => g.drop.length)) { console.error(i18n.t('tools.dupes_scan_again')); process.exit(1); }
     const drops = groups.flatMap((g) => g.drop);
     const restores = groups.flatMap((g) => g.restore);
     const rows = groups.flatMap((g) => [...g.extraRows, ...g.ghosts.map((x) => x.id)]);

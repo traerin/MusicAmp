@@ -17,8 +17,10 @@ WORKDIR /app
 # Mode production : Express ne montre jamais le détail technique d'une erreur aux visiteurs
 ENV NODE_ENV=production
 
+# npm ci installe EXACTEMENT les versions du package-lock.json (et refuse si le lock et package.json divergent) :
+# les correctifs de sécurité verrouillés dans le lock sont donc toujours appliqués, sans mise à jour surprise.
 COPY package*.json ./
-RUN npm install
+RUN npm ci --omit=dev
 
 COPY . .
 

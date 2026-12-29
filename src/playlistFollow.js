@@ -212,10 +212,12 @@ async function snapshot(files, { profileId } = {}) {
     const server = serverOf(profileId);
     if (!server || !files || !files.length) return found;
     const A = ADAPTERS[server]();
+    const nameOf = (p) => segs(p).pop() || ''; const byName = new Map(); // même fichier : même nom, d'abord
+    for (const f of files) { const n = nameOf(f); if (!byName.has(n)) byName.set(n, []); byName.get(n).push(f); }
     for (const pl of await A.lists()) {
       const its = await A.entries(pl.id);
       its.forEach((it, i) => {
-        for (const f of files) {
+        for (const f of new Set(it.files.flatMap((s) => byName.get(nameOf(s)) || []))) {
           if (!it.files.some((s) => sameFile(f, s))) continue;
           if (!found.has(f)) found.set(f, []);
           found.get(f).push({ server, playlistId: pl.id, title: pl.title, oldEntry: it.entry, oldKey: it.key, afterKey: i > 0 ? its[i - 1].key : null });

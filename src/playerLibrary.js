@@ -671,7 +671,8 @@ async function statsArtists(list, profileId) {
     if (!a.trackId) return;
     const k = `${t.server}:${a.trackId}`;
     if (!statsArtistCache.has(k)) {
-      const id = await TRACK_INFO[t.server](String(a.trackId)).then((i) => i.artistId || '').catch(() => '');
+      const id = await TRACK_INFO[t.server](String(a.trackId)).then((i) => i.artistId || '').catch(() => null);
+      if (id === null) return; // serveur injoignable : redemandé la prochaine fois
       statsArtistCache.set(k, id);
     }
     const id = statsArtistCache.get(k);
@@ -1433,21 +1434,22 @@ function localFile(serverPath, musicDir) {
 }
 /**
  * Dossiers d'un album vu dans le lecteur, tels que MusicAmp les voit (pour y mettre une pochette) : [{ dir, count }], le
- * dossier qui a le plus de morceaux en premier. Erreur claire si aucun fichier n'est retrouvé dans le dossier de musique.
+ * dossier qui a le plus de morceaux en premier ; `files` : ses fichiers, dans tous ses dossiers. Erreur claire si aucun fichier n'est retrouvé dans le dossier de musique.
  */
 async function albumDirs({ id, profile }) {
   const t = target(profile);
   const prof = (profile && libraryProfiles.byId(String(profile))) || libraryProfiles.current();
   const items = await FILES[t.server]('album', String(id || ''));
   if (!items.length) throw new HttpError(404, i18n.t('server.unknown_album'));
-  const counts = new Map(); const lost = [];
+  const counts = new Map(); const lost = []; const files = new Set();
   for (const it of items) {
     const found = it.files.map((f) => localFile(f, prof.musicDir)).filter(Boolean);
     if (!found.length) { lost.push(it.title); continue; }
+    for (const f of found) files.add(path.resolve(f));
     for (const f of found) counts.set(path.dirname(f), (counts.get(path.dirname(f)) || 0) + 1);
   }
   if (!counts.size) throw new HttpError(409, `${i18n.t('server.file_not_found_in_musicamp_s', prof.musicDir, lost.slice(0, 5).join(', '), lost.length > 5 ? '…' : '')}`);
-  return { profile: prof.id, dirs: [...counts].sort((a, b) => b[1] - a[1]).map(([dir, count]) => ({ dir, count })) };
+  return { profile: prof.id, files: [...files], dirs: [...counts].sort((a, b) => b[1] - a[1]).map(([dir, count]) => ({ dir, count })) };
 }
 
 /**
@@ -1467,15 +1469,16 @@ async function editTags({ kind, id, changes, profile }) {
   }
   if (lost.length) throw new HttpError(409, `${i18n.t('server.file_not_found_in_musicamp_s', prof.musicDir, lost.slice(0, 5).join(', '), lost.length > 5 ? '…' : '')}`);
   const r = await require('./tagEditor').edit({ kind: what, files: [...new Set(files)], changes, profile: prof });
-  require('./postProcess').triggerLibraryScan(prof).catch(() => {});
+  scanAfterEdit(prof, r.moved || []);
   // Relecture des tags : tout de suite (le fichier est déjà réécrit), puis une fois le scan passé (fichier déplacé,
   // serveur occupé). Ce qui a été déplacé change d'identifiant : le scan s'en charge, l'échec ici est sans effet.
   const refresh = () => REFRESH[t.server](what, String(ids([id])[0])).catch(() => {});
   refresh();
   setTimeout(() => { refresh(); libraryChanged(); }, 30000).unref();
   libraryChanged();
-  const { paths = [], ...answer } = r;
-  if (paths[0]) followEdit(t, prof, paths, what, changes || {});
+  const { paths = [], moved, ...answer } = r; const edited = items.map((x) => x.id);
+  playlistManager.forgetTracks(t.server, edited).catch(() => {});
+  if (paths[0]) followEdit(t, prof, paths, what, changes || {}, edited);
   return answer;
 }
 
@@ -1508,17 +1511,49 @@ const APPLY = {
     if (val('artist')) await put(10, x.id, { 'originalTitle.value': val('artist'), 'originalTitle.locked': 1 });
   }
 };
+/** Scan après une modification. Fichiers renommés par Beets : le serveur peut leur donner un nouveau numéro, leurs playlists sont notées avant (playlistFollow). */
+function scanAfterEdit(prof, moved) {
+  const follow = require('./playlistFollow');
+  const noted = moved.length ? follow.snapshot(moved.map((m) => m.from), { profileId: prof.id }).then((m) => follow.remember(moved.filter((x) => m.has(x.from)).map((x) => ({ ...x, memberships: m.get(x.from) })))).catch(() => {}) : Promise.resolve();
+  noted.then(() => require('./postProcess').triggerLibraryScan(prof)).catch(() => {});
+}
+/** Listes gardées en mémoire (accueil, titres populaires d'un artiste) : tout objet qu'elles contiennent est passé à `fn`. */
+function eachCopy(fn) {
+  const seen = new Set();
+  const walk = (v) => { if (!v || typeof v !== 'object' || seen.has(v)) return; seen.add(v); fn(v); for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x); };
+  for (const c of topCache.values()) walk(c.data);
+  for (const c of extrasCache.values()) walk(c.value);
+}
+/** Morceaux relus chez le serveur après une modification : mêmes titre, artiste et album dans ces listes. */
+function refreshCopies(tracks) {
+  const byId = new Map(tracks.map((x) => [x.id, x])); const byAlbum = new Map(tracks.map((x) => [x.albumId, x]));
+  const put = (o, from) => { for (const [k, v] of Object.entries(from)) if (k in o && v) o[k] = v; };
+  eachCopy((o) => {
+    if (Array.isArray(o)) return;
+    const x = 'duration' in o && byId.get(String(o.id)); if (x) { put(o, { title: x.title, artist: x.artist, albumArtist: x.albumArtist, artistId: x.artistId, album: x.album, albumId: x.albumId }); return; }
+    const a = byAlbum.get(String(o.albumId || '')); if (a) { put(o, { album: a.album, albumArtist: a.albumArtist }); return; }
+    const al = 'count' in o && !('duration' in o) && byAlbum.get(String(o.id)); if (al) put(o, { title: al.album, artist: al.albumArtist, artistId: al.artistId });
+  });
+}
+/** Morceaux ou albums supprimés : retirés de ces listes. */
+function dropCopies(list) {
+  const gone = new Set(list.map(String));
+  eachCopy((o) => {
+    if (Array.isArray(o)) { for (let i = o.length - 1; i >= 0; i--) if (o[i] && typeof o[i] === 'object' && gone.has(String(o[i].id))) o.splice(i, 1); } else if (o.lib && gone.has(String(o.lib.id))) o.lib = null;
+  });
+}
 const EDIT_CHECKS = (process.env.EDIT_CHECKS_MS || '15000,45000,120000').split(',').map(Number);
 const editRuns = new Map(); // fichier → numéro du dernier suivi
-function followEdit(t, prof, paths, kind, changes) {
+function followEdit(t, prof, paths, kind, changes, edited = []) {
   const key = `${kind}|${paths[0]}`; const run = (editRuns.get(key) || 0) + 1; editRuns.set(key, run); if (editRuns.size > 200) editRuns.delete(editRuns.keys().next().value);
   const label = t.label || t.server; const field = (k) => i18n.t(`player.tag_${k}`);
   const check = async (last) => {
     if (editRuns.get(key) !== run) return true;
-    const seen = new Set(); let ok = true;
+    const seen = new Set(); let ok = true; const read = [];
     for (const file of paths) {
       const x = await trackOfFile(file, prof.id);
       if (!x) { ok = false; if (last) log(i18n.t('log.tags_edit_x_does_not_see_x', label, file)); if (kind === 'album') break; continue; }
+      read.push([x, file]);
       if (kind === 'album' && seen.has(x.albumId)) continue; // un fichier par album du serveur suffit
       seen.add(x.albumId);
       const wrong = wrongFields(kind, x, changes); if (!wrong.length) continue;
@@ -1530,6 +1565,12 @@ function followEdit(t, prof, paths, kind, changes) {
         log(i18n.t('log.tags_edit_fixed_in_x_x', label, wrong.map((w) => `${field(w.key)} : ${w.shown} → ${w.want}`).join(' · ')));
         libraryChanged();
       } catch (err) { log(i18n.t('log.tags_edit_x_refused_x', label, err.message)); }
+    }
+    // Ce que MusicAmp garde de ces morceaux : playlists relues, listes de l'accueil et analyse remises d'accord
+    playlistManager.forgetTracks(t.server, [...edited, ...read.map(([x]) => x.id)]).catch(() => {});
+    if (ok || last) {
+      refreshCopies(read.map(([x]) => x)); statsArtistCache.clear();
+      if (['artist', 'albumArtist', 'genre', 'year'].some((k) => k in changes)) for (const [x, file] of read) trackFeatures.edited(t.server, x.id, { artist: x.artist, file: 'genre' in changes || 'year' in changes ? file : null });
     }
     return ok;
   };
@@ -1571,12 +1612,13 @@ async function renameArtist({ id, name, tracks: chosen, profile }) {
     log(i18n.t('log.tags_artist_renamed_x_x_x', a.name, to, r.changed));
     // Plex : sa fiche porte maintenant ce nom (réunie avec celle qui l'avait déjà), avant qu'il ne relise les fichiers
     if (t.server === 'plex') await P.plex('put', `/library/sections/${sectionOf(t)}/all`, { type: 8, id: String(a.id), 'title.value': to, 'title.locked': 1 }).catch((err) => log(i18n.t('log.tags_edit_x_refused_x', t.label || t.server, err.message)));
-    require('./postProcess').triggerLibraryScan(prof).catch(() => {});
+    scanAfterEdit(prof, [...r.paths].filter(([from, to]) => from !== to).map(([from, to]) => ({ from, to })));
     const refresh = async () => { for (const al of new Set(list.map((x) => x.albumId))) await REFRESH[t.server]('album', al).catch(() => {}); libraryChanged(); };
     if (t.server !== 'plex') { refresh(); setTimeout(refresh, 30000).unref(); }
     libraryChanged();
-    const now = (f) => r.paths.get(f);
-    followEdit(t, prof, [...new Set(r.paths.values())], 'album', { albumArtist: to });
+    const now = (f) => r.paths.get(f); const edited = list.map((x) => x.id);
+    playlistManager.forgetTracks(t.server, edited).catch(() => {});
+    followEdit(t, prof, [...new Set(r.paths.values())], 'album', { albumArtist: to }, edited);
     // Artiste de chaque morceau : le nouveau nom, ou celui du duo gardé (Plex ne montre plus que l'artiste de l'album si le sien n'est pas noté)
     for (const want of new Set([...wants.values()].filter(Boolean))) {
       const l = [...fileOf].filter(([tid, f]) => wants.get(tid) === want && now(f)).map(([, f]) => now(f)).slice(0, 200);
@@ -1601,7 +1643,7 @@ async function wrongTrack({ id, profile, title, artist, album, year }) {
   const file = items[0].files.map((f) => localFile(f, prof.musicDir)).find(Boolean) || null;
   const s = (v, n = 300) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
   const r = await require('./wrongTrack').report({ file, title: s(title) || items[0].title, artist: s(artist, 200), album: s(album), year: Number(year) || null, profileId: prof.id });
-  filterCache.clear(); indexCache.clear(); libraryChanged();
+  filterCache.clear(); indexCache.clear(); libraryChanged(); dropCopies([id]); playlistManager.forgetTracks(t.server, [id]).catch(() => {});
   return r;
 }
 
@@ -1657,10 +1699,12 @@ async function deleteFiles({ kind, ids: list, profile }) {
   if (lost.length) throw new HttpError(409, `${i18n.t('server.file_not_found_in_musicamp_s', prof.musicDir, lost.slice(0, 5).join(', '), lost.length > 5 ? '…' : '')}`);
   const r = await libraryTrash.deleteLibraryFiles([...new Set(files)]);
   filterCache.clear(); indexCache.clear();
+  const gone = [...items.map((x) => x.id), ...(what === 'album' ? wanted : [])];
+  if (r.deleted) { dropCopies(gone); playlistManager.forgetTracks(t.server, gone).catch(() => {}); }
   // Plex garde un temps les titres supprimés « indisponibles » (albums, playlists, titres aimés) : on vide sa corbeille
   // après le scan déclenché par la suppression
   if (t.server === 'plex' && r.deleted) {
-    for (const wait of [60000, 180000]) setTimeout(() => P.plex('put', `/library/sections/${sectionOf(t)}/emptyTrash`).catch(() => {}), wait).unref();
+    for (const wait of [60000, 180000]) setTimeout(() => P.plex('put', `/library/sections/${sectionOf(t)}/emptyTrash`).then(() => playlistManager.forgetTracks('plex', gone)).catch(() => {}), wait).unref();
   }
   return { ids: items.map((x) => x.id), deleted: r.deleted, missing: r.missing, refused: r.refused, folders: r.foldersRemoved.length };
 }

@@ -159,15 +159,16 @@ async function edit({ kind, files, changes, profile }) {
       }
     }
     // Où sont les fichiers maintenant (Beets a pu les déplacer selon la règle de nommage) : pour le journal et la vérification
-    const places = [];
+    const places = []; const moved = [];
     for (const k of known) {
       const { stdout } = await beet(cfg, ['ls', '-f', '$path', `id:${k.id}`]).catch(() => ({ stdout: '' }));
       const now = String(stdout).trim().split('\n').pop();
       places.push(now || k.file);
+      if (now && now !== k.file) moved.push({ from: k.file, to: now });
       if (now && now !== k.file) log(i18n.t('log.tags_edit_moved_x_x', k.file, now));
     }
     log(i18n.t('log.tags_edited_from_player_x_x', known.length, asked.join(' · ')));
-    return { changed: known.length, skipped: files.length - known.length, paths: places };
+    return { changed: known.length, skipped: files.length - known.length, paths: places, moved };
   }));
 }
 

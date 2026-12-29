@@ -1275,11 +1275,16 @@ async function blockingFile(dir) {
  * Pochette envoyée à la main (page « Pochettes ») : mise dans tous les morceaux du dossier de l'album, et en cover.jpg dans
  * le dossier (le serveur de musique la préfère). Anciennes images gardées dans pochettes-<date> ; journal : « Annuler la
  * dernière application » remet tout. Cette pochette ne sera plus proposée au remplacement.
+ * --files <json> (lecteur, « Changer la pochette ») : seulement ces fichiers-là, ceux de l'album, dans tous ses dossiers (CD 1, CD 2…).
+ * Un dossier où se trouvent aussi d'autres morceaux garde ses images et ne reçoit pas de cover.jpg : le serveur de musique la
+ * donnerait aux autres albums.
  */
 async function setCover() {
   const dir = path.resolve(argValue('--album') || '');
   const image = argValue('--image');
   if (!dir || !inside(ROOT, dir) || !await fs.pathExists(dir)) { console.log(i18n.t('tools.cover_album_folder_not_found')); process.exitCode = 1; return; }
+  const chosen = argValue('--files') ? await fs.readJson(argValue('--files')).catch(() => null) : null;
+  if (argValue('--files') && (!Array.isArray(chosen) || !chosen.length)) { console.log(i18n.t('tools.cover_no_track_in_folder')); process.exitCode = 1; return; }
   const data = await fs.readFile(image).catch(() => null);
   if (!data || data.length < 100) { console.log(i18n.t('tools.cover_image_unreadable')); process.exitCode = 1; return; }
   const type = data[0] === 0x89 && data[1] === 0x50 ? 'image/png' : 'image/jpeg';
@@ -1287,25 +1292,40 @@ async function setCover() {
   const artDir = path.join(DATA_DIR, `pochettes-${id}`);
   const journalFile = path.join(DATA_DIR, `journal-${id}.json`);
   const journal = { version: 1, createdAt: new Date().toISOString(), root: ROOT, beetsConfig: BEETS_CONFIG, plan: null, moves: [], manualCover: dir };
-  const files = (await fs.readdir(dir)).filter((n) => AUDIO.test(n)).map((n) => path.join(dir, n));
+  // Fichiers à changer, par dossier ; `whole` : le dossier ne contient que ceux-là
+  const same = (f) => path.resolve(f).normalize('NFC');
+  const wanted = chosen && new Set(chosen.map((f) => same(String(f))));
+  const folders = [];
+  for (const d of chosen ? [...new Set(chosen.map((f) => path.dirname(path.resolve(String(f)))))] : [dir]) {
+    if (!inside(ROOT, d)) continue;
+    const audio = (await fs.readdir(d).catch(() => [])).filter((n) => ANY_AUDIO.test(n)).map((n) => path.join(d, n));
+    const mine = audio.filter((f) => AUDIO.test(f) && (!wanted || wanted.has(same(f))));
+    if (mine.length) folders.push({ dir: d, files: mine, whole: !wanted || audio.every((f) => wanted.has(same(f))) });
+  }
+  const files = folders.flatMap((x) => x.files);
   if (!files.length) { console.log(i18n.t('tools.cover_no_track_in_folder')); process.exitCode = 1; return; }
   let failed = 0;
   // Dossier où MusicAmp ne peut pas écrire : rien n'est tenté
-  try { await fs.access(dir, fs.constants.W_OK); } catch (e) {
-    let owner = ''; try { const st = await fs.stat(dir); owner = ` (uid ${st.uid}, ${(st.mode & 0o777).toString(8)})`; } catch (err) { /* rien */ }
-    console.log(`⚠️  ${rel(dir)} : ${i18n.t('tools.cover_no_write_permission_x', owner, process.getuid ? process.getuid() : '?')}`);
-    process.exitCode = 1; return;
+  for (const x of folders) {
+    try { await fs.access(x.dir, fs.constants.W_OK); } catch (e) {
+      let owner = ''; try { const st = await fs.stat(x.dir); owner = ` (uid ${st.uid}, ${(st.mode & 0o777).toString(8)})`; } catch (err) { /* rien */ }
+      console.log(`⚠️  ${rel(x.dir)} : ${i18n.t('tools.cover_no_write_permission_x', owner, process.getuid ? process.getuid() : '?')}`);
+      process.exitCode = 1; return;
+    }
   }
   // Images du dossier mises de côté (cover.jpg, folder.png…), puis la nouvelle écrite en cover.jpg / cover.png
-  const folderArt = [];
-  for (const n of await fs.readdir(dir)) {
-    if (!/\.(jpe?g|png|webp)$/i.test(n)) continue;
-    const to = path.join(artDir, 'dossiers', n);
-    await fs.move(path.join(dir, n), to, { overwrite: true });
-    folderArt.push({ from: path.join(dir, n), to });
+  for (const [i, x] of folders.entries()) {
+    if (!x.whole) { console.log(i18n.t('tools.cover_shared_folder_x', rel(x.dir))); continue; }
+    x.art = [];
+    for (const n of await fs.readdir(x.dir)) {
+      if (!/\.(jpe?g|png|webp)$/i.test(n)) continue;
+      const to = path.join(artDir, 'dossiers', ...(i ? [String(i + 1)] : []), n);
+      await fs.move(path.join(x.dir, n), to, { overwrite: true });
+      x.art.push({ from: path.join(x.dir, n), to });
+    }
+    x.written = path.join(x.dir, type === 'image/png' ? 'cover.png' : 'cover.jpg');
+    await fs.writeFile(x.written, data);
   }
-  const written = path.join(dir, type === 'image/png' ? 'cover.png' : 'cover.jpg');
-  await fs.writeFile(written, data);
   let n = 0;
   for (const f of files) {
     const move = { from: f, to: f, oldTags: readTags(f), newTags: null, note: 'pochette', inBeetsBefore: false };
@@ -1316,9 +1336,10 @@ async function setCover() {
       if (!(await fs.pathExists(backup))) await fs.outputFile(backup, old.data);
       move.art = { backup, type: old.type };
     } else move.art = { added: true };
-    if (!journal.moves.length) { move.folderArt = folderArt; move.newFolderArt = written; } // dossier : une seule fois
+    const home = folders.find((x) => x.files.includes(f));
     const r = promoArt.replaceArtDetailed(f, { data, type });
-    if (r.ok) { journal.moves.push(move); n++; console.log(`🖼️ ${rel(f)}`); continue; }
+    if (r.ok) { if (home.whole && !home.noted) { move.folderArt = home.art; move.newFolderArt = home.written; home.noted = true; } // dossier : une seule fois
+      journal.moves.push(move); n++; console.log(`🖼️ ${rel(f)}`); continue; }
     failed++;
     if (r.error === 'permission') {
       let owner = '';
@@ -1326,24 +1347,26 @@ async function setCover() {
       console.log(`⚠️  ${rel(f)} : ${i18n.t('tools.cover_no_write_permission_x', owner, process.getuid ? process.getuid() : '?')}`);
     } else console.log(`⚠️  ${rel(f)} : ${i18n.t('tools.cover_not_written_x', r.error || '?')}`);
   }
-  if (!journal.moves.length) {
-    // Aucun fichier n'a pu recevoir l'image (droits, ou format comme certains WAV) : la pochette reste en cover.jpg dans le
-    // dossier, que les serveurs de musique lisent. Journal : « Annuler » la retire et remet les images du dossier
-    journal.moves.push({ from: files[0], to: files[0], folderOnly: true, folderArt, newFolderArt: written, note: 'pochette (dossier seulement)' });
-    console.log(i18n.t('tools.cover_folder_only_x', rel(written)));
+  for (const x of folders) {
+    if (!x.whole || x.noted) continue;
+    // Aucun fichier du dossier n'a pu recevoir l'image (droits, ou format comme certains WAV) : la pochette reste en cover.jpg dans
+    // le dossier, que les serveurs de musique lisent. Journal : « Annuler » la retire et remet les images du dossier
+    journal.moves.push({ from: x.files[0], to: x.files[0], folderOnly: true, folderArt: x.art, newFolderArt: x.written, note: 'pochette (dossier seulement)' });
+    console.log(i18n.t('tools.cover_folder_only_x', rel(x.written)));
   }
+  if (!journal.moves.length) { process.exitCode = 1; return; } // rien d'écrit : raison déjà dite pour chaque fichier
   await fs.writeJson(journalFile, journal, { spaces: 1 });
   // Cette pochette est la tienne : plus proposée au remplacement ; et notée pour la page « Pochettes »
   const choices = await coverChoices();
-  choices[`${dir}|${promoArt.hashOf(data)}`] = 'keep';
+  for (const x of folders) choices[`${x.dir}|${promoArt.hashOf(data)}`] = 'keep';
   await fs.outputJson(CHOICES_FILE, choices, { spaces: 1 });
   // Dernière analyse : la pochette proposée pour ce dossier n'est plus à appliquer (« Appliquer » ne remplace pas la tienne)
-  const planFile = await latest('plan-');
+  const planFile = await latest('plan-'); const done = new Set(files.map(same));
   if (planFile) {
     const plan = await fs.readJson(planFile).catch(() => null);
     if (plan) {
       for (const e of plan.entries) {
-        if (!e.coverFix || path.dirname(path.resolve(e.file)) !== dir) continue;
+        if (!e.coverFix || !done.has(same(e.file))) continue;
         if (e.changed.length === 1) e.coverChoice = 'keep';
         else { e.changed = e.changed.filter((c) => c !== 'pochette'); delete e.coverFix; } // tags corrigés quand même
       }
@@ -1351,7 +1374,7 @@ async function setCover() {
     }
   }
   const sent = await fs.readJson(SENT_FILE).catch(() => ({}));
-  sent[dir] = { at: new Date().toISOString(), file: files[0], image: written };
+  for (const x of folders) if (x.whole) sent[x.dir] = { at: new Date().toISOString(), file: x.files[0], image: x.written };
   await fs.outputJson(SENT_FILE, sent, { spaces: 1 });
   require('../src/playlistFollow').rememberArt(files);
   if (n) console.log(i18n.n('tools.count_covers_replaced', n));
@@ -1421,7 +1444,8 @@ function searchHints(only, all, byDir) {
 /** Image d'origine remise dans le fichier, et images du dossier remises à leur place (annulation). */
 async function restoreArt(file, m) {
   try {
-    if (m.newFolderArt) await fs.remove(m.newFolderArt).catch(() => {}); // pochette envoyée à la main, écrite par l'outil
+    // Déjà annulé : l'image à cette place est celle d'origine, remise la première fois
+    if (m.newFolderArt && !m.undone) await fs.remove(m.newFolderArt).catch(() => {}); // pochette envoyée à la main, écrite par l'outil
     if (m.art && m.art.added) promoArt.replaceArt(file, null);
     else if (m.art && await fs.pathExists(m.art.backup)) promoArt.replaceArt(file, { data: await fs.readFile(m.art.backup), type: m.art.type });
     for (const f of m.folderArt || []) if (await fs.pathExists(f.to) && !(await fs.pathExists(f.from))) { await fs.ensureDir(path.dirname(f.from)); await fs.move(f.to, f.from); }
@@ -1535,7 +1559,7 @@ async function undo() {
   try { await require('../src/postProcess').triggerPlexScan(profile); } catch (e) { /* Plex facultatif */ }
   await fs.writeJson(file, journal, { spaces: 1 }).catch(() => {}); // « undone » : à reproposer au prochain scan
   if (journal.manualCover) { // pochette envoyée à la main, annulée : l'album redevient « à corriger » sur la page « Pochettes »
-    const sent = await fs.readJson(SENT_FILE).catch(() => ({})); delete sent[journal.manualCover]; await fs.outputJson(SENT_FILE, sent, { spaces: 1 }).catch(() => {});
+    const sent = await fs.readJson(SENT_FILE).catch(() => ({})); for (const d of [journal.manualCover, ...journal.moves.map((m) => path.dirname(m.from))]) delete sent[d]; await fs.outputJson(SENT_FILE, sent, { spaces: 1 }).catch(() => {});
   }
   // Plan : les morceaux remis comme avant redeviennent « à faire » (vue « Résultats », nouvel « Appliquer »)
   if (journal.plan && await fs.pathExists(journal.plan)) {

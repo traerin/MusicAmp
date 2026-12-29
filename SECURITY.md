@@ -99,3 +99,9 @@ Settings › Security › "Access for other apps" creates keys for the `/api/ext
 - Use **one key per app or browser**, so you can revoke one without touching the others.
 - The player's "Find online" uses the same routes with your session (`/api/player/online`), no key needed.
 - Deleting a key cuts access right away. The last-used date is shown.
+
+## 9. Dependency advisories (`npm audit`)
+
+The image is built from `package-lock.json` (the Dockerfile uses `npm ci`), so the pinned versions are what runs. Keeping them current is the single most useful thing you can do: run `npm audit` after pulling, and `npm audit fix` for anything that doesn't need a major upgrade.
+
+A few advisories currently have **no fix available by upgrading**: they are in the HTML parser that `cheerio` depends on (`parse5`, `css-what`, `domutils`, `htmlparser2`…), and `cheerio` is already at its latest version. They are all denial-of-service only (a deliberately huge or deeply nested HTML page makes the parser slow or crash — no data is exposed). In MusicAmp the only pages parsed with `cheerio` are Bandcamp search results and the OpenGraph tags of a pasted link, both fetched with a 5 MB size cap, and the link path is restricted to the same allow-list as the rest of the server (section 5). On a single-user, authenticated, self-hosted install the practical risk is low; the advisories will clear on their own once the parser ships patched versions.

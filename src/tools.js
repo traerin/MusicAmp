@@ -147,13 +147,14 @@ const TOOLS = [
     id: 'cover-manager', group: 'infos', acts: ['files'], icon: 'fa-image', title: 'Pochettes',
     description: 'Toutes les pochettes à revoir au même endroit : albums sans pochette (d\'après les fichiers, dans Beets ou non), images publicitaires, pochettes différentes de l\'officielle. Pour chacune : garder, prendre celle trouvée, ou envoyer la tienne. « Chercher un album » trouve aussi un album qui a déjà une pochette, pour la changer.',
     fields: [text('only', 'Chercher un album…', { placeholder: 'artiste, album ou dossier (facultatif)' }),
-      { name: 'dir', type: 'hidden', label: 'Dossier', max: 4096 }, { name: 'upload', type: 'hidden', label: 'Image', max: 100 }],
+      { name: 'dir', type: 'hidden', label: 'Dossier', max: 4096 }, { name: 'upload', type: 'hidden', label: 'Image', max: 100 },
+      { name: 'files', type: 'hidden', label: 'Morceaux', max: 100 }], // liste des fichiers de l'album (jeton, voir coverFiles)
     actions: [
       { id: 'scan', label: 'Analyser', kind: 'read' },
       { id: 'cover-set', label: 'Mettre ma pochette', kind: 'write', partial: true, hidden: true }
     ],
     run: (a, f, p) => (a === 'scan' ? node('library-cleanup.js', ['covers-scan', '--dir', p.musicDir, ...opt('--only', f.only)])
-      : node('library-cleanup.js', ['set-cover', '--dir', p.musicDir, '--album', albumDirOf(f.dir, p), '--image', uploadedCover(f.upload)]))
+      : node('library-cleanup.js', ['set-cover', '--dir', p.musicDir, '--album', albumDirOf(f.dir, p), '--image', uploadedCover(f.upload), ...(f.files ? ['--files', coverFiles(f.files)] : [])]))
   },
   {
     id: 'health-trash', group: 'nettoyage', acts: ['files'], icon: 'fa-trash-can', title: 'Vider « .a-supprimer »',
@@ -433,6 +434,12 @@ const UPLOAD_DIR = path.join(DATA_DIR, 'pochettes-envoyees');
 function uploadedCover(token) {
   const t = String(token || '');
   if (!/^[a-f0-9]{32}\.(jpg|png)$/.test(t) || !fs.existsSync(path.join(UPLOAD_DIR, t))) throw new HttpError(400, i18n.t('tools.cover_upload_again'));
+  return path.join(UPLOAD_DIR, t);
+}
+/** Liste des fichiers d'un album du lecteur, écrite par /api/player/album-cover à côté de l'image. Illisible : refusé, jamais « tout le dossier ». */
+function coverFiles(token) {
+  const t = String(token || '');
+  if (!/^[a-f0-9]{32}\.json$/.test(t) || !fs.existsSync(path.join(UPLOAD_DIR, t))) throw new HttpError(400, i18n.t('tools.cover_upload_again'));
   return path.join(UPLOAD_DIR, t);
 }
 /** Dossier d'album de la bibliothèque de ce profil, sinon refusé. */
@@ -971,10 +978,11 @@ function registerToolsRoutes(app) {
     const jpg = buf && buf.length > 100 && buf[0] === 0xff && buf[1] === 0xd8;
     const png = buf && buf.length > 100 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
     if (!jpg && !png) throw new HttpError(400, i18n.t('tools.cover_upload_jpeg_png'));
-    const { profile, dirs } = await require('./playerLibrary').albumDirs({ id: req.query.id, profile: req.query.profile || undefined });
-    const token = `${require('crypto').randomBytes(16).toString('hex')}.${png ? 'png' : 'jpg'}`;
+    const { profile, dirs, files } = await require('./playerLibrary').albumDirs({ id: req.query.id, profile: req.query.profile || undefined });
+    const name = require('crypto').randomBytes(16).toString('hex'); const token = `${name}.${png ? 'png' : 'jpg'}`;
     await fs.outputFile(path.join(UPLOAD_DIR, token), buf);
-    const j = await start({ tool: 'cover-manager', action: 'cover-set', fields: { dir: dirs[0].dir, upload: token }, profile });
+    await fs.outputJson(path.join(UPLOAD_DIR, `${name}.json`), files); // les fichiers de l'album, pas tout le dossier : il peut contenir d'autres albums
+    const j = await start({ tool: 'cover-manager', action: 'cover-set', fields: { dir: dirs[0].dir, upload: token, files: `${name}.json` }, profile });
     return { job: j && j.id, dir: dirs[0].dir, otherDirs: dirs.length - 1 };
   }));
   // Pochette intégrée à un morceau de la bibliothèque (vue « Résultats » de « Nettoyage des tags », analyses sans aperçus)

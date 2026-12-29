@@ -5,6 +5,25 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Security: updated dependencies with known vulnerabilities.** `npm audit fix` bumped axios, ws, engine.io, socket.io-adapter,
+  cross-spawn (a critical advisory), semver and http-cache-semantics; `tar` was raised to 8.x and `fast-xml-parser` to 5.x (archive
+  extraction and podcast-feed parsing tested on both). The Dockerfile now builds with `npm ci`, so the locked, patched versions are
+  what actually runs — rebuild with `--build` once. The only advisories left are a denial-of-service class in cheerio's HTML parser,
+  which has no upgrade fix yet and is low-risk here (see SECURITY.md section 9).
+- **Player: a renamed track shows its new title everywhere.** Playlists, the queue, the home page rows and an artist's popular tracks
+  kept a copy with the old title, artist or album. Deleted tracks also leave those lists at once. When Beets renames the file, the
+  track's place in its playlists is noted, as the tools already did.
+- **Quality duplicates: the best copy is really kept.** Beets returns "320kbps" and "4:23", read as 0: between two files of the same
+  format, the worse one could be kept. WAV and DSD files were not recognised as lossless either. A scan made before this version
+  must be run again before applying.
+- **Track duplicates: the length warning works for files known to Beets.**
+- **Soulseek: bitrates given in bits per second are converted.** Such a source always came first, and an AAC could pass for lossless.
+- **Jellyfin and Emby: a playlist's image is refreshed when the playlist changes in MusicAmp.**
+- **Player statistics: an artist's link is looked up again after a connection failure**, instead of staying off until a restart.
+- **Player, "Change the cover": only the album's own files are changed.** When several albums shared a folder, all of them got the
+  new cover, in their files and through the folder's `cover.jpg`. A shared folder now keeps its images. Albums spread over several
+  folders (CD 1, CD 2) are now changed entirely.
+- **Undoing a cover change twice no longer deletes the folder's original image.**
 - **Colors follow the theme everywhere**, in the tool and in the player: checkboxes and radio buttons (always turquoise in the tool
   outside the Apple style), text on accent-colored buttons in the player, status colors, section icons in Settings.
 - **Rename an artist from the player** (v220), with the pen on the artist page or in the artist card menu: the artist page, the album

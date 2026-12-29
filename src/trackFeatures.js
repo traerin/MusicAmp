@@ -547,7 +547,16 @@ function prune(server, keep) {
   return { known: known.length, removed: gone.length };
 }
 
+/** Morceau modifié dans le lecteur : artiste, et si demandé genres et année, repris de son fichier. Morceau jamais analysé : rien. */
+function edited(server, id, { artist, file } = {}) {
+  const e = load()[`${server}:${id}`]; if (!e) return;
+  if (artist) e.ar = String(artist);
+  const tags = file && readTags(file);
+  if (tags) { if (tags.g.length) e.g = tags.g; if (tags.y) e.y = tags.y; }
+  save();
+}
+
 /** Version des données (change à chaque analyse) : sert de clé aux résultats gardés en mémoire. */
 const dataVersion = () => version;
 
-module.exports = { prune, dataVersion, entries, energyOfGenres, energyOf, moodLevel, enrichAlbum, moodWords, gOf, mixGroups, knownFeatures, summary, featuresOf, distance, clusterOrder, score, albumDone, markAlbum, bestFollowers, mainArtist, nearInLibrary, variedFollowers, camelot, genreWords, _shuffle: shuffleArr };
+module.exports = { edited, prune, dataVersion, entries, energyOfGenres, energyOf, moodLevel, enrichAlbum, moodWords, gOf, mixGroups, knownFeatures, summary, featuresOf, distance, clusterOrder, score, albumDone, markAlbum, bestFollowers, mainArtist, nearInLibrary, variedFollowers, camelot, genreWords, _shuffle: shuffleArr };

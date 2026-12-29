@@ -112,7 +112,9 @@ function* iterateAudioFiles(responses, maxQueue = config.MAX_PEER_QUEUE) {
       // Fichier signalé « Ce n'est pas le bon morceau » : jamais repris (voir rejectedSources.js)
       if (rejected.isRejected(resp.username, rawPath, file.size || file.length || 0)) continue;
 
-      const bitrate = file.bitRate || file.bitrate || file.bit_rate || file.BitRate || 0;
+      // En kbps ; certains peers donnent des bits/s (320000) : sans conversion, leur note dépassait toutes les autres et un AAC passait pour de l'ALAC
+      const rawBitrate = file.bitRate || file.bitrate || file.bit_rate || file.BitRate || 0;
+      const bitrate = rawBitrate >= 10000 ? Math.round(rawBitrate / 1000) : rawBitrate;
       // ALAC (sans perte) est dans un .m4a comme l'AAC (avec perte) : on le reconnaît à la profondeur de bits indiquée (16/24 bits)
       // ou à un débit très élevé ; un AAC n'a ni l'un ni l'autre (320 kbps au plus).
       const bitDepth = file.bitDepth || file.bitdepth || file.BitDepth || 0;

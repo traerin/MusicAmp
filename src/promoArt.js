@@ -127,7 +127,7 @@ function sharedAcrossAlbums(list) {
 // publicitaire et la vraie pochette, des empreintes très éloignées.
 // ---------------------------------------------------------------------------
 const { spawn } = require('child_process');
-const UA = 'MusicAmp/2.1 (https://github.com/musicamp)';
+const UA = 'MusicAmp/2.2 (https://github.com/musicamp)';
 function dhash(buf) {
   return new Promise((resolve) => {
     let ff; const out = [];

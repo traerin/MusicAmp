@@ -3,8 +3,13 @@
 Notes for each release. Up to 2.0 the changelog was kept in French; those entries are summarised below, and the full
 French text is still available in the Git history.
 
-## Next version (unreleased)
+## 2.2 — 29 December 2026
 
+> **Rebuild once.** The image moves to Node 24, because Node 20 no longer gets security fixes. After updating the files:
+> `docker compose up -d --build musicamp` (use your own service name, `music-automation` on older installs). Nothing breaks if you do it later.
+
+- **Settings say when a rebuild is needed**: a notice with the command, shown only while MusicAmp still runs on an outdated Node, and a line in the
+  logs at startup.
 - **Security: a Soulseek folder named `..` could get files outside the downloads folder deleted.** When an album download failed, and
   after an import, MusicAmp cleaned up the folder named by the remote user. With a folder named `..`, that was the parent of the
   downloads folder. Such names are now refused, and cleanup is confined to the downloads folder. Update recommended.

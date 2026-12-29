@@ -41,6 +41,12 @@
     </button>
   </div>
 
+  <div id="node-notice" style="display:none" class="rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm text-slate-200 px-4 py-3 mb-4">
+    <div class="font-semibold text-amber-400"><i class="fa-solid fa-triangle-exclamation mr-1"></i>{{settings.node_title}}</div>
+    <p id="node-notice-text" class="mt-1"></p>
+    <div id="node-notice-cmd" class="flex flex-wrap items-center gap-2 mt-2"><code class="bg-slate-900/80 rounded-lg px-3 py-2 text-xs break-all select-all" translate="no">docker compose up -d --build musicamp</code><button type="button" id="node-notice-copy" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 px-3 py-2 rounded-xl text-xs font-semibold transition active:scale-95"><i class="fa-regular fa-copy mr-1"></i>{{common.copy}}</button></div>
+    <p id="node-notice-note" class="text-xs text-slate-400 mt-2">{{settings.node_note}}</p>
+  </div>
   <div id="settings-loading" class="text-sm text-slate-400">{{settings.loading_settings}}</div>
   <div id="settings-error" class="hidden rounded-xl border border-red-500/40 bg-red-500/10 text-red-400 text-sm px-4 py-3"></div>
 
@@ -1699,6 +1705,9 @@
       const active = [sources.bandcamp && I18N.t('common.bandcamp'), sources.beatport && I18N.t('common.beatport')].filter(Boolean);
       setBadge('sources-badge', active.length === 2 ? I18N.t('settings.both_active') : (active.length ? `${active[0]} seul` : I18N.t('settings.off_4')), active.length === 2 ? 'ok' : (active.length ? 'warn' : 'off'));
       show($('sources-revert'), sources.source === 'interface', 'inline-block');
+      const node = state.nodeNotice; // Node trop ancien : disparaît tout seul après la reconstruction
+      show($('node-notice'), Boolean(node), 'block');
+      if (node) { $('node-notice-text').textContent = I18N.t(node.docker ? 'settings.node_docker_x' : 'settings.node_plain_x', node.version); show($('node-notice-cmd'), node.docker, 'flex'); show($('node-notice-note'), node.docker, 'block'); }
       const brave = state.braveSearch || { configured: false, source: 'aucune' };
       $('brave-state').textContent = brave.configured ? (brave.source === 'environnement' ? I18N.t('settings.docker_compose_key') : I18N.t('settings.key_saved')) : I18N.t('settings.no_key');
       $('s-brave-key').value = '';
@@ -2228,6 +2237,12 @@
       show($('apikeys-new'), true);
       return data.message;
     }));
+    $('node-notice-copy').addEventListener('click', async () => {
+      const code = $('node-notice-cmd').querySelector('code'); const text = code.textContent; let ok = false;
+      try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch (e) { /* ancienne méthode */ }
+      if (!ok) { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); try { ok = document.execCommand('copy'); } catch (e) { /* reste sélectionné, à copier à la main */ } }
+      if (ok) $('node-notice-copy').textContent = I18N.t('settings.copied');
+    });
     $('apikeys-copy').addEventListener('click', async () => {
       const input = $('apikeys-new-value');
       // Sans HTTPS (http://IP:port), le navigateur désactive l'accès moderne au presse-papiers : ancienne méthode

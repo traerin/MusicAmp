@@ -65,9 +65,17 @@ function lookOfActiveProfile(general) {
   };
 }
 
+/** Node trop ancien (plus de correctifs de sécurité) : l'image Docker est à reconstruire une fois. null : rien à faire. */
+const NODE_MIN = 22;
+function nodeNotice() {
+  if (Number(process.versions.node.split('.')[0]) >= NODE_MIN) return null;
+  return { version: process.versions.node, docker: require('fs').existsSync('/.dockerenv') };
+}
+
 async function describeAll() {
   const state = settings.describe();
   return {
+    nodeNotice: nodeNotice(),
     security: {
       ...state,
       telegram: {
@@ -456,4 +464,4 @@ function registerSettingsRoutes(app) {
   }));
 }
 
-module.exports = { registerSettingsRoutes };
+module.exports = { nodeNotice, registerSettingsRoutes };

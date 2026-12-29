@@ -118,6 +118,9 @@ document.addEventListener('DOMContentLoaded', () => {
       ['profils', I18N.t('settings.library_profiles'), libraryHtml()]
     ];
     $('jump').innerHTML = blocks.map(([key, title]) => `<a href="#sec-${key}">${esc(title)}</a>`).join(' · ');
+    const node = s.nodeNotice; let nb = $('node-notice'); // Node trop ancien : image à reconstruire
+    if (node && !nb) { nb = document.createElement('div'); nb.id = 'node-notice'; nb.className = 'notice warn'; $('jump').before(nb); }
+    if (nb) { nb.hidden = !node; if (node) nb.innerHTML = `<b>${I18N.t('settings.node_title')}</b><br>${esc(I18N.t(node.docker ? 'settings.node_docker_x' : 'settings.node_plain_x', node.version))}${node.docker ? `<br><code style="user-select:all;overflow-wrap:anywhere">docker compose up -d --build musicamp</code><br><span class="muted">${I18N.t('settings.node_note')}</span>` : ''}`; }
     $('sections').innerHTML = blocks.map(([key, title, body]) => card(key, title, body)).join('');
   }
 

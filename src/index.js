@@ -301,6 +301,7 @@ async function startDownloadFromTelegram({ artist, title, album, type, qualityMo
 server.listen(config.PORT, () => {
   log(`${i18n.t('log.musicamp_server_listening_on_port_x', config.PORT)}`);
   security.logSecurityStatus();
+  { const old = require('./settingsRoutes').nodeNotice(); if (old) log(i18n.t(old.docker ? 'log.node_outdated_docker_x' : 'log.node_outdated_x', old.version)); } // image à reconstruire (dit aussi dans les Réglages)
   setupWizard.start(); // nouvelle installation : affiche le code d'installation dans les logs
   downloader.checkSlskdConnection();
   downloader.startDownloadWatcher();

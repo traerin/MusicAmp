@@ -8,7 +8,7 @@
 
 A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slskd) (Soulseek), [Beets](https://beets.io) and your media server. It also comes with its own music player, podcasts included.
 
-![Version](https://img.shields.io/badge/version-2.1-orange)
+![Version](https://img.shields.io/badge/version-2.2-orange)
 ![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)
 ![Node.js](https://img.shields.io/badge/node.js-server-339933?logo=nodedotjs&logoColor=white)
 ![Languages](https://img.shields.io/badge/interface-English%20%7C%20Fran%C3%A7ais-blue)
@@ -33,7 +33,7 @@ A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slsk
 - [How it works](#how-it-works)
 - [Features](#features)
 - [Browser extension](#browser-extension)
-- [What's new since 2.1](#whats-new-since-21)
+- [What's new in 2.2](#whats-new-in-22)
 - [What's new in 2.1](#whats-new-in-21)
 - [Quick install](#quick-install)
 - [Documentation](#documentation)
@@ -132,9 +132,11 @@ A companion **Firefox extension** puts a MusicAmp button on the pages you browse
 
 **[Install it on Firefox Add-ons »](https://addons.mozilla.org/firefox/addon/musicamp-for-firefox/)**
 
-## What's new since 2.1
+## What's new in 2.2
 
-Already in this repository, and part of the next version. Full list in [CHANGELOG.md](CHANGELOG.md).
+Full list in [CHANGELOG.md](CHANGELOG.md).
+
+**Updating from 2.1?** Rebuild once, to move to Node 24: `docker compose up -d --build musicamp` (use your own service name).
 
 **Library**
 
@@ -159,6 +161,11 @@ Already in this repository, and part of the next version. Full list in [CHANGELO
 
 - New **Spotify**, **Deezer** and **Infinite Loop** themes, card size sliders (one for the home page, one for the library), and an accent color that comes from the theme.
 - The **Light version** (`/lite`) follows the colors of the site's theme.
+
+**Security and install**
+
+- Two security fixes (file names from Soulseek, podcast feeds), and dependency updates applied at startup.
+- Use the slskd you already have, or add MusicAmp to your own `docker-compose.yml`.
 
 ## What's new in 2.1
 

@@ -25,6 +25,7 @@ async function checkSlskdConnection() {
     log(`${i18n.t('log.connected_to_slskd_instance_x', response.data.instanceName || 'default')}`);
     return true;
   } catch (error) {
+    if (error.response && error.response.status === 403) { log(i18n.t('log.slskd_key_read_only')); return true; } // slskd répond : recherches et téléchargements marchent
     log(error.response
       ? `${i18n.t('server.slskd_failure_status_x_on_x', error.response.status, error.config.url)}`
       : `${i18n.t('server.slskd_failure_x', error.message)}`);
@@ -90,7 +91,13 @@ function stopSleepWatchdog() {
  * @throws {HttpError} 409 si des téléchargements sont en cours et que `force` n'est pas demandé
  * @returns {Promise<object>} l'état après l'action
  */
-async function setSoulseekConnection(action, { force = false, auto = false } = {}) {
+async function setSoulseekConnection(action, options) {
+  try { return await changeConnection(action, options); } catch (err) {
+    if (err.response && err.response.status === 403) throw new HttpError(409, i18n.t('log.slskd_key_read_only'));
+    throw err;
+  }
+}
+async function changeConnection(action, { force = false, auto = false } = {}) {
   if (action !== 'sleep' && action !== 'wake') throw new HttpError(400, i18n.t('server.unknown_action_sleep_or_wake'));
   if (!auto) autoSlept = false; // un geste manuel (bouton Veille) reprend la main : le retour sur le site ne réveillera pas slskd tout seul
 

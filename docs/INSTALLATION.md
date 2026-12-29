@@ -2,20 +2,34 @@
 
 > **Installed before 2.0?** Your container is named `music-automation` (manual install) or `music-app` (installer.sh). Nothing to change: just use that name instead of `musicamp` in the commands below.
 
+## Which install fits you?
+
+| Your situation | What to do |
+|---|---|
+| Nothing installed yet | [Automatic install](#automatic-install-recommended): the script sets up MusicAmp **and** slskd |
+| slskd already runs, here or on another machine | [Automatic install](#automatic-install-recommended) too: answer **yes** to "Do you already have slskd running?" and MusicAmp is installed alone. Read [Already running slskd?](#already-running-slskd) for the two things it needs |
+| You keep everything in one `docker-compose.yml` of your own | [Add MusicAmp to your own docker-compose.yml](#add-musicamp-to-your-own-docker-composeyml), with or without the slskd block |
+| You want every setting in a `.env` file | [Manual install](#manual-install-advanced) |
+
+In every case the browser setup wizard does the rest, and tests each connection before saving it.
+
 ## Automatic install (recommended)
 
 On a Linux server with Docker and Docker Compose:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/MusicAmp.git
+git clone https://github.com/traerin/MusicAmp.git
 cd MusicAmp
 ./installer.sh
 ```
 
+(If your copy came from a zip and the script won't start: `bash installer.sh`.)
+
 1. The script checks Docker, then makes sure it **won't overwrite anything**: it stops if a `docker-compose.yml` or `slskd/slskd.yml` already exists in this folder, if a `musicamp` or `musicamp-slskd` container exists, or if the chosen port is taken. It only writes inside the project folder; a main compose file elsewhere (say `/opt/docker`) is never touched.
-2. It asks two questions: the **web port** (3000 by default) and your **music library folder** on the server (for example `/NAS/Music`, created if it doesn't exist and you agree).
-3. It creates `docker-compose.yml` (a separate Docker project named `musicamp`), `slskd/slskd.yml` (with a generated API key), the `data/` and `downloads/` folders, builds and starts MusicAmp and slskd, then prints the address and the **installation code**.
-4. Open the address. The **setup wizard** asks for the code, an admin account, your **Soulseek account** (written straight into slskd's config, which connects right away), checks the folders, then asks about your media server (Plex, Jellyfin, Navidrome, or "Continue without a media server"), and optionally Telegram, Beatport and Brave Search.
+2. It asks whether you **already run slskd** (it notices one running in Docker on this server). If you do, yours is used and nothing is installed next to it: see [Already running slskd?](#already-running-slskd)
+3. It asks for the **web port** (3000 by default) and your **music library folder** on the server (for example `/NAS/Music`, created if it doesn't exist and you agree).
+4. It creates `docker-compose.yml` (a separate Docker project named `musicamp`), `slskd/slskd.yml` (with a generated API key), the `data/` and `downloads/` folders, builds and starts MusicAmp and slskd, then prints the address and the **installation code**.
+5. Open the address. The **setup wizard** asks for the code, an admin account, your **Soulseek account** (written straight into slskd's config, which connects right away), checks the folders, then asks about your media server (Plex, Jellyfin, Navidrome, or "Continue without a media server"), and optionally Telegram, Beatport and Brave Search.
 
 ### With or without a media server
 
@@ -47,9 +61,126 @@ For better Soulseek results, forward the port shown at the end of the script on 
 
 ---
 
+## Already running slskd?
+
+Keep it. MusicAmp only talks to its API: it doesn't change your configuration, your shares or your account, and you can keep using slskd's own page. It needs two things.
+
+**1. An API key with the `administrator` role.** In slskd's `slskd.yml`:
+
+```yaml
+web:
+  authentication:
+    api_keys:
+      musicamp:
+        key: PASTE_A_LONG_RANDOM_KEY_HERE   # openssl rand -hex 32
+        role: administrator
+```
+
+The `role` line matters: without it, slskd treats the key as read-only, and since slskd 0.26.2 the setup test and sleep mode are refused. If your slskd is configured with environment variables, `SLSKD_API_KEY=your_key` does the same (slskd 0.24.2 and later) and already has the right role. Restart slskd after the change.
+
+**2. Its downloads folder, mounted in MusicAmp too.** MusicAmp picks up the finished files there. It must be the same folder *on the server*; the path inside each container can differ:
+
+```
+slskd container      /mnt/nas/downloads  →  /app/downloads
+MusicAmp container   /mnt/nas/downloads  →  /downloads        (DOWNLOADS_DIR=/downloads)
+```
+
+The wizard checks this for real: it drops a small file there and asks slskd whether it sees it.
+
+Which address to give MusicAmp (`SLSKD_URL`, or the wizard):
+
+| Where slskd runs | Address |
+|---|---|
+| Same `docker-compose.yml`, or same Docker network | `http://slskd:5030` (its service name) |
+| Same server, with `network_mode: host` or in another compose project | `http://SERVER-IP:5030` |
+| Another machine | `http://ITS-IP:5030`. The downloads folder must then be reachable from both (NAS share) |
+
+Never `localhost`: inside the MusicAmp container, that is MusicAmp itself. If slskd runs behind a VPN container (`network_mode: service:gluetun`), use the VPN container's name, with port 5030 open on it.
+
+---
+
+## Add MusicAmp to your own docker-compose.yml
+
+For a setup where one `docker-compose.yml` already runs everything. Nothing else in that file changes.
+
+**1. Get the project** next to your other services, for example:
+
+```bash
+cd /opt/docker
+git clone https://github.com/traerin/MusicAmp.git musicamp
+```
+
+**2. Paste this under your existing `services:`** and adapt the lines marked ◀.
+
+```yaml
+  musicamp:
+    build: /opt/docker/musicamp                    # ◀ where you cloned the project
+    container_name: musicamp
+    restart: unless-stopped
+    ports:
+      - "3000:3000"                                # ◀ left side: the port you will open
+    environment:
+      - PORT=3000
+      - TZ=Europe/Paris                            # ◀
+      - SLSKD_URL=http://slskd:5030                # ◀ see the table above
+      - DOWNLOADS_DIR=/downloads
+      - MUSIC_DIR=/music
+      - BEETS_CONFIG=/app/data/beets-config.yaml
+    volumes:
+      - /opt/docker/musicamp/data:/app/data        # settings and history: keep this one
+      - /opt/docker/musicamp/themes:/app/themes
+      - /mnt/nas/downloads:/downloads              # ◀ the folder where slskd saves its downloads
+      - /mnt/nas/Music:/music                      # ◀ your music library
+```
+
+**3. slskd:**
+
+- **You already have it** (in this file or elsewhere): add nothing, just follow [Already running slskd?](#already-running-slskd).
+- **You don't**: paste this too. slskd is what downloads from Soulseek, so MusicAmp can't download without it.
+
+```yaml
+  slskd:
+    image: slskd/slskd:latest
+    container_name: slskd
+    restart: unless-stopped
+    ports:
+      - "5030:5030"                                # slskd's own page (optional)
+      - "50300:50300"                              # Soulseek; forward it on your router for better results
+    environment:
+      - PUID=1000                                  # ◀ owner of your folders
+      - PGID=1000                                  # ◀
+      - TZ=Europe/Paris
+      - SLSKD_API_KEY=PASTE_A_LONG_RANDOM_KEY_HERE # ◀ openssl rand -hex 32; same key in the wizard
+      - SLSKD_USERNAME=slskd                       # ◀ login of slskd's page
+      - SLSKD_PASSWORD=CHANGE_ME                   # ◀
+      - SLSKD_SLSK_USERNAME=your_soulseek_name     # ◀ created on first login if it's free
+      - SLSKD_SLSK_PASSWORD=your_soulseek_password # ◀
+      - SLSKD_DOWNLOADS_DIR=/downloads
+      - SLSKD_SHARED_DIR=/music                    # what you share with others
+    volumes:
+      - /opt/docker/slskd:/app
+      - /mnt/nas/downloads:/downloads              # ◀ same folder as above
+      - /mnt/nas/Music:/music:ro                   # ◀ read-only
+```
+
+**4. Start only the new services**, then read the installation code:
+
+```bash
+docker compose up -d --build musicamp
+docker logs musicamp
+```
+
+(Add `slskd` to the first command if you pasted its block.) Open `http://SERVER-IP:3000` and follow the wizard: it asks for the code, your account, the slskd key, checks the folders, then your media server.
+
+> **Plex, Jellyfin, Emby or Navidrome in the same file?** Use the service name in the wizard too, for example `http://jellyfin:8096`. With `network_mode: host` (common for Plex), use the server's IP.
+
+To update: `cd /opt/docker/musicamp && git pull`, then `docker compose up -d --build musicamp` in your compose folder.
+
+---
+
 ## Manual install (advanced)
 
-Use this to add MusicAmp to an existing docker-compose setup. The rest of this document covers that method.
+Every setting in a `.env` file, with the project folder mounted as `/app`. The rest of this document covers that method, and the [variable reference](#10-reference-every-variable) applies to all of them.
 
 ## Contents
 
@@ -99,7 +230,7 @@ Example (adjust the paths):
 └── Music/                         ← MUSIC_DIR     = /NAS/Music (your Plex, Jellyfin, Emby or Navidrome library)
 ```
 
-Both containers see the storage at the **same path** (`/NAS`). MusicAmp needs that to find the files slskd downloaded.
+Both containers mount the same storage. The example uses the same path (`/NAS`) in both, which keeps things simple; only the folder on the server has to be the same.
 
 ---
 
@@ -107,7 +238,7 @@ Both containers see the storage at the **same path** (`/NAS`). MusicAmp needs th
 
 ```bash
 cd /opt/docker
-git clone https://github.com/YOUR_USERNAME/MusicAmp.git musicamp
+git clone https://github.com/traerin/MusicAmp.git musicamp
 cd musicamp
 cp .env.example ../.env
 cp docker-compose.example.yml ../docker-compose.yml
@@ -128,6 +259,7 @@ slskd is the Soulseek client; MusicAmp drives it through its API.
        api_keys:
          music_automation:
            key: PASTE_A_LONG_RANDOM_KEY_HERE   # same value as SLSKD_API_KEY in .env
+           role: administrator                 # without it the key is read-only
    directories:
      downloads: /NAS/downloads
    ```
@@ -362,6 +494,7 @@ MusicAmp turns on Navidrome's "Report Real Path" setting for itself (real file p
 |---|---|---|---|
 | `BEATPORT_USERNAME` / `BEATPORT_PASSWORD` | ⚪ | — | Beatport account: search through the official API (more reliable), Beatport genres in electronic mode |
 | `BRAVE_SEARCH_API_KEY` | ⚪ | — | [Brave Search API](https://api-dashboard.search.brave.com) key: Bandcamp results (Bandcamp's own search blocks bots). Also settable in the interface |
+| `LASTFM_API_KEY` | ⚪ | — | [Last.fm API](https://www.last.fm/api/account/create) key, now reserved for paid Last.fm Pro accounts: a second source of similar artists for "Recommended for you" in the player. Without it, Deezer alone is used and everything works. Also settable in the interface |
 | `SOUNDCLOUD_CLIENT_ID` | 🔧 | auto | Force a SoundCloud client_id (otherwise fetched automatically) |
 | `BEATPORT_REFRESH_TOKEN` | 🔧 | — | Start from an existing refresh token instead of the password |
 | `BEATPORT_CLIENT_ID`, `BEATPORT_API_BASE`, `BEATPORT_ACCOUNT_BASE`, `BEATPORT_TOKEN_FILE` | 🔧 | built in | Internal Beatport API settings |
@@ -393,11 +526,11 @@ MusicAmp turns on Navidrome's "Report Real Path" setting for itself (real file p
 ```bash
 cd /opt/docker/musicamp
 git pull
-docker restart musicamp          # enough if only .js / .html files changed
-# docker compose up -d --build   # if the Dockerfile or dependencies changed
+docker restart musicamp          # enough in most cases
+# docker compose up -d --build   # only if the Dockerfile changed
 ```
 
-If `package.json` gained a dependency (2.1 adds `fast-xml-parser` for podcasts), run `docker exec musicamp npm install` once, then restart.
+New or updated dependencies install themselves at startup (the first start after an update can take a minute).
 
 Then press **Ctrl + F5** in the browser. The `data/` folder (settings, history, failures) is never touched by an update; when a data format changes, MusicAmp migrates it on startup and keeps a copy of the old file.
 
@@ -408,6 +541,8 @@ Then press **Ctrl + F5** in the browser. The `data/` folder (settings, history, 
 | Symptom | Where to look |
 |---|---|
 | "Slskd offline" badge | `SLSKD_URL` must be the server's IP (not `localhost`); `SLSKD_API_KEY` must match `slskd.yml`; restart slskd after changing it |
+| "slskd's API key is read-only", or sleep mode refused | Add `role: administrator` under the key in `slskd.yml` (needed since slskd 0.26.2), then restart slskd |
+| Downloads finish in slskd but never arrive | slskd's downloads folder and `DOWNLOADS_DIR` must be the same folder on the server: see [Already running slskd?](#already-running-slskd) |
 | Downloaded but not in the library | `docker logs musicamp`; check that `MUSIC_DIR` = Beets' `directory`, and write permissions on the NAS |
 | Nothing shows up in Plex, Jellyfin, Emby or Navidrome | The server connection (Settings › Library, or `PLEX_*`, `JELLYFIN_*`, `EMBY_*`, `NAVIDROME_*`); the server's library folder must be `MUSIC_DIR` |
 | Incomplete Navidrome playlists | Settings › Library: "Real paths turned off" warning? See the Navidrome section above |

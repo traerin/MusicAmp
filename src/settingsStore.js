@@ -576,6 +576,13 @@ function getSearchSources() {
 const getBraveSearchKey = () => (typeof data.braveSearchKey === 'string' && data.braveSearchKey) || String(process.env.BRAVE_SEARCH_API_KEY || '').trim();
 const braveKeySource = () => (typeof data.braveSearchKey === 'string' && data.braveSearchKey ? 'interface' : (process.env.BRAVE_SEARCH_API_KEY ? 'environnement' : 'aucune'));
 
+/** Clé de l'API Last.fm (facultative ; réservée aux abonnés Last.fm Pro) : artistes et titres proches, pour « Recommandés pour toi ». Jamais renvoyée. Sinon LASTFM_API_KEY. */
+const getLastfmKey = () => (typeof data.lastfmKey === 'string' && data.lastfmKey) || String(process.env.LASTFM_API_KEY || '').trim();
+const lastfmKeySource = () => (typeof data.lastfmKey === 'string' && data.lastfmKey ? 'interface' : (process.env.LASTFM_API_KEY ? 'environnement' : 'aucune'));
+/** D'où viennent les artistes proches : 'both' (par défaut), 'lastfm' ou 'deezer'. */
+const DISCOVERY_SOURCES = ['both', 'lastfm', 'deezer'];
+const getDiscoverySource = () => (DISCOVERY_SOURCES.includes(data.discoverySource) ? data.discoverySource : 'both');
+
 /** Couleur d'accentuation (Réglages > Apparence, « #rrggbb ») : celle choisie, sinon le violet par défaut (va avec le thème Nuit violette). */
 const DEFAULT_ACCENT = '#e6b6ff';
 function getAccent() {
@@ -982,6 +989,18 @@ const SETTING_UPDATERS = [
     })
   },
   {
+    key: 'lastfmKey', label: 'clé Last.fm',
+    apply: set('lastfmKey', (value) => {
+      const key = String(value).trim();
+      if (!/^[a-f0-9]{32}$/i.test(key)) throw new SettingsError(i18n.t('server.invalid_lastfm_key'));
+      return key;
+    })
+  },
+  {
+    key: 'discoverySource', label: 'sources des recommandations',
+    apply: set('discoverySource', (value) => { if (!DISCOVERY_SOURCES.includes(value)) throw new SettingsError(i18n.t('server.invalid_request')); return value; })
+  },
+  {
     key: 'searchSources', label: 'sources de recherche',
     apply: set('searchSources', (value) => {
       if (!value || typeof value !== 'object' || typeof value.bandcamp !== 'boolean' || typeof value.beatport !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request'));
@@ -1154,6 +1173,7 @@ function describe() {
       source: data.soulseek !== undefined ? 'interface' : 'défaut'
     },
     braveSearch: { configured: Boolean(getBraveSearchKey()), source: braveKeySource() },
+    discovery: { source: getDiscoverySource(), key: { configured: Boolean(getLastfmKey()), source: lastfmKeySource() } },
     searchSources: {
       ...getSearchSources(),
       defaults: { ...SEARCH_SOURCES_DEFAULTS },
@@ -1168,7 +1188,7 @@ function describe() {
 }
 
 // =============================================================================
-// CLÉS D'API : accès d'autres applications (ex. fadarr) à l'API externe /api/ext/v1
+// CLÉS D'API : accès d'autres applications (ex. l'extension Firefox) à l'API externe /api/ext/v1
 // =============================================================================
 
 /**
@@ -1277,6 +1297,8 @@ module.exports = {
   getTutorialState,
   markTutorialDone,
   getBraveSearchKey,
+  getLastfmKey,
+  getDiscoverySource,
   getSmtpStored,
   digestIntervalMs,
   digestActive,

@@ -39,6 +39,7 @@
     .lang-pick { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 14px; }
     .lang-pick select { width: auto; margin: 0; padding: 6px 10px; }
     .brand span { color: var(--muted); font-size: 13px; }
+    .help { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; } .help summary { cursor: pointer; font-weight: 600; font-size: 14px; } .help ul { margin: 6px 0 0; padding-left: 18px; } .help li { margin: 5px 0; }
     .steps { display: flex; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; }
     .steps li { flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
     .steps li.done { background: var(--step, var(--acc)); opacity: .55; }
@@ -102,7 +103,7 @@
     <p class="lead">{{setup.a_few_steps_to_link_musicamp}}</p>
     <label for="f-code">{{setup.installation_code}}</label>
     <input type="text" id="f-code" class="code-input" maxlength="9" autocomplete="off" placeholder="XXXX-XXXX">
-    <p class="hint">{{setup.it_s_written_in_the_container}} <code>docker logs music-automation</code> {{setup.line_installation_code_a_new_code}}</p>
+    <p class="hint">{{setup.it_s_written_in_the_container}} <code>docker logs musicamp</code> {{setup.line_installation_code_a_new_code}}</p>
     <div class="msg" id="m-code"></div>
     <div class="nav"><span></span><button class="btn primary" id="b-code">{{setup.start}}</button></div>
   </section>
@@ -137,6 +138,20 @@
       <div class="row" style="margin-top:10px"><button class="btn" id="b-slsk-connect" type="button">{{setup.connect_to_soulseek}}</button></div>
     </div>
     <div id="manual-slskd">
+    <details class="help">
+      <summary>{{setup.have_slskd_title}}</summary>
+      <p class="hint">{{setup.have_slskd_keep}}</p>
+      <ul class="hint">
+        <li>{{setup.have_slskd_same_compose}} <code>http://slskd:5030</code></li>
+        <li>{{setup.have_slskd_other}} <code>http://192.168.x.x:5030</code></li>
+        <li>{{setup.have_slskd_key}}</li>
+        <li>{{setup.have_slskd_folder}}</li>
+      </ul>
+    </details>
+    <details class="help">
+      <summary>{{setup.no_slskd_title}}</summary>
+      <p class="hint">{{setup.no_slskd_text}} <a href="https://github.com/traerin/MusicAmp/blob/main/docs/INSTALLATION.md#add-musicamp-to-your-own-docker-composeyml" target="_blank" rel="noopener noreferrer">docs/INSTALLATION.md</a></p>
+    </details>
     <label for="f-slskd-url">{{setup.slskd_address}}</label>
     <input type="url" id="f-slskd-url" placeholder="http://192.168.x.x:5030">
     <p class="hint">{{setup.seen_from_the_musicamp_container_slskd}} <code>network_mode: host</code> {{setup.use_the_server_s_ip_not}}</p>
@@ -407,7 +422,7 @@
   // --- 2. slskd -----------------------------------------------------------------------
   function updateYml() {
     const key = $('f-slskd-key').value.trim() || 'COLLE_ICI_TA_CLE';
-    $('slskd-yml').textContent = `web:\n  authentication:\n    api_keys:\n      music_automation:\n        key: ${key}`;
+    $('slskd-yml').textContent = `web:\n  authentication:\n    api_keys:\n      music_automation:\n        key: ${key}\n        role: administrator`;
   }
   $('f-slskd-key').addEventListener('input', () => { state.slskdOk = false; updateYml(); });
   $('f-slskd-url').addEventListener('input', () => { state.slskdOk = false; });
@@ -445,7 +460,7 @@
     return `<span class="warn">• ${I18N.t('setup.x_x_doesn_t_exist_x', label, s.path, $('f-mkdir').checked ? ` ${I18N.t('setup.will_be_created')}` : '')}</span>`;
   };
   async function testDirs(create) {
-    const r = await api('/api/setup/test/dirs', { downloadsDir: $('f-dl').value, musicDir: $('f-music').value, create });
+    const r = await api('/api/setup/test/dirs', { downloadsDir: $('f-dl').value, musicDir: $('f-music').value, create, slskd: state.managed ? undefined : { url: $('f-slskd-url').value, apiKey: $('f-slskd-key').value } });
     $('s-dl').innerHTML = line(r.downloads, I18N.t('common.downloads'));
     $('s-music').innerHTML = line(r.music, I18N.t('common.library'));
     const b = r.beets;
@@ -453,7 +468,10 @@
       : b.action === 'update' ? `<span class="warn">• ${I18N.t('setup.beets_in_x_directory_will_change', b.file, b.directory || I18N.t('setup.empty'), $('f-music').value)}</span>`
         : `<span class="ok">${I18N.t('setup.beets_x_already_set_to_this', b.file)}</span>`;
     state.dirsOk = r;
-    if (state.slskdDownloads && state.slskdDownloads.replace(/\/+$/, '') !== $('f-dl').value.trim().replace(/\/+$/, '')) {
+    // Le même dossier que slskd ? Vérifié pour de vrai (r.shared) ; sinon, seulement les deux chemins à comparer
+    if (r.shared === true) msg('m-dirs', I18N.t('setup.shared_ok'), 'ok');
+    else if (r.shared === false) msg('m-dirs', I18N.t('setup.shared_no_x', state.slskdDownloads || '?'), 'warn');
+    else if (state.slskdDownloads && state.slskdDownloads.replace(/\/+$/, '') !== $('f-dl').value.trim().replace(/\/+$/, '')) {
       msg('m-dirs', `${I18N.t('setup.careful_slskd_drops_its_files_in', state.slskdDownloads)}`, 'warn');
     } else msg('m-dirs', '');
     return r;

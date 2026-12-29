@@ -1,7 +1,8 @@
-/* Version light du site (/lite) : une seule petite feuille, polices de l'appareil, aucun effet ni animation. */
+/* Version light du site (/lite) : une seule petite feuille, polices de l'appareil, aucun effet ni animation.
+   Les couleurs ci-dessous servent de secours : /lite/theme.css (couleurs du thème du site) passe après. */
 :root {
   --bg: #ffffff; --fg: #1b1b1f; --muted: #6b6b75; --line: #e2e2e8; --box: #f4f4f7;
-  --acc: #5b3fd6; --onacc: #ffffff; --ok: #1d7a3e; --warn: #9a5b00; --err: #b3261e;
+  --acc: #5b3fd6; --link: var(--acc); --onacc: #ffffff; --ok: #1d7a3e; --warn: #9a5b00; --err: #b3261e;
   color-scheme: light dark;
 }
 /* Sombre : selon l'appareil (« Auto »), ou choisi avec le bouton de l'en-tête (data-theme sur <html>) */
@@ -13,7 +14,7 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0 auto; max-width: 860px; padding: 0 12px 40px; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-a { color: var(--acc); }
+a { color: var(--link); }
 /* En-tête : logo + nom, liens, thème. Ordinateur : en haut. Téléphone : barre fixe en bas, menu qui s'ouvre au-dessus. */
 header.top { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
 header a { text-decoration: none; }

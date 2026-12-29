@@ -4,6 +4,7 @@
 
 // --- Identifiants -----------------------------------------------------------
 
+const path = require('path');
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Vrai si la valeur est un UUID (= un MBID MusicBrainz, par opposition à un id Deezer numérique). */
@@ -160,7 +161,22 @@ function simplifyTitle(str) {
     .trim();
 }
 
+/** Chemin annoncé par une source Soulseek qui remonte dans les dossiers (« .. ») : jamais accepté, le nom vient d'un inconnu. */
+const isUnsafeRemotePath = (p) => /\0/.test(String(p)) || normalizePath(String(p || '')).split('/').some((x) => /^\.{1,2}\s*$/.test(x.trim()));
+const RESERVED_DOWNLOAD_DIRS = ['_import', '_uploads']; // dossiers de travail de MusicAmp, partagés par plusieurs imports
+/**
+ * Dossier `sub` du dossier de téléchargement, ou null s'il n'est pas strictement dedans (« .. », lien, dossier de travail
+ * lui-même). À utiliser avant tout import ou toute suppression.
+ */
+function insideDownloads(root, sub) {
+  if (!sub) return null;
+  const r = path.resolve(root); const t = path.resolve(path.join(r, String(sub)));
+  return t.startsWith(r + path.sep) && !RESERVED_DOWNLOAD_DIRS.includes(path.relative(r, t)) ? t : null;
+}
+
 module.exports = {
+  isUnsafeRemotePath,
+  insideDownloads,
   titleMatchKey,
   fileMatchKey,
   plainSearchText,

@@ -399,6 +399,27 @@ function safeLookup(hostname, options, callback) {
   });
 }
 
+/**
+ * Options axios pour une adresse donnée par un site tiers (flux de podcast : tous les sites sont permis, contrairement à safeGet) :
+ * http(s) seulement, et jamais le réseau interne, redirections comprises. `allowHost` : hôte tapé par la personne elle-même
+ * (flux hébergé chez elle), seule exception. Lève une erreur si l'adresse de départ est refusée.
+ */
+function publicOnly(rawUrl, allowHost = '') {
+  const refuse = (h) => Object.assign(new Error(`Adresse interne refusée : ${h}`), { code: 'EPRIVATEADDR' });
+  const check = (protocol, hostname) => {
+    const h = String(hostname || '').replace(/^\[|\]$/g, '').toLowerCase();
+    if (!/^https?:$/.test(protocol)) throw refuse(protocol);
+    if (h !== allowHost && net.isIP(h) && isPrivateIp(h)) throw refuse(h); // une adresse IP ne passe pas par la résolution de nom
+  };
+  const u = new URL(rawUrl); check(u.protocol, u.hostname);
+  return {
+    lookup: (hostname, options, callback) => (String(hostname).toLowerCase() === allowHost ? dnsCb.lookup : safeLookup)(hostname, options, callback),
+    maxRedirects: 5,
+    beforeRedirect: (o) => check(o.protocol, o.hostname)
+  };
+}
+const hostOf = (rawUrl) => { try { return new URL(rawUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase(); } catch (e) { return ''; } };
+
 /** Vérifie une adresse AVANT de la contacter. Lève une erreur si elle n'est pas autorisée. */
 async function assertSafeUrl(rawUrl) {
   let url;
@@ -483,6 +504,8 @@ module.exports = {
   rateLimit,
   securityHeaders,
   safeGet,
+  publicOnly,
+  hostOf,
   assertSafeUrl,
   isPrivateIp,
   sandboxProxied,

@@ -4,7 +4,8 @@
  * (« Tes statistiques ») et des rangées « Recommandés pour toi » / « Il y a un an tu écoutais… » de l'accueil.
  *
  * Une écoute = un titre écouté à moitié ou 4 minutes dans le lecteur (la même règle que l'écoute comptée par le
- * serveur multimédia). Les écoutes faites dans une autre application (Plexamp…) ne sont pas ici.
+ * serveur multimédia). Les écoutes faites dans une autre application (Plexamp…) n'y sont que si l'import de l'historique de
+ * Plex est activé (page « Tes statistiques », voir src/plexHistory.js) : ces lignes portent src: 'plex'.
  * Le fichier ne fait que grandir (environ 250 octets par écoute : 10 000 écoutes ≈ 2,5 Mo).
  */
 const fs = require('fs');
@@ -24,6 +25,8 @@ function all() {
       try { const e = JSON.parse(line); if (e && e.at && e.id) cache.push(e); } catch (e) { /* ligne abîmée : ignorée */ }
     }
   } catch (e) { /* pas encore d'écoute */ }
+  // Écoutes importées ajoutées après coup, ou faites sans réseau : remises dans l'ordre (la première dit depuis quand on compte)
+  cache.sort((a, b) => a.at - b.at);
   return cache;
 }
 
@@ -34,7 +37,8 @@ function record(t, profile) {
   const at = Number(t.at) > now - 60 * DAY && Number(t.at) <= now + 60000 ? Number(t.at) : now;
   const e = {
     at, id: clean(t.id, 80), title: clean(t.title), artist: clean(t.artist), albumArtist: clean(t.albumArtist), album: clean(t.album),
-    albumId: clean(t.albumId, 80), art: clean(t.art, 120), duration: Math.max(0, Math.min(Number(t.duration) || 0, 6 * 3600)), profile: clean(profile, 80)
+    albumId: clean(t.albumId, 80), art: clean(t.art, 120), duration: Math.max(0, Math.min(Number(t.duration) || 0, 6 * 3600)), profile: clean(profile, 80),
+    ...(now - at > 60000 ? { got: now } : {}) // écoute faite sans réseau : le serveur multimédia, lui, la compte à cette heure-ci
   };
   // Même titre noté deux fois dans la même minute (écoute renvoyée après une coupure réseau) : une seule fois
   const list = all();
@@ -43,6 +47,41 @@ function record(t, profile) {
   list.push(e);
   return e;
 }
+
+/**
+ * Ajoute des écoutes venues d'ailleurs (historique de Plex), sans compter deux fois celles du lecteur : le lecteur dit chaque écoute à
+ * Plex, qui la note aussi. Même morceau à moins de 10 minutes d'une écoute déjà connue : c'est la même.
+ * @param {Array} entries [{ at, id, title, artist, albumArtist, album, albumId, art, duration }]
+ * @returns {number} écoutes ajoutées
+ */
+function importMany(entries, profile, src) {
+  const NEAR = 10 * 60 * 1000; const list = all();
+  const times = new Map(); // morceau -> heures connues
+  const note = (id, at) => { if (!times.has(id)) times.set(id, []); times.get(id).push(at); };
+  for (const e of list) { note(e.id, e.at); if (e.got) note(e.id, e.got); }
+  const add = [];
+  for (const t of entries) {
+    const id = clean(t.id, 80); const at = Number(t.at);
+    if (!id || !(at > 0) || at > Date.now() + 60000 || (times.get(id) || []).some((x) => Math.abs(x - at) < NEAR)) continue;
+    note(id, at);
+    add.push({ at, id, title: clean(t.title), artist: clean(t.artist), albumArtist: clean(t.albumArtist), album: clean(t.album), albumId: clean(t.albumId, 80), art: clean(t.art, 120), duration: Math.max(0, Math.min(Number(t.duration) || 0, 6 * 3600)), profile: clean(profile, 80), src });
+  }
+  if (!add.length) return 0;
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  fs.appendFileSync(FILE, `${add.map((e) => JSON.stringify(e)).join('\n')}\n`);
+  list.push(...add); list.sort((a, b) => a.at - b.at);
+  return add.length;
+}
+/** Retire les écoutes importées d'une source pour ce profil (celles du lecteur restent). Le fichier est remplacé d'un coup. */
+function removeImported(profile, src) {
+  const list = all(); const keep = list.filter((e) => !(e.src === src && (e.profile || '') === (profile || '')));
+  const n = list.length - keep.length; if (!n) return 0;
+  fs.writeFileSync(`${FILE}.tmp`, keep.length ? `${keep.map((e) => JSON.stringify(e)).join('\n')}\n` : '');
+  fs.renameSync(`${FILE}.tmp`, FILE);
+  cache = keep;
+  return n;
+}
+const importedCount = (profile, src) => all().filter((e) => e.src === src && (e.profile || '') === (profile || '')).length;
 
 const PERIODS = { week: 7, month: 30, year: 365 };
 const forProfile = (profile) => all().filter((e) => !profile || !e.profile || e.profile === profile);
@@ -158,4 +197,38 @@ function recentIds(profile = '', days = 14) {
   return forProfile(profile).filter((e) => e.at >= from).map((e) => e.id);
 }
 
-module.exports = { recap, record, stats, yearAgo, favourites, knownArtists, recentIds, _all: all };
+/** Artistes de tout le journal, avec leur nombre d'écoutes (les plus récentes pèsent davantage) : base des découvertes. */
+function artistWeights(profile = '') {
+  const m = new Map(); const now = Date.now();
+  for (const e of forProfile(profile)) {
+    const name = e.albumArtist && !/^(various( artists)?|va|artistes? divers|divers)$/i.test(e.albumArtist) ? e.albumArtist : e.artist; if (!name) continue;
+    const k = name.toLowerCase(); const c = m.get(k) || { name, weight: 0, count: 0 };
+    c.count++; c.weight += now - e.at < 90 * DAY ? 1 : now - e.at < 365 * DAY ? 0.35 : 0.1;
+    m.set(k, c);
+  }
+  return [...m.values()].sort((a, b) => b.weight - a.weight);
+}
+
+/**
+ * Ce qu'on écoute en ce moment : artistes et titres des 30 derniers jours (la dernière semaine compte double). Moins de 5 artistes sur
+ * 30 jours : on remonte à 60, puis 90 jours. { days, artists: [{ name, weight }], tracks: [{ title, artist }] }.
+ */
+function recentTaste(profile = '') {
+  const now = Date.now(); const mine = forProfile(profile); let out = { days: 30, artists: [], tracks: [] };
+  for (const days of [30, 60, 90]) {
+    const artists = new Map(); const tracks = new Map();
+    for (const e of mine) {
+      if (now - e.at > days * DAY) continue;
+      const w = now - e.at < 7 * DAY ? 2 : 1;
+      const name = e.albumArtist && !/^(various( artists)?|va|artistes? divers|divers)$/i.test(e.albumArtist) ? e.albumArtist : e.artist; if (!name) continue;
+      const k = name.toLowerCase(); const a = artists.get(k) || { name, weight: 0 }; a.weight += w; artists.set(k, a);
+      const t = tracks.get(e.id) || { title: e.title, artist: e.artist, weight: 0 }; t.weight += w; tracks.set(e.id, t);
+    }
+    const sorted = (m) => [...m.values()].sort((a, b) => b.weight - a.weight);
+    out = { days, artists: sorted(artists), tracks: sorted(tracks) };
+    if (out.artists.length >= 5) break;
+  }
+  return out;
+}
+
+module.exports = { recentTaste, importMany, removeImported, importedCount, artistWeights, recap, record, stats, yearAgo, favourites, knownArtists, recentIds, _all: all };

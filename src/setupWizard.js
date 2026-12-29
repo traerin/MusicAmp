@@ -71,6 +71,8 @@ function gate(req, res, next) {
   const p = req.path;
   if (settings.isSetupDone()) {
     if (p === '/setup' || p === '/setup.html') return res.redirect('/');
+    // Installation déjà faite : les routes d'installation n'ont plus lieu d'être (410), plutôt que de tomber sur le mur d'authentification (401)
+    if (p.startsWith('/api/setup/')) return res.status(410).json({ error: 'L\'installation est déjà terminée.' });
     return next();
   }
   if (p === '/setup' || p === '/setup.html') { if (!require('./staticGzip').sendHtml(req, res, SETUP_PAGE)) res.sendFile(SETUP_PAGE); return undefined; } // dans la langue choisie
@@ -130,8 +132,23 @@ async function testSlskd({ url, apiKey }) {
     const downloads = data?.directories?.downloads || '';
     return { ok: true, username, instance: data?.instanceName || '', downloads };
   } catch (err) {
+    if (err.response && err.response.status === 403) throw new SetupError(i18n.t('setup.slskd_key_read_only')); // slskd 0.26.2 : une clé sans rôle est en lecture seule
     throw new SetupError(`${i18n.t('setup.slskd_isn_t_answering_correctly_x', netError(err))}`);
   }
+}
+
+/**
+ * slskd dépose-t-il ses fichiers dans CE dossier ? Les deux conteneurs peuvent le nommer autrement (/app/downloads chez slskd, /downloads
+ * ici) : comparer les chemins ne suffit pas. On y pose un petit fichier et on demande à slskd la liste de son dossier.
+ * @returns {Promise<boolean|null>} null : impossible à dire (slskd trop ancien, dossier non inscriptible)
+ */
+async function sharedDownloads({ url, apiKey, dir }) {
+  const name = `musicamp-check-${crypto.randomBytes(6).toString('hex')}.txt`; const probe = path.join(dir, name);
+  try { fs.writeFileSync(probe, 'MusicAmp'); } catch (e) { return null; }
+  try {
+    const { data } = await axios.get(`${String(url).replace(/\/+$/, '')}/api/v0/files/downloads/directories`, { headers: { 'X-API-KEY': apiKey, Accept: 'application/json' }, timeout: 8000 });
+    return Array.isArray(data && data.files) ? data.files.some((f) => f && f.name === name) : null;
+  } catch (e) { return null; } finally { try { fs.unlinkSync(probe); } catch (e) { /* déjà parti */ } }
 }
 
 function dirStatus(dir) {
@@ -160,13 +177,16 @@ function beetsStatus(musicDir) {
   return { file, exists, directory, action: !exists ? 'create' : (directory === musicDir ? 'keep' : 'update') };
 }
 
-function testDirs({ downloadsDir, musicDir, create }) {
+async function testDirs({ downloadsDir, musicDir, create, slskd }) {
   const d = absDir(downloadsDir, 'Dossier des téléchargements');
   const m = absDir(musicDir, 'Bibliothèque musicale');
   if (create) {
     for (const dir of [d, m]) { try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* signalé ci-dessous */ } }
   }
-  return { ok: true, downloads: dirStatus(d), music: dirStatus(m), beets: beetsStatus(m) };
+  const downloads = dirStatus(d);
+  const base = slskd && httpUrl(slskd.url, 'Adresse de slskd'); const key = text(slskd && slskd.apiKey, 255);
+  const shared = base && key && downloads.writable ? await sharedDownloads({ url: base, apiKey: key, dir: d }) : null;
+  return { ok: true, downloads, music: dirStatus(m), beets: beetsStatus(m), shared };
 }
 
 async function testPlex({ url, token }) {
@@ -251,6 +271,7 @@ web:
     api_keys:
       musicamp:
         key: ${yq(config.SLSKD_API_KEY)}
+        role: administrator
 directories:
   downloads: ${yq(config.DOWNLOADS_DIR)}
 soulseek:
@@ -286,7 +307,8 @@ async function connectSoulseek({ username, password }) {
   const pass = String(password ?? '');
   if (!user) throw new SetupError(i18n.t('setup.soulseek_nickname_missing'));
   if (!pass || pass.length > 100 || /[\r\n\0]/.test(pass)) throw new SetupError(i18n.t('setup.soulseek_password_missing_or_invalid'));
-  try { await slskdHttp().get('/api/v0/options'); } catch (err) {
+  // « /server » : ouvert à toutes les clés (« /options » refuse une clé sans rôle depuis slskd 0.26.2 ; le fichier écrit ci-dessous donne le rôle)
+  try { await slskdHttp().get('/api/v0/server'); } catch (err) {
     throw new SetupError(`${i18n.t('setup.slskd_isn_t_answering_x_check', netError(err))}`);
   }
   try { if (fs.existsSync(SLSKD_CONFIG_FILE)) fs.copyFileSync(SLSKD_CONFIG_FILE, `${SLSKD_CONFIG_FILE}.bak`); } catch (e) { /* copie facultative */ }
@@ -573,4 +595,4 @@ function registerSetupRoutes(app) {
   app.post('/api/setup/finish', guarded((b) => finish(b)));
 }
 
-module.exports = { start, gate, registerSetupRoutes, testSlskd, dirStatus, MANAGED, _internals: { beetsStatus, writeBeets, newCode, BEETS_TEMPLATE, slskdYaml, currentSoulseekUser } };
+module.exports = { start, gate, registerSetupRoutes, testSlskd, sharedDownloads, dirStatus, MANAGED, _internals: { beetsStatus, writeBeets, newCode, BEETS_TEMPLATE, slskdYaml, currentSoulseekUser } };

@@ -216,4 +216,4 @@ async function renameArtist({ files, own, name, profile, progress = () => {} }) 
   }));
 }
 
-module.exports = { edit, renameArtist, FIELDS };
+module.exports = { edit, renameArtist, FIELDS, withLinked, knownFields, beet };

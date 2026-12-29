@@ -80,7 +80,7 @@ function sourcesOf(entry, { file, title }) {
 }
 
 /** Met un fichier de la bibliothèque dans « .a-supprimer » (même chemin relatif, rien n'est écrasé). */
-async function setAside(file) {
+async function setAside(file, { quiet = false } = {}) { // quiet : l'appelant dit lui-même ce qui s'est passé
   const prof = profiles.forPath(file);
   const root = path.resolve(prof.musicDir);
   const resolved = path.resolve(file);
@@ -92,7 +92,7 @@ async function setAside(file) {
   let dest = path.join(root, TRASH_NAME, stamp, rel);
   if (await fs.pathExists(dest)) dest = `${dest}.${Date.now()}`;
   await fs.move(resolved, dest);
-  log(i18n.t('log.wrong_track_set_aside_x_x', resolved, dest));
+  if (!quiet) log(i18n.t('log.wrong_track_set_aside_x_x', resolved, dest));
   // Dossier de l'album vidé (il ne reste qu'une pochette) : retiré, comme pour la poubelle des téléchargements
   for (let dir = path.dirname(resolved); dir.startsWith(root + path.sep); dir = path.dirname(dir)) {
     try {
@@ -169,4 +169,4 @@ function readTags(file) {
   } catch (e) { return null; } finally { try { if (f) f.dispose(); } catch (e) { /* déjà fermé */ } }
 }
 
-module.exports = { report, fromHistory, _internals: { bestName, sourcesOf, findEntry } };
+module.exports = { report, fromHistory, setAside, _internals: { bestName, sourcesOf, findEntry } };

@@ -1011,14 +1011,14 @@ async function mix(profileId, id) {
 
 /** Récap de l'année : écoutes du journal, + styles (d'après l'analyse des tags) et fiches des artistes. */
 /** Styles préférés et tempo moyen d'une liste de titres écoutés (d'après l'analyse des tags faite pour le mélange). */
-function stylesOf(ids, profileId) {
+function stylesOf(ids, profileId, { count: max = 5, repeat = false } = {}) { // repeat : un titre écouté dix fois compte dix fois
   const t = target(profileId);
   const feats = trackFeatures.knownFeatures(t.server, ids);
   const count = new Map();
-  for (const f of feats.values()) for (const w of new Set(f.g)) count.set(w, (count.get(w) || 0) + 1);
+  for (const f of repeat ? ids.map((id) => feats.get(String(id))).filter(Boolean) : feats.values()) for (const w of new Set(f.g)) count.set(w, (count.get(w) || 0) + 1);
   const label = (w) => ({ 'r&b': 'R&B', dnb: 'Drum & Bass', rap: 'Rap' }[w] || w.charAt(0).toUpperCase() + w.slice(1));
   const skip = new Set(['deep', 'tech', 'hip', 'hop', 'and', 'music', 'new', 'nu', 'uk', 'us']);
-  const styles = [...count.entries()].filter(([w]) => !skip.has(w) && w.length > 2).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([w, n]) => ({ name: label(w), count: n }));
+  const styles = [...count.entries()].filter(([w]) => !skip.has(w) && w.length > 2).sort((a, b) => b[1] - a[1]).slice(0, max).map(([w, n]) => ({ name: label(w), count: n }));
   const bpms = [...feats.values()].map((f) => f.b).filter(Boolean);
   return { styles, bpm: bpms.length >= 10 ? Math.round(bpms.reduce((a, b) => a + b, 0) / bpms.length) : null };
 }
@@ -1648,6 +1648,64 @@ async function wrongTrack({ id, profile, title, artist, album, year }) {
 }
 
 /**
+ * « Sortir de la compilation » : ce qui sera fait d'un morceau rangé dans une compilation, sans rien changer.
+ *  - « album »  : un album de son artiste, dans la bibliothèque, a ce morceau dans sa liste officielle et il y manque ;
+ *  - « exists » : un album de son artiste l'a déjà (la copie de la compilation n'y ajouterait qu'un doublon) ;
+ *  - « single » : sinon, un single à son nom.
+ */
+async function compilationPlan({ id, profile }) {
+  const comp = require('./outOfCompilation'); const AM = require('./albumMissing');
+  const t = target(profile); const ops = OPS[t.server]; const sec = sectionOf(t);
+  const prof = (profile && libraryProfiles.byId(String(profile))) || libraryProfiles.current();
+  const item = (await FILES[t.server]('track', String(ids([id])[0] || '')))[0];
+  if (!item) throw new HttpError(404, i18n.t('common.unknown_title'));
+  const file = item.files.map((f) => localFile(f, prof.musicDir)).find(Boolean);
+  if (!file) throw new HttpError(409, i18n.t('server.file_not_found_in_musicamp_s', prof.musicDir, item.title, ''));
+  const tags = comp.readFile(file);
+  if (!tags || !tags.title || !tags.artist) throw new HttpError(409, i18n.t('player.comp_out_no_tags'));
+  if (!tags.compilation && !comp.isVarious(tags.albumArtist)) throw new HttpError(409, i18n.t('player.comp_out_not_comp'));
+  let artist = comp.mainName(tags.artist);
+  const found = ((await ops.artists(sec, 'name', 0, 50, artist).catch(() => ({ items: [] }))).items || []).filter((a) => fold(a.name) === fold(artist));
+  if (found.length) artist = found[0].name; // écrit comme dans la bibliothèque
+  const albumsOf = [];
+  for (const a of found) for (const al of (await ops.artist(a.id).catch(() => ({ albums: [] }))).albums || []) if (!comp.isVarious(al.artist) && fold(al.title) !== fold(tags.album)) albumsOf.push(al);
+  albumsOf.sort((a, b) => (a.year || 9999) - (b.year || 9999)); // l'album d'origine avant un best of
+  const want = { title: tags.title, duration: tags.duration };
+  const result = { file, title: tags.title, artist, from: tags.album };
+  let join = null;
+  for (let i = 0; i < Math.min(albumsOf.length, 60); i += 4) {
+    const part = await Promise.all(albumsOf.slice(i, i + 4).map(async (al) => {
+      try {
+        const r = await ops.album(al.id);
+        if (AM.findSame(want, r.tracks)) return { al, own: true };
+        const m = await AM.merge({ artist, title: al.title }, r.tracks);
+        const hit = m.missing ? AM.findSame(want, m.tracks.filter((x) => x.missing).map((x) => ({ ...x, id: `p${x.pos}` }))) : null;
+        return hit ? { al, tracks: r.tracks, pos: hit.pos } : null;
+      } catch (e) { return null; } // album illisible, ou catalogue injoignable : un single
+    }));
+    const own = part.find((x) => x && x.own); if (own) return { ...result, kind: 'exists', album: own.al.title, albumId: own.al.id };
+    if (!join) join = part.find((x) => x && x.pos) || null;
+  }
+  const oneDisc = join && new Set(join.tracks.map((x) => x.disc || 1)).size === 1; // plusieurs disques : la position officielle ne dit pas lequel
+  if (oneDisc) {
+    const dirs = await albumDirs({ id: join.al.id, profile }).catch(() => null);
+    if (dirs) return { ...result, kind: 'album', album: join.al.title, albumId: join.al.id, albumArtist: join.al.artist || artist, year: join.al.year || null, track: join.pos, dir: dirs.dirs[0].dir, artFrom: dirs.files.find((f) => path.dirname(f) === dirs.dirs[0].dir) || null };
+  }
+  return { ...result, kind: 'single', album: tags.title, albumArtist: artist, track: 1 };
+}
+const compilationPreview = async (q) => { const { kind, title, artist, album, albumId, from, track } = await compilationPlan(q); return { kind, title, artist, album, albumId, from, track }; };
+/** Le fait. `single` : en faire un single même si un album de l'artiste pourrait le recevoir. */
+async function outOfCompilation({ id, profile, single }) {
+  const plan = await compilationPlan({ id, profile });
+  if (plan.kind === 'exists') throw new HttpError(409, i18n.t('player.comp_out_exists_x', plan.album));
+  const prof = (profile && libraryProfiles.byId(String(profile))) || libraryProfiles.current();
+  const to = plan.kind === 'album' && single ? { kind: 'single', title: plan.title, album: plan.title, albumArtist: plan.artist, track: 1 } : plan;
+  await require('./outOfCompilation').moveOut({ file: plan.file, to, profile: prof });
+  filterCache.clear(); indexCache.clear(); libraryChanged(); dropCopies([id]); playlistManager.forgetTracks(target(profile).server, [id]).catch(() => {});
+  return { kind: to.kind, album: to.album };
+}
+
+/**
  * Morceau qui n'existe plus sous son numéro (fichier déplacé : informations modifiées, rangement Beets, « pas le bon
  * morceau ») : le serveur multimédia lui en donne un nouveau au scan suivant. Le lecteur le retrouve ici par son titre,
  * son artiste et son album, pour continuer la file au lieu de s'arrêter. null si rien ne correspond sûrement.
@@ -1845,6 +1903,81 @@ async function recommendedMeasure(profileId) {
   return out;
 }
 
+// --- « Recommandés pour toi » : ce qu'on n'a pas (src/discovery.js), et l'historique de Plex (src/plexHistory.js) -------
+const pidOf = (profileId) => ((profileId && libraryProfiles.byId(String(profileId))) || libraryProfiles.current() || {}).id || '';
+/** Titres aimés (Plex : la playlist ; Jellyfin / Emby : favoris ; Navidrome : étoiles), au plus 3 000. */
+async function likedTracks(t, profileId) {
+  if (t.server === 'plex') { const { pid } = await Liked.plexList(profileId); return pid ? (await playlistManager.contents('plex', pid, (await playlistManager.titles(profileId)).find((p) => p.id === pid))).map((e) => ({ title: e.title, artist: e.artist })) : []; }
+  if (isMB(t.server)) { const J = mbOps(t.server); return ((await J.jf('get', '/Items', { params: { userId: await J.playlistUserId(), Filters: 'IsFavorite', IncludeItemTypes: 'Audio', Recursive: true, Limit: 3000 } })).Items || []).map(MB[t.server].track); }
+  return (((await N.sub('getStarred2', {})).starred2 || {}).song || []).slice(0, 3000).map(ndTrack);
+}
+/** Noms de tous les artistes de la bibliothèque (artistes d'albums, et artistes des morceaux quand l'index local est là). */
+async function ownedArtists(t) {
+  const names = new Set(); const add = (n) => { if (n) { names.add(fold(n)); names.add(trackFeatures.mainArtist(n)); } };
+  const d = await indexOf(t);
+  if (d) { d.artists.forEach((a) => add(a.name)); d.tracks.forEach((x) => { add(x.artist); add(x.albumArtist); }); return names; }
+  for (let start = 0; start < 50000; start += 500) { const r = await OPS[t.server].artists(sectionOf(t), 'name', start, 500, ''); r.items.forEach((a) => add(a.name)); if (r.items.length < 500) break; }
+  return names;
+}
+const discoveryInput = (profileId) => () => serverGate.background(async () => {
+  const t = target(profileId); const pid = pidOf(profileId);
+  const liked = await likedTracks(t, profileId).catch(() => []); const names = await ownedArtists(t);
+  const recent = listens.recentTaste(pid);
+  const songs = [...shuffled(recent.tracks.slice(0, 40)).slice(0, 10).map((x) => ({ ...x, recent: true })), ...shuffled(liked.slice()).slice(0, 4)].filter((x) => x.title && x.artist);
+  // Styles : ceux des titres écoutés depuis un an (analyse des tags), les récents comptant double
+  let styles = []; try { styles = stylesOf([...listens.recentIds(pid, 365), ...listens.recentIds(pid, 60)], profileId, { count: 12, repeat: true }).styles; } catch (e) { /* tags pas encore analysés */ }
+  return { recent, styles, listened: listens.artistWeights(pid).slice(0, 200), liked, songs, owned: (n) => names.has(fold(n)) || names.has(trackFeatures.mainArtist(n)) };
+});
+/** Sorties récentes (4 mois) qu'on n'a pas, des artistes de la bibliothèque : ceux qu'on écoute en ce moment d'abord (70 % au moins), puis les autres. */
+function freshReleases(profileId, pid) {
+  const t = target(profileId); const weight = new Map(listens.artistWeights(pid).map((a) => [fold(a.name), a.weight]));
+  const now = new Map(listens.recentTaste(pid).artists.map((a) => [fold(a.name), a.weight]));
+  const since = Date.now() - 120 * 24 * 3600 * 1000;
+  const all = newReleasesStore.list(`${pid || 'actif'}|${t.server}|${sectionOf(t)}`).albums.filter((a) => !a.libId && Date.parse(a.date) >= since && (a.sources || []).includes('deezer'))
+    .map(({ usualStyles, ...a }) => ({ ...a, heard: weight.get(fold(a.artist)) || 0, recent: now.has(fold(a.artist)), w: now.get(fold(a.artist)) || 0 })).filter((a) => a.heard > 0)
+    .sort((a, b) => b.w - a.w || b.heard - a.heard || (a.date < b.date ? 1 : -1));
+  return require('./discovery').balance(all).slice(0, 24).map(({ heard, w, ...a }) => a);
+}
+async function discovery(profileId, { refresh = false } = {}) {
+  const pid = pidOf(profileId); const r = require('./discovery').get(pid, discoveryInput(profileId), { refresh });
+  // Téléchargés depuis que la liste est faite : ils n'ont plus rien à y faire (index local seulement, pour ne rien ralentir)
+  const d = r.tracks.length || r.albums.length ? await indexOf(target(profileId)).catch(() => null) : null;
+  if (d) { const { titleMatchKey } = require('./helpers'); const have = new Set(d.tracks.map((x) => `${trackFeatures.mainArtist(x.artist)}|${titleMatchKey(x.title)}`)); r.tracks = r.tracks.filter((x) => !have.has(`${trackFeatures.mainArtist(x.artist)}|${titleMatchKey(x.title)}`)); }
+  if (d && r.albums.length) { const own = new Set(d.albums.map((x) => `${trackFeatures.mainArtist(x.artist)}|${albumKey(x.title)}`)); r.albums = r.albums.filter((x) => !own.has(`${trackFeatures.mainArtist(x.artist)}|${albumKey(x.title)}`)); }
+  r.albums = require('./discovery').balance(r.albums);
+  r.tracks = require('./discovery').balance(r.tracks); // après les retraits : toujours 70 % au moins d'après les écoutes récentes
+  let releases = []; try { releases = freshReleases(profileId, pid); } catch (e) { /* pas encore de vérification des sorties */ }
+  return { ...r, recentShare: require('./discovery').share([...r.tracks, ...r.albums]), releases };
+}
+const discoveryHide = ({ profile, artist, on }) => require('./discovery').hide(pidOf(profile), artist, on !== false);
+
+const historyOps = (profileId) => { const t = target(profileId); const sec = sectionOf(t); return {
+  history: async (from, start, size) => { const r = await P.plex('get', '/status/sessions/history/all', { ...(from ? { 'viewedAt>': from } : {}), accountID: 1, librarySectionID: sec, sort: 'viewedAt:asc', 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': size }); return { items: r.Metadata || [], total: Number(r.totalSize) || 0 }; },
+  tracks: (list) => tracksByIds(t, list, sec)
+}; };
+function plexHistory({ profile, action }) {
+  const H = require('./plexHistory'); const pid = pidOf(profile); const t = target(profile);
+  if (t.server !== 'plex') return { available: false };
+  const answer = (s) => ({ available: true, ...s });
+  if (action === 'import') { serverGate.background(() => H.sync(pid, historyOps(profile))).then((s) => { extrasCache.clear(); if (s && s.added) require('./discovery').stale(pid); }).catch(() => {}); return answer({ ...H.status(pid), running: true }); }
+  if (action === 'off') return answer(H.setOn(pid, false));
+  if (action === 'on') return answer(H.setOn(pid, true));
+  if (action === 'forget') { const r = H.forget(pid); extrasCache.clear(); return answer(r); }
+  return answer(H.status(pid));
+}
+/** Chaque nuit : l'historique de Plex vers 2 h, puis les recommandations vers 6 h (seulement pour qui s'en sert). */
+function startNightlyListening() {
+  setInterval(async () => {
+    const hour = new Date().getHours(); if (hour !== 2 && hour !== 6) return;
+    for (const p of libraryProfiles.list()) {
+      try {
+        if (hour === 2) { if (target(p.id).server === 'plex' && require('./plexHistory').status(p.id).on) await serverGate.background(() => require('./plexHistory').sync(p.id, historyOps(p.id))); }
+        else if (require('./discovery').used().includes(p.id)) await require('./discovery').build(p.id, discoveryInput(p.id));
+      } catch (e) { /* profil sans serveur relié */ }
+    }
+  }, 60 * 60 * 1000).unref();
+}
+
 /** « Il y a un an tu écoutais… » : le journal des écoutes ; avec Plex, son historique tant que le journal n'a pas un an. */
 async function yearAgo(profileId) {
   return cached(`year|${profileId || ''}`, 60 * 60 * 1000, async () => {
@@ -2036,13 +2169,15 @@ async function artistTop(id, profileId, fresh) {
       hit.checked = Date.now();
       const anywhere = await artistTracksAnywhere(hit.data.artistName, profileId).catch(() => []);
       const AM = require('./albumMissing');
-      for (const t of want) t.lib = AM.findSame({ title: t.title, duration: t.duration }, anywhere) || null;
+      const shown = new Set(hit.data.tracks.map((t) => t.lib && t.lib.id).filter(Boolean));
+      for (const t of want) { const lib = AM.findSame({ title: t.title, duration: t.duration }, anywhere); if (lib && shown.has(lib.id)) t.again = true; else { t.lib = lib || null; if (lib) shown.add(lib.id); } }
+      hit.data.tracks = hit.data.tracks.filter((t) => !t.again);
     }
     return hit.data;
   }
   const d = await artist(id, profileId);
   const prof = await catalog.getArtistProfileByName(d.artist.name).catch(() => null);
-  const top = ((prof && prof.topTracks) || []).slice(0, 10);
+  const top = ((prof && prof.topTracks) || []).slice(0, 25);
   let data = { tracks: [] };
   if (top.length) {
     const lib = [];
@@ -2062,8 +2197,12 @@ async function artistTop(id, profileId, fresh) {
       return AM.findSame({ title: t.title, duration: t.duration }, anywhere);
     };
     const tracks = [];
+    const shown = new Set(); // Deezer classe parfois deux versions d'un titre (album, « radio edit ») : un seul fichier ici, une seule ligne
     for (const t of top) {
+      if (tracks.length >= 10) break;
       const lib = find(t) || await findAnywhere(t);
+      if (lib && shown.has(lib.id)) continue;
+      if (lib) shown.add(lib.id);
       tracks.push({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, preview: t.preview || '', album: t.albumTitle || '', cover: t.cover || '', lib: lib || null });
     }
     data = { artist: (prof.artist && prof.artist.name) || d.artist.name, artistName: d.artist.name, tracks };
@@ -2120,4 +2259,4 @@ async function fileOfTrack(id, profileId) {
   return (items[0] ? items[0].files : []).map((f) => localFile(f, prof.musicDir)).find(Boolean) || null;
 }
 
-module.exports = { artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+module.exports = { discovery, discoveryHide, plexHistory, startNightlyListening, compilationPreview, outOfCompilation, artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

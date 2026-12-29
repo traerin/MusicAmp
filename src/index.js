@@ -16,7 +16,7 @@
  *   settingsRoutes.js routes /api/settings/...
  *   tools.js        page Outils : outils de la bibliothèque, Beets, serveur multimédia (/api/tools/...)
  *   setupWizard.js   assistant d'installation (première ouverture, code dans les logs)
- *   extApi.js        API externe protégée par clé (/api/ext/v1) : recherche et téléchargement depuis une autre application (ex. fadarr)
+ *   extApi.js        API externe protégée par clé (/api/ext/v1) : recherche et téléchargement depuis une autre application (ex. l'extension Firefox)
  *   routes.js        routes HTTP /api/...
  */
 const i18n = require('./i18n');
@@ -83,7 +83,7 @@ const perf = require('./perf'); // temps de réponse et serveur bloqué (logs �
 app.use(perf.middleware);
 app.use(require('./i18n').middleware); // installation : textes du serveur dans la langue choisie à l'écran
 perf.watchEventLoop();
-// API externe pour d'autres applications (ex. fadarr) : protégée par une clé d'API, donc AVANT la connexion du site et l'anti-CSRF
+// API externe pour d'autres applications (ex. l'extension Firefox) : protégée par une clé d'API, donc AVANT la connexion du site et l'anti-CSRF
 // (appel de serveur à serveur, sans cookie). Voir src/extApi.js ; clés : Réglages › Sécurité.
 const extApi = require('./extApi');
 app.use('/api/ext/v1', extApi.createRouter());
@@ -134,7 +134,7 @@ require('./legacyUrls').registerLegacyRedirects(app);
   if (gone.length) console.log(i18n.t('log.obsolete_lite_pages_removed_x', gone.join(', ')));
 }
 // Lecteur maison (/player) : une page à part (application installable), qui gère elle-même ses vues
-const PLAYER_PAGE = /^\/player(?:\/(?:search|library|offline|album|artist|playlist|catalog|stats|new-releases|recap|custom|recommended|mixes|diagnostics|podcasts|downloads)(?:\/[^/]+)?)?\/?$/;
+const PLAYER_PAGE = /^\/player(?:\/(?:search|library|offline|album|artist|playlist|catalog|stats|new-releases|recap|custom|recommended|rediscover|mixes|diagnostics|podcasts|downloads)(?:\/[^/]+)?)?\/?$/;
 // Son service worker couvre aussi l'adresse « /player » sans barre finale (en-tête Service-Worker-Allowed)
 app.get('/player/sw.js', (req, res) => {
   res.set({ 'Service-Worker-Allowed': '/player', 'Cache-Control': 'no-cache' });
@@ -307,6 +307,7 @@ server.listen(config.PORT, () => {
   extApi.start(); // API externe : reprend les demandes restées en file
   require('./failureDigest').start(); // résumé périodique des échecs par mail (Réglages > Téléchargements)
   require('./playlistFollow').start(); // morceaux déplacés par un outil : remis dans leurs playlists une fois rescannés
+  require('./playerLibrary').startNightlyListening(); // la nuit : historique d'écoute de Plex, recommandations
   require('./playerLibrary').startPlaylistWarmup(); // grosses playlists lues d'avance : leur page s'ouvre aussitôt
   require('./playerLibrary').startFeaturesCleanup(); // analyse des titres : numéros disparus du serveur retirés (une fois par jour)
   downloader.startFailureRetries(); // réessaie les recherches sans résultat (voir failedStore.js)

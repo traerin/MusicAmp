@@ -993,13 +993,15 @@ function registerToolsRoutes(app) {
     if (why) return imageRefused(res, why, file);
     const pic = require('./promoArt').pictureData(file);
     if (!pic) return imageRefused(res, 'img_no_picture_x', file);
-    res.set('Cache-Control', 'private, max-age=60').type(pic.type).send(pic.data);
+    require('./security').sandboxProxied(res); // le type annoncé vient du fichier : une image, ou rien d'exécutable
+    res.set('Cache-Control', 'private, max-age=60').type(/^image\/[\w.+-]+$/i.test(pic.type) ? pic.type : 'image/jpeg').send(pic.data);
   });
   // Pochette officielle trouvée (Deezer, Apple, Cover Art Archive), relayée par le serveur : seulement ces sites-là
   app.get('/api/tools/remote-cover', async (req, res) => {
     const u = String(req.query.u || '');
     const cover = await require('./promoArt').fetchCover(u);
     if (!cover) return imageRefused(res, 'img_source_x', (() => { try { return new URL(u).host; } catch (e) { return u.slice(0, 80); } })(), 502);
+    require('./security').sandboxProxied(res);
     res.set('Cache-Control', 'private, max-age=3600').type(cover.type).send(cover.data);
   });
   // Fichier produit par un outil (ex. titres Deezer manquants, à charger dans la page Import)

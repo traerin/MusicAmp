@@ -22,6 +22,7 @@ const net = require('net');
 const dns = require('dns').promises;
 const axios = require('axios');
 const { XMLParser } = require('fast-xml-parser');
+const { publicOnly, hostOf, sandboxProxied } = require('./security');
 const libraryStream = require('./libraryStream');
 const i18n = require('./i18n');
 const { log } = require('./logger');
@@ -158,9 +159,9 @@ function parseAtom(f) {
   }
   return { title: plain(f.title, 200), author: plain(f.author && f.author.name, 200), description: plain(f.subtitle, 1500), link: href(f.link, 'alternate'), image: text(f.logo || f.icon), episodes };
 }
-async function getText(url, headers) {
+async function getText(url, headers, allow = '') { // allow : hôte tapé par la personne (voir security.publicOnly)
   try {
-    const r = await axios.get(url, { timeout: 25000, maxContentLength: FEED_MAX_BYTES, maxBodyLength: FEED_MAX_BYTES, responseType: 'text', transformResponse: (x) => x, headers: { ...headers, Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8' } });
+    const r = await axios.get(url, { ...publicOnly(url, allow), timeout: 25000, maxContentLength: FEED_MAX_BYTES, maxBodyLength: FEED_MAX_BYTES, responseType: 'text', transformResponse: (x) => x, headers: { ...headers, Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8' } });
     return { body: String(r.data || ''), type: String(r.headers['content-type'] || ''), finalUrl: (r.request && r.request.res && r.request.res.responseUrl) || url };
   } catch (e) {
     throw new PodcastError(502, i18n.t('server.podcast_feed_unreachable', e.response ? `HTTP ${e.response.status}` : (e.code || e.message)));
@@ -169,14 +170,14 @@ async function getText(url, headers) {
 /** Ce qui a été reçu à la place d'un flux, pour le message d'erreur : type et début du contenu. */
 const received = (r) => `${r.type.split(';')[0] || '?'}, ${r.body.length} o${r.body.trim() ? ` : « ${r.body.trim().replace(/\s+/g, ' ').slice(0, 60)} »` : ''}`;
 /** Lit une adresse : { feed } si c'est un flux, sinon { page } (la réponse) ; second essai « navigateur » si besoin. */
-async function readUrl(url) {
-  let r = await getText(url, UA);
+async function readUrl(url, allow) {
+  let r = await getText(url, UA, allow);
   try { return { url, feed: parseFeed(r.body) }; } catch (e) { /* essai suivant */ }
-  try { const r2 = await getText(url, BROWSER); try { return { url, feed: parseFeed(r2.body) }; } catch (e) { r = r2; } } catch (e) { /* on garde la première réponse */ }
+  try { const r2 = await getText(url, BROWSER, allow); try { return { url, feed: parseFeed(r2.body) }; } catch (e) { r = r2; } } catch (e) { /* on garde la première réponse */ }
   return { url, page: r };
 }
-async function fetchFeed(url) {
-  const r = await readUrl(url);
+async function fetchFeed(url, allow) {
+  const r = await readUrl(url, allow);
   if (r.feed) return r.feed;
   log(`${i18n.t('log.podcast_not_a_feed_x_x', url, received(r.page))}`);
   throw new PodcastError(422, i18n.t('server.podcast_not_a_feed_x', received(r.page)));
@@ -200,7 +201,7 @@ function mergeEpisodes(pod, fresh) {
 async function saveArt(pod, imageUrl) {
   if (!imageUrl) return false;
   try {
-    const get = (h) => axios.get(imageUrl, { responseType: 'arraybuffer', timeout: 20000, maxContentLength: 8 * 1024 * 1024, headers: h });
+    const get = (h) => axios.get(imageUrl, { ...publicOnly(imageUrl, hostOf(pod.url)), responseType: 'arraybuffer', timeout: 20000, maxContentLength: 8 * 1024 * 1024, headers: h });
     const r = await get(UA).catch(() => get(BROWSER));
     const type = String(r.headers['content-type'] || '');
     if (!type.startsWith('image/')) return false;
@@ -257,7 +258,7 @@ function feedLinksIn(html, base) {
 async function resolveFeed(u) {
   const apple = appleId(u);
   if (apple) { const url = await appleFeed(apple); return { url, feed: await fetchFeed(url) }; }
-  const r = await readUrl(u);
+  const r = await readUrl(u, hostOf(u));
   if (r.feed) { if (!r.feed.episodes.length) throw new PodcastError(422, i18n.t('server.podcast_no_audio_x', r.feed.title || u)); return r; }
   const body = r.page.body;
   if (!/<html|<!doctype html/i.test(body.slice(0, 2000))) {
@@ -269,7 +270,7 @@ async function resolveFeed(u) {
   for (const link of feedLinksIn(body, finalUrl)) {
     try {
       checkUrl(link);
-      const feed = await fetchFeed(link);
+      const feed = await fetchFeed(link, hostOf(u));
       if (feed.episodes.length) return { url: link, feed };
       skipped.push(feed.title || link); // flux d'articles (actualités du site) : pas un podcast
     } catch (e) { /* lien suivant */ }
@@ -326,7 +327,7 @@ async function assertPublic(u) {
 async function searchImage(req, res) {
   const u = String(req.query.u || '');
   const file = path.join(IMG_DIR, crypto.createHash('md5').update(u).digest('hex'));
-  const send = () => { res.set('Cache-Control', 'public, max-age=604800'); res.type(fs.readFileSync(`${file}.type`, 'utf8')); return res.sendFile(file); };
+  const send = () => { sandboxProxied(res); res.set('Cache-Control', 'public, max-age=604800'); res.type(fs.readFileSync(`${file}.type`, 'utf8')); return res.sendFile(file); };
   try { const st = fs.statSync(file); if (Date.now() - st.mtimeMs < IMG_TTL && fs.existsSync(`${file}.type`)) return send(); } catch (e) { /* pas encore gardée */ }
   try {
     let url = u;
@@ -458,7 +459,7 @@ async function refresh(id) {
   const pod = find(id);
   const before = new Set(pod.episodes.map((e) => e.id));
   try {
-    const feed = await fetchFeed(pod.url);
+    const feed = await fetchFeed(pod.url, hostOf(pod.url));
     pod.episodes = mergeEpisodes(pod, feed.episodes); dirty.add(pod.id);
     Object.assign(pod, { title: feed.title || pod.title, author: feed.author || pod.author, description: feed.description || pod.description, error: null });
     if (!pod.hasImage && feed.image) pod.hasImage = await saveArt(pod, feed.image);
@@ -523,13 +524,25 @@ function episodeById(epId) {
 function stream(req, res, epId) {
   let found; try { found = episodeById(epId); } catch (e) { return res.status(404).end(); }
   const name = `episode${(AUDIO_EXT.exec(found.e.url) || ['.mp3'])[0].replace(/\?$/, '')}`;
-  if (req.query.mp3 === '1') return libraryStream.mp3(req, res, found.e.url);
-  return libraryStream.proxy(req, res, found.e.url, { 'User-Agent': 'MusicAmp (podcasts)' }, { name });
+  let guard; try { guard = publicOnly(found.e.url, hostOf(found.pod.url)); } catch (e) { return res.status(404).end(); }
+  if (req.query.mp3 === '1') return streamMp3(req, res, found.e.url, guard);
+  return libraryStream.proxy(req, res, found.e.url, { 'User-Agent': 'MusicAmp (podcasts)' }, { name, guard });
+}
+/** Conversion : l'adresse finale est d'abord vérifiée ici (redirections), puis ffmpeg ne lit que du web et de vrais formats audio (ni liste, ni fichier local). */
+const FF_LIMITS = ['-protocol_whitelist', 'http,https,tcp,tls,crypto', '-format_whitelist', 'mp3,aac,mov,mp4,m4a,3gp,3g2,mj2,ogg,flac,wav,aiff,matroska,webm'];
+async function streamMp3(req, res, url, guard) {
+  let finalUrl;
+  try {
+    const r = await axios.get(url, { ...guard, responseType: 'stream', timeout: 20000, headers: { 'User-Agent': 'MusicAmp (podcasts)' } });
+    finalUrl = (r.request && r.request.res && r.request.res.responseUrl) || url; r.data.destroy();
+  } catch (e) { return res.status(502).end(); }
+  return libraryStream.mp3(req, res, finalUrl, {}, { limits: FF_LIMITS });
 }
 function art(req, res, id) {
   const file = path.join(ART_DIR, String(id).replace(/[^a-f0-9]/g, ''));
   if (!fs.existsSync(file)) return res.status(404).end();
   let type = 'image/jpeg'; try { type = fs.readFileSync(`${file}.type`, 'utf8') || type; } catch (e) { /* rien */ }
+  sandboxProxied(res); // image venue d'un flux : jamais exécutée si elle est ouverte directement (SVG)
   res.set({ 'Content-Type': type, 'Cache-Control': 'private, max-age=604800' });
   return res.sendFile(file);
 }

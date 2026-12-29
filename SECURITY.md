@@ -9,6 +9,8 @@ What the app does on its own (module `src/security.js`):
 | Login attempts | Same message whether the username exists or not; the delay grows with each failure (0.5 s up to 8 s); from the 3rd failure, a self-hosted anti-bot check (proof of work, no third party, no tracking); the address is blocked after 10 failures in 15 minutes. |
 | Locked-down proxies | `/api/cover`, `/api/proxy/*`, `/api/soundcloud/preview`, `/api/metadata` and the Telegram bot only reach known music sites over HTTPS, never your local network (the address is checked again when connecting and on every redirect). Relayed content is sandboxed (no scripts). The podcast image relay accepts images only and refuses local addresses. |
 | Errors | Responses never include technical details (stack traces, paths); those go to the logs. |
+| Podcasts | A feed, its covers and its episodes can't make the server call your local network. The only exception is the host you typed yourself when adding the feed. Conversion only reads audio files, never playlists or other addresses. |
+| Files from Soulseek | A remote folder or file name containing `..` is refused, and cleanup never goes outside the downloads folder. |
 | CSRF | Another site can't start a download using your session. |
 | Rate limits | Per IP: 240 requests/min (API), 600/min (covers, previews), 60/min (Soulseek). Playback, already signed in, only has a safety cap of 3,000/min so music never cuts out. Each group is counted separately: a long list of covers never blocks anything else. |
 | Headers | nosniff, no framing, no-referrer, HSTS (over HTTPS), Content Security Policy. |
@@ -91,7 +93,7 @@ Everything happens on the server and nothing is erased:
 
 ## 8. API keys (access for other apps)
 
-Settings › Security › "Access for other apps" creates keys for the `/api/ext/v1` API (for example fadarr, or the MusicAmp browser extension, a separate project):
+Settings › Security › "Access for other apps" creates keys for the `/api/ext/v1` API (for example the MusicAmp browser extension, a separate project):
 
 - A key can only **search** and **request downloads** (filed in the chosen profile): no settings, no deletion, no history.
 - It's sent in the `Authorization: Bearer …` header, never in the URL. The server only keeps its hash (SHA-256) and shows it once.
@@ -102,6 +104,6 @@ Settings › Security › "Access for other apps" creates keys for the `/api/ext
 
 ## 9. Dependency advisories (`npm audit`)
 
-The image is built from `package-lock.json` (the Dockerfile uses `npm ci`), so the pinned versions are what runs. Keeping them current is the single most useful thing you can do: run `npm audit` after pulling, and `npm audit fix` for anything that doesn't need a major upgrade.
+Versions are pinned in `package-lock.json`. The image is built from it (`npm ci`), and at every start `scripts/ensure-deps.js` compares what is installed with it and updates what differs. That second step matters when the project folder is mounted as `/app`: the folder's own `node_modules` is then used, not the image's, and before this check a security update in the lock file was not applied there. After a `git pull`, a restart is enough.
 
 A few advisories currently have **no fix available by upgrading**: they are in the HTML parser that `cheerio` depends on (`parse5`, `css-what`, `domutils`, `htmlparser2`…), and `cheerio` is already at its latest version. They are all denial-of-service only (a deliberately huge or deeply nested HTML page makes the parser slow or crash — no data is exposed). In MusicAmp the only pages parsed with `cheerio` are Bandcamp search results and the OpenGraph tags of a pasted link, both fetched with a 5 MB size cap, and the link path is restricted to the same allow-list as the rest of the server (section 5). On a single-user, authenticated, self-hosted install the practical risk is low; the advisories will clear on their own once the parser ships patched versions.

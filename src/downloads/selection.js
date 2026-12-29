@@ -10,7 +10,7 @@ const path = require('path');
 const fuzzball = require('fuzzball');
 const config = require('../config');
 const { log } = require('../logger');
-const { normalizePath, fileMatchKey, cleanTrackTitle } = require('../helpers');
+const { normalizePath, fileMatchKey, cleanTrackTitle, isUnsafeRemotePath } = require('../helpers');
 const libraryProfiles = require('../libraryProfiles'); // profil de bibliothèque (Plex + dossier) figé à la demande
 const settings = require('../settingsStore');
 const activity = require('../activity'); // « Recherches en cours » de la page Téléchargements
@@ -104,7 +104,7 @@ function* iterateAudioFiles(responses, maxQueue = config.MAX_PEER_QUEUE) {
 
     for (const file of getFiles(resp)) {
       const rawPath = file.filename || file.name || file.path || '';
-      if (!rawPath) continue;
+      if (!rawPath || isUnsafeRemotePath(rawPath)) continue;
 
       const normalizedPath = normalizePath(rawPath);
       const ext = path.extname(normalizedPath).toLowerCase();

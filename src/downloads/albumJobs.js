@@ -11,7 +11,7 @@ const fuzzball = require('fuzzball');
 const config = require('../config');
 const { log } = require('../logger');
 const { transition } = require('../stateMachines'); // états : voir src/stateMachines.js
-const { sleep, normalizePath, titleMatchKey, simplifyArtist } = require('../helpers');
+const { sleep, normalizePath, titleMatchKey, simplifyArtist, isUnsafeRemotePath } = require('../helpers');
 const { processWithBeets } = require('../postProcess');
 const libraryProfiles = require('../libraryProfiles'); // profil de bibliothèque (Plex + dossier) figé à la demande
 const { sendTelegramMessage } = require('../telegramBot');
@@ -577,6 +577,7 @@ async function failIncompleteJob(job, missing) {
 
 /** Téléchargement de fichiers choisis à la main par le client (route /api/slskd/download). */
 async function startManualDownload({ username, files, mode = 'album', meta = {}, qualityMode = 'greater', officialTracks = [] }) {
+  if (files.some((f) => isUnsafeRemotePath(f && f.filename))) throw new Error('Chemin de fichier refusé');
   const folderName = path.basename(path.dirname(normalizePath(files[0].filename)));
   const albumOrTitle = meta.title || meta.album || folderName;
   const artist = meta.artist || '';

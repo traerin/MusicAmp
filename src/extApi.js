@@ -1,5 +1,5 @@
 /**
- * API externe : permet à une autre application (ex. fadarr) de chercher un morceau et de le faire télécharger, avec une clé
+ * API externe : permet à une autre application (ex. l'extension Firefox) de chercher un morceau et de le faire télécharger, avec une clé
  * créée dans Réglages › Sécurité › « Accès pour d'autres applications ». Toutes les routes sont sous /api/ext/v1.
  *
  * Authentification : en-tête « Authorization: Bearer <clé> » (ou « X-Api-Key: <clé> »). Jamais dans l'adresse.

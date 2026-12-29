@@ -147,6 +147,10 @@ function send(res, file, type) {
 }
 
 function registerThemeRoutes(app) {
+  app.get('/lite/theme.css', (req, res) => {
+    const settings = require('./settingsStore'); const own = require('./libraryProfiles').appearanceOverride();
+    res.set('Cache-Control', 'no-cache').type('text/css; charset=utf-8').send(liteCss(own.uiStyle || settings.getUiStyle()));
+  });
   app.get(/^\/themes\/([a-z0-9][a-z0-9-]{0,47})\/(.+)$/, (req, res) => {
     const slug = req.params[0];
     let rel;
@@ -172,4 +176,32 @@ function registerThemeRoutes(app) {
   });
 }
 
-module.exports = { THEMES_DIR, PREFIX, BASES, slugOf, scan, find, resolve, registerThemeRoutes };
+/**
+ * Version light (/lite) : les couleurs du thème du site, et rien d'autre (ni polices, ni images, ni décors) : une feuille
+ * d'environ 1 Ko. Lues dans css/theme.css puis dans le thème installé : seules les variables de couleur des règles « :root ».
+ */
+const LITE_VARS = /^--(n-(?:400|700|900|950)|fg|acc-(?:400|600)|onacc|(?:red|amber|green)-400)$/;
+function colorsOf(css, out) {
+  for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const modes = new Set();
+    for (const one of selectors.split(',').map((x) => x.trim())) {
+      if (!/^(html)?:root(:not\(\[data-theme="light"\]\)|\[data-ui-theme\]|\[data-theme="(light|dark)"\])*$/.test(one)) continue; // la page entière seulement
+      if (/:not\(\[data-theme="light"\]\)|\[data-theme="dark"\]/.test(one)) modes.add('dark'); else if (/\[data-theme="light"\]/.test(one)) modes.add('light'); else { modes.add('dark'); modes.add('light'); }
+    }
+    if (!modes.size) continue;
+    for (const line of body.split(';')) {
+      const i = line.indexOf(':'); const name = line.slice(0, i).trim(); const value = line.slice(i + 1).trim();
+      if (LITE_VARS.test(name) && /^\d{1,3} \d{1,3} \d{1,3}$/.test(value)) for (const m of modes) out[m][name] = value;
+    }
+  }
+}
+function liteCss(style) {
+  const out = { dark: {}, light: {} };
+  const read = (f) => { try { colorsOf(fs.readFileSync(f, 'utf8'), out); } catch (e) { /* illisible : couleurs d'avant */ } };
+  read(path.join(require('./config').PUBLIC_DIR, 'css', 'theme.css'));
+  const slug = slugOf(style); if (slug && cssPath(slug)) read(cssPath(slug));
+  const block = (v) => { const c = (n) => `rgb(${v[n]})`; return `--bg:${c('--n-950')};--fg:${c('--fg')};--muted:${c('--n-400')};--line:${c('--n-700')};--box:${c('--n-900')};--link:${c('--acc-400')};--acc:${c('--acc-600')};--onacc:${c('--onacc')};--ok:${c('--green-400')};--warn:${c('--amber-400')};--err:${c('--red-400')}`; };
+  return `:root{${block(out.light)};color-scheme:light}\n:root[data-theme="dark"]{${block(out.dark)};color-scheme:dark}\n@media (prefers-color-scheme:dark){:root:not([data-theme]){${block(out.dark)};color-scheme:dark}}\n`;
+}
+
+module.exports = { liteCss, THEMES_DIR, PREFIX, BASES, slugOf, scan, find, resolve, registerThemeRoutes };

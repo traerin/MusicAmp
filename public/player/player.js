@@ -31,22 +31,27 @@
     get(k, d) { try { const v = localStorage.getItem(`player-${k}`); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(`player-${k}`, JSON.stringify(v)); } catch (e) { /* stockage plein ou indisponible */ } }
   };
-  /** Taille des cartes (curseur de la Bibliothèque) : largeur minimale des cartes des grilles et des rangées, sur ordinateur. */
+  /**
+   * Taille des cartes, sur ordinateur : un curseur dans la Bibliothèque (ses grilles, et celles des autres pages) et un autre sur
+   * l'accueil (ses rangées seulement). Chacun a son réglage, gardé dans ce navigateur : l'un ne change jamais l'autre.
+   */
   const CardSize = {
-    apply(px) { if (px) document.documentElement.style.setProperty('--card-min', `${px}px`); else document.documentElement.style.removeProperty('--card-min'); },
-    html() {
-      const v = Number(store.get('card-min', 0)) || 170;
-      return `<label class="card-size" title="${I18N.ta('player.card_size')}"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><input type="range" id="card-size-range" min="120" max="300" step="10" value="${v}" aria-label="${I18N.ta('player.card_size')}"><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i></label>`;
+    PLACES: { library: { key: 'card-min', css: '--card-min', base: 170 }, home: { key: 'card-min-home', css: '--card-min-home', base: 180 } },
+    apply(place, px) { const { css } = this.PLACES[place]; if (px) document.documentElement.style.setProperty(css, `${px}px`); else document.documentElement.style.removeProperty(css); },
+    html(place) {
+      const { key, base } = this.PLACES[place];
+      return `<label class="card-size" title="${I18N.ta('player.card_size')}"><i class="fa-solid fa-table-cells" aria-hidden="true"></i><input type="range" id="card-size-range" data-place="${place}" min="120" max="300" step="10" value="${Number(store.get(key, 0)) || base}" aria-label="${I18N.ta('player.card_size')}"><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i></label>`;
     },
     bind() {
       const r = document.getElementById('card-size-range'); if (!r) return;
+      const place = r.dataset.place; const { key, base } = this.PLACES[place];
       const fill = () => r.style.setProperty('--fill', `${((Number(r.value) - Number(r.min)) / (Number(r.max) - Number(r.min))) * 100}%`);
       fill();
-      r.addEventListener('input', () => { store.set('card-min', Number(r.value)); CardSize.apply(Number(r.value)); fill(); });
-      r.addEventListener('dblclick', () => { store.set('card-min', 0); CardSize.apply(0); r.value = 170; fill(); });
+      r.addEventListener('input', () => { store.set(key, Number(r.value)); this.apply(place, Number(r.value)); fill(); });
+      r.addEventListener('dblclick', () => { store.set(key, 0); this.apply(place, 0); r.value = base; fill(); });
     }
   };
-  CardSize.apply(Number(store.get('card-min', 0)));
+  for (const [place, { key }] of Object.entries(CardSize.PLACES)) CardSize.apply(place, Number(store.get(key, 0)));
   /**
    * Journal de lecture (diagnostic, page /player/diagnostics) : ce qui a demandé chaque lecture, les sources choisies,
    * les événements de l'élément audio, du réseau et de la page. Seulement noté : rien ici ne change la lecture.
@@ -138,6 +143,12 @@
     }
   };
   Prefs.pull();
+
+  // Contour des boutons et des liens : seulement quand on se déplace au clavier (Tab), jamais après un clic (voir player.css)
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentElement.classList.add('is-kbd'); }, true);
+  document.addEventListener('pointerdown', () => document.documentElement.classList.remove('is-kbd'), true);
+  // Une pochette ou un lien attrapé par erreur ne part pas avec la souris
+  document.addEventListener('dragstart', (e) => { if (e.target.closest && e.target.closest('img, a, button')) e.preventDefault(); });
 
   /**
    * Bibliothèque écoutée sur CET appareil (profil de bibliothèque). Propre à l'appareil : changer ici ne change ni le profil
@@ -2644,6 +2655,7 @@
       ...(t.albumId && location.pathname !== `/player/album/${enc(t.albumId)}` ? [{ icon: 'fa-compact-disc', label: I18N.t('player.view_the_album'), href: `/player/album/${enc(t.albumId)}` }] : []),
       { icon: 'fa-circle-info', label: I18N.t('player.track_info'), run: () => showTrackDetails(t) },
       ...(window.ShareCard ? [{ icon: 'fa-share-nodes', label: I18N.t('player.share_image'), run: () => shareCard(t) }] : []),
+      ...(IS_COMP.test(String(t.albumArtist || '').trim()) ? [{ icon: 'fa-arrow-right-from-bracket', label: I18N.t('player.comp_out'), run: () => outOfCompilation(t) }] : []),
       { icon: 'fa-thumbs-down', label: I18N.t('player.wrong_track'), run: () => wrongTrack(t) },
       { icon: 'fa-trash-can', label: I18N.t('player.delete_the_file'), danger: true, run: () => deleteFromLibrary('track', t.id, t.title, t.profile) }
     ]);
@@ -3014,6 +3026,21 @@
     toast(who.length ? I18N.t('player.wrong_track_done_x', who.join(', ')) : I18N.t('player.wrong_track_done_unknown'));
   }
 
+  /** « Sortir de la compilation » : le serveur dit d'abord ce qui sera fait (un single, ou l'album de l'artiste où il manque), puis on confirme. */
+  const IS_COMP = /^(various( artists)?|va|v\.a\.|divers|artistes divers|artistes vari[ée]s|compilations?)$/i;
+  async function outOfCompilation(t) {
+    const profile = t.profile || Lib.effective() || undefined; let p;
+    toast(I18N.t('player.comp_out_looking'));
+    try { p = await api(withProfile(`/api/player/out-of-compilation?id=${enc(t.id)}`, profile)); } catch (err) { toast(err.message); return; }
+    if (p.kind === 'exists') { toast(I18N.t('player.comp_out_exists_x', p.album)); return; }
+    const single = { value: 'single', label: I18N.t('player.comp_out_single'), sub: esc(I18N.t('player.comp_out_single_x_x', p.title, p.artist)), primary: p.kind === 'single' };
+    const pick = await askChoice(I18N.t('player.comp_out_ask_x_x', `<b>${esc(p.title)}</b>`, `<b>${esc(p.from)}</b>`), I18N.t('player.comp_out_note'),
+      p.kind === 'album' ? [{ value: 'album', label: I18N.t('player.comp_out_album'), sub: esc(I18N.t('player.comp_out_album_x_x', p.album, p.track)), primary: true }, single] : [single]);
+    if (!pick) return;
+    toast(I18N.t('player.comp_out_running'));
+    try { const r = await post('/api/player/out-of-compilation', { id: t.id, profile, single: pick === 'single' }); toast(I18N.t('player.comp_out_done_x', r.album)); Arrivals.note(); } catch (err) { toast(err.message); }
+  }
+
   async function deleteFromLibrary(kind, id, name, profile) {
     const album = kind === 'album';
     const ok = await askConfirm(`${I18N.t('player.permanently_delete_x', album ? I18N.t('common.the_album') : I18N.t('player.the_track'))} <b>${esc(name || '')}</b> ?<br><span class="muted">${I18N.t('player.x_from_the_disk_no_recycle', album ? I18N.t('player.all_its_files_will_be_deleted') : I18N.t('player.its_file_will_be_deleted'), album ? I18N.t('player.its_tracks_will_disappear') : I18N.t('player.it_will_disappear'))}</span>`, I18N.t('common.delete'));
@@ -3349,6 +3376,19 @@
     track: (t, i) => `<div class="card" data-play-track="${i}"${Gone.has(t.id) ? ' hidden' : ''} role="button" tabindex="0" title="${I18N.ta('player.play_x_3', esc(t.title))}">
       <div class="card-cover">${imgHtml(t.art, t.album || t.title, 'fa-music')}<button type="button" class="card-play" aria-label="${I18N.ta('player.play_x_3', esc(t.title))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-more="${i}" aria-label="${I18N.ta('player.more_options_for_x', esc(t.title))}" aria-haspopup="menu" title="${I18N.ta('player.more_options')}"><i class="fa-solid fa-ellipsis"></i></button></div>
       <div class="card-title" translate="no" title="${esc(t.title)}">${esc(t.title)}</div><div class="card-sub">${artistLink(t.artist, t.artistId, t.albumArtist || '')}</div></div>`,
+    /** Un titre qu'on n'a pas (« Recommandés pour toi ») : toucher la carte fait entendre l'extrait ; « … » : télécharger, écarter l'artiste. */
+    disco: (x) => `<div class="card is-disco" data-on="${esc(x.key)}" role="button" tabindex="0" title="${I18N.ta('common.play_a_preview')}">
+      <div class="card-cover">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : phHtml(x.title, 'fa-music')}<button type="button" class="card-play pv" data-on-pv aria-label="${I18N.ta('common.play_a_preview_of_x', esc(x.title))}"><i class="fa-solid fa-play"></i></button><button type="button" class="card-more" data-disco-more="track" data-id="${esc(x.artistId)}" data-name="${esc(x.artist)}" aria-label="${I18N.ta('player.more_options_for_x', esc(x.title))}" aria-haspopup="menu"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub"><a class="artist-link" data-go href="/player/catalog/artist?id=${enc(x.artistId)}" title="${I18N.ta('player.view_the_artist')}">${esc(x.artist)}</a></div>
+      ${x.released ? `<div class="card-sub disco-date${x.isNew ? ' is-new' : ''}">${esc(x.released)}</div>` : ''}<div class="card-sub disco-why" title="${esc(x.note)}">${esc(x.note)}</div><div class="card-dl" data-on-act></div></div>`,
+    /** Un album ou un EP qu'on n'a pas : toucher la carte ouvre sa page (liste des titres, extraits) ; « … » : télécharger, écarter l'artiste. */
+    discoAlbum: (x) => `<div class="card is-disco-album" data-on="${esc(x.key)}" data-catalog="/player/catalog/${enc(x.id)}?type=${enc(x.release)}" role="link" tabindex="0" title="${I18N.ta('player.view_the_album_and_its_tracks')}">
+      <div class="card-cover">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : phHtml(x.title, 'fa-compact-disc')}<button type="button" class="card-more" data-disco-more="album" data-id="${esc(x.artistId)}" data-name="${esc(x.artist)}" aria-label="${I18N.ta('player.more_options_for_x', esc(x.title))}" aria-haspopup="menu"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub">${esc(x.release)} · <a class="artist-link" data-go href="/player/catalog/artist?id=${enc(x.artistId)}" title="${I18N.ta('player.view_the_artist')}">${esc(x.artist)}</a></div>
+      ${x.released ? `<div class="card-sub disco-date${x.isNew ? ' is-new' : ''}">${esc(x.released)}</div>` : ''}<div class="card-sub disco-why" title="${esc(x.note)}">${esc(x.note)}</div><div class="card-dl" data-on-act></div></div>`,
+    discoArtist: (a) => `<div class="card is-round" data-href="/player/catalog/artist?id=${enc(a.id)}">
+      <div class="card-cover">${a.picture ? `<img src="${esc(a.picture)}" alt="" loading="lazy">` : phHtml(a.name, 'fa-user')}<button type="button" class="card-more" data-disco-more="artist" data-id="${esc(a.id)}" data-name="${esc(a.name)}" aria-label="${I18N.ta('player.more_options_for_x', esc(a.name))}" aria-haspopup="menu"><i class="fa-solid fa-ellipsis"></i></button></div>
+      <div class="card-title" translate="no">${esc(a.name)}</div><div class="card-sub disco-why">${esc(discoWhy(a))}</div></div>`,
     /** Une sortie du catalogue (« Nouveautés de tes artistes ») : dans la bibliothèque, sa carte ; sinon grisée, vers sa page. */
     release: (a) => (a.libId ? cardHtml.album({ id: a.libId, title: a.title, art: a.art, artist: a.artist, year: fmtRelease(a.date) })
       : `<div class="card is-missing" data-catalog="/player/catalog/${enc(a.catalogId)}?type=${enc(a.type === 'ep' ? I18N.t('common.ep') : a.type === 'single' ? I18N.t('common.single') : I18N.t('common.album'))}" role="link" tabindex="0" title="${I18N.ta('player.not_in_your_library_see_the')}">
@@ -3652,8 +3692,8 @@
       played: () => shelfHtml(I18N.t('player.recently_played'), d.played.map(cardHtml.album).join(''), '/player/library?tab=albums&sort=played', 'played'),
       playlists: () => shelfHtml(I18N.t('common.your_playlists'), d.playlists.slice(0, 20).map(cardHtml.playlist).join(''), '/player/library?tab=playlists', 'playlists'),
       recent: () => shelfHtml(I18N.t('player.recently_added'), d.recent.map(cardHtml.album).join(''), '/player/library?tab=albums&sort=recent', 'recent'),
-      random: () => shelfHtml(I18N.t('player.rediscover'), d.random.map(cardHtml.album).join(''), '/player/library?tab=albums&sort=random', 'random'),
-      reco: () => '<div id="home-reco"></div>', news: () => '<div id="home-news"></div>', yearago: () => '<div id="home-yearago"></div>',
+      random: () => shelfHtml(I18N.t('player.rediscover'), d.random.map(cardHtml.album).join(''), '/player/rediscover', 'random'),
+      reco: () => `<div id="home-reco">${discoverySkeleton()}</div>`, news: () => '<div id="home-news"></div>', yearago: () => '<div id="home-yearago"></div>',
       mixstyle: () => '<div id="home-mixstyle"></div>', mixenergy: () => '<div id="home-mixenergy"></div>'
     };
     const shown = homeRows().filter(([id]) => rowShown(id));
@@ -3661,17 +3701,22 @@
     const rs = recapSeason(); const nowD = new Date();
     const recapBanner = rs && !(nowD.getMonth() === 0 && nowD.getDate() > 15) && !store.get(`recap-closed-${rs}`, false)
       ? `<div class="recap-banner"><a class="recap-link" data-go href="/player/recap/${rs}"><i class="fa-solid fa-gift"></i><span><b>${I18N.t('player.your_x_recap_is_ready', rs)}</b><small>${I18N.t('player.your_year_in_music_in_a')}</small></span><i class="fa-solid fa-chevron-right"></i></a><button type="button" class="recap-close" data-recap-close="${rs}" aria-label="${I18N.ta('player.close_the_recap_stays_in_your')}" title="${I18N.ta('player.close_the_recap_stays_in_your_2')}"><i class="fa-solid fa-xmark"></i></button></div>` : '';
-    view.innerHTML = `<h1 class="greeting">${hello}</h1>${recapBanner}${libChipsHtml()}
+    view.innerHTML = `<div class="home-head"><h1 class="greeting">${hello}</h1>${shown.length && !nothing ? CardSize.html('home') : ''}</div>${recapBanner}${libChipsHtml()}
       ${nothing ? `<p class="empty">${I18N.t('player.no_album_found_in_your_x', esc(d.label))}</p>` : ''}
       ${shown.map(([id]) => rows[id]()).join('')}
       ${!shown.length ? `<p class="empty home-empty">${I18N.t('player.minimal_home_all_rows_are_hidden')} <button type="button" class="chip" data-home-all>${I18N.t('player.show_all')}</button></p>` : ''}`;
     renderPlayState();
+    CardSize.bind();
     homeExtras(seq);
     // Tutoriel du lecteur (js/tutorial.js) : ouvert tout seul à la première ouverture, ou demandé (?visite)
     if (new URLSearchParams(location.search).has('visite')) { history.replaceState(null, '', '/player'); setTimeout(() => window.Tutorial?.start('player'), 500); }
     else window.dispatchEvent(new CustomEvent('page-loaded', { detail: { path: '/player' } }));
   }
 
+  /** Pourquoi cet artiste ou ce titre est proposé (src/discovery.js) : proche d'une écoute récente, d'un ancien favori, d'un titre aimé, ou dans un style préféré. */
+  const discoWhy = (x) => (x.why === 'track' ? I18N.t('player.disco_because_track_x', x.because) : I18N.t({ loved: 'player.disco_because_loved_x', liked: 'player.disco_because_liked_x', style: 'player.disco_because_style_x' }[x.kind] || 'player.disco_because_artist_x', x.because));
+  /** Date de sortie en entier : « 12 déc. 2026 ». */
+  const fmtReleased = (d) => { const t = Date.parse(d || ''); return t ? I18N.date(t, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
   const fmtRelease = (d) => { const t = Date.parse(d || ''); return t ? I18N.date(t, { day: 'numeric', month: 'short' }) : ''; };
 
   /**
@@ -3755,7 +3800,17 @@
       return shelfHtml(title, d.tracks.map((t, k) => cardHtml.track(t, start + k)).join(''), more, row);
     };
     await Promise.all([
-      fill('reco', withProfile(`/api/player/home/recommended?mode=${recoMode()}`), tracksRow('reco', I18N.t('player.recommended_for_you'), '/player/recommended')),
+      discoveryRow(seq),
+      // « À redécouvrir » : les titres recommandés de la bibliothèque se glissent entre les albums déjà affichés
+      rowShown('random') && api(withProfile(`/api/player/home/recommended?mode=${recoMode()}`)).then((d) => {
+        const shelf = $('[data-row="random"] .shelf'); if (seq !== renderSeq || !shelf || !d.tracks || !d.tracks.length) return;
+        const start = pageTracks.length; pageTracks = pageTracks.concat(d.tracks);
+        const cards = d.tracks.map((t, k) => cardHtml.track(t, start + k)); const albums = [...shelf.children];
+        const moved = shelf.scrollLeft > 0; // rangée déjà parcourue : les titres vont au bout, rien ne bouge sous le doigt
+        cards.forEach((html, k) => { if (albums[k] && !moved) albums[k].insertAdjacentHTML('beforebegin', html); else shelf.insertAdjacentHTML('beforeend', html); });
+        if (!moved) shelf.scrollLeft = 0;
+        markCurrent();
+      }).catch(() => {}),
       fill('yearago', '/api/player/home/year-ago', tracksRow('yearago', I18N.t('player.a_year_ago_you_were_listening'))),
       (rowShown('mixstyle') || rowShown('mixenergy')) && api(withProfile('/api/player/home/mixes')).then((d) => {
         if (seq !== renderSeq) return;
@@ -3768,6 +3823,35 @@
       fill('news', '/api/player/home/new-releases', (d) => (d.albums && d.albums.length ? shelfHtml(I18N.t('player.new_from_your_artists'), d.albums.map(cardHtml.release).join(''), '/player/new-releases', 'news') : ''))
     ]);
     renderPlayState();
+  }
+
+  /** Rangée « Recommandés pour toi » sans ses cartes : le même titre et les mêmes liens, autour de `inner`. */
+  const discoveryFrame = (inner) => `<section class="section" data-row="reco"><div class="section-head"><h2>${I18N.t('player.recommended_for_you')}</h2><span class="section-tools"><a data-go href="/player/recommended">${I18N.t('player.show_all')}</a><button type="button" class="row-more" data-row-more="reco" aria-label="${I18N.ta('player.row_options')}" title="${I18N.ta('player.row_options')}"><i class="fa-solid fa-ellipsis"></i></button></span></div>${inner}</section>`;
+  /** Squelette de cette rangée : même place et même taille de cartes que la vraie, rien ne bouge quand elle arrive. `note` : la première liste, longue à faire. */
+  const discoverySkeleton = (note = '') => discoveryFrame(`${note ? `<p class="muted disco-state">${note}</p>` : ''}<div class="shelf disco-sk" role="status" aria-busy="true" aria-label="${I18N.ta('common.loading')}">${skCards(10)}</div>`);
+  /** Rangée « Recommandés pour toi » : titres qu'on n'a pas, et une sortie récente de ses artistes tous les trois titres. */
+  async function discoveryRow(seq, tries = 0) {
+    const box = $('#home-reco'); if (!box || !rowShown('reco')) return;
+    // Rien à montrer : la rangée reste, avec la raison (pas assez d'écoutes, source injoignable) et le lien vers sa page
+    const say = (icon, text) => { box.innerHTML = discoveryFrame(`<p class="muted disco-state"><i class="fa-solid ${icon}"></i> ${text}</p>`); };
+    let d; try { d = await api(withProfile('/api/player/discovery')); } catch (e) { if (seq === renderSeq && box.isConnected) say('fa-triangle-exclamation', esc(I18N.t('player.disco_error_x', e.message))); return; }
+    if (seq !== renderSeq || !box.isConnected) return;
+    if (d.building && !d.tracks.length && !(d.albums || []).length) { // première fois : la rangée se remplit quand la liste est prête
+      if (!tries) box.innerHTML = discoverySkeleton(I18N.t('player.disco_first_time'));
+      if (tries < 100) setTimeout(() => { if (seq === renderSeq) discoveryRow(seq, tries + 1); }, 6000);
+      return;
+    }
+    // Titres et albums mêlés : un album ou un EP tous les deux titres, jamais deux fois le même artiste à la suite
+    const tr = d.tracks.slice(0, 16).map(Online.fromDiscovery); const al = (d.albums || []).slice(0, 10).map(Online.fromAlbum); const items = [];
+    while (tr.length || al.length) {
+      const last = items.slice(-2).map((x) => x.artist); const from = al.length && (items.length % 3 === 0 || !tr.length) ? al : tr; if (!from.length) break;
+      const k = from.findIndex((x) => !last.includes(x.artist)); items.push(from.splice(Math.max(0, k), 1)[0]);
+    }
+    const news = (d.releases || []).slice(0, 6);
+    const cards = items.map((x) => (x.type === 'album' ? cardHtml.discoAlbum(x) : cardHtml.disco(x))); news.forEach((a, k) => cards.splice(Math.min(cards.length, k * 4 + 3), 0, cardHtml.release(a)));
+    if (!cards.length) { if (d.error) say('fa-triangle-exclamation', esc(I18N.t('player.disco_error_x', d.error))); else say('fa-circle-info', I18N.t(d.empty ? 'player.not_enough_plays_yet_to_recommend' : 'player.disco_nothing')); return; }
+    box.outerHTML = shelfHtml(I18N.t('player.recommended_for_you'), cards.join(''), '/player/recommended', 'reco');
+    const shelf = $('[data-row="reco"] .shelf'); if (shelf) { shelf.setAttribute('data-on-list', ''); Online.follow(shelf, items, seq); }
   }
 
   /**
@@ -4049,7 +4133,7 @@
       return `<div class="on-row${pv ? ' has-pv' : ''}" data-on="${esc(x.key)}" data-type="${isAlbum ? 'album' : 'track'}"${pv ? ` title="${I18N.ta('common.play_a_preview')}"` : ''}>
         <div class="on-art">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : x.cover ? `<img src="/api/cover?url=${enc(x.cover)}" alt="" loading="lazy">` : `<i class="fa-solid ${isAlbum ? 'fa-compact-disc' : 'fa-music'}"></i>`}${!isAlbum && !inLib && Preview.pick(x) ? `<button type="button" class="pv" data-on-pv title="${I18N.ta('common.play_a_preview')}" aria-label="${I18N.ta('common.play_a_preview_of_x', esc(x.title))}"><i class="fa-solid fa-play"></i></button>` : ''}</div>
         <div class="on-meta"><div class="on-line"><span class="on-badge${isAlbum ? ' is-album' : ''}">${isAlbum ? esc(x.release || I18N.t('common.album')) : I18N.t('common.track_kind')}</span><span class="on-title">${esc(x.title)}</span></div>
-          <div class="on-sub">${esc([x.artist, isAlbum ? '' : x.album, x.year].filter(Boolean).join(' • '))}</div>
+          <div class="on-sub">${esc([x.artist, isAlbum ? '' : x.album, x.year].filter(Boolean).join(' • '))}</div>${x.note ? `<div class="on-sub disco-why">${x.released ? `<span class="disco-date${x.isNew ? ' is-new' : ''}">${esc(x.released)}</span> · ` : ''}${esc(x.note)}</div>` : ''}
           ${inLib ? `<span class="on-lib"><i class="fa-solid fa-circle-check"></i> ${I18N.t('player.already_in_your_library')}</span>` : ''}</div>
         <div class="on-act" data-on-act>${rid ? '<span class="on-status"><i class="fa-solid fa-spinner fa-spin"></i></span>' : buttonsHtml()}</div></div>`;
     }
@@ -4149,7 +4233,7 @@
         const pv = e.target.closest('[data-on-pv]');
         // Extrait : bouton sur la pochette, ou un clic n'importe où sur la ligne d'un morceau (comme les titres grisés
         // d'un album), sauf sur les boutons de qualité ; barre de progression sous la ligne
-        const pvRow = pv ? pv.closest('[data-on]') : (!e.target.closest('[data-on-act], a, button') && e.target.closest('.on-row.has-pv'));
+        const pvRow = pv ? pv.closest('[data-on]') : (!e.target.closest('[data-on-act], a, button') && e.target.closest('.on-row.has-pv, .card.is-disco'));
         if (pvRow) { const x = (box._onItems || []).find((i) => i.key === pvRow.dataset.on); if (x) Preview.toggle(pvRow, Preview.pick(x)); return; }
         const add = e.target.closest('[data-on-add]');
         if (!add) return;
@@ -4269,7 +4353,21 @@
       apply(cur);
       head.querySelector('.disco-types').addEventListener('click', (e) => { const b = e.target.closest('[data-rtype-f]'); if (!b) return; grid.dataset.rchoice = b.dataset.rtypeF; apply(b.dataset.rtypeF); });
     }
-    return { sectionHtml, bind, artistDiscography };
+    // --- « Recommandés pour toi » (accueil et page) : mêmes rangées, mêmes demandes et même suivi que la recherche en ligne
+    const fromDiscovery = (t) => ({ key: `track:deezer:${t.id}`, type: 'track', source: 'deezer', id: t.id, title: t.title, artist: t.artist, artistId: t.artistId, album: t.album, albumId: t.albumId, coverLocal: t.cover,
+      cover: /^\/api\/cover\?url=/.test(t.cover || '') ? decodeURIComponent(t.cover.slice(15)) : '', preview: t.preview ? `/api/player/discovery/preview?id=${enc(t.id)}` : '',
+      released: t.date ? I18N.t(t.isNew ? 'player.disco_new_x' : 'player.disco_released_x', fmtReleased(t.date)) : '', isNew: Boolean(t.isNew),
+      note: discoWhy(t) });
+    const fromAlbum = (a) => ({ key: `album:deezer:${a.id}`, type: 'album', source: 'deezer', id: a.id, title: a.title, artist: a.artist, artistId: a.artistId, rtype: a.type, release: I18N.t(a.type === 'ep' ? 'common.ep' : 'common.album'), year: Number(String(a.date || '').slice(0, 4)) || null,
+      coverLocal: a.cover, cover: /^\/api\/cover\?url=/.test(a.cover || '') ? decodeURIComponent(a.cover.slice(15)) : '', released: a.date ? I18N.t(a.isNew ? 'player.disco_new_x' : 'player.disco_released_x', fmtReleased(a.date)) : '', isNew: Boolean(a.isNew), note: discoWhy(a) });
+    function follow(box, items, seq) { attach(box, items); refresh(); if (!poll) poll = setInterval(refresh, 4000); watchArrivals(box, seq); }
+    const itemOf = (card) => { const box = card.closest('[data-on-list]'); return box && (box._onItems || []).find((i) => i.key === card.dataset.on); };
+    /** Télécharger depuis le menu d'une carte : le même chemin que les boutons de qualité, affichés sous elle le temps du clic. */
+    function ask(card, quality) {
+      const act = card.querySelector('[data-on-act]'); if (!act) return;
+      act.innerHTML = buttonsHtml(); act.querySelector(`[data-on-add="${quality}"]`)?.click();
+    }
+    return { sectionHtml, bind, artistDiscography, fromDiscovery, fromAlbum, follow, itemOf, ask, QUALITIES, mountRows: (box, items, seq) => { mountRows(box, items); follow(box, items, seq); } };
   })();
 
   function viewSearch(seq) {
@@ -4421,7 +4519,7 @@
           <input type="search" id="lib-q" value="${esc(q)}" placeholder="${I18N.ta(`player.filter_${what}`)}" autocomplete="off" enterkeyhint="search" aria-label="${I18N.ta(`player.filter_${what}`)}">
           <button type="button" class="clear" id="lib-q-clear" aria-label="${I18N.ta('common.clear_the_filter')}"${q ? '' : ' hidden'}><i class="fa-solid fa-xmark"></i></button></div>
         ${sorts.length > 1 ? `<select class="select" id="lib-sort" aria-label="${I18N.ta(`player.sort_${what}`)}">${sorts.map(([k, l]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
-        ${tab === 'tracks' ? offlineToggleHtml() : CardSize.html()}
+        ${tab === 'tracks' ? offlineToggleHtml() : CardSize.html('library')}
       </div>
       <div class="grid" id="lib-grid"></div><div class="sentinel" id="lib-more"></div><div id="lib-status">${loading()}</div>`;
     const sel = $('#lib-sort');
@@ -5376,9 +5474,11 @@
       ${shelfHtml(I18N.t('player.most_played_albums'), d.albums.filter((a) => a.id).map((a) => cardHtml.album({ ...a, year: `${a.count} ×` })).join(''), '')}
       <section class="section"><div class="section-head"><h2>${I18N.t('player.most_played_artists')}</h2></div>
         <ol class="stats-artists">${d.artists.map((a) => `<li><a data-go href="${a.artistId ? `/player/artist/${enc(a.artistId)}` : `/player/catalog/artist?q=${enc(a.name)}`}">${esc(a.name)}</a><span>${a.count} ×</span></li>`).join('')}</ol></section>`}
+      <section class="section" id="stats-plex" hidden></section>
       <section class="section stats-shuffle" id="stats-shuffle" hidden></section>
       <p class="muted stats-note">${I18N.t('player.plays_made_in_this_player_x_2', since ? I18N.t('player.since_date', since) : '')}</p>`;
     renderPlayState();
+    plexHistoryCard(seq);
     // Analyse pour le mélange : ce qu'elle a lu de la bibliothèque, et à quoi elle sert
     api(withProfile('/api/player/features-status')).then((f) => {
       const el = $('#stats-shuffle'); if (seq !== renderSeq || !el || !f || !f.tracks) return;
@@ -5390,6 +5490,34 @@
         <p class="muted stats-note">${I18N.t('player.in_shuffle_the_player_arranges_tracks', f.running ? ` <b>${I18N.t('player.analysis_in_progress')}</b>` : when ? ` ${I18N.t('player.last_full_pass_x', esc(when))}` : '')}</p>`;
       el.hidden = false;
     }).catch(() => {});
+  }
+
+  /** Statistiques : écoutes faites dans Plex et Plexamp (src/plexHistory.js). Rien n'est importé sans l'avoir demandé ici. */
+  async function plexHistoryCard(seq, state) {
+    const el = $('#stats-plex'); if (!el) return;
+    let h = state; if (!h) { try { h = await api(withProfile('/api/player/plex-history')); } catch (e) { return; } }
+    if (seq !== renderSeq || !el.isConnected || !h.available) return;
+    const last = h.at ? I18N.dateTime(h.at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+    el.innerHTML = `<div class="section-head"><h2>${I18N.t('player.plexh_title')}</h2></div>
+      <p class="muted stats-plex-note">${I18N.t('player.plexh_note')}</p>
+      ${h.count ? `<p class="stats-plex-count"><b>${esc(I18N.n('player.plexh_count', h.count))}</b>${last ? ` <span class="muted">${esc(I18N.t('player.plexh_last_x_x', last, h.added))}</span>` : ''}</p>` : last && !h.error && !h.running ? `<p class="muted">${esc(I18N.t('player.plexh_last_x_x', last, h.added))}</p>` : ''}
+      ${h.error && !h.running ? `<p class="disco-error"><i class="fa-solid fa-triangle-exclamation"></i> ${esc(h.error)}</p>` : ''}
+      <div class="stats-plex-actions"><button type="button" class="chip" data-plexh="import"${h.running ? ' disabled' : ''}><i class="fa-solid ${h.running ? 'fa-circle-notch fa-spin' : 'fa-cloud-arrow-down'}"></i> ${h.running ? I18N.t('player.plexh_running') : h.at ? I18N.t('player.plexh_now') : I18N.t('player.plexh_first')}</button>
+        ${h.at || h.on ? `<label class="switch-line"><span>${I18N.t('player.plexh_nightly')}</span><span class="switch"><input type="checkbox" role="switch" data-plexh-on ${h.on ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></span></label>` : ''}
+        ${h.count ? `<button type="button" class="chip" data-plexh="forget"><i class="fa-solid fa-trash-can"></i> ${I18N.t('player.plexh_forget')}</button>` : ''}</div>`;
+    el.hidden = false;
+    const act = async (action) => { try { plexHistoryCard(seq, await post('/api/player/plex-history', { profile: Lib.effective() || undefined, action })); } catch (err) { toast(err.message); } };
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-plexh]'); if (!b) return;
+      if (b.dataset.plexh === 'forget') { if (await askConfirm(I18N.t('player.plexh_forget_ask'), I18N.t('player.plexh_forget'))) { await act('forget'); render(false, true); } return; }
+      act('import');
+    };
+    el.onchange = (e) => { if (e.target.closest('[data-plexh-on]')) act(e.target.checked ? 'on' : 'off'); };
+    if (h.running) setTimeout(async () => { // fini : la page est redessinée avec les nouvelles écoutes
+      if (seq !== renderSeq) return; let n; try { n = await api(withProfile('/api/player/plex-history')); } catch (e) { return; }
+      if (seq !== renderSeq) return;
+      if (n.running) plexHistoryCard(seq, n); else { toast(n.error || I18N.n('player.plexh_done', n.added)); render(false, true); }
+    }, 2500);
   }
 
   /**
@@ -6276,23 +6404,91 @@
     renderPlayState();
   }
 
-  /** « Recommandés pour toi », tout afficher : jusqu'à 60 titres proches de tes préférés (renouvelés toutes les 30 min). */
+  /**
+   * « Recommandés pour toi » (/player/recommended) : ce que la bibliothèque n'a pas et qui ressemble à ce qu'on écoute (src/discovery.js) :
+   * titres à découvrir (extrait, téléchargement), artistes, et sorties récentes de ses propres artistes. Refait une fois par jour.
+   */
   async function viewReco(seq) {
     view.classList.add('no-hero'); setTitle(I18N.t('player.recommended_for_you'));
     view.innerHTML = loading();
-    let d; try { d = await api(withProfile(`/api/player/home/recommended?all=1&mode=${recoMode()}`)); } catch (e) { view.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    let d; try { d = await api(withProfile('/api/player/discovery')); } catch (e) { view.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
     if (seq !== renderSeq) return;
-    const list = d.tracks || [];
-    pageTracks = list; pageSource = { label: I18N.t('player.recommended_for_you'), href: '/player/recommended' };
-    view.innerHTML = `<h1 class="greeting">${I18N.t('player.recommended_for_you')}</h1>
+    const settingsLink = `<a href="/settings?tab=peers#discovery">${I18N.t('player.disco_settings')}</a>`;
+    const paint = () => {
+      const items = d.tracks.map(Online.fromDiscovery); const albumsD = (d.albums || []).map(Online.fromAlbum); const any = items.length || albumsD.length || d.artists.length || (d.releases || []).length;
+      const from = [d.sources.lastfm ? 'Last.fm' : '', d.sources.deezer ? 'Deezer' : ''].filter(Boolean).join(' + ');
+      view.innerHTML = `<h1 class="greeting">${I18N.t('player.recommended_for_you')}</h1>
+        <p class="muted cm-intro">${I18N.t('player.disco_intro')}</p>
+        <div class="actions disco-actions"><button type="button" class="${HOME_BTN.filterOff}" data-disco-refresh${d.building ? ' disabled' : ''}><i class="fa-solid ${d.building ? 'fa-circle-notch fa-spin' : 'fa-rotate'}"></i> ${d.building ? I18N.t('player.disco_building') : I18N.t('player.disco_refresh')}</button>
+          <span class="muted disco-from">${any && d.at ? I18N.t('player.disco_from_x_x', esc(from), esc(I18N.dateTime(d.at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))) : ''} ${any && d.days && d.recentShare ? `${esc(I18N.t('player.disco_share_x_x', d.recentShare, d.days))} ` : ''}${settingsLink}</span></div>
+        ${d.error && !d.building ? `<p class="disco-error"><i class="fa-solid fa-triangle-exclamation"></i> ${I18N.t('player.disco_error_x', esc(d.error))}</p>` : ''}
+        ${!any ? `<p class="empty">${d.building ? I18N.t('player.disco_first_time') : d.empty ? I18N.t('player.not_enough_plays_yet_to_recommend') : I18N.t('player.disco_nothing')}</p>` : ''}
+        ${albumsD.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_albums')}</h2></div><div class="grid" id="disco-albums" data-on-list>${albumsD.map(cardHtml.discoAlbum).join('')}</div></section>` : ''}
+        ${items.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_tracks')}</h2></div><div id="disco-tracks" data-on-list></div></section>` : ''}
+        ${d.artists.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_artists')}</h2></div><div class="grid" id="disco-artists">${d.artists.map(cardHtml.discoArtist).join('')}</div></section>` : ''}
+        ${(d.releases || []).length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.new_from_your_artists')}</h2><span class="section-tools"><a data-go href="/player/new-releases">${I18N.t('player.show_all')}</a></span></div><div class="grid">${d.releases.map(cardHtml.release).join('')}</div></section>` : ''}
+        ${(d.hidden || []).length ? `<details class="cm-learned"><summary>${I18N.t('player.disco_hidden_x', d.hidden.length)}</summary><div class="disco-hidden">${d.hidden.map((n) => `<button type="button" class="chip" data-disco-unhide="${esc(n)}" title="${I18N.ta('player.disco_unhide')}">${esc(n)} <i class="fa-solid fa-xmark"></i></button>`).join('')}</div></details>` : ''}`;
+      const box = $('#disco-tracks'); if (box) Online.mountRows(box, items, seq);
+      const abox = $('#disco-albums'); if (abox) Online.follow(abox, albumsD, seq);
+    };
+    paint();
+    const wait = async () => { // la liste se fait : relue toutes les 5 s, et affichée d'un coup quand elle est prête
+      while (seq === renderSeq) {
+        await new Promise((r) => setTimeout(r, 5000)); if (seq !== renderSeq) return;
+        try { const n = await api(withProfile('/api/player/discovery')); if (!n.building) { d = n; if (seq === renderSeq) paint(); return; } } catch (e) { /* réessayé */ }
+      }
+    };
+    if (d.building) wait();
+    const onClick = async (e) => {
+      if (seq !== renderSeq) { view.removeEventListener('click', onClick); return; }
+      const back = e.target.closest('[data-disco-unhide]');
+      if (back) { try { await post('/api/player/discovery/hide', { profile: Lib.effective() || undefined, artist: back.dataset.discoUnhide, on: false }); d = await api(withProfile('/api/player/discovery')); if (seq === renderSeq) paint(); } catch (err) { toast(err.message); } return; }
+      if (!e.target.closest('[data-disco-refresh]')) return;
+      try { d = await post('/api/player/discovery/refresh', { profile: Lib.effective() || undefined }); if (seq === renderSeq) { paint(); if (d.building) wait(); } } catch (err) { toast(err.message); }
+    };
+    view.addEventListener('click', onClick);
+    renderPlayState();
+  }
+  /** « … » d'un artiste ou d'un titre proposé : le voir, le télécharger, ou ne plus le proposer. */
+  function discoMenu(btn) {
+    const { discoMore: kind, id, name } = btn.dataset; const card = btn.closest('[data-on]');
+    const x = card && Online.itemOf(card);
+    setTimeout(() => openMenu(btn, [
+      ...(x ? [...Online.QUALITIES.map(([q, icon, , title]) => ({ icon, label: I18N.t('player.download_x', title), run: () => Online.ask(card, q) })),
+        ...((x.type === 'album' ? x.id : x.albumId) ? [{ icon: 'fa-compact-disc', label: I18N.t('player.view_the_album'), href: `/player/catalog/${enc(x.type === 'album' ? x.id : x.albumId)}` }] : [])] : []),
+      ...(id ? [{ icon: 'fa-user', label: I18N.t('player.view_the_artist'), href: `/player/catalog/artist?id=${enc(id)}` }] : []),
+      { icon: 'fa-ban', label: I18N.t('player.disco_hide'), run: async () => {
+        try { await post('/api/player/discovery/hide', { profile: Lib.effective() || undefined, artist: name }); } catch (err) { toast(err.message); return; }
+        $$('[data-disco-more]').filter((b) => b.dataset.name === name).forEach((b) => b.closest('.card')?.remove());
+        toast(I18N.t('player.disco_hidden_done_x', name));
+        if (kind === 'artist' && location.pathname === '/player/recommended') render(false, true);
+      } }
+    ]), 0);
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-disco-more]'); if (b) { e.preventDefault(); e.stopPropagation(); discoMenu(b); } }, true);
+
+  /**
+   * « À redécouvrir » (/player/rediscover) : ce qu'on a déjà et qu'on n'écoute plus. Des titres proches des préférés, jamais ceux des deux
+   * dernières semaines (jusqu'à 60, renouvelés toutes les 30 min), et des albums au hasard.
+   */
+  async function viewRediscover(seq) {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.rediscover'));
+    view.innerHTML = loading();
+    const [d, al] = await Promise.all([api(withProfile(`/api/player/home/recommended?all=1&mode=${recoMode()}`)).catch(() => ({ tracks: [] })), api('/api/player/albums?sort=random&start=0&size=24&q=').catch(() => ({ items: [] }))]);
+    if (seq !== renderSeq) return;
+    const list = d.tracks || []; const albumsRnd = al.items || [];
+    pageTracks = list; pageSource = { label: I18N.t('player.rediscover'), href: '/player/rediscover' };
+    view.innerHTML = `<h1 class="greeting">${I18N.t('player.rediscover')}</h1>
       <p class="muted cm-intro">${I18N.t('player.tracks_from_your_library_close_to')}</p>
       ${list.length ? `<div class="actions"><button type="button" class="btn-play" data-reco-play aria-label="${I18N.ta('player.play_3')}"><i class="fa-solid fa-play"></i></button><button type="button" class="${HOME_BTN.filterOff}" data-reco-shuffle><i class="fa-solid fa-shuffle"></i> ${I18N.t('player.shuffle')}</button></div>
-      <div class="tracks">${list.map((t, i) => trackRowHtml(t, i, { pos: i + 1 })).join('')}</div>` : `<p class="empty">${I18N.t('player.not_enough_plays_yet_to_recommend')}</p>`}`;
-    view.addEventListener('click', (e) => {
-      if (seq !== renderSeq) return;
+      <div class="tracks">${list.map((t, i) => trackRowHtml(t, i, { pos: i + 1 })).join('')}</div>` : `<p class="empty">${I18N.t('player.not_enough_plays_yet_to_recommend')}</p>`}
+      ${albumsRnd.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.rediscover_albums')}</h2><span class="section-tools"><a data-go href="/player/library?tab=albums&sort=random">${I18N.t('player.show_all')}</a></span></div><div class="grid">${albumsRnd.map(cardHtml.album).join('')}</div></section>` : ''}`;
+    const onClick = (e) => {
+      if (seq !== renderSeq) { view.removeEventListener('click', onClick); return; }
       if (e.target.closest('[data-reco-play]')) playList(list, 0, { source: pageSource });
       else if (e.target.closest('[data-reco-shuffle]')) playList(trackFeaturesShuffle(list), 0, { source: pageSource });
-    });
+    };
+    view.addEventListener('click', onClick);
     renderPlayState(); markCurrent();
   }
   const trackFeaturesShuffle = (a) => { const x = a.slice(); for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
@@ -7362,13 +7558,14 @@
     const legacy = legacyPlayerUrl(location.pathname, location.search);
     if (legacy) history.replaceState(history.state, '', legacy + location.hash);
     const path = location.pathname.replace(/\/+$/, '') || '/player';
-    const m = path.match(/^\/player(?:\/(search|library|offline|album|artist|playlist|catalog|stats|new-releases|recap|custom|recommended|mixes|diagnostics|podcasts|downloads)(?:\/([^/]+))?)?$/);
+    const m = path.match(/^\/player(?:\/(search|library|offline|album|artist|playlist|catalog|stats|new-releases|recap|custom|recommended|rediscover|mixes|diagnostics|podcasts|downloads)(?:\/([^/]+))?)?$/);
     const page = m ? (m[1] || 'home') : 'home';
-    const nav = { mixes: 'home', recommended: 'home', home: 'home', search: 'search', library: 'library', offline: 'offline', stats: 'stats', recap: 'stats', custom: 'library', podcasts: 'podcasts', downloads: 'downloads' }[page] || null;
+    const nav = { mixes: 'home', recommended: 'home', rediscover: 'home', home: 'home', search: 'search', library: 'library', offline: 'offline', stats: 'stats', recap: 'stats', custom: 'library', podcasts: 'podcasts', downloads: 'downloads' }[page] || null;
     $$('[data-nav]').forEach((a) => a.classList.toggle('is-active', a.dataset.nav === nav));
     $('#nav-back').style.visibility = page === 'home' || page === 'search' || page === 'library' || page === 'offline' ? 'hidden' : 'visible';
     pageTracks = []; pageSource = null;
     if (!quiet) $('#main').scrollTop = 0;
+    view.classList.toggle('is-home', page === 'home'); // l'accueil a sa propre taille de cartes (CardSize)
     try {
       const id = m && m[2] ? decodeURIComponent(m[2]) : '';
       // Sans serveur multimédia : explication à la place des pages de la bibliothèque (restent : musique gardée sur
@@ -7387,6 +7584,7 @@
       else if (page === 'recap') await viewRecap(seq, id);
       else if (page === 'custom') await viewCustom(seq);
       else if (page === 'recommended') await viewReco(seq);
+      else if (page === 'rediscover') await viewRediscover(seq);
       else if (page === 'mixes') await viewMixes(seq);
       else if (page === 'new-releases') await viewNews(seq);
       else if (page === 'playlist') await viewPlaylist(seq, id);

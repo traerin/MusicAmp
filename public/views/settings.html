@@ -174,7 +174,8 @@
         <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-plug text-teal-400 text-sm"></i>{{settings.access_for_other_applications}}</h2>
         <span id="apikeys-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
       </div>
-      <p class="text-sm text-slate-400 mb-4">{{settings.a_key_lets_another_application}}<strong class="text-slate-200">fadarr</strong> {{settings.for_example_to_start_searches_and}}</p>
+      <p class="text-sm text-slate-400 mb-4">{{settings.a_key_lets_another_application}}<strong class="text-slate-200">{{settings.the_firefox_extension}}</strong> {{settings.for_example_to_start_searches_and}}</p>
+      <p class="text-sm mb-4 -mt-2"><a href="https://addons.mozilla.org/firefox/addon/musicamp-for-firefox/" target="_blank" rel="noopener noreferrer" class="text-teal-400 hover:underline"><i class="fa-brands fa-firefox-browser mr-1"></i>{{settings.get_the_firefox_extension}}</a></p>
 
       <div id="apikeys-list" class="flex flex-col gap-2 mb-4"></div>
 
@@ -190,7 +191,7 @@
       <div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] items-end">
         <div>
           <label for="s-apikey-name" class="block text-xs font-semibold text-slate-400 mb-1">{{settings.name_of_the_new_key}}</label>
-          <input type="text" id="s-apikey-name" maxlength="40" autocomplete="off" placeholder="fadarr" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <input type="text" id="s-apikey-name" maxlength="40" autocomplete="off" placeholder="Firefox" class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
         </div>
         <div>
           <label for="s-apikey-profile" class="block text-xs font-semibold text-slate-400 mb-1">{{settings.file_the_tracks_into}}</label>
@@ -691,6 +692,36 @@
         <button type="button" id="sources-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">{{common.save}}</button>
         <button type="button" id="sources-revert" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">{{settings.restore_default_values}}</button>
         <span id="sources-msg" class="text-sm"></span>
+      </div>
+    </section>
+
+    <!-- Recommandations du lecteur (src/discovery.js) -->
+    <section id="discovery" class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5" style="scroll-margin-top: 90px;">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-wand-magic-sparkles text-sm" style="color: rgb(var(--acc-400));"></i>{{settings.disco_title}}</h2>
+        <span id="disco-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">{{settings.disco_intro}}</p>
+      <label for="s-disco-source" class="block text-xs font-semibold text-slate-400 mb-1">{{settings.disco_source}}</label>
+      <select id="s-disco-source" class="w-full sm:w-auto bg-slate-900/80 border border-slate-700/60 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+        <option value="both">{{settings.disco_both}}</option>
+        <option value="lastfm">{{settings.disco_lastfm}}</option>
+        <option value="deezer">{{settings.disco_deezer}}</option>
+      </select>
+      <span id="disco-msg" class="text-sm block mt-2"></span>
+
+      <div class="mt-4 rounded-xl border border-slate-700/60 bg-slate-900/40 px-4 py-3">
+        <div class="flex items-center justify-between gap-3 mb-1">
+          <label for="s-lastfm-key" class="text-sm font-semibold text-slate-200">{{settings.lastfm_key}}</label>
+          <span id="lastfm-state" class="text-xs text-slate-500"></span>
+        </div>
+        <p class="text-xs text-slate-400 mb-2">{{settings.lastfm_key_note}} <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer" class="text-teal-400 hover:underline">last.fm/api/account/create</a></p>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input type="password" id="s-lastfm-key" autocomplete="off" placeholder="{{settings.paste_your_key_here}}" class="flex-1 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+          <button type="button" id="lastfm-save" class="bg-teal-600 hover:bg-teal-500 text-onacc px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">{{settings.save_the_key}}</button>
+          <button type="button" id="lastfm-clear" style="display:none" class="bg-slate-800 text-slate-300 border border-slate-700/60 hover:bg-slate-700 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95">{{common.clear}}</button>
+        </div>
+        <span id="lastfm-msg" class="text-sm block mt-2"></span>
       </div>
     </section>
   </div>
@@ -1673,6 +1704,13 @@
       $('s-brave-key').value = '';
       $('s-brave-key').placeholder = brave.configured ? I18N.t('settings.a_key_is_saved_paste_another') : I18N.t('settings.paste_your_key_here');
       show($('brave-clear'), brave.source === 'interface', 'inline-block');
+      const disco = state.discovery || { source: 'both', key: { configured: false, source: 'aucune' } };
+      $('s-disco-source').value = disco.source;
+      setBadge('disco-badge', disco.source === 'deezer' || !disco.key.configured ? 'Deezer' : disco.source === 'lastfm' ? 'Last.fm' : 'Last.fm + Deezer', 'ok');
+      $('lastfm-state').textContent = disco.key.configured ? (disco.key.source === 'environnement' ? I18N.t('settings.docker_compose_key') : I18N.t('settings.key_saved')) : I18N.t('settings.no_key');
+      $('s-lastfm-key').value = '';
+      $('s-lastfm-key').placeholder = disco.key.configured ? I18N.t('settings.a_key_is_saved_paste_another') : I18N.t('settings.paste_your_key_here');
+      show($('lastfm-clear'), disco.key.source === 'interface', 'inline-block');
     }
 
     /** Exemple chiffré avec les valeurs saisies : une source rapide mais en file contre une source plus lente sans file. */
@@ -2089,7 +2127,7 @@
       let d;
       try { d = await api('GET', '/api/settings/downloads-dir'); } catch (e) { $('dl-dir-info').textContent = e.message; return; }
       const esc = MusicUI.escapeHtml;
-      const same = d.slskd && d.slskd.replace(/\/+$/, '') === d.path.replace(/\/+$/, '');
+      const same = d.shared === true || (d.slskd && d.slskd.replace(/\/+$/, '') === d.path.replace(/\/+$/, '')); // shared : vérifié, même dossier sous un autre nom
       const state = !d.status.exists ? '<span class="text-red-300">introuvable</span>' : !d.status.writable ? '<span class="text-red-300">non inscriptible</span>' : '<span class="text-emerald-300">accessible</span>';
       $('dl-dir-info').innerHTML = `<div>${I18N.t('settings.musicamp')} <code class="text-white" translate="no">${esc(d.path)}</code> · ${state}</div>
         <div class="mt-1">${I18N.t('settings.slskd_x', d.slskd ? `<code class="text-white" translate="no">${esc(d.slskd)}</code> ${same ? `<span class="text-emerald-300">· ${I18N.t('settings.the_same')}</span>` : `<span class="text-amber-300">· ${I18N.t('settings.different_downloads_won_t_be_found')}</span>`}` : `<span class="text-slate-500">${I18N.t('settings.unreachable_for_now')}</span>`)}</div>
@@ -2542,6 +2580,25 @@
     }));
     $('brave-clear').addEventListener('click', () => save($('brave-clear'), 'brave-msg', async () => {
       await postBraveKey(null);
+      return I18N.t('settings.key_deleted');
+    }));
+    async function postDiscovery(payload) {
+      const data = await api('POST', '/api/settings/discovery', payload);
+      state = data.settings;
+      render();
+    }
+    $('s-disco-source').addEventListener('change', (e) => save(e.target, 'disco-msg', async () => {
+      await postDiscovery({ source: e.target.value });
+      return I18N.t(e.target.value === 'lastfm' && !state.discovery.key.configured ? 'settings.disco_needs_key' : 'settings.disco_saved');
+    }));
+    $('lastfm-save').addEventListener('click', () => save($('lastfm-save'), 'lastfm-msg', async () => {
+      const key = $('s-lastfm-key').value.trim();
+      if (!key) throw new Error(I18N.t('settings.paste_the_key_first'));
+      await postDiscovery({ key });
+      return I18N.t('settings.disco_saved');
+    }));
+    $('lastfm-clear').addEventListener('click', () => save($('lastfm-clear'), 'lastfm-msg', async () => {
+      await postDiscovery({ key: null });
       return I18N.t('settings.key_deleted');
     }));
     $('sources-revert').addEventListener('click', () => save($('sources-revert'), 'sources-msg', async () => {
@@ -3070,6 +3127,7 @@
         $('settings-loading').style.display = 'none';
         render();
         selectTab(first);
+        if (window.location.hash === '#discovery') setTimeout(() => $('discovery').scrollIntoView({ block: 'start' }), 300); // lien « Choisir la source » du lecteur
       } catch (err) {
         $('settings-loading').style.display = 'none';
         const box = $('settings-error');

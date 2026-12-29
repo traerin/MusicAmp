@@ -14,7 +14,7 @@ const fs = require('fs-extra');
 const crypto = require('crypto');
 const config = require('./config');
 const { log } = require('./logger');
-const { HttpError, sleep, plainSearchText } = require('./helpers');
+const { HttpError, sleep, plainSearchText, proxyPreviewUrl } = require('./helpers');
 const catalog = require('./catalog');
 const perfLog = require('./perfLog');
 const { safeGet, sandboxProxied } = require('./security');
@@ -386,7 +386,8 @@ async function hlsKeyProxyRoute(req, res) {
     return res.send(Buffer.from(response.data));
   } catch (err) {
     console.error('Erreur proxy clé HLS :', err.message);
-    return res.status(500).send('Impossible de récupérer la clé HLS');
+    // Adresse refusée (non autorisée, interne, non-HTTPS…) = requête invalide (400) ; sinon échec côté source (502)
+    return res.status(err.response ? 502 : 400).send('Impossible de récupérer la clé HLS');
   }
 }
 
@@ -1290,6 +1291,8 @@ function registerRoutes(app) {
   app.post('/api/player/rename-artist', playlistRoute((req) => playerLibrary.renameArtist(req.body || {})));
   app.get('/api/player/rename-artist', playlistRoute(() => playerLibrary.renameStatus()));
   app.post('/api/player/edit-tags', playlistRoute((req) => playerLibrary.editTags(req.body || {})));
+  app.get('/api/player/out-of-compilation', playlistRoute((req) => playerLibrary.compilationPreview({ id: req.query.id, profile: req.query.profile })));
+  app.post('/api/player/out-of-compilation', playlistRoute((req) => playerLibrary.outOfCompilation(req.body || {})));
   app.post('/api/player/wrong-track', playlistRoute((req) => playerLibrary.wrongTrack(req.body || {})));
   app.get('/api/player/relocate', playlistRoute((req) => playerLibrary.relocate(req.query || {})));
   app.get('/api/player/artist-suggest', playlistRoute((req) => playerLibrary.artistSuggest(req.query.q, req.query.profile)));
@@ -1376,6 +1379,18 @@ function registerRoutes(app) {
     res.json(d);
   });
   app.get('/api/player/home/recommended', playlistRoute((req) => playerLibrary.recommended(req.query.profile, req.query.all === '1', req.query.mode === 'classic' ? 'classic' : 'varied')));
+  // « Recommandés pour toi » : titres et artistes qu'on n'a pas (src/discovery.js), et sorties récentes de ses artistes
+  app.get('/api/player/discovery', playlistRoute((req) => playerLibrary.discovery(req.query.profile)));
+  app.post('/api/player/discovery/refresh', playlistRoute((req) => playerLibrary.discovery((req.body || {}).profile, { refresh: true })));
+  app.post('/api/player/discovery/hide', playlistRoute((req) => playerLibrary.discoveryHide(req.body || {})));
+  app.get('/api/player/discovery/preview', async (req, res) => {
+    let url = ''; try { url = await require('./discovery').previewOf(req.query.id); } catch (e) { /* Deezer injoignable */ }
+    if (!url) return res.status(404).json({ error: i18n.t('player.no_preview_available_for_this_track') });
+    res.set('Cache-Control', 'no-store').redirect(302, proxyPreviewUrl(url));
+  });
+  // Historique d'écoute de Plex dans les statistiques (src/plexHistory.js)
+  app.get('/api/player/plex-history', playlistRoute((req) => playerLibrary.plexHistory({ profile: req.query.profile })));
+  app.post('/api/player/plex-history', playlistRoute((req) => playerLibrary.plexHistory(req.body || {})));
   app.get('/api/player/home/recommended/measure', playlistRoute((req) => playerLibrary.recommendedMeasure(req.query.profile)));
   // Mix personnalisés (rangée « Tes mixes ») : critères de la playlist sur mesure, recalculés à chaque lecture
   const playerMixes = require('./playerMixes');
@@ -1401,6 +1416,7 @@ function registerRoutes(app) {
   app.get('/api/playlists/art', async (req, res) => {
     try {
       const img = await playlistManager.art(req.query.id, req.query.profile, ['big', 'card'].includes(req.query.size) ? req.query.size : 'small');
+      sandboxProxied(res);
       res.set('Content-Type', img.type).set('Cache-Control', 'private, max-age=2592000').send(img.data); // 30 jours, comme le cache du serveur
     } catch (err) { res.status(err instanceof HttpError ? err.status : 500).end(); }
   });

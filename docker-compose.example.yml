@@ -41,6 +41,7 @@ services:
       - BEATPORT_USERNAME=${BEATPORT_USERNAME:-}
       - BEATPORT_PASSWORD=${BEATPORT_PASSWORD:-}
       - BRAVE_SEARCH_API_KEY=${BRAVE_SEARCH_API_KEY:-}
+      - LASTFM_API_KEY=${LASTFM_API_KEY:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_USER=${SMTP_USER:-}
@@ -53,6 +54,7 @@ services:
       - ${DOCKER_CONFIG_PATH}/musicamp:/app
     restart: unless-stopped
 
+  # Already have slskd (here or elsewhere)? Delete this whole block and point SLSKD_URL to yours. See docs/INSTALLATION.md
   slskd:
     image: slskd/slskd:latest
     container_name: slskd

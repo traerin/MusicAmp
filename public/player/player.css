@@ -35,6 +35,12 @@ button:disabled { opacity: 0.35; cursor: default; }
 img { display: block; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+/* Comme une application : rien ne se sélectionne par erreur, et pas de contour après un clic (il reste au clavier, avec Tab : html.is-kbd).
+   Restent sélectionnables : ce qu'on écrit, et ce qu'on peut vouloir copier (journal, chemins de fichiers). */
+body { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable], pre, code, .ti-path, .ti-sel { -webkit-user-select: text; user-select: text; }
+img, a { -webkit-user-drag: none; }
+html:not(.is-kbd) :is(a, button, summary, [role="button"], [role="link"], [role="tab"], [tabindex]):focus-visible { outline: none; }
 .mobile-only { display: none !important; }
 
 /* --- Structure ----------------------------------------------------------- */
@@ -96,9 +102,13 @@ h1.page { font-size: 30px; font-weight: 700; margin: 6px 0 18px; letter-spacing:
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Rangées qui défilent à l'horizontale (accueil) */
-.shelf { display: grid; grid-auto-flow: column; grid-auto-columns: var(--card-min, 180px); /* taille des cartes : curseur de la Bibliothèque */ gap: 16px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 8px; scrollbar-width: none; margin: 0 -6px; padding-left: 6px; padding-right: 6px; }
+.shelf { display: grid; grid-auto-flow: column; grid-auto-columns: var(--card-min, 180px); /* taille des cartes : curseurs de la Bibliothèque et de l'accueil */ gap: 16px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 8px; scrollbar-width: none; margin: 0 -6px; padding-left: 6px; padding-right: 6px; }
 .shelf::-webkit-scrollbar { display: none; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card-min, 170px), 100%), 1fr)); gap: 18px 16px; }
+
+/* L'accueil a son propre curseur : celui de la Bibliothèque ne le touche pas */
+#view.is-home { --card-min: var(--card-min-home); }
+.home-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 
 /* Cartes (album, artiste, playlist) */
 .card { position: relative; padding: 10px; border-radius: 10px; cursor: pointer; scroll-snap-align: start; transition: background .2s; min-width: 0; }
@@ -1633,3 +1643,20 @@ body:has(#confirm.is-share:not([hidden])) #toast { top: calc(env(safe-area-inset
 .ren-list .ren-all { border-radius: 0; box-shadow: 0 1px 0 var(--line); }
 .ren-list .ren-all .plpop-name { font-weight: 700; }
 .ren-scroll { max-height: clamp(110px, calc(min(80vh, 760px) - 366px), 34vh); overflow-y: auto; padding-top: 4px; }
+
+/* « Recommandés pour toi » : pourquoi ce titre ou cet artiste est proposé, et l'extrait en cours sur la carte */
+.disco-why { font-size: 12px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.is-disco, .card.is-disco-album { cursor: pointer; }
+:is(.card.is-disco, .card.is-disco-album) .card-dl:empty { display: none; }
+.card.is-disco .card-cover::before { content: ''; position: absolute; left: 0; bottom: 0; z-index: 2; height: 3px; width: 0; background: var(--acc); }
+.card.is-disco.is-previewing .card-cover::before { width: var(--pv, 0%); transition: width .25s linear; }
+.card.is-disco.is-previewing .card-play { opacity: 1; display: flex; transform: translate(-50%, -50%); }
+.disco-actions { flex-wrap: wrap; row-gap: 8px; } .disco-from { font-size: 13px; } .disco-from a { text-decoration: underline; }
+.disco-error { font-size: 13px; color: rgb(var(--amber-400)); margin: 8px 0; }
+.disco-hidden { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; }
+.stats-plex-note { font-size: 13px; max-width: 70ch; } .stats-plex-count { margin: 8px 0; }
+.stats-plex-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; } .switch-line { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; }
+.disco-state { font-size: 14px; } .disco-state i { margin-right: 6px; }
+.shelf.disco-sk { overflow: hidden; } .disco-sk .sk-card { padding-bottom: 44px; }
+.disco-date { font-size: 12px; } .disco-date.is-new { color: var(--acc-text, var(--acc)); font-weight: 600; opacity: 1; }
+.on-row .disco-why { white-space: normal; }

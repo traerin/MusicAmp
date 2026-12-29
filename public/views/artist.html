@@ -135,7 +135,7 @@
       $('artistName').textContent = artistName;
       $('artistAlbumsCount').textContent = I18N.n('common.count_albums', albums.length);
 
-      renderTopTracks(data.topTracks || data.tracks || [], artistName, pictureUrl);
+      renderTopTracks((data.topTracks || data.tracks || []).slice(0, 10), artistName, pictureUrl);
       renderDiscography(albums);
       window.MusicApp?.fillSlot('artist.below-header', { artist: { name: artistName, id: artist.id || artist.mbid || null, picture: pictureUrl, albums: albums.length } });
 

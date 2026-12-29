@@ -9,7 +9,7 @@ const path = require('path');
 const fs = require('fs-extra');
 const config = require('../config');
 const { log } = require('../logger');
-const { plainSearchText, simplifyTitle, simplifyArtist } = require('../helpers');
+const { plainSearchText, simplifyTitle, simplifyArtist, insideDownloads } = require('../helpers');
 const libraryProfiles = require('../libraryProfiles'); // profil de bibliothèque (Plex + dossier) figé à la demande
 const { sendTelegramMessage } = require('../telegramBot');
 const settings = require('../settingsStore');
@@ -579,9 +579,9 @@ async function handleAlbumDownloadFailure(username, albumMetadata = {}, reason) 
 
   // Dossier temporaire incomplet
   if (albumMetadata.parentDir) {
-    const tempFolder = path.join(config.DOWNLOADS_DIR, albumMetadata.parentDir);
+    const tempFolder = insideDownloads(config.DOWNLOADS_DIR, albumMetadata.parentDir); // null : hors du dossier de téléchargement, jamais supprimé
     try {
-      if (await fs.pathExists(tempFolder) && tempFolder !== config.DOWNLOADS_DIR) {
+      if (tempFolder && await fs.pathExists(tempFolder)) {
         await fs.remove(tempFolder);
         log(`${i18n.t('log.incomplete_temporary_folder_cleaned_x', tempFolder)}`);
       }

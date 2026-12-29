@@ -867,7 +867,7 @@ async function getArtistProfile(id) {
 
   const [albumsRes, topRes] = await Promise.allSettled([
     axios.get(`https://api.deezer.com/artist/${id}/albums`),
-    axios.get(`https://api.deezer.com/artist/${id}/top?limit=10`)
+    axios.get(`https://api.deezer.com/artist/${id}/top?limit=25`)
   ]);
   const albums = albumsRes.status === 'fulfilled' ? (albumsRes.value.data?.data || []) : [];
   const topTracks = topRes.status === 'fulfilled' ? (topRes.value.data?.data || []) : [];

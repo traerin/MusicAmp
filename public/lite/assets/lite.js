@@ -169,6 +169,7 @@
     try { known = localStorage.getItem('lite-appname') || ''; } catch (e) { /* stockage indisponible */ }
     target.textContent = known || I18N.t('common.musicamp');
     fetch('/api/appearance').then((r) => (r.ok ? r.json() : null)).then((data) => {
+      if (data && data.look && data.look.saved) { try { localStorage.setItem('lite-look', JSON.stringify(data.look.site || {})); } catch (e) { /* stockage indisponible */ } window.LiteTheme.apply(); }
       if (!data || !data.appName) return;
       target.textContent = data.appName;
       try { localStorage.setItem('lite-appname', data.appName); } catch (e) { /* stockage indisponible */ }
@@ -209,7 +210,7 @@
   }
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Clair / sombre : « Auto » suit l'appareil ; le choix est gardé dans ce navigateur (appliqué avant l'affichage par
+  // Clair / sombre : « Auto » suit le site complet (theme.js) ; le choix est gardé dans ce navigateur (appliqué avant l'affichage par
   // le petit script en tête de chaque page, pour éviter un flash)
   // ---------------------------------------------------------------------------------------------------------------
   const THEMES = { auto: I18N.t('common.auto'), light: I18N.t('common.light'), dark: I18N.t('common.dark') };
@@ -218,7 +219,7 @@
   };
   function setTheme(choice) {
     try { if (choice === 'auto') localStorage.removeItem('lite-theme'); else localStorage.setItem('lite-theme', choice); } catch (e) { /* stockage indisponible : le choix vaut pour cette page */ }
-    if (choice === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = choice;
+    if (choice === 'auto') window.LiteTheme.apply(); else document.documentElement.dataset.theme = choice;
   }
 
   window.Lite = { $, esc, api, thumb, coverImg, duration, size, when, notice, dlButtons, resetDownloads, downloadDataOf, header };

@@ -21,14 +21,14 @@ const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept
 const AUDIO_TYPES = { flac: 'audio/flac', mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', aif: 'audio/aiff', aiff: 'audio/aiff', wma: 'audio/x-ms-wma' };
 const typeOf = (name) => AUDIO_TYPES[String(name || '').split('.').pop().toLowerCase()] || null;
 
-async function proxy(req, res, url, headers = {}, { name } = {}) {
+async function proxy(req, res, url, headers = {}, { name, guard = {} } = {}) { // guard : options axios qui limitent les adresses (podcasts)
   const ctrl = new AbortController();
   req.on('close', () => ctrl.abort());
   let up;
   try {
     up = await axios.get(url, {
       headers: { ...headers, ...(req.headers.range ? { Range: req.headers.range } : {}) },
-      responseType: 'stream', timeout: 20000, signal: ctrl.signal, validateStatus: (s) => s < 500, maxRedirects: 3
+      responseType: 'stream', timeout: 20000, signal: ctrl.signal, validateStatus: (s) => s < 500, maxRedirects: 3, ...guard
     });
   } catch (err) {
     if (!res.headersSent) res.status(502).end();
@@ -57,13 +57,13 @@ function file(req, res, filePath) {
   });
 }
 
-function mp3(req, res, input, headers = {}) {
+function mp3(req, res, input, headers = {}, { limits = [] } = {}) { // limits : options ffmpeg pour une source étrangère (podcasts)
   const args = ['-hide_banner', '-loglevel', 'error'];
   const hdr = Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join('');
   if (hdr) args.push('-headers', hdr);
   // Source par le réseau (Plex) : ffmpeg se reconnecte et reprend où il en était si la connexion coupe un instant
   if (/^https?:/i.test(String(input))) args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5');
-  args.push('-i', input, '-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '320k', '-f', 'mp3', 'pipe:1');
+  args.push(...limits, '-i', input, '-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '320k', '-f', 'mp3', 'pipe:1');
   let ff;
   try { ff = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] }); } catch (err) { return res.status(500).end(); }
   let errText = ''; let ioError = false; let clientGone = false;

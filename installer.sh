@@ -2,8 +2,9 @@
 # =============================================================================
 # MusicAmp — automatic install (new installation)
 #
-#   ./installer.sh            asks 2 questions (site port, music library folder), writes the docker-compose.yml
-#                             in this folder, starts MusicAmp + slskd, then shows the address and the installation code.
+#   ./installer.sh            asks a few questions (slskd already running? site port, music library folder), writes the docker-compose.yml
+#                             in this folder, starts MusicAmp (and slskd, unless you already have one), then shows the address and the installation code.
+#   ./installer.sh --existing-slskd   use the slskd you already run: MusicAmp is installed alone
 #   ./installer.sh --force    replaces an existing docker-compose.yml / slskd.yml (the old one is kept as a dated copy)
 #
 # Everything else (site account, Soulseek account, Plex / Jellyfin / Emby / Navidrome, Telegram…) is set up afterwards in the browser.
@@ -15,10 +16,12 @@ cd "$(dirname "$0")"
 PROJECT_DIR="$(pwd)"
 
 FORCE=0
+OWN_SLSKD="" # 1: slskd already runs elsewhere, only MusicAmp is installed
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --existing-slskd) OWN_SLSKD=1 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg (see ./installer.sh --help)"; exit 1 ;;
   esac
 done
@@ -54,9 +57,24 @@ docker info >/dev/null 2>&1 || die "Can't talk to Docker: run this script with s
 [ -f Dockerfile ] && [ -f package.json ] || die "Run this script from the MusicAmp project folder (no Dockerfile or package.json here)."
 ok "Docker and Docker Compose available"
 
-# --- 2. Never overwrite anything ---------------------------------------------------
+# --- 2. Already running slskd? -----------------------------------------------------
+if [ -z "$OWN_SLSKD" ]; then
+  FOUND="$(docker ps --format '{{.Names}} {{.Image}}' | awk '$2 ~ /slskd/ {print $1; exit}')"
+  say ""
+  if [ -n "$FOUND" ] && [ "$FOUND" != "$SLSKD_CONTAINER" ]; then
+    say "  slskd is already running here (container \"$FOUND\")."
+    ANSWER="$(ask "  Use it with MusicAmp? (y/n, n: install a second, separate one)" y)"
+  else
+    ANSWER="$(ask "Do you already have slskd running, here or on another machine? (y/n)" n)"
+  fi
+  case "$ANSWER" in o|O|oui|y|Y|yes) OWN_SLSKD=1 ;; *) OWN_SLSKD=0 ;; esac
+fi
+
+# --- 3. Never overwrite anything ---------------------------------------------------
 EXISTING="$(docker ps -a --format '{{.Names}}')"
-for c in "$APP_CONTAINER" "$SLSKD_CONTAINER"; do
+MINE=("$APP_CONTAINER"); FILES=(docker-compose.yml)
+if [ "$OWN_SLSKD" != 1 ]; then MINE+=("$SLSKD_CONTAINER"); FILES+=(slskd/slskd.yml); fi
+for c in "${MINE[@]}"; do
   if printf '%s\n' "$EXISTING" | grep -qx "$c"; then
     die "A container named \"$c\" already exists on this server: nothing was changed.
    If it comes from an earlier run of this script: docker rm -f $c   then run ./installer.sh --force"
@@ -71,7 +89,7 @@ for c in music-app music-app-slskd; do
   fi
 done
 STAMP="$(date +%Y%m%d-%H%M%S)"
-for f in docker-compose.yml slskd/slskd.yml; do
+for f in "${FILES[@]}"; do
   if [ -e "$f" ]; then
     if [ "$FORCE" = 1 ]; then
       cp -p "$f" "$f.bak-$STAMP"; ok "existing $f kept as a copy: $f.bak-$STAMP"
@@ -85,7 +103,7 @@ done
 
 ok "No existing file or container is affected"
 
-# --- 3. Questions ---------------------------------------------------------------------
+# --- 4. Questions ---------------------------------------------------------------------
 say ""
 while :; do
   PORT="$(ask "Site port (address http://server:PORT)" 3000)"
@@ -107,6 +125,26 @@ while :; do
   break
 done
 
+if [ "$OWN_SLSKD" = 1 ]; then
+  while :; do
+    DL="$(ask "The folder where your slskd saves its downloads, on this server (e.g. /NAS/downloads)")"
+    DL="${DL%/}"
+    if [ -z "$DL" ] || [ "${DL#/}" = "$DL" ]; then say "  → a full path is expected, starting with /: the folder on the server, not the one inside the slskd container."; continue; fi
+    case "$DL" in *:*|*\"*|*\'*|*'$'*|*'`'*) say "  → this path contains an unsupported character (: \" ' \$ \`)."; continue ;; esac
+    if [ ! -d "$DL" ]; then say "  → \"$DL\" doesn't exist on this server."; continue; fi
+    if [ "$DL" = "$MUSIC" ]; then say "  → it can't be the same folder as your library."; continue; fi
+    break
+  done
+  HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')" || true
+  SLSKD_ADDRESS="$(ask "Address of slskd, as you open it in a browser" "http://${HOST_IP:-192.168.x.x}:5030")"
+  SLSKD_ADDRESS="${SLSKD_ADDRESS%/}"
+  case "$SLSKD_ADDRESS" in
+    *localhost*|*127.0.0.1*)
+      SLSKD_ADDRESS="http://${HOST_IP:-172.17.0.1}:5030"
+      say "  → seen from the MusicAmp container, \"localhost\" is the container itself: using $SLSKD_ADDRESS (you can change it in the wizard)." ;;
+  esac
+fi
+
 # Soulseek port (incoming connections from other users): 50300, or the next free one
 SLSK_PORT=50300
 while port_busy "$SLSK_PORT" && [ "$SLSK_PORT" -lt 50320 ]; do SLSK_PORT=$((SLSK_PORT + 1)); done
@@ -116,8 +154,41 @@ TZ_VALUE="$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --valu
 OWNER_UID="$(stat -c %u "$PROJECT_DIR")"
 OWNER_GID="$(stat -c %g "$PROJECT_DIR")"
 
-# --- 4. Files ---------------------------------------------------------------------------
+# --- 5. Files ---------------------------------------------------------------------------
 say ""
+if [ "$OWN_SLSKD" = 1 ]; then
+
+mkdir -p data themes
+cat > docker-compose.yml <<EOF
+# Generated by installer.sh on $(date '+%Y-%m-%d at %H:%M'). MusicAmp alone: it uses the slskd you already run, which is not changed.
+# To change the port or a folder: edit the lines marked ◀, then run "docker compose up -d".
+name: musicamp
+
+services:
+  musicamp:
+    build: .
+    container_name: $APP_CONTAINER
+    restart: unless-stopped
+    ports:
+      - "$PORT:3000"                       # ◀ site port
+    environment:
+      - PORT=3000
+      - TZ=$TZ_VALUE
+      - SLSKD_URL=$SLSKD_ADDRESS           # your slskd (its API key is asked in the setup wizard)
+      - DOWNLOADS_DIR=/downloads
+      - MUSIC_DIR=/music
+      - BEETS_CONFIG=/app/data/beets-config.yaml
+    volumes:
+      - ./data:/app/data
+      - ./themes:/app/themes               # interface themes (Settings > Appearance)
+      - "$DL:/downloads"                   # ◀ the folder where your slskd saves its downloads
+      - "$MUSIC:/music"                    # ◀ library folder on the server
+EOF
+chown -R "$OWNER_UID:$OWNER_GID" data 2>/dev/null || true
+ok "docker-compose.yml created (your slskd is not touched)"
+
+else
+
 mkdir -p data downloads slskd
 API_KEY="$(random_hex 32)"
 WEB_PASS="$(random_hex 12)"
@@ -131,6 +202,7 @@ web:
     api_keys:
       musicamp:
         key: "$API_KEY"
+        role: administrator
 directories:
   downloads: "/downloads"
 soulseek:
@@ -191,7 +263,9 @@ EOF
 chown -R "$OWNER_UID:$OWNER_GID" slskd downloads data 2>/dev/null || true
 ok "docker-compose.yml and slskd/slskd.yml created"
 
-# --- 5. Start ---------------------------------------------------------------------------
+fi
+
+# --- 6. Start ---------------------------------------------------------------------------
 say ""
 say "⏳ Building and starting (the first time can take a few minutes)…"
 docker compose up -d --build
@@ -217,6 +291,11 @@ else
   say "      docker logs $APP_CONTAINER | grep -i \"installation code\\|code d'installation\""
 fi
 say ""
-say "   Library: $MUSIC   ·   Soulseek port: $SLSK_PORT"
+if [ "$OWN_SLSKD" = 1 ]; then
+  say "   Library: $MUSIC   ·   Downloads: $DL   ·   slskd: $SLSKD_ADDRESS"
+  say "   The wizard asks for an API key of your slskd (slskd.yml: web > authentication > api_keys)."
+else
+  say "   Library: $MUSIC   ·   Soulseek port: $SLSK_PORT"
+fi
 say "   (the code changes at every restart until setup is finished)"
 say "============================================================"

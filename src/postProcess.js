@@ -14,7 +14,7 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const config = require('./config');
 const { log } = require('./logger');
-const { stripAccents } = require('./helpers');
+const { stripAccents, insideDownloads, isUnsafeRemotePath } = require('./helpers');
 const { sendTelegramMessage } = require('./telegramBot');
 
 const execFileAsync = promisify(execFile);
@@ -298,7 +298,7 @@ async function locateDownloaded(rawFilename) {
   const parts = String(rawFilename || '').split(/[\\/]+/).filter(Boolean);
   const name = parts[parts.length - 1];
   const folder = parts[parts.length - 2];
-  if (!name) return null;
+  if (!name || isUnsafeRemotePath(rawFilename)) return null;
   if (folder) {
     const direct = path.join(config.DOWNLOADS_DIR, folder, name);
     if (await fs.pathExists(direct)) return direct;
@@ -346,7 +346,7 @@ async function removeIfNoAudioLeft(dir) {
  */
 async function resolveImportTarget(tracked) {
   const { parentDir, mode, filename } = tracked;
-  const folder = parentDir ? path.join(config.DOWNLOADS_DIR, parentDir) : null;
+  const folder = insideDownloads(config.DOWNLOADS_DIR, parentDir); // null : pas de dossier, ou hors du dossier de téléchargement
   let target = '';
 
   // 1. Dossier de l'album/du morceau tel que slskd l'a créé
@@ -357,7 +357,7 @@ async function resolveImportTarget(tracked) {
   // 2. Sinon, on le cherche
   if (!target) {
     if (mode === 'album' && parentDir) {
-      if (await fs.pathExists(folder)) {
+      if (folder && await fs.pathExists(folder)) {
         target = folder;
       } else {
         const found = await findFileRecursively(config.DOWNLOADS_DIR, filename);
@@ -365,7 +365,7 @@ async function resolveImportTarget(tracked) {
       }
     } else {
       const found = await findFileWithRetry(config.DOWNLOADS_DIR, filename);
-      target = found || path.join(config.DOWNLOADS_DIR, parentDir || '', filename);
+      target = found || path.join(folder || config.DOWNLOADS_DIR, path.basename(String(filename || '')));
     }
   }
 
@@ -625,8 +625,8 @@ async function processWithBeetsNow(tracked) {
         : `${i18n.t('server.beets_import_finished_for_x', beetsTarget)}`);
 
       // 4. Nettoyage du dossier temporaire (jamais le dossier de téléchargements lui-même)
-      const cleanupTarget = isFile ? path.dirname(importTarget) : importTarget;
-      if (await fs.pathExists(cleanupTarget) && cleanupTarget !== config.DOWNLOADS_DIR) {
+      const cleanupTarget = insideDownloads(config.DOWNLOADS_DIR, path.relative(path.resolve(config.DOWNLOADS_DIR), path.resolve(isFile ? path.dirname(importTarget) : importTarget)));
+      if (cleanupTarget && await fs.pathExists(cleanupTarget)) {
         await fs.remove(cleanupTarget);
         log(`${i18n.t('log.temporary_folder_cleaned_x', cleanupTarget)}`);
       }
@@ -692,4 +692,4 @@ function runBeetsExclusive(fn) {
 }
 
 // triggerPlexScan : ancien nom, gardé pour le code qui l'appelle encore (même fonction, Plex ou Jellyfin selon le profil)
-module.exports = { registerInBeets, processWithBeets, triggerLibraryScan, triggerPlexScan: triggerLibraryScan, scanAfterImports, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, STAGING_DIR , _autoGenres: autoGenresAfterImport };
+module.exports = { registerInBeets, processWithBeets, triggerLibraryScan, triggerPlexScan: triggerLibraryScan, scanAfterImports, runBeetsExclusive, locateDownloaded, removeIfNoAudioLeft, placeInAlbumFolder, STAGING_DIR, _autoGenres: autoGenresAfterImport };

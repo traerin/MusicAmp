@@ -32,6 +32,7 @@ A self-hosted web app (Docker) that drives [slskd](https://github.com/slskd/slsk
 
 - [How it works](#how-it-works)
 - [Features](#features)
+- [Browser extension](#browser-extension)
 - [What's new since 2.1](#whats-new-since-21)
 - [What's new in 2.1](#whats-new-in-21)
 - [Quick install](#quick-install)
@@ -80,7 +81,7 @@ A media server is optional. Without one, MusicAmp still downloads, tags and file
 - **List import**: a list of searches (CSV, JSON or plain text) processed a few at a time, even with the page closed.
 - **Playlists and sets**: paste a playlist, album, profile or DJ set link and pick the tracks to import (see [What's new](#whats-new-in-21)).
 - **File upload** from your computer (tracks, album folders, or .zip / .tar archives): files go through Beets and land in the library like a download.
-- **API for other apps**: with a key (Settings › Security), another app on your server can search and request downloads, for example [fadarr](https://github.com/mauvestudio/fadarr) and its "Find online" button.
+- **API for other apps**: with a key (Settings › Security), another app on your server can search and request downloads — this is what the [browser extension](#browser-extension) uses.
 
 ### Library
 
@@ -94,13 +95,15 @@ A media server is optional. Without one, MusicAmp still downloads, tags and file
 
 A full music player at `/player`, for your Plex, Jellyfin, Emby or Navidrome library.
 
-- Home with recommendations and new releases, search, library (albums, artists, tracks, playlists), queue, shuffle, repeat, a "Now playing" screen, liked tracks (a heart on every library track).
+- Home with new releases, mixes and **"Recommended for you"**: albums, EPs and tracks you don't have, newest first, picked from what you play lately, your styles and liked tracks (from Deezer, with Last.fm as an optional second source), with a preview and a download button.
+- Search, library (albums, artists, tracks, playlists), queue, shuffle, repeat, a "Now playing" screen, liked tracks (a heart on every library track).
 - Playlists you can sort (date added, title) and filter; playback follows the order shown.
 - Share a track as an image (square, story or mini player).
 - Installs as an app on phone and desktop, with lock-screen controls.
 - **Offline**: keep playlists and episodes on the device and play them without a network. Downloads are checked so a cut-off file is caught and fetched again.
 - Switches between server and device copies on its own when the network drops and comes back, without losing your place.
 - Shows the quality of what's actually playing (device copy, server transcode or original file), and a "Track info" panel with tags (editable), file details and locations.
+- Listening stats and a yearly recap, with the option of adding what you play in Plex and Plexamp.
 - "Find online" to grab a track that isn't in your library yet.
 - Artist pages show the full discography, including albums you don't have yet; missing tracks can be downloaded in one tap.
 - **Podcasts**: search by show or host, 19 categories to browse, resume where you stopped, episodes kept offline.
@@ -123,6 +126,12 @@ Send a link or "artist title" to the bot, pick the result and the quality, and t
 
 Add pages, buttons, Telegram commands or tools, react to downloads, or restyle the site, without touching MusicAmp's code: plugins live in their own folder and survive updates. See [docs/PLUGINS.md](docs/PLUGINS.md).
 
+## Browser extension
+
+A companion **Firefox extension** puts a MusicAmp button on the pages you browse — YouTube, SoundCloud, Bandcamp, and more (Apple Music, Deezer, Tidal, Qobuz, Beatport…). One click sends the track, album or playlist on the page to your server, which downloads it into your library. It connects to MusicAmp through an API key you create in **Settings › Security › "Access for other apps"**.
+
+**[Install it on Firefox Add-ons »](https://addons.mozilla.org/firefox/addon/musicamp-for-firefox/)**
+
 ## What's new since 2.1
 
 Already in this repository, and part of the next version. Full list in [CHANGELOG.md](CHANGELOG.md).
@@ -136,6 +145,9 @@ Already in this repository, and part of the next version. Full list in [CHANGELO
 
 **Player**
 
+- **"Recommended for you" now looks beyond your library**: new albums, EPs and tracks from similar artists, with release dates, based on what you've been playing lately. Suggestions from your own library moved to "Rediscover".
+- **Plex listening history in your stats**: import it once, then every night if you like.
+- **Take a track out of a compilation**: it becomes a single, or joins the artist's album it was missing from.
 - **Playlists**: sort by date added or title, filter by title, artist or album, and play in the order shown. Long playlists open much faster.
 - **Hearts** in every list of library tracks, to like a track in one tap.
 - **Share a track as an image**: square, story or mini player, on a light or dark card made from the cover. Copy it, download it or send it to an app.
@@ -145,7 +157,8 @@ Already in this repository, and part of the next version. Full list in [CHANGELO
 
 **Look**
 
-- New **Spotify**, **Deezer** and **Infinite Loop** themes, a card size slider, and an accent color that comes from the theme.
+- New **Spotify**, **Deezer** and **Infinite Loop** themes, card size sliders (one for the home page, one for the library), and an accent color that comes from the theme.
+- The **Light version** (`/lite`) follows the colors of the site's theme.
 
 ## What's new in 2.1
 
@@ -189,11 +202,15 @@ cd MusicAmp
 ./installer.sh
 ```
 
-The script asks for the web port and your music folder, starts MusicAmp and slskd, then prints the site address and an **installation code**. Open the address: a wizard asks for the code, then your account, your Soulseek account, your media server if you have one, Telegram… and tests each setting. There are no files to edit.
+The script asks whether you already run slskd, then for the web port and your music folder. It starts MusicAmp (and slskd if you need it), then prints the site address and an **installation code**. Open the address: a wizard asks for the code, then your account, your Soulseek account, your media server if you have one, Telegram… and tests each setting. There are no files to edit.
 
 The script only writes inside this folder and refuses to overwrite anything that already exists (docker-compose file, container with the same name, port in use).
 
 > **Installed before 2.0?** Your container is named `music-automation` (manual install) or `music-app` (installer.sh). Nothing to change; just use that name instead of `musicamp` in the commands from the docs.
+
+**Already running slskd?** Keep it: answer yes when the script asks, and MusicAmp is installed alone and connects to yours. It needs an API key with the `administrator` role and access to slskd's downloads folder. [How to](docs/INSTALLATION.md#already-running-slskd)
+
+**One `docker-compose.yml` for everything?** Paste the MusicAmp service into yours, with or without the slskd one. [Blocks to copy](docs/INSTALLATION.md#add-musicamp-to-your-own-docker-composeyml)
 
 Step-by-step install, manual setup and **every environment variable**: [docs/INSTALLATION.md](docs/INSTALLATION.md).
 

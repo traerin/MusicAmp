@@ -13,12 +13,13 @@
  *   POST /api/settings/queue-limit    limite de file d'attente des sources (activée ou non, taille maximale)
  *   POST /api/settings/youtube        YouTube Music : inclure ou non les vidéos dans la recherche
  *   POST /api/settings/brave-key      clé de l'API Brave Search (trouver les morceaux Bandcamp)
+ *   POST /api/settings/discovery      recommandations du lecteur : source et clé Last.fm
  *   POST /api/settings/search-sources Bandcamp / Beatport : interroger ou non ces sources de recherche
  *   POST /api/settings/retry          relance automatique des recherches sans résultat (délai, nombre d'essais)
  *   POST /api/settings/digest         résumé des échecs par mail (fréquence, adresse) ; /digest/test envoie un mail d'essai
  *   POST /api/settings/soulseek       veille automatique de Slskd quand plus personne n'est sur le site
  *   POST /api/settings/peers          choix des peers Soulseek (pénalités de file d'attente, plafond de vitesse)
- *   POST /api/settings/api-keys/create|profile|delete   clés d'API pour d'autres applications (ex. fadarr), voir extApi.js
+ *   POST /api/settings/api-keys/create|profile|delete   clés d'API pour d'autres applications (ex. l'extension Firefox), voir extApi.js
  *   GET  /api/tutorial                tutoriels pas à pas à ouvrir tout seuls ({ pending, seen }) : première visite de chaque page
  *   POST /api/tutorial/done { tour }  tour vu (home, downloads, import, tools ou player ; terminé ou fermé) : il ne s'ouvre plus tout seul
  *
@@ -97,6 +98,7 @@ async function describeAll() {
     digest: { ...state.digest, smtp: { ...require('./mailer').publicInfo(), source: state.smtp.source, hasPass: state.smtp.hasPass, stored: { host: state.smtp.host, port: state.smtp.port, secure: state.smtp.secure, user: state.smtp.user, from: state.smtp.from } } },
     searchSources: state.searchSources,
     braveSearch: state.braveSearch,
+    discovery: state.discovery,
     appearance: appearanceOfActiveProfile(state.appearance),
     sessionSecret: settings.sessionSecretSource(), // 'environnement' | 'automatique' | 'temporaire' | 'aucun'
     apiKeys: {
@@ -252,7 +254,9 @@ function registerSettingsRoutes(app) {
     const setup = require('./setupWizard');
     let slskd = null;
     try { slskd = (await setup.testSlskd({ url: config.SLSKD_URL, apiKey: config.SLSKD_API_KEY })).downloads || null; } catch (e) { /* slskd injoignable */ }
-    return { path: config.DOWNLOADS_DIR, source: (settings.getCoreView().downloadsDir || {}).source || null, managed: setup.MANAGED, slskd, status: setup.dirStatus(config.DOWNLOADS_DIR) };
+    // Nommé autrement chez slskd : même dossier ? Vérifié en y posant un petit fichier (voir setupWizard.sharedDownloads)
+    const shared = slskd && path.resolve(slskd) !== path.resolve(config.DOWNLOADS_DIR) ? await setup.sharedDownloads({ url: config.SLSKD_URL, apiKey: config.SLSKD_API_KEY, dir: config.DOWNLOADS_DIR }) : null;
+    return { shared, path: config.DOWNLOADS_DIR, source: (settings.getCoreView().downloadsDir || {}).source || null, managed: setup.MANAGED, slskd, status: setup.dirStatus(config.DOWNLOADS_DIR) };
   };
   app.get('/api/settings/downloads-dir', guarded(async (req, res) => res.json({ ok: true, ...(await downloadsDirView()) })));
   app.post('/api/settings/downloads-dir', limiter, guarded(async (req, res) => {
@@ -273,7 +277,8 @@ function registerSettingsRoutes(app) {
     try { slskd = (await setup.testSlskd({ url: config.SLSKD_URL, apiKey: config.SLSKD_API_KEY })).downloads || null; } catch (e) {
       return res.status(503).json({ error: 'slskd ne répond pas : impossible de vérifier que c\'est aussi son dossier. Réessaie quand il est joignable.' });
     }
-    if (slskd && path.resolve(slskd) !== path.resolve(target)) {
+    // Chemins différents : peut-être le même dossier, nommé autrement dans chaque conteneur (vérifié en y posant un petit fichier)
+    if (slskd && path.resolve(slskd) !== path.resolve(target) && await setup.sharedDownloads({ url: config.SLSKD_URL, apiKey: config.SLSKD_API_KEY, dir: target }) !== true) {
       return res.status(409).json({ error: `slskd dépose ses fichiers dans ${slskd}. Les deux doivent être le même dossier : change d'abord celui de slskd (directories.downloads de slskd.yml, et le volume du docker-compose), puis reviens ici.` });
     }
     settings.setCore({ downloadsDir: target });
@@ -414,6 +419,18 @@ function registerSettingsRoutes(app) {
     const body = req.body || {};
     if (body.key === undefined) return res.status(400).json({ error: 'Rien à enregistrer.' });
     const changed = settings.update({ braveSearchKey: body.key === null ? null : body.key });
+    log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
+    res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
+  }));
+
+  /** Recommandations du lecteur : { source: 'both'|'lastfm'|'deezer' } et / ou { key } (clé Last.fm, null pour l'effacer ; jamais renvoyée). */
+  app.post('/api/settings/discovery', limiter, guarded(async (req, res) => {
+    const body = req.body || {}; const patch = {};
+    if (body.source !== undefined) patch.discoverySource = body.source;
+    if (body.key !== undefined) patch.lastfmKey = body.key === null ? null : String(body.key).trim();
+    if (!Object.keys(patch).length) return res.status(400).json({ error: 'Rien à enregistrer.' });
+    if (/^[a-f0-9]{32}$/i.test(patch.lastfmKey || '')) { const refused = await require('./discovery').checkKey(patch.lastfmKey); if (refused) return res.status(400).json({ error: refused }); }
+    const changed = settings.update(patch);
     log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
     res.json({ ok: true, message: 'Réglages enregistrés.', settings: await describeAll() });
   }));

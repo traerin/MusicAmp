@@ -5,10 +5,40 @@ French text is still available in the Git history.
 
 ## Next version (unreleased)
 
+- **Security: a Soulseek folder named `..` could get files outside the downloads folder deleted.** When an album download failed, and
+  after an import, MusicAmp cleaned up the folder named by the remote user. With a folder named `..`, that was the parent of the
+  downloads folder. Such names are now refused, and cleanup is confined to the downloads folder. Update recommended.
+- **Security: a podcast feed can no longer make the server call your local network** (feed redirects, covers, episodes). A feed on
+  your own network still works when you type its address yourself. Covers served by MusicAmp can no longer run scripts.
+- **Security: dependency updates are now applied at startup.** With the project folder mounted as `/app`, the versions already installed
+  there were kept, even when `package-lock.json` asked for newer, patched ones. A restart is now enough. The Dockerfile moves to Node 24
+  (Node 20 no longer gets security fixes); `adm-zip` 0.7 and `musicbrainz-api` 2.1 as well.
+- **"Recommended for you" now suggests music you don't have** (player home and page): albums, EPs and tracks, newest releases first, each
+  with its release date and the reason it is there. At least 70% comes from artists close to the ones you played in the last 30 days. The
+  rest alternates between artists you used to play a lot, your favorite styles and your liked tracks. Preview, download, "don't suggest
+  again". Rebuilt once a day; the row shows a skeleton while the list is prepared, and says why when it is empty. Source: Deezer, no key
+  needed. Last.fm can be added (API key, now reserved for paid Last.fm Pro accounts) in Settings › Downloads › Player recommendations, or
+  with `LASTFM_API_KEY`. Suggestions from your own library moved to "Rediscover", with its own page.
+- **Player: nothing gets selected by accident.** Dragging the mouse no longer highlights text or covers, and buttons have no outline after a
+  click. The outline stays for keyboard navigation (Tab); text fields, file paths and the playback log can still be selected.
+- **Plex listening history in your stats**: what you play in Plex and Plexamp, on request, from the stats page, then every night if you
+  like. A play made in this player is not counted twice, and the imported plays can be removed.
+- **Take a track out of a compilation** (track menu): it becomes a single, or joins the artist's album it was missing from. Playlists
+  follow; the old file is set aside, not deleted.
+- **Card size: one slider for the home page, one for the library.** They no longer change each other.
+- **Popular tracks: no more duplicate rows** when Deezer ranks two versions of a track and you have one file.
+- **The Light version (`/lite`) follows the colors of the site's theme**, and its light or dark mode when left on "Auto".
+- **slskd 0.26.2 and later:** an API key without a role is read-only there, which blocked the setup of a new install and sleep mode. New
+  installs now declare the role, and MusicAmp says what to add for the others (`role: administrator` under the key).
+- **Install: use the slskd you already have.** `installer.sh` asks, and installs MusicAmp alone. The setup wizard explains what it needs and
+  checks that both containers really share the downloads folder, even when they name it differently. The installation guide also has
+  blocks to paste into your own `docker-compose.yml`, with or without slskd.
+- Settings › Security links to the Firefox extension, next to the API keys.
+- **Clearer HTTP status codes (from the security review):** the HLS-key proxy answers 400 for a refused or invalid URL instead of 500, and the setup routes answer 410 once installation is done instead of the 401 auth wall. No behaviour change otherwise.
 - **Security: updated dependencies with known vulnerabilities.** `npm audit fix` bumped axios, ws, engine.io, socket.io-adapter,
   cross-spawn (a critical advisory), semver and http-cache-semantics; `tar` was raised to 8.x and `fast-xml-parser` to 5.x (archive
-  extraction and podcast-feed parsing tested on both). The Dockerfile now builds with `npm ci`, so the locked, patched versions are
-  what actually runs — rebuild with `--build` once. The only advisories left are a denial-of-service class in cheerio's HTML parser,
+  extraction and podcast-feed parsing tested on both). The
+  Dockerfile now builds with `npm ci`. The only advisories left are a denial-of-service class in cheerio's HTML parser,
   which has no upgrade fix yet and is low-risk here (see SECURITY.md section 9).
 - **Player: a renamed track shows its new title everywhere.** Playlists, the queue, the home page rows and an artist's popular tracks
   kept a copy with the old title, artist or album. Deleted tracks also leave those lists at once. When Beets renames the file, the

@@ -5,10 +5,11 @@
 <script src="/i18n.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{lite.settings_musicamp_light}}</title>
-<script>try { var t = localStorage.getItem('lite-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="/lite/assets/lite.css?v=9">
+<script src="/lite/assets/theme.js?v=1"></script>
+<link rel="stylesheet" href="/lite/assets/lite.css?v=10">
+<link rel="stylesheet" href="/lite/theme.css">
 <script src="/js/auth-redirect.js"></script>
-<script src="/lite/assets/lite.js?v=11" defer></script>
+<script src="/lite/assets/lite.js?v=12" defer></script>
 </head>
 <body>
 <h1>{{common.settings}}</h1>
@@ -111,6 +112,9 @@ document.addEventListener('DOMContentLoaded', () => {
         + buttons('bandcamp', resetBtn('bandcamp'))
         + `<p class="muted">${I18N.t('lite.brave_search_key_bandcamp_tracks_x', s.braveSearch.configured ? I18N.t('settings.saved_2') : 'aucune')}</p>`
         + input('brave-key', I18N.t('lite.new_key'), '', 'password', 'autocomplete="off"') + `<p class="row"><button type="button" id="brave-save">${I18N.t('settings.save_the_key')}</button><button type="button" id="brave-clear">${I18N.t('lite.clear_the_key')}</button></p><p class="muted" id="msg-brave"></p>`],
+      ['recommandations', I18N.t('settings.disco_title'), `<p class="muted">${I18N.t('settings.disco_intro')}</p>` + select('disco-source', I18N.t('settings.disco_source'), [['both', I18N.t('settings.disco_both')], ['lastfm', I18N.t('settings.disco_lastfm')], ['deezer', I18N.t('settings.disco_deezer')]], s.discovery.source)
+        + buttons('recommandations', '') + `<p class="muted">${I18N.t('settings.lastfm_key')} : ${s.discovery.key.configured ? I18N.t('settings.saved_2') : I18N.t('settings.no_key')}. ${I18N.t('settings.lastfm_key_note')} <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer">last.fm/api/account/create</a></p>`
+        + input('lastfm-key', I18N.t('lite.new_key'), '', 'password', 'autocomplete="off"') + `<p class="row"><button type="button" id="lastfm-save">${I18N.t('settings.save_the_key')}</button><button type="button" id="lastfm-clear">${I18N.t('lite.clear_the_key')}</button></p><p class="muted" id="msg-lastfm"></p>`],
       ['profils', I18N.t('settings.library_profiles'), libraryHtml()]
     ];
     $('jump').innerHTML = blocks.map(([key, title]) => `<a href="#sec-${key}">${esc(title)}</a>`).join(' · ');
@@ -122,6 +126,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!ak) return '<p class="muted">Indisponible.</p>';
     const profiles = (sel) => [`<option value=""${sel ? '' : ' selected'}>${I18N.t('lite.active_profile_x', esc(ak.activeProfile))}</option>`, ...ak.profiles.map((p) => `<option value="${esc(p.id)}"${sel === p.id ? ' selected' : ''}>${esc(p.name)}</option>`)].join('');
     return `<p class="muted">${I18N.t('lite.a_key_lets_another_application_send', esc(location.origin))}</p>
+      <p><a href="https://addons.mozilla.org/firefox/addon/musicamp-for-firefox/" target="_blank" rel="noopener noreferrer">${I18N.t('settings.get_the_firefox_extension')}</a></p>
       <ul class="list">${ak.keys.map((k) => `<li><div class="info"><b>${esc(k.name)}</b><span class="muted">${I18N.t('lite.x_created_on_x_last_used', esc(k.hint), when(k.createdAt), k.lastUsedAt ? when(k.lastUsedAt) : 'jamais')}</span></div>
         <select data-key-profile="${esc(k.id)}" style="width:auto">${profiles(k.profileId)}</select><button type="button" data-key-delete="${esc(k.id)}">${I18N.t('common.delete')}</button></li>`).join('') || `<li class="muted">${I18N.t('settings.no_keys_yet')}</li>`}</ul>
       ${input('key-name', I18N.t('settings.name_of_the_new_key'), '', 'text', 'maxlength="40" autocomplete="off"')}<label class="field"><span>${I18N.t('lite.filing_profile')}</span><select id="key-profile">${profiles('')}</select></label>
@@ -273,7 +278,8 @@ document.addEventListener('DOMContentLoaded', () => {
     relance: async () => { await post('/api/settings/retry', { retry: { enabled: $('retry-enabled').checked, intervalMinutes: val('retry-interval'), maxAttempts: val('retry-max') } }); return state.retry.enabled ? I18N.t('settings.saved_applied_to_the_whole_failures') : I18N.t('lite.saved_no_more_automatic_retries'); },
     resume: async () => { await saveDigest(); const d = state.digest; return !d.enabled && !d.telegram ? I18N.t('settings.saved_no_summary_will_be_sent') : I18N.t('settings.saved'); },
     youtube: async () => { await post('/api/settings/youtube', { youtube: { videos: $('youtube-videos').checked } }); return I18N.t('settings.saved'); },
-    bandcamp: async () => { await post('/api/settings/search-sources', { searchSources: { bandcamp: $('src-bandcamp').checked, beatport: $('src-beatport').checked } }); return I18N.t('settings.saved_applies_from_the_next_search'); }
+    bandcamp: async () => { await post('/api/settings/search-sources', { searchSources: { bandcamp: $('src-bandcamp').checked, beatport: $('src-beatport').checked } }); return I18N.t('settings.saved_applies_from_the_next_search'); },
+    recommandations: async () => { await post('/api/settings/discovery', { source: val('disco-source') }); return I18N.t('settings.disco_saved'); }
   };
   const RESET = {
     apparence: async () => { await post('/api/settings/appearance', { accent: null }); await post('/api/settings/appearance', { appName: null }); return I18N.t('lite.default_color_and_name_restored'); },
@@ -319,6 +325,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (b.id === 'cache-clean') return run('pochettes', async () => { const d = await post('/api/settings/cache/clean'); return d.result.disabled ? I18N.t('settings.cleanup_is_turned_off_duration_at') : I18N.n('settings.count_files_deleted_freed', d.result.removed, size(d.result.bytes) || `0 ${I18N.t('lite.bytes_unit')}`); });
     if (b.id === 'cache-clear') { if (!confirmTwice(b, 'cache')) return; return run('pochettes', async () => { const d = await post('/api/settings/cache/clear'); return `${I18N.t('lite.cache_emptied_x_file_s_deleted', d.result.removed)}`; }); }
     if (b.id === 'brave-save') { const key = val('brave-key').trim(); if (!key) return msg('brave', I18N.t('settings.paste_the_key_first'), 'error'); return run('bandcamp', async () => { await post('/api/settings/brave-key', { key }); return I18N.t('lite.key_saved'); }); }
+    if (b.id === 'lastfm-save') { const key = val('lastfm-key').trim(); if (!key) return msg('lastfm', I18N.t('settings.paste_the_key_first'), 'error'); return run('recommandations', async () => { await post('/api/settings/discovery', { key }); return I18N.t('settings.disco_saved'); }); }
+    if (b.id === 'lastfm-clear') return run('recommandations', async () => { await post('/api/settings/discovery', { key: null }); return I18N.t('settings.key_deleted'); });
     if (b.id === 'brave-clear') return run('bandcamp', async () => { await post('/api/settings/brave-key', { key: null }); return I18N.t('settings.key_deleted'); });
     if (b.id === 'key-create') {
       try {

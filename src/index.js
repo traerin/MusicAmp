@@ -97,13 +97,16 @@ app.use(security.csrfGuard);
 // demande des centaines d'images, et l'écoute d'un titre converti des dizaines de segments. Comptées à part, pour ne
 // jamais bloquer le reste de l'API (état de slskd, téléchargements…).
 const isListening = (req) => /^\/(playlists\/(stream|hls)|history\/stream)/.test(req.path);            // écoute
-const isHeavyAsset = (req) => /^\/(cover|proxy|soundcloud|upload|playlists\/art|history\/cover)/.test(req.path); // « upload » : un dossier entier = beaucoup de requêtes
+// Envoi de fichiers : un dossier entier, ou un gros fichier en petits morceaux (proxy limité à 1 Mo), fait beaucoup de requêtes
+const isUpload = (req) => /^\/upload\/(file|result)/.test(req.path);
+const isHeavyAsset = (req) => /^\/(cover|proxy|soundcloud|upload|playlists\/art|history\/cover)/.test(req.path) && !isUpload(req);
 app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 600, skip: (req) => !isHeavyAsset(req) })); // pochettes / extraits
 // Écoute : ces requêtes arrivent ici déjà connectées (la connexion est vérifiée plus haut). Pas de limite ordinaire,
 // pour ne jamais couper une écoute : seulement un plafond de sécurité très large contre une boucle qui s'emballerait
 // (une écoute normale, sauts et segments compris, en est très loin).
 app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 3000, skip: (req) => !isListening(req) }));
-app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 240, skip: (req) => isHeavyAsset(req) || isListening(req) })); // le reste de l'API
+app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 240, skip: (req) => isHeavyAsset(req) || isListening(req) || isUpload(req) })); // le reste de l'API
+app.use('/api', security.rateLimit({ windowMs: 60 * 1000, max: 3000, skip: (req) => !isUpload(req) }));
 app.use('/api/slskd', security.rateLimit({ windowMs: 60 * 1000, max: 60 }));                               // actions Soulseek
 
 // --- Fichiers statiques et API ---

@@ -2270,33 +2270,12 @@
   $('up-reset').addEventListener('click', () => { if (!U.busy) { U.ups = []; U.progress = null; $('up-warn').classList.add('hidden'); U.notify(); } });
   $('up-cancel').addEventListener('click', () => { U.abort = true; if (U.xhr) U.xhr.abort(); }); // les fichiers déjà reçus sont importés
 
-  /** Envoie UN fichier (corps brut) ; renvoie null si OK, sinon le message d'erreur. */
-  function sendOne(id, u, onProgress, attempt = 0) {
-    return new Promise((resolve) => {
-      const xhr = new XMLHttpRequest();
-      U.xhr = xhr;
-      xhr.open('POST', '/api/upload/file?id=' + encodeURIComponent(id));
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.setRequestHeader('X-File-Name', encodeURIComponent(u.rel));
-      xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded); };
-      xhr.onload = () => {
-        if (xhr.status === 429 && attempt < 3) return setTimeout(() => sendOne(id, u, onProgress, attempt + 1).then(resolve), 5000); // trop de requêtes : on patiente
-        if (xhr.status >= 200 && xhr.status < 300) {
-          // Archive : ce qui a été extrait, affiché sous sa ligne
-          try {
-            const x = JSON.parse(xhr.responseText).extracted;
-            if (x) u.note = [I18N.n('batch.archive_x_tracks_extracted', x.audio), x.folders.length > 1 ? I18N.n('batch.archive_x_albums', x.folders.length) : '', x.ignored ? I18N.n('batch.archive_x_ignored', x.ignored) : ''].filter(Boolean).join(' · ');
-          } catch (e) { /* réponse sans détail */ }
-          return resolve(null);
-        }
-        let msg = I18N.t('batch.upload_failed');
-        try { msg = JSON.parse(xhr.responseText).error || msg; } catch (err) { /* réponse non JSON */ }
-        resolve(msg);
-      };
-      xhr.onerror = () => resolve(I18N.t('batch.connection_interrupted'));
-      xhr.onabort = () => resolve(I18N.t('batch.upload_stopped'));
-      xhr.send(u.file);
-    });
+  /** Envoie UN fichier, en morceaux s'il est gros (js/upload-file.js) ; renvoie null si OK, sinon le message d'erreur. */
+  async function sendOne(id, u, onProgress) {
+    const { error, extracted: x } = await window.UploadFile.send({ id, file: u.file, name: u.rel, onProgress, onXhr: (xhr) => { U.xhr = xhr; }, stopped: () => U.abort });
+    // Archive : ce qui a été extrait, affiché sous sa ligne
+    if (x) u.note = [I18N.n('batch.archive_x_tracks_extracted', x.audio), x.folders.length > 1 ? I18N.n('batch.archive_x_albums', x.folders.length) : '', x.ignored ? I18N.n('batch.archive_x_ignored', x.ignored) : ''].filter(Boolean).join(' · ');
+    return error;
   }
 
   async function sendAll() {

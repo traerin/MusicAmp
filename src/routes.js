@@ -103,16 +103,21 @@ const uploadStateRoute = (req, res) => res.json(localUpload.state());
 const uploadStartRoute = (req, res) => res.json({ success: true, id: localUpload.start() });
 const uploadFileRoute = async (req, res) => {
   try {
-    const out = await localUpload.receiveFile(String(req.query.id || ''), req.headers['x-file-name'], req);
+    const { id, key, offset, total } = req.query;
+    const out = key ? await localUpload.receivePart(String(id || ''), req.headers['x-file-name'], req, { key: String(key), offset: Number(offset), total: Number(total) })
+      : await localUpload.receiveFile(String(id || ''), req.headers['x-file-name'], req);
     if (!out.ok) {
       req.resume(); // on vide le reste du corps pour pouvoir répondre proprement
-      return res.status(out.status).json({ error: out.error });
+      return res.status(out.status).json({ error: out.error, received: out.received, busy: out.busy });
     }
+    if (key) return res.json({ success: true, received: out.received, complete: Boolean(out.complete) });
     res.json({ success: true, name: out.name, extracted: out.extracted || null });
   } catch (err) {
     if (!res.headersSent) res.status(500).json({ error: err.message });
   }
 };
+const uploadResultRoute = (req, res) => res.set('Cache-Control', 'no-store').json(localUpload.partResult(String(req.query.id || ''), String(req.query.key || '')));
+const uploadDropRoute = async (req, res) => { await localUpload.dropPart(String(req.body?.id || '')); res.json({ success: true }); };
 const uploadFinishRoute = (req, res) => {
   const out = localUpload.finish(String(req.body?.id || ''));
   if (!out.ok) return res.status(out.status).json({ error: out.error });
@@ -1382,6 +1387,8 @@ function registerRoutes(app) {
   // « Recommandés pour toi » : titres et artistes qu'on n'a pas (src/discovery.js), et sorties récentes de ses artistes
   app.get('/api/player/discovery', playlistRoute((req) => playerLibrary.discovery(req.query.profile)));
   app.post('/api/player/discovery/refresh', playlistRoute((req) => playerLibrary.discovery((req.body || {}).profile, { refresh: true })));
+  app.post('/api/player/discovery/states', playlistRoute(async (req) => ({ states: await pd().states((req.body || {}).items, (req.body || {}).profile) })));
+  app.post('/api/player/discovery/drop', playlistRoute((req) => playerLibrary.discoveryDrop(req.body || {})));
   app.post('/api/player/discovery/hide', playlistRoute((req) => playerLibrary.discoveryHide(req.body || {})));
   app.get('/api/player/discovery/preview', async (req, res) => {
     let url = ''; try { url = await require('./discovery').previewOf(req.query.id); } catch (e) { /* Deezer injoignable */ }
@@ -1540,6 +1547,8 @@ function registerRoutes(app) {
   app.get('/api/upload', uploadStateRoute);
   app.post('/api/upload/start', uploadStartRoute);
   app.post('/api/upload/file', uploadFileRoute);
+  app.get('/api/upload/result', uploadResultRoute);
+  app.post('/api/upload/drop', uploadDropRoute);
   app.post('/api/upload/finish', uploadFinishRoute);
   app.post('/api/upload/cancel', uploadCancelRoute);
 }

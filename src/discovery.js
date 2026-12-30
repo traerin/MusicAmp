@@ -29,7 +29,7 @@ const { getCachedCoverUrl, pickCover } = require('./helpers');
 
 const FILE = process.env.DISCOVERY_FILE || path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'discovery.json');
 const DAY = 24 * 3600 * 1000;
-const FRESH = DAY; const RETRY = 30 * 60 * 1000; const SHOWN_FOR = 7 * DAY;
+const DROPPED_FOR = 90 * DAY; const FRESH = DAY; const RETRY = 30 * 60 * 1000; const SHOWN_FOR = 7 * DAY;
 const SEEDS = 24; const RECENT_SEEDS = 17; const RECENT_SHARE = 0.7; const PER_SEED = 3; const STYLES = 2; const NEW = 365 * DAY; const ARTISTS = 26; const TRACKS = 50; const PER_ARTIST = 2; const PAUSE = 150; const QUOTA_WAIT = 5000;
 const BROAD = /^(pop|rock|electronic|electronica|electro|dance|alternative|indie|international|world|other|soundtrack|vocal|chanson|french|francais|variete)$/i;
 const REISSUE = /\b(remaster(ed)?|anniversary|deluxe|expanded|live|best of|greatest hits|karaoke|instrumentals?|reissue|édition|edition)\b/i;
@@ -69,6 +69,8 @@ async function deezerArtist(name) {
 }
 const asTrack = (t, extra) => ({ id: String(t.id), title: t.title, artist: (t.artist || {}).name || '', artistId: String((t.artist || {}).id || ''), album: (t.album || {}).title || '', albumId: String((t.album || {}).id || ''), cover: getCachedCoverUrl(pickCover(t.album || {}, ['cover_big', 'cover_medium'])), duration: Number(t.duration) || 0, preview: Boolean(t.preview), ...extra });
 
+/** Style d'une sortie (numéro du genre Deezer, 0 : inconnu) ; son nom est ajouté à l'affichage (playerLibrary.discovery). */
+const genreOf = (al) => { const n = Number((al || {}).genre_id); return n > 0 ? n : 0; };
 const asAlbum = (al, dz, extra) => ({ id: String(al.id), title: al.title, type: ['album', 'ep'].includes(al.record_type) ? al.record_type : 'album', artist: dz.name, artistId: dz.id, cover: getCachedCoverUrl(pickCover(al, ['cover_big', 'cover_medium'])), date: al.release_date || '', ...extra });
 
 /** Sources en service : Last.fm seulement avec une clé ; choisi sans clé, Deezer prend le relais. */
@@ -208,19 +210,22 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
     // Dernière sortie (moins d'un an) : ni compilation, ni réédition, ni concert
     const albums = listOf((await attempt(() => deezer(`/artist/${dz.id}/albums`, { limit: 100 })) || {}).data);
     const dates = new Map(albums.map((al) => [String(al.id), al.release_date || ''])); const types = new Map(albums.map((al) => [String(al.id), al.record_type || '']));
+    // Style de chaque sortie ; non renseigné : le plus fréquent chez cet artiste
+    const genres = new Map(albums.map((al) => [String(al.id), genreOf(al)])); const count = new Map(); for (const g of genres.values()) if (g) count.set(g, (count.get(g) || 0) + 1);
+    const usual = ([...count].sort((x, y) => y[1] - x[1])[0] || [0])[0]; const styleOf = (id) => genres.get(String(id)) || usual;
     const fresh = albums.filter((al) => { const d = Date.parse(al.release_date || ''); return d && d <= now && now - d < NEW && al.record_type !== 'compile' && !REISSUE.test(al.title || ''); }).sort((x, y) => (x.release_date < y.release_date ? 1 : -1))[0];
     const whole = fresh && ['album', 'ep'].includes(fresh.record_type);
     const news = fresh && !whole ? mineOnly(await attempt(() => deezer(`/album/${fresh.id}/tracks`, { limit: 50 }))).sort((x, y) => (y.rank || 0) - (x.rank || 0)) : [];
     if (!top.length && !news.length && !whole) continue;
     artists.push({ ...dz, picture: getCachedCoverUrl(dz.picture), because, kind: c.kind, recent: c.recent }); perSeed.set(from.name, (perSeed.get(from.name) || 0) + 1);
-    if (whole) albumsOut.push(asAlbum(fresh, dz, { ...tag, isNew: true }));
-    if (news.length) put(asTrack({ ...news[0], album: fresh }, { ...tag, date: fresh.release_date, albumType: fresh.record_type, isNew: true }));
+    if (whole) albumsOut.push(asAlbum(fresh, dz, { ...tag, genreId: styleOf(fresh.id), isNew: true }));
+    if (news.length) put(asTrack({ ...news[0], album: fresh }, { ...tag, date: fresh.release_date, albumType: fresh.record_type, genreId: styleOf(fresh.id), isNew: true }));
     // Pas de sortie récente : une fois sur deux, l'album le plus suivi de l'artiste plutôt qu'un deuxième titre
     const best = whole ? null : albums.filter((al) => al.record_type === 'album' && !REISSUE.test(al.title || '')).sort((x, y) => (y.fans || 0) - (x.fans || 0))[0];
     const classic = best && !fresh && Math.random() < 0.5 ? best : null;
-    if (classic) albumsOut.push(asAlbum(classic, dz, tag)); else if (best) spares.push(asAlbum(best, dz, { ...tag, spare: true }));
+    if (classic) albumsOut.push(asAlbum(classic, dz, { ...tag, genreId: styleOf(classic.id) })); else if (best) spares.push(asAlbum(best, dz, { ...tag, genreId: styleOf(best.id), spare: true }));
     const known = [...top.slice(0, 1), ...draw(top.slice(1).map((x) => ({ x, weight: 1 })), 1).map((d) => d.x)];
-    for (const t of news.length || whole || classic ? known.slice(0, 1) : known) put(asTrack(t, { ...tag, date: dates.get(String((t.album || {}).id)) || '', albumType: types.get(String((t.album || {}).id)) || '' }));
+    for (const t of news.length || whole || classic ? known.slice(0, 1) : known) put(asTrack(t, { ...tag, date: dates.get(String((t.album || {}).id)) || '', albumType: types.get(String((t.album || {}).id)) || '', genreId: styleOf((t.album || {}).id) }));
   }
   for (const s of songHits.slice(0, 14)) {
     const d = await attempt(() => deezer('/search', { q: `artist:"${s.artist.replace(/"/g, '')}" track:"${s.title.replace(/"/g, '')}"`, limit: 5 }));
@@ -228,7 +233,7 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
     if (t) put(asTrack(t, { because: s.because, why: 'track', kind: s.recent ? 'recent' : 'liked', recent: s.recent }));
   }
   // Date de sortie des titres dont l'album n'était pas dans la liste de l'artiste
-  for (const t of tracks) if (!t.date && t.albumId) { const al = await attempt(() => deezer(`/album/${t.albumId}`)); t.date = (al && al.release_date) || ''; t.albumType = (al && al.record_type) || ''; }
+  for (const t of tracks) if (!t.date && t.albumId) { const al = await attempt(() => deezer(`/album/${t.albumId}`)); t.date = (al && al.release_date) || ''; t.albumType = (al && al.record_type) || ''; t.genreId = genreOf(al) || t.genreId || 0; }
   // Les sorties récentes d'abord ; jamais deux titres du même artiste à la suite : un titre de chacun, puis les seconds
   const rounds = [[], []]; const seen = new Set();
   for (const t of tracks) { const k = fold(t.artist); rounds[seen.has(k) ? 1 : 0].push(t); seen.add(k); }
@@ -260,7 +265,7 @@ function build(pid, input) {
 }
 /** Part (en %) des titres qui viennent des écoutes récentes. */
 const share = (list) => (list.length ? Math.round((list.filter((t) => t.recent).length / list.length) * 100) : 0);
-const signature = () => { const s = sources(); return `6${s.lastfm ? 'l' : ''}${s.deezer ? 'd' : ''}`; };
+const signature = () => { const s = sources(); return `7${s.lastfm ? 'l' : ''}${s.deezer ? 'd' : ''}`; };
 
 /** Liste du moment ; refaite derrière si elle a plus d'un jour, ou si les sources ont changé. */
 function get(pid, input, { refresh = false } = {}) {
@@ -268,14 +273,21 @@ function get(pid, input, { refresh = false } = {}) {
   // Pas encore d'écoute, ou rien trouvé : on n'attend pas le lendemain pour réessayer
   const old = Date.now() - me.at > (me.empty || !me.tracks.length ? RETRY : FRESH) || (!me.empty && me.source !== signature());
   if (refresh || (old && Date.now() - (me.triedAt || 0) > RETRY)) build(pid, input);
-  const hidden = new Set(me.hidden.map(fold));
-  return { at: me.at, building: building.has(pid), empty: Boolean(me.empty), error: me.error || '', sources: sources(), days: me.days || 0, artists: me.artists.filter((a) => !hidden.has(fold(a.name))), tracks: me.tracks.filter((t) => !hidden.has(fold(t.artist))), albums: (me.albums || []).filter((a) => !hidden.has(fold(a.artist))), hidden: me.hidden };
+  const hidden = new Set(me.hidden.map(fold)); const kept = (kind) => (x) => !hidden.has(fold(x.artist)) && !isDropped(me, kind, x.id);
+  return { at: me.at, building: building.has(pid), empty: Boolean(me.empty), error: me.error || '', sources: sources(), days: me.days || 0, artists: me.artists.filter((a) => !hidden.has(fold(a.name))), tracks: me.tracks.filter(kept('track')), albums: (me.albums || []).filter(kept('album')), dropped: (kind, id) => isDropped(me, kind, id), hidden: me.hidden };
 }
 /** « Pas intéressé » : cet artiste ne sera plus proposé (off : il peut l'être à nouveau). */
 function hide(pid, name, on = true) {
   const me = mine(pid); const n = String(name || '').trim().slice(0, 200); if (!n) return { hidden: me.hidden };
   me.hidden = me.hidden.filter((x) => fold(x) !== fold(n)); if (on) me.hidden.push(n);
   save(); return { hidden: me.hidden };
+}
+/** « Enlever cette recommandation » : ce titre ou cette sortie, pas l'artiste. Pas reproposé avant 90 jours. */
+const isDropped = (me, kind, id) => Date.now() - ((me.dropped || {})[`${kind}:${id}`] || 0) < DROPPED_FOR;
+function drop(pid, kind, id) {
+  const me = mine(pid); if (!/^[\w:-]{1,60}$/.test(String(id || ''))) return {};
+  me.dropped = Object.fromEntries(Object.entries(me.dropped || {}).filter(([, at]) => Date.now() - at < DROPPED_FOR));
+  me.dropped[`${kind === 'album' ? 'album' : 'track'}:${id}`] = Date.now(); save(); return {};
 }
 /** Adresse de l'extrait d'un titre, demandée au moment de l'écouter (celles de Deezer ne durent que quelques heures). */
 async function previewOf(id) { return /^\d{1,20}$/.test(String(id)) ? (await deezer(`/track/${id}`)).preview || '' : ''; }
@@ -290,4 +302,4 @@ async function checkKey(key) {
 /** Écoutes importées de Plex : la liste est à refaire avec elles. */
 function stale(pid) { const me = mine(pid); me.at = 0; me.triedAt = 0; save(); }
 
-module.exports = { get, build, stale, balance, share, hide, previewOf, checkKey, used: () => Object.keys(load()).filter((k) => load()[k].at), _internals: { stylesFor, seedsOf, compute, fold, sources } };
+module.exports = { get, build, stale, balance, share, hide, drop, previewOf, checkKey, used: () => Object.keys(load()).filter((k) => load()[k].at), _internals: { stylesFor, seedsOf, compute, fold, sources } };

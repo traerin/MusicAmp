@@ -1940,16 +1940,22 @@ function freshReleases(profileId, pid) {
 }
 async function discovery(profileId, { refresh = false } = {}) {
   const pid = pidOf(profileId); const r = require('./discovery').get(pid, discoveryInput(profileId), { refresh });
-  // Téléchargés depuis que la liste est faite : ils n'ont plus rien à y faire (index local seulement, pour ne rien ralentir)
-  const d = r.tracks.length || r.albums.length ? await indexOf(target(profileId)).catch(() => null) : null;
-  if (d) { const { titleMatchKey } = require('./helpers'); const have = new Set(d.tracks.map((x) => `${trackFeatures.mainArtist(x.artist)}|${titleMatchKey(x.title)}`)); r.tracks = r.tracks.filter((x) => !have.has(`${trackFeatures.mainArtist(x.artist)}|${titleMatchKey(x.title)}`)); }
-  if (d && r.albums.length) { const own = new Set(d.albums.map((x) => `${trackFeatures.mainArtist(x.artist)}|${albumKey(x.title)}`)); r.albums = r.albums.filter((x) => !own.has(`${trackFeatures.mainArtist(x.artist)}|${albumKey(x.title)}`)); }
+  r.tracks = r.tracks.map((x) => ({ ...x })); r.albums = r.albums.map((x) => ({ ...x })); // copies : la liste gardée n'est pas modifiée
   r.albums = require('./discovery').balance(r.albums);
   r.tracks = require('./discovery').balance(r.tracks); // après les retraits : toujours 70 % au moins d'après les écoutes récentes
   let releases = []; try { releases = freshReleases(profileId, pid); } catch (e) { /* pas encore de vérification des sorties */ }
-  const no = new Set((r.hidden || []).map(fold)); releases = releases.filter((a) => !no.has(fold(a.artist))); // « Ne plus proposer cet artiste »
-  return { ...r, recentShare: require('./discovery').share([...r.tracks, ...r.albums]), releases };
+  const no = new Set((r.hidden || []).map(fold)); releases = releases.filter((a) => !no.has(fold(a.artist)) && !r.dropped('album', a.catalogId)); // « Ne plus proposer cet artiste », « Enlever cette recommandation »
+  // Style affiché sur chaque proposition : celui de Beatport s'il est connu (plus précis), sinon celui de Deezer
+  const named = await catalog.getGenres().catch(() => ({}));
+  const styled = (x) => ({ ...x, style: x.subGenre || x.genre || named[x.genreId] || '' });
+  // Téléchargés depuis que la liste est faite (d'ici ou d'ailleurs) : ils y restent, en couleurs et marqués, jusqu'à la prochaine liste
+  const items = [...r.tracks.map((x) => ({ kind: 'track', artist: x.artist, title: x.title, album: x.album })), ...[...r.albums, ...releases].map((x) => ({ kind: 'album', type: x.type, artist: x.artist, title: x.title }))];
+  const got = await require('./playerDownloads').states(items, profileId).catch(() => []);
+  [...r.tracks, ...r.albums, ...releases].forEach((x, i) => { x.got = got[i] || null; });
+  const { dropped, ...rest } = r;
+  return { ...rest, tracks: r.tracks.map(styled), albums: r.albums.map(styled), recentShare: require('./discovery').share([...r.tracks, ...r.albums]), releases: releases.map(styled) };
 }
+const discoveryDrop = ({ profile, kind, id }) => require('./discovery').drop(pidOf(profile), kind, id);
 const discoveryHide = ({ profile, artist, on }) => require('./discovery').hide(pidOf(profile), artist, on !== false);
 
 const historyOps = (profileId) => { const t = target(profileId); const sec = sectionOf(t); return {
@@ -2260,4 +2266,4 @@ async function fileOfTrack(id, profileId) {
   return (items[0] ? items[0].files : []).map((f) => localFile(f, prof.musicDir)).find(Boolean) || null;
 }
 
-module.exports = { discovery, discoveryHide, plexHistory, startNightlyListening, compilationPreview, outOfCompilation, artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+module.exports = { discovery, discoveryHide, discoveryDrop, plexHistory, startNightlyListening, compilationPreview, outOfCompilation, artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

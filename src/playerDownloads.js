@@ -10,6 +10,7 @@
  *
  *   list({ days })  → { active, failed, done, counts, days }   en cours : toujours ; le reste : les `days` derniers jours
  *   summary()       → { active, progress }                      compteur du menu
+ *   states(items, profil)       → où en est chacun (« Recommandés pour toi ») : demandé, trouvé, dans la bibliothèque
  *   cancel / retry / remove / wait / open(id)                   id = « g: » transfert, « r: » demande, « b: » lot, « f: » échec, « h: » historique
  *
  * « Depuis le lecteur » : voir askedHere() ; à la fin d'un téléchargement, l'origine est notée dans l'historique (`player`).
@@ -213,6 +214,48 @@ async function list({ days, mine, profile } = {}) {
   for (const k of ['active', 'failed', 'done']) out[k] = out[k].map(({ key, _h, ...r }) => r);
   return out;
 }
+/**
+ * Où en est chaque proposition de « Recommandés pour toi » (morceau, single, EP, album), quel que soit l'endroit où elle a été
+ * téléchargée (sa carte, sa page, la recherche, le site) :
+ *   { state: 'lib', track | album }  dans la bibliothèque          { state: 'active', step, progress }  demandé, pas encore fini
+ *   { state: 'done' }                téléchargé, pas encore connu du serveur multimédia (2 h au plus)
+ *   { state: 'failed' }              dans « Échecs »                null                                 rien
+ * Un morceau est aussi « demandé » quand son album l'est ; un single se télécharge comme un morceau ou comme un album.
+ * @param {{kind: string, type?: string, artist: string, title: string, album?: string}[]} items
+ */
+const lastOwn = new Map(); // proposition → sa dernière place connue dans la bibliothèque : index en cours de relecture (juste après un ajout)
+async function states(items, profile) {
+  const list = (Array.isArray(items) ? items : []).slice(0, 200).filter(Boolean);
+  const all = collect({ days: 30 }); const by = (rows) => { const m = new Map(); for (const r of rows) if (!m.has(r.key) || (r.at || 0) > (m.get(r.key).at || 0)) m.set(r.key, r); return m; };
+  const active = by(all.active); const failed = by(all.failed); const done = by(all.done);
+  const keys = list.map((x) => (x.kind === 'album' ? [keyOf('album', x.artist, x.title), ...(x.type === 'single' ? [keyOf('track', x.artist, x.title)] : [])]
+    : [keyOf('track', x.artist, x.title), ...(x.album ? [keyOf('album', x.artist, x.album)] : [])]));
+  const first = (m, ks) => ks.map((k) => m.get(k)).find(Boolean);
+  const ended = keys.map((ks) => first(done, ks));
+  await attach([...new Set(ended.filter(Boolean))], [], profile);
+  const d = await lazy.library.downloadsIndex(profile);
+  const own = (x, i, lib) => { const k = `${profile || ''}|${keys[i][0]}`; if (lib) { lastOwn.delete(k); lastOwn.set(k, lib); if (lastOwn.size > 1000) lastOwn.delete(lastOwn.keys().next().value); return lib; } if (d) lastOwn.delete(k); return lastOwn.get(k); };
+  const lib = (x, i) => {
+    const single = x.kind !== 'album' || x.type === 'single'; const h = ended[i];
+    const track = single && ((d && ownTrack(d, x)) || (h && h.track)); if (track) return { track };
+    // Album : un seul de ses morceaux dans la bibliothèque, ce n'est pas l'album
+    const album = x.kind === 'album' && ((d && (mapsOf(d).albums.get(fold(x.title)) || []).find((a) => sameArtist(a, x.artist) && (single || (d.byAlbum.get(a.id) || []).length > 1))) || (h && h.libAlbum));
+    return album ? { album } : null;
+  };
+  return list.map((x, i) => {
+    const h = ended[i]; const there = own(x, i, lib(x, i)); if (there) return { state: 'lib', ...there };
+    const a = first(active, keys[i]); if (a) return { state: 'active', step: a.state, progress: a.state === 'downloading' ? Math.round(a.progress || 0) : 0 };
+    if (h && Date.now() - h.at < 2 * 3600 * 1000) return { state: 'done' };
+    return first(failed, keys[i]) ? { state: 'failed' } : null;
+  });
+}
+/** Morceau de la bibliothèque : même titre et même artiste ; à défaut, sans la mention de version (« Original Mix », « Radio Edit »…). */
+function ownTrack(d, x) {
+  const m = mapsOf(d); const hit = (m.tracks.get(fold(x.title)) || []).find((t) => sameArtist(t, x.artist)); if (hit) return hit;
+  const { titleMatchKey } = require('./helpers');
+  if (!m.loose) { m.loose = new Map(); for (const t of d.tracks) { const k = titleMatchKey(t.title); if (k) { if (m.loose.has(k)) m.loose.get(k).push(t); else m.loose.set(k, [t]); } } }
+  return (m.loose.get(titleMatchKey(x.title)) || []).find((t) => sameArtist(t, x.artist)) || null;
+}
 /** Compteur du menu : léger, demandé toutes les quelques secondes tant qu'il reste quelque chose. */
 function summary() {
   const { active } = collect({ days: 1 });
@@ -311,4 +354,4 @@ async function locateFile(h, was) {
   return null;
 }
 
-module.exports = { locateFile, cameFromPlayer, note, list, summary, cancel, retry, remove, wait, open, _internals: { keyOf } };
+module.exports = { states, locateFile, cameFromPlayer, note, list, summary, cancel, retry, remove, wait, open, _internals: { keyOf } };

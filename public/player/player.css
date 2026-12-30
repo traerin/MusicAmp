@@ -585,7 +585,7 @@ html[data-style="apple"] .queue-head { background: linear-gradient(var(--card), 
 .on-row { position: relative; }
 .on-art { position: relative; }
 .on-art .pv { display: grid; place-items: center; position: absolute; inset: 0; width: auto; height: auto; border-radius: 0; background: rgb(0 0 0 / .35); color: #fff; opacity: 0; transition: opacity .15s; }
-.on-row:hover .on-art .pv, .on-row.is-previewing .on-art .pv, .on-art .pv:focus-visible { opacity: 1; }
+.on-row:hover .on-art .pv, .on-row:is(.is-previewing, .is-playing) .on-art .pv, .on-art .pv:focus-visible { opacity: 1; }
 @media (hover: none) { .trow.is-missing .trow-no .n { visibility: hidden; } .trow.is-missing .trow-no .pv { display: inline-grid; place-items: center; } .on-art .pv { opacity: 1; } }
 .trow.is-missing .trow-no, .trow.is-missing .trow-main, .trow.is-missing .trow-dur { opacity: .42; }
 .trow.is-missing .trow-artist { font-style: italic; }
@@ -770,9 +770,10 @@ html[data-style="apple"] #settings { background: var(--material); -webkit-backdr
 .on-q-flac { background: var(--acc); color: rgb(var(--onacc)); border-color: transparent; }
 @media (max-width: 640px) { .on-q { padding: 8px 9px; } .on-q span { display: none; } .on-act { gap: 4px; } }
 .on-status { font-size: 13px; color: var(--muted); }
+.on-more { flex: none; width: 36px; height: 36px; font-size: 17px; margin-left: -4px; } @media (max-width: 640px) { .on-more { width: 28px; margin: 0 -6px 0 -8px; } }
 .on-row.is-arrived { cursor: pointer; }
+@media (max-width: 640px) { #disco-tracks .is-arrived .on-status span { display: none; } #disco-tracks .is-arrived .on-status { font-size: 18px; } } /* téléphone : ✓ seul, la place va au titre */
 .on-row.is-arrived:hover { background: var(--hover); }
-.on-play { width: 34px; height: 34px; border-radius: 50%; background: var(--acc); color: rgb(var(--onacc)); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .on-status.is-ok { color: rgb(var(--green-400)); } .on-status.is-warn { color: rgb(var(--amber-400)); } .on-status.is-err { color: rgb(var(--red-400)); }
 
 /* Qualité du fichier en lecture (lecteur plein écran) et artiste cliquable */
@@ -876,7 +877,6 @@ html.is-app .side-exit, html.is-app #topbar .exit-btn { display: none !important
 /* Page album du catalogue (pas dans la bibliothèque) */
 .hero.is-catalog .hero-art { filter: grayscale(.35); }
 .card[data-catalog] { cursor: pointer; }
-.card[data-catalog]:hover .card-cover { opacity: .65; }
 .album-dl [data-whole] { margin-right: 6px; }
 .album-req { font-size: 13px; color: var(--muted); }
 
@@ -1664,19 +1664,37 @@ body:has(#confirm.is-share:not([hidden])) #toast { top: calc(env(safe-area-inset
 .card .disco-why { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .disco-new { position: absolute; z-index: 1; left: 8px; top: 8px; padding: 2px 8px; border-radius: inherit; /* les coins de la pochette : carrés ou ronds selon le thème */ background: var(--acc); color: rgb(var(--onacc)); font-size: 11px; font-weight: 700; line-height: 1.5; pointer-events: none; }
 /* Titre proposé dont on ne connaît pas l'album (rare) : pas de page à ouvrir, ▶ au milieu de la pochette, comme sur les autres cartes */
-.card.is-disco .card-cover .card-play { display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; font-size: 20px; background: var(--acc); color: rgb(var(--onacc)); }
+.card.is-disco .card-cover .card-play.pv { display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; font-size: 20px; background: var(--acc); color: rgb(var(--onacc)); }
 .card.is-disco.is-previewing .card-cover .card-play { opacity: 1; transform: translate(-50%, -50%); }
 .card.is-disco.is-previewing .card-cover::after { opacity: 1; }
 .disco-new { z-index: 2; }
+/* Style de musique : pastille sombre en bas de la pochette (« Nouveau » est en haut) ; dans une ligne, la même, pleine, après le titre (claire sur fond sombre) */
+.disco-style { max-width: 100%; padding: 2px 8px; border-radius: inherit; font-size: 11px; font-weight: 600; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-cover .disco-style { position: absolute; z-index: 2; left: 8px; bottom: 8px; max-width: calc(100% - 56px); /* « … » est dans l'autre coin */ background: rgb(0 0 0 / .72); color: #fff; }
+.on-line .disco-style { flex: none; max-width: 40%; border-radius: var(--r-lg, 8px); background: color-mix(in srgb, var(--text) 78%, transparent); color: var(--panel); }
+@media (max-width: 640px) { #disco-tracks .on-line { flex-wrap: wrap; row-gap: 3px; margin-bottom: 2px; } #disco-tracks .on-title { max-width: 100%; } .on-line .disco-style { max-width: 100%; } }
+html.lefty .card-cover .disco-style { left: auto; right: 8px; }
+/* Où en est une proposition : l'étiquette prend la place de « Nouveau » ; téléchargée, la pochette et le nom reprennent leurs couleurs */
+.disco-got { position: absolute; z-index: 3; left: 8px; top: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: inherit; font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgb(0 0 0 / .8); color: #fff; }
+.disco-got:is(.is-lib, .is-done) { background: #15803d; } .disco-got.is-failed { background: #b45309; } .disco-got i { margin-right: 3px; font-size: 10px; }
+.disco-got.is-active i { animation: got-pulse 1.4s ease-in-out infinite; } @keyframes got-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .disco-got.is-active i { animation: none; } }
+.has-got .disco-new { display: none; }
+html.lefty .disco-got { left: auto; right: 8px; }
+.card.has-got:is(.is-got, .is-getting) .card-dl { display: none; }
+.card.has-got.is-got .card-cover img { filter: none; opacity: 1; } .card.has-got.is-got .card-title { opacity: 1; }
+/* Titre, Album, EP, Single : la même étiquette que dans les lignes */
+:is(.card.is-disco, .card.is-disco-album) .card-sub .on-badge.is-album { color: var(--acc-text, var(--acc)); }
+:is(.card.is-disco, .card.is-disco-album) .card-sub .on-badge { display: inline-block; margin-right: 6px; vertical-align: 1px; }
 /* Pas sur le serveur (« Recommandés pour toi », « Nouveautés de tes artistes », discographies) : le même effet passé partout, en pleine
    couleur au survol. Seulement la pochette et le nom : l'étiquette, les boutons et « … » restent nets. */
 :is(.card.is-disco, .card.is-disco-album, .card.is-soft) .card-cover img { filter: grayscale(.8); opacity: .5; transition: filter .2s, opacity .2s; }
 :is(.card.is-disco, .card.is-disco-album, .card.is-soft):hover .card-cover img, .card.is-disco.is-previewing .card-cover img { filter: none; opacity: 1; }
 .grid[data-fit] > .is-over { display: none; }
 /* Titres de la page « Recommandés pour toi » : des lignes, le même effet ; ▶ reste net */
-#disco-tracks .on-row:not(.is-arrived) .on-art img { filter: grayscale(.8); opacity: .5; transition: filter .2s, opacity .2s; }
+#disco-tracks .on-row:not(.is-arrived, .is-got) .on-art img { filter: grayscale(.8); opacity: .5; transition: filter .2s, opacity .2s; }
 #disco-tracks .on-row:is(:hover, .is-previewing) .on-art img { filter: none; opacity: 1; }
-#disco-tracks .on-row:not(.is-arrived, .is-previewing) .on-title { opacity: .7; }
+#disco-tracks .on-row:not(.is-arrived, .is-got, .is-previewing) .on-title { opacity: .7; }
 .card.is-missing.is-soft { cursor: pointer; } .card.is-missing.is-soft:hover { background: var(--hover); }
 .card.is-missing.is-soft .card-cover { filter: none; opacity: 1; }
 .card.is-missing.is-soft .card-title { opacity: .7; } .card.is-missing.is-soft .card-sub { opacity: 1; }

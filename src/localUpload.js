@@ -1,7 +1,8 @@
 /**
  * Envoi de fichiers audio depuis l'ordinateur de l'utilisateur :
  *   1. le navigateur ouvre une « session » d'envoi (start),
- *   2. envoie les fichiers un par un (file) — corps brut, écrit directement sur le disque,
+ *   2. envoie les fichiers un par un (file) — corps brut, écrit directement sur le disque ; les gros fichiers et les archives
+ *      arrivent en morceaux (part), parce qu'un proxy (Nginx, Cloudflare…) refuse souvent les gros envois,
  *   3. demande l'import (finish) : chaque dossier envoyé passe par Beets (comme un téléchargement terminé)
  *      et se retrouve classé dans la bibliothèque, puis Plex est rescanné.
  *
@@ -32,7 +33,11 @@ const STALE_MS = 24 * 3600 * 1000;      // une session abandonnée est effacée 
 const KEEP_SESSIONS = 30;               // sessions gardées en mémoire (pour l'affichage)
 const LOOSE_GROUP = 'Fichiers envoyés'; // dossier des fichiers envoyés sans dossier
 
+const STALLED_MS = 60 * 1000;           // fichier envoyé en morceaux dont plus rien n'arrive : abandonné (page fermée)
+
 const sessions = new Map(); // id → session
+/** Fichier en morceaux laissé en plan : aucune requête en cours, rien reçu depuis une minute, et pas en train d'être ouvert. */
+const stalled = (s) => Boolean(s.part && !s.part.result && !s.part.settling && !s.req && Date.now() - s.lastActivity > STALLED_MS);
 const ID_RE = /^[a-f0-9]{16}$/;
 
 // ---------------------------------------------------------------------------
@@ -96,7 +101,7 @@ function publicView(s) {
     bytes: s.bytes || 0,
     lastActivity: s.lastActivity || s.createdAt,
     // Fichier en cours de réception (vu par le serveur : visible depuis n'importe quel appareil)
-    current: s.current ? { name: s.current.name, received: s.current.received, total: s.current.total, startedAt: s.current.startedAt } : null,
+    current: s.current && !stalled(s) ? { name: s.current.name, received: s.current.received, total: s.current.total, startedAt: s.current.startedAt } : null,
     groups: [...s.groups.values()].map((g) => ({
       name: g.name, files: g.files, status: g.status, destination: g.destination || null, message: g.message || ''
     }))
@@ -116,7 +121,7 @@ function start() {
   // Envoi resté « en réception » sans rien recevoir depuis 24 h (page fermée en plein envoi) : oublié (ses fichiers sont
   // effacés au prochain démarrage par cleanupStale)
   for (const old of sessions.values()) {
-    if (old.status === 'receiving' && !old.current && Date.now() - (old.lastActivity || old.createdAt) > STALE_MS) sessions.delete(old.id);
+    if (old.status === 'receiving' && (!old.current || stalled(old)) && Date.now() - (old.lastActivity || old.createdAt) > STALE_MS) sessions.delete(old.id);
   }
   return id;
 }
@@ -126,26 +131,11 @@ function start() {
  * @returns {Promise<{ok: true, name: string} | {ok: false, status: number, error: string}>}
  */
 async function receiveFile(id, rawName, req) {
-  const s = ID_RE.test(String(id)) ? sessions.get(id) : null;
-  if (s && s.status === 'cancelled') return { ok: false, status: 410, error: 'Envoi annulé' };
-  if (!s || s.status !== 'receiving') return { ok: false, status: 404, error: 'Session d\'envoi inconnue ou déjà terminée.' };
-  if (s.files >= MAX_FILES_PER_SESSION) return { ok: false, status: 413, error: `Trop de fichiers (maximum ${MAX_FILES_PER_SESSION} par envoi).` };
-
-  const parsed = parseName(rawName);
-  if (parsed.error) return { ok: false, status: 415, error: parsed.error };
-
-  const declared = Number(req.headers['content-length']);
+  const p = await prepare(id, rawName, Number(req.headers['content-length']));
+  if (p.error) return p;
+  const { s, parsed, target, partial } = p;
   const MAX_FILE_BYTES = maxFileBytes();
-  if (declared > MAX_FILE_BYTES) return { ok: false, status: 413, error: `Fichier trop gros (maximum ${Math.round(MAX_FILE_BYTES / 1048576)} Mo).` };
-
-  // Archive : reçue à part (dossier caché de la session), puis extraite dans la session (voir plus bas)
-  const groupDir = parsed.archive ? path.join(stagingRoot(), id, '.incoming') : path.join(stagingRoot(), id, parsed.group);
-  const target = await freePath(parsed.archive ? path.join(groupDir, parsed.file) : path.join(groupDir, ...parsed.rel));
-  // Garde-fou : on reste forcément dans le dossier de la session
-  if (!path.resolve(target).startsWith(path.resolve(stagingRoot(), id) + path.sep)) return { ok: false, status: 400, error: 'Chemin refusé.' };
-  await fs.ensureDir(path.dirname(target));
-  const partial = `${target}.part`;
-
+  const declared = Number(req.headers['content-length']);
   let written = 0;
   const startedAt = Date.now();
   s.current = { name: path.basename(target), received: 0, total: declared || 0, startedAt };
@@ -179,6 +169,126 @@ async function receiveFile(id, rawName, req) {
     return { ok: false, status, error: err.message };
   }
   s.req = null;
+  return settle(s, parsed, target, written, startedAt);
+}
+
+/** Vérifications communes (envoi entier ou en morceaux) ; renvoie l'emplacement du fichier, ou { ok: false, status, error }. */
+async function prepare(id, rawName, declared) {
+  const s = ID_RE.test(String(id)) ? sessions.get(id) : null;
+  if (s && s.status === 'cancelled') return { ok: false, status: 410, error: 'Envoi annulé' };
+  if (!s || s.status !== 'receiving') return { ok: false, status: 404, error: 'Session d\'envoi inconnue ou déjà terminée.' };
+  if (s.files >= MAX_FILES_PER_SESSION) return { ok: false, status: 413, error: `Trop de fichiers (maximum ${MAX_FILES_PER_SESSION} par envoi).` };
+
+  const parsed = parseName(rawName);
+  if (parsed.error) return { ok: false, status: 415, error: parsed.error };
+
+  const MAX_FILE_BYTES = maxFileBytes();
+  if (declared > MAX_FILE_BYTES) return { ok: false, status: 413, error: `Fichier trop gros (maximum ${Math.round(MAX_FILE_BYTES / 1048576)} Mo).` };
+
+  // Archive : reçue à part (dossier caché de la session), puis extraite dans la session (voir plus bas)
+  const groupDir = parsed.archive ? path.join(stagingRoot(), id, '.incoming') : path.join(stagingRoot(), id, parsed.group);
+  const target = await freePath(parsed.archive ? path.join(groupDir, parsed.file) : path.join(groupDir, ...parsed.rel));
+  // Garde-fou : on reste forcément dans le dossier de la session
+  if (!path.resolve(target).startsWith(path.resolve(stagingRoot(), id) + path.sep)) return { ok: false, status: 400, error: 'Chemin refusé.' };
+  await fs.ensureDir(path.dirname(target));
+  return { s, parsed, target, partial: `${target}.part` };
+}
+
+/**
+ * Reçoit UN morceau d'un gros fichier : écrit à la suite des précédents. Un morceau interrompu est effacé et peut être renvoyé ;
+ * « received » dit toujours où reprendre. Au dernier morceau, l'archive est ouverte APRÈS la réponse (un proxy coupe les réponses
+ * trop longues) : le navigateur demande ensuite le résultat (partResult).
+ * @param {{key: string, offset: number, total: number}} part  key : tirée au sort par le navigateur pour ce fichier
+ */
+async function receivePart(id, rawName, req, { key, offset, total }) {
+  if (!/^[a-z0-9]{8,40}$/i.test(String(key || '')) || !Number.isSafeInteger(offset) || !Number.isSafeInteger(total) || offset < 0 || total <= 0) return { ok: false, status: 400, error: 'Morceau illisible.' };
+  let s = ID_RE.test(String(id)) ? sessions.get(id) : null;
+  if (s && s.req && s.status === 'receiving') return { ok: false, status: 409, error: 'Un morceau est déjà en cours de réception.', busy: true };
+  let f = s && s.part;
+  if (f && f.key === key && (f.settling || f.result)) return { ok: true, received: f.total, complete: true }; // réponse perdue en route : déjà complet
+  if (!f || f.key !== key) {
+    if (offset) return { ok: false, status: 409, error: 'Envoi à reprendre depuis le début.', received: 0 };
+    if (f && f.settling) return { ok: false, status: 409, error: 'Un fichier est encore en cours d\'ouverture.', busy: true };
+    const p = await prepare(id, rawName, total);
+    if (p.error) return p;
+    if (f) await fs.remove(f.partial).catch(() => {}); // le précédent n'a jamais été fini
+    s = p.s;
+    f = s.part = { key, parsed: p.parsed, target: p.target, partial: p.partial, total, received: 0, startedAt: Date.now(), settling: false, result: null };
+    s.current = { name: path.basename(f.target), received: 0, total, startedAt: f.startedAt };
+  }
+  if (s.status !== 'receiving') return { ok: false, status: 410, error: 'Envoi annulé' };
+  if (offset !== f.received) return { ok: false, status: 409, error: 'Morceau inattendu.', received: f.received };
+
+  s.req = req;
+  s.lastActivity = Date.now();
+  let written = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      const out = fs.createWriteStream(f.partial, offset ? { flags: 'r+', start: offset } : {});
+      let failed = false; let err = null;
+      const fail = (e) => { if (!failed) { failed = true; err = e; out.destroy(); } };
+      req.on('data', (chunk) => {
+        written += chunk.length;
+        s.current.received = offset + written;
+        s.lastActivity = Date.now();
+        if (offset + written > f.total) fail(new Error('Morceau trop long'));
+      });
+      req.on('aborted', () => fail(new Error('Envoi interrompu')));
+      req.on('error', fail);
+      out.on('error', fail);
+      out.on('close', () => (failed ? reject(err) : resolve())); // fichier refermé : on peut le raccourcir sans risque
+      if (req.destroyed) { fail(new Error('Envoi interrompu')); return; } // coupé pendant les vérifications
+      req.pipe(out);
+    });
+    const declared = Number(req.headers['content-length']);
+    if (!written || (declared && written !== declared)) throw new Error('Envoi incomplet');
+  } catch (err) {
+    s.req = null;
+    s.lastActivity = Date.now();
+    if (s.status === 'cancelled') return { ok: false, status: 410, error: 'Envoi annulé' };
+    await fs.truncate(f.partial, offset).catch(() => {}); // le morceau à moitié reçu est effacé
+    if (s.current) s.current.received = offset;
+    return { ok: false, status: 500, error: err.message, received: offset };
+  }
+  s.req = null;
+  if (s.status === 'cancelled') return { ok: false, status: 410, error: 'Envoi annulé' };
+  if (s.part !== f) return { ok: false, status: 410, error: 'Envoi annulé' }; // abandonné entre-temps (dropPart)
+  f.received = offset + written;
+  if (f.received < f.total) return { ok: true, received: f.received };
+  f.settling = true;
+  (async () => {
+    await fs.move(f.partial, f.target);
+    return settle(s, f.parsed, f.target, f.total, f.startedAt);
+  })().catch((err) => { s.current = null; return { ok: false, status: 500, error: err.message }; })
+    .then((r) => { f.result = s.status === 'cancelled' ? { ok: false, status: 410, error: 'Envoi annulé' } : r; f.settling = false; s.lastActivity = Date.now(); });
+  return { ok: true, received: f.received, complete: true };
+}
+
+/** Résultat d'un fichier envoyé en morceaux, une fois complet (archive ouverte ou refusée). */
+function partResult(id, key) {
+  const s = ID_RE.test(String(id)) ? sessions.get(id) : null;
+  if (s && s.status === 'cancelled') return { done: true, error: 'Envoi annulé' };
+  const f = s && s.part;
+  if (!f || f.key !== key) return { done: true, error: 'Session d\'envoi inconnue ou déjà terminée.' };
+  if (!f.result) return { done: false };
+  return f.result.ok ? { done: true, extracted: f.result.extracted || null } : { done: true, error: f.result.error };
+}
+
+/** Le navigateur renonce à un fichier envoyé en morceaux (bouton Arrêter) : ce qui en est arrivé est effacé, le reste de l'envoi est gardé. */
+async function dropPart(id) {
+  const s = ID_RE.test(String(id)) ? sessions.get(id) : null;
+  const f = s && s.part;
+  if (!f || f.settling || f.result) return { ok: true };
+  if (s.req) { try { s.req.destroy(); } catch (e) { /* déjà fermée */ } }
+  for (let i = 0; i < 40 && s.req; i++) await new Promise((r) => setTimeout(r, 50));
+  if (s.part === f) { s.part = null; s.current = null; }
+  await fs.remove(f.partial).catch(() => {});
+  return { ok: true };
+}
+
+/** Fichier entièrement reçu : une archive est ouverte, un morceau compté dans son dossier. */
+async function settle(s, parsed, target, written, startedAt) {
+  const { id } = s;
   if (parsed.archive) {
     // Extraction tout de suite : une archive sans audio, abîmée ou protégée est signalée sur sa ligne, comme un fichier refusé
     s.current = { name: path.basename(target), received: written, total: written, startedAt, extracting: true };
@@ -224,6 +334,7 @@ async function receiveFile(id, rawName, req) {
 /** Lance l'import des dossiers reçus (en arrière-plan) ; renvoie tout de suite. */
 function finish(id) {
   const s = ID_RE.test(String(id)) ? sessions.get(id) : null;
+  if (s && s.status === 'receiving' && stalled(s)) { fs.remove(s.part.partial).catch(() => {}); s.part = null; s.current = null; } // resté en plan : le reste peut être importé
   if (!s) return { ok: false, status: 404, error: 'Session d\'envoi inconnue.' };
   if (s.status !== 'receiving') return { ok: true, session: publicView(s) }; // déjà lancé
   if (s.current) return { ok: false, status: 409, error: 'Un fichier est encore en cours de réception : arrête d\'abord l\'envoi, ou attends la fin de ce fichier.' };
@@ -313,4 +424,4 @@ async function cleanupStale() {
   }
 }
 
-module.exports = { start, receiveFile, finish, cancel, state, cleanupStale, _internals: { parseName, cleanSegment, get STAGING_ROOT() { return stagingRoot(); } } };
+module.exports = { start, receiveFile, receivePart, partResult, dropPart, finish, cancel, state, cleanupStale, _internals: { parseName, cleanSegment, get STAGING_ROOT() { return stagingRoot(); } } };

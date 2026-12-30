@@ -18,6 +18,14 @@ French text is still available in the Git history.
 - **Security: dependency updates are now applied at startup.** With the project folder mounted as `/app`, the versions already installed
   there were kept, even when `package-lock.json` asked for newer, patched ones. A restart is now enough. The Dockerfile moves to Node 24
   (Node 20 no longer gets security fixes); `adm-zip` 0.7 and `musicbrainz-api` 2.1 as well.
+- **Recommendations show where each download is**, wherever it was started: queued, searching, downloading, downloaded, then in your library.
+  Once downloaded, a card gets its colors back, plays and pauses like the rest of your library, and opens its album.
+- **Remove a recommendation** from its menu: another one takes its place.
+- **Music style and type labels on recommendations**, and a single is now called a track there, like the others.
+- **The volume slider controls the preview while one is playing**, then goes back to the volume of your music.
+- **Large files and archives upload through any reverse proxy.** Nginx, Cloudflare and others often refuse big uploads, so a 1 GB zip failed
+  with a bare "Upload failed". Archives and files over 50 MB are now sent in pieces, made smaller when the proxy still refuses them, and an
+  interrupted upload resumes where it stopped. When the proxy is the one refusing, the message says so.
 - **"Recommended for you" now suggests music you don't have** (player home and page): albums, EPs and tracks, newest releases first, each
   with its release date and the reason it is there. At least 70% comes from artists close to the ones you played in the last 30 days. The
   rest alternates between artists you used to play a lot, your favorite styles and your liked tracks. Preview, download, "don't suggest

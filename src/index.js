@@ -137,7 +137,7 @@ require('./legacyUrls').registerLegacyRedirects(app);
   if (gone.length) console.log(i18n.t('log.obsolete_lite_pages_removed_x', gone.join(', ')));
 }
 // Lecteur maison (/player) : une page à part (application installable), qui gère elle-même ses vues
-const PLAYER_PAGE = /^\/player(?:\/(?:search|library|offline|album|artist|playlist|catalog|stats|new-releases|recap|custom|recommended|rediscover|mixes|diagnostics|podcasts|downloads)(?:\/[^/]+)?)?\/?$/;
+const PLAYER_PAGE = /^\/player(?:\/(?:search|library|offline|album|artist|playlist|catalog|stats|new-releases|releases|recap|custom|recommended|rediscover|mixes|diagnostics|podcasts|downloads)(?:\/[^/]+)?)?\/?$/;
 // Son service worker couvre aussi l'adresse « /player » sans barre finale (en-tête Service-Worker-Allowed)
 app.get('/player/sw.js', (req, res) => {
   res.set({ 'Service-Worker-Allowed': '/player', 'Cache-Control': 'no-cache' });

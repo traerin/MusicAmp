@@ -435,6 +435,8 @@ function registerSettingsRoutes(app) {
   app.post('/api/settings/discovery', limiter, guarded(async (req, res) => {
     const body = req.body || {}; const patch = {};
     if (body.source !== undefined) patch.discoverySource = body.source;
+    if (body.fresh !== undefined) patch.discoveryFresh = body.fresh; // part de nouveautés : 'auto', 0, 25, 50, 75 ou 100
+    if (body.months !== undefined) patch.discoveryMonths = body.months; // âge d'une nouveauté, en mois : 0.25 (une semaine), 1, 3, 6 ou 12
     if (body.key !== undefined) patch.lastfmKey = body.key === null ? null : String(body.key).trim();
     if (!Object.keys(patch).length) return res.status(400).json({ error: 'Rien à enregistrer.' });
     if (/^[a-f0-9]{32}$/i.test(patch.lastfmKey || '')) { const refused = await require('./discovery').checkKey(patch.lastfmKey); if (refused) return res.status(400).json({ error: refused }); }

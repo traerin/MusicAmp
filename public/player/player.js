@@ -3408,9 +3408,9 @@
       <div class="card-title" translate="no" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub"><span class="on-badge">${I18N.t('common.track_kind')}</span><a class="artist-link" data-go href="/player/catalog/artist?id=${enc(x.artistId)}" title="${I18N.ta('player.view_the_artist')}">${esc(x.artist)}</a></div>
       ${x.day ? `<div class="card-sub disco-date${x.isNew ? ' is-new' : ''}" title="${esc(x.released)}">${esc(x.day)}</div>` : ''}<div class="card-sub disco-why" title="${esc(x.note)}">${esc(x.note)}</div><div class="card-dl" data-on-act></div></div>`,
     /** Un album ou un EP qu'on n'a pas : toucher la carte ouvre sa page (liste des titres, extraits) ; « … » : télécharger, écarter l'artiste. */
-    discoAlbum: (x) => `<div class="card is-disco-album" data-on="${esc(x.key)}" data-catalog="/player/catalog/${enc(x.id)}?type=${enc(x.release)}" role="link" tabindex="0" title="${I18N.ta('player.view_the_album_and_its_tracks')}">
+    discoAlbum: (x) => `<div class="card is-disco-album" data-on="${esc(x.key)}" data-catalog="/player/catalog/${enc(x.id)}${x.release ? `?type=${enc(x.release)}` : ''}" role="link" tabindex="0" title="${I18N.ta('player.view_the_album_and_its_tracks')}">
       <div class="card-cover">${x.coverLocal ? `<img src="${esc(x.coverLocal)}" alt="" loading="lazy">` : phHtml(x.title, 'fa-compact-disc')}${x.isNew ? `<span class="disco-new">${I18N.t('player.disco_new')}</span>` : ''}${discoStyle(x)}<button type="button" class="card-more" data-disco-more="album" data-id="${esc(x.artistId)}" data-name="${esc(x.artist)}" aria-label="${I18N.ta('player.more_options_for_x', esc(x.title))}" aria-haspopup="menu"><i class="fa-solid fa-ellipsis"></i></button></div>
-      <div class="card-title" translate="no" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub">${x.rtype === 'single' ? `<span class="on-badge">${I18N.t('common.track_kind')}</span>` : `<span class="on-badge is-album">${esc(x.release)}</span>`}<a class="artist-link" data-go href="/player/catalog/artist?${x.artistId ? `id=${enc(x.artistId)}` : `q=${enc(x.artist)}`}" title="${I18N.ta('player.view_the_artist')}">${esc(x.artist)}</a></div>
+      <div class="card-title" translate="no" title="${esc(x.title)}">${esc(x.title)}</div><div class="card-sub">${x.rtype === 'single' ? `<span class="on-badge">${I18N.t('common.track_kind')}</span>` : x.release ? `<span class="on-badge is-album">${esc(x.release)}</span>` : ''}<a class="artist-link" data-go href="/player/catalog/artist?${x.artistId ? `id=${enc(x.artistId)}` : `q=${enc(x.artist)}`}" title="${I18N.ta('player.view_the_artist')}">${esc(x.artist)}</a></div>
       ${x.day ? `<div class="card-sub disco-date${x.isNew ? ' is-new' : ''}" title="${esc(x.released)}">${esc(x.day)}</div>` : ''}<div class="card-sub disco-why" title="${esc(x.note)}">${esc(x.note)}</div><div class="card-dl" data-on-act></div></div>`,
     discoArtist: (a) => `<div class="card is-round" data-href="/player/catalog/artist?id=${enc(a.id)}">
       <div class="card-cover">${a.picture ? `<img src="${esc(a.picture)}" alt="" loading="lazy">` : phHtml(a.name, 'fa-user')}<button type="button" class="card-more" data-disco-more="artist" data-id="${esc(a.id)}" data-name="${esc(a.name)}" aria-label="${I18N.ta('player.more_options_for_x', esc(a.name))}" aria-haspopup="menu"><i class="fa-solid fa-ellipsis"></i></button></div>
@@ -3719,7 +3719,7 @@
       playlists: () => shelfHtml(I18N.t('common.your_playlists'), d.playlists.slice(0, 20).map(cardHtml.playlist).join(''), '/player/library?tab=playlists', 'playlists'),
       recent: () => shelfHtml(I18N.t('player.recently_added'), d.recent.map(cardHtml.album).join(''), '/player/library?tab=albums&sort=recent', 'recent'),
       random: () => shelfHtml(I18N.t('player.rediscover'), d.random.map(cardHtml.album).join(''), '/player/rediscover', 'random'),
-      reco: () => `<div id="home-reco">${discoverySkeleton()}</div>`, news: () => '<div id="home-news"></div>', yearago: () => '<div id="home-yearago"></div>',
+      reco: () => `<div id="home-reco">${discoverySkeleton()}</div>`, news: () => '<div id="home-news"></div>', latest: () => `<div id="home-latest">${latestFrame(rowSkeleton())}</div>`, yearago: () => '<div id="home-yearago"></div>',
       mixstyle: () => '<div id="home-mixstyle"></div>', mixenergy: () => '<div id="home-mixenergy"></div>'
     };
     const shown = homeRows().filter(([id]) => rowShown(id));
@@ -3740,7 +3740,7 @@
   }
 
   /** Pourquoi cet artiste ou ce titre est proposé (src/discovery.js) : proche d'une écoute récente, d'un ancien favori, d'un titre aimé, ou dans un style préféré. */
-  const discoWhy = (x) => (x.why === 'track' ? I18N.t('player.disco_because_track_x', x.because) : I18N.t({ loved: 'player.disco_because_loved_x', liked: 'player.disco_because_liked_x', style: 'player.disco_because_style_x', own: 'player.disco_because_own' }[x.kind] || 'player.disco_because_artist_x', x.because));
+  const discoWhy = (x) => (x.why === 'track' ? I18N.t('player.disco_because_track_x', x.because) : I18N.t({ loved: 'player.disco_because_loved_x', liked: 'player.disco_because_liked_x', style: 'player.disco_because_style_x', own: 'player.disco_because_own', feed: x.because ? 'player.disco_because_feed_x' : 'player.disco_because_feed' }[x.kind] || 'player.disco_because_artist_x', x.because));
   /** Date de sortie en entier : « 12 déc. 2026 ». */
   const fmtReleased = (d) => { const t = Date.parse(d || ''); return t ? I18N.date(t, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
   const fmtRelease = (d) => { const t = Date.parse(d || ''); return t ? I18N.date(t, { day: 'numeric', month: 'short' }) : ''; };
@@ -3749,7 +3749,7 @@
    * Rangées de l'accueil, chacune masquable (⚙ › Accueil, ou « … » à côté de son titre). Réglage partagé entre appareils.
    * Les trois dernières partent du journal des écoutes et sont chargées après le reste de la page.
    */
-  const HOME_ROWS = [['played', I18N.t('player.recently_played')], ['reco', I18N.t('player.recommended_for_you')], ['playlists', I18N.t('common.your_playlists')], ['news', I18N.t('player.new_from_your_artists')],
+  const HOME_ROWS = [['played', I18N.t('player.recently_played')], ['reco', I18N.t('player.recommended_for_you')], ['playlists', I18N.t('common.your_playlists')], ['news', I18N.t('player.new_from_your_artists')], ['latest', I18N.t('player.latest_releases')],
     ['recent', I18N.t('player.recently_added')], ['mixstyle', I18N.t('player.your_mixes')], ['mixenergy', I18N.t('player.by_energy')], ['yearago', I18N.t('player.a_year_ago_you_were_listening')], ['random', I18N.t('player.rediscover')]];
   const homeHidden = () => store.get('home-hidden', []);
   /** Rangées dans l'ordre choisi (⚙ › Accueil, on les fait glisser) ; une rangée nouvelle se place à sa place par défaut. */
@@ -3846,15 +3846,35 @@
         if (rowShown('mixstyle')) put('mixstyle', I18N.t('player.your_mixes'), [...(d.custom || []), ...(d.styles || [])], cardHtml.newMix(), '/player/mixes');
         if (rowShown('mixenergy')) put('mixenergy', I18N.t('player.by_energy'), d.energies, '', '/player/mixes');
       }).catch(() => {}),
-      fill('news', '/api/player/home/new-releases', (d) => (d.albums && d.albums.length ? shelfHtml(I18N.t('player.new_from_your_artists'), d.albums.map(cardHtml.release).join(''), '/player/new-releases', 'news') : ''))
+      fill('news', '/api/player/home/new-releases', (d) => (d.albums && d.albums.length ? shelfHtml(I18N.t('player.new_from_your_artists'), d.albums.map(cardHtml.release).join(''), '/player/new-releases', 'news') : '')),
+      // « Dernières sorties » : dans les genres qu'on écoute (tous, tant qu'on ne les connaît pas)
+      latestRow(seq)
     ]);
     renderPlayState();
   }
 
-  /** Rangée « Recommandés pour toi » sans ses cartes : le même titre et les mêmes liens, autour de `inner`. */
-  const discoveryFrame = (inner) => `<section class="section" data-row="reco"><div class="section-head"><h2>${I18N.t('player.recommended_for_you')}</h2><span class="section-tools"><a data-go href="/player/recommended">${I18N.t('player.show_all')}</a><button type="button" class="row-more" data-row-more="reco" aria-label="${I18N.ta('player.row_options')}" title="${I18N.ta('player.row_options')}"><i class="fa-solid fa-ellipsis"></i></button></span></div>${inner}</section>`;
-  /** Squelette de cette rangée : même place et même taille de cartes que la vraie, rien ne bouge quand elle arrive. `note` : la première liste, longue à faire. */
-  const discoverySkeleton = (note = '') => discoveryFrame(`${note ? `<p class="muted disco-state">${note}</p>` : ''}<div class="shelf disco-sk" role="status" aria-busy="true" aria-label="${I18N.ta('common.loading')}">${skCards(10)}</div>`);
+  /** Rangée de l'accueil sans ses cartes (« Recommandés pour toi », « Dernières sorties ») : le même titre et les mêmes liens, autour de `inner`. */
+  const rowFrame = (row, title, href, inner) => `<section class="section" data-row="${row}"><div class="section-head"><h2>${title}</h2><span class="section-tools"><a data-go href="${href}">${I18N.t('player.show_all')}</a><button type="button" class="row-more" data-row-more="${row}" aria-label="${I18N.ta('player.row_options')}" title="${I18N.ta('player.row_options')}"><i class="fa-solid fa-ellipsis"></i></button></span></div>${inner}</section>`;
+  const discoveryFrame = (inner) => rowFrame('reco', I18N.t('player.recommended_for_you'), '/player/recommended', inner);
+  const latestFrame = (inner) => rowFrame('latest', I18N.t('player.latest_releases'), '/player/releases?genre=mine', inner);
+  /** Squelette d'une de ces rangées : même place et même taille de cartes que la vraie, rien ne bouge quand elle arrive. `note` : la première liste, longue à faire. */
+  const rowSkeleton = (note = '') => `${note ? `<p class="muted disco-state">${note}</p>` : ''}<div class="shelf disco-sk" role="status" aria-busy="true" aria-label="${I18N.ta('common.loading')}">${skCards(10)}</div>`;
+  const discoverySkeleton = (note = '') => discoveryFrame(rowSkeleton(note));
+  /** Rangée « Dernières sorties ». Toute première fois, la liste se construit (une demi-minute par genre) : squelette et avancement, puis les cartes dès qu'il y a de quoi remplir la rangée. */
+  async function latestRow(seq) {
+    const box = $('#home-latest'); if (!box || !rowShown('latest')) return; const gone = () => seq !== renderSeq || !box.isConnected;
+    const say = (icon, text) => { box.innerHTML = latestFrame(`<p class="muted disco-state"><i class="fa-solid ${icon}"></i> ${text}</p>`); };
+    let d = null;
+    for (let k = 0, lost = 0; k < 75; k++) {
+      try { d = await api(withProfile('/api/player/releases?genre=mine&limit=24')); lost = 0; } catch (e) { if (gone()) return; if (!d || ++lost > 1) return say('fa-triangle-exclamation', I18N.t('player.releases_error_x', esc(e.message))); }
+      if (gone()) return; if (!d.busy || d.items.length >= 24) break;
+      const text = I18N.t('player.releases_busy_x', d.busy.percent); const note = $('.disco-state', box); if (note) note.textContent = text; else box.innerHTML = latestFrame(rowSkeleton(text));
+      await new Promise((res) => setTimeout(res, 4000)); if (gone()) return;
+    }
+    if (!d.items.length) return say('fa-circle-info', I18N.t('player.releases_none'));
+    const items = d.items.map(Online.fromLatest); box.outerHTML = shelfHtml(I18N.t('player.latest_releases'), items.map(cardHtml.discoAlbum).join(''), `/player/releases${d.genre === 'mine' ? '?genre=mine' : ''}`, 'latest');
+    const shelf = $('[data-row="latest"] .shelf'); if (shelf) { shelf.setAttribute('data-on-list', ''); Online.followReco(shelf, items, seq); }
+  }
   /** Rangée « Recommandés pour toi » : titres qu'on n'a pas, et une sortie récente de ses artistes tous les trois titres. */
   async function discoveryRow(seq, tries = 0) {
     const box = $('#home-reco'); if (!box || !rowShown('reco')) return;
@@ -3949,6 +3969,54 @@
     allOff: 'nf-btn is-off source-btn bg-slate-800 text-slate-300 border-slate-600'
   };
 
+  /** En haut des deux pages de sorties : celles de ses artistes, ou toutes. */
+  const releasesSwitch = (on) => `<div class="rel-switch">${[['mine', '/player/new-releases', I18N.t('player.releases_mine')], ['all', '/player/releases', I18N.t('player.releases_all')]].map(([id, href, label]) => `<a class="chip${id === on ? ' is-on' : ''}" data-go href="${href}"${id === on ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</div>`;
+  /**
+   * « Dernières sorties » (/player/releases?genre=116) : tout ce qui vient de sortir (Deezer), par genre, les genres qu'on écoute d'abord. Mêmes
+   * cartes que les recommandations : la page de l'album au clic, « … » pour télécharger, l'état de ce qu'on a déjà ou qu'on télécharge.
+   */
+  let relGenres = []; // boutons des genres, gardés d'une visite à l'autre : ils restent en place pendant le chargement
+  async function viewReleases(seq) {
+    view.classList.add('no-hero'); setTitle(I18N.t('player.latest_releases')); const quiet = quietSeq && quietSeq === renderSeq; const same = loading('grid');
+    const asked = new URLSearchParams(location.search).get('genre'); const genre = asked === 'mine' ? 'mine' : Number(asked) || 0;
+    const load = (index) => api(withProfile(`/api/player/releases?genre=${genre}&index=${index}`));
+    const head = (genres) => `<h1 class="greeting">${I18N.t('player.latest_releases')}</h1>${releasesSwitch('all')}
+      ${genres.length ? `<div class="rel-genres" role="navigation" aria-label="${I18N.ta('player.filter_by_genre')}">${[...(genres.some((g) => g.mine) ? [{ id: 'mine', name: I18N.t('player.your_genres') }] : []), { id: 0, name: I18N.t('player.all_genres') }, ...genres].map((g) => `<a class="chip${g.id === genre ? ' is-on' : ''}" data-go href="/player/releases${g.id ? `?genre=${g.id}` : ''}"${g.id === genre ? ' aria-current="true"' : ''}>${esc(g.name)}</a>`).join('')}</div>` : ''}`;
+    // Squelette : la vraie page (titre, genres), avec des cartes grises à la place des sorties
+    const skGrid = `<div class="grid disco-sk" role="status" aria-busy="true" aria-label="${I18N.ta('common.loading')}">${skCards(18)}</div>`;
+    const skChips = `<div class="rel-genres" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<span class="sk sk-chip" style="width:${64 + ((i * 37) % 74)}px"></span>`).join('')}</div>`;
+    const centre = () => { const bar = $('.rel-genres'); const on = bar && $('.is-on', bar); if (on) bar.scrollLeft = Math.max(0, on.offsetLeft - bar.clientWidth / 2 + on.offsetWidth / 2); };
+    view.innerHTML = quiet ? same : `${head(relGenres)}${relGenres.length ? '' : skChips}${skGrid}`; centre();
+    let d; try { d = await load(0); } catch (e) { if (seq === renderSeq) view.innerHTML = `${head([])}<p class="empty">${I18N.t('player.releases_error_x', esc(e.message))}</p>`; return; }
+    if (seq !== renderSeq) return;
+    relGenres = d.genres || [];
+    const busyHtml = () => `<p class="muted rel-busy" role="status"><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> <span>${I18N.t('player.releases_busy_x', d.busy.percent)}</span></p>`;
+    const wait = d.busy; // premier passage dans ce genre : le début de la liste dès qu'il y a de quoi remplir la page, le reste une fois la recherche finie
+    if (wait) {
+      view.innerHTML = `${head(d.genres || [])}${busyHtml()}<div id="rel-body">${skGrid}</div>`; centre(); let shown = false; let fails = 0;
+      while (d.busy) {
+        if (!shown && d.items.length >= 24) { shown = true; const early = d.items.map(Online.fromLatest); const body = $('#rel-body'); body.innerHTML = `<div class="grid" data-on-list>${early.map(cardHtml.discoAlbum).join('')}</div>`; Online.followReco(body.firstElementChild, early, seq); }
+        await new Promise((r) => setTimeout(r, 2500)); if (seq !== renderSeq) return;
+        try { d = await load(0); fails = 0; } catch (e) { if (++fails < 4) continue; if (seq === renderSeq) view.innerHTML = `${head(d.genres || [])}<p class="empty">${I18N.t('player.releases_error_x', esc(e.message))}</p>`; return; }
+        if (seq !== renderSeq) return; const label = $('.rel-busy span'); if (label && d.busy) label.textContent = I18N.t('player.releases_busy_x', d.busy.percent);
+      }
+    }
+    const known = new Set(); const toItems = (l) => l.filter((x) => !known.has(x.id) && known.add(x.id)).map(Online.fromLatest);
+    const items = toItems(d.items); const top = wait ? $('#main').scrollTop : 0;
+    view.innerHTML = `${head(d.genres || [])}${items.length ? `<div class="grid" id="rel-grid" data-on-list>${items.map(cardHtml.discoAlbum).join('')}</div><div class="disco-more" id="rel-more"></div>` : `<p class="empty">${I18N.t('player.releases_none')}</p>`}`;
+    if (top) $('#main').scrollTop = top;
+    centre();
+    const grid = $('#rel-grid'); if (!grid) return;
+    Online.followReco(grid, items, seq);
+    const more = $('#rel-more'); let next = d.next;
+    const paint = (busy) => { more.innerHTML = next == null ? '' : `<button type="button" class="chip"${busy ? ' disabled' : ''}><i class="fa-solid ${busy ? 'fa-circle-notch fa-spin' : 'fa-chevron-down'}"></i> ${I18N.t('player.show_more')}</button>`; };
+    paint();
+    more.addEventListener('click', async (e) => {
+      if (!e.target.closest('button')) return; paint(true);
+      try { const r = await load(next); if (seq !== renderSeq) return; next = r.next; Online.append(grid, toItems(r.items)); } catch (err) { toast(err.message); }
+      if (seq === renderSeq) paint();
+    });
+  }
   async function viewNews(seq) {
     view.classList.add('no-hero'); setTitle(I18N.t('player.new_from_your_artists'));
     view.innerHTML = loading('grid');
@@ -3982,7 +4050,7 @@
     const f = DEFAULTS();
     const PERIODS = [[1, I18N.t('player.last_month')], [3, I18N.t('player.last_x_months', 3)], [6, I18N.t('player.last_x_months', 6)], [12, I18N.t('player.last_year')], [24, I18N.t('player.last_2_years')], [0, I18N.t('player.since')]];
     const TYPES = [['', I18N.t('player.all')], ['album', I18N.t('common.albums')], ['ep', I18N.t('common.ep')], ['single', I18N.t('player.singles')]];
-    view.innerHTML = `<h1 class="greeting">${I18N.t('player.new_from_your_artists')}</h1>
+    view.innerHTML = `<h1 class="greeting">${I18N.t('player.new_from_your_artists')}</h1>${releasesSwitch('mine')}
       <div class="searchbox news-sb"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="news-q" placeholder="${I18N.ta('player.title_or_artist')}" autocomplete="off" aria-label="${I18N.ta('player.filter_by_title_or_artist')}"></div>
       <details class="news-panel" id="news-panel"${isPhone() ? '' : ' open'}>
         <summary><i class="fa-solid fa-sliders"></i> ${I18N.t('player.filters_and_sorting')} <span class="news-active" id="news-active"></span></summary>
@@ -4393,7 +4461,9 @@
     const fromAlbum = (a) => ({ key: `album:deezer:${a.id}`, type: 'album', source: 'deezer', id: a.id, title: a.title, artist: a.artist, artistId: a.artistId, rtype: a.type, release: I18N.t(a.type === 'ep' ? 'common.ep' : a.type === 'single' ? 'common.single' : 'common.album'), year: Number(String(a.date || '').slice(0, 4)) || null,
       coverLocal: a.cover, cover: /^\/api\/cover\?url=/.test(a.cover || '') ? decodeURIComponent(a.cover.slice(15)) : '', day: fmtReleased(a.date), released: a.date ? I18N.t(a.isNew ? 'player.disco_new_x' : 'player.disco_released_x', fmtReleased(a.date)) : '', isNew: Boolean(a.isNew), note: discoWhy(a), discoStyle: a.style || '', got: a.got || null });
     /** Sortie récente d'un de ses propres artistes, qu'on n'a pas : la même carte que les autres propositions. */
-    const fromRelease = (a) => fromAlbum({ id: String(a.catalogId), title: a.title, type: a.type, artist: a.artist, artistId: '', cover: a.cover, date: a.date, style: a.style, got: a.got, isNew: true, kind: 'own', because: a.artist });
+    const fromRelease = (a) => fromAlbum({ id: String(a.catalogId), title: a.title, type: a.type, artist: a.artist, artistId: '', cover: a.cover, date: a.date, style: a.style, got: a.got, isNew: a.isNew !== false, kind: 'own', because: a.artist });
+    /** Une sortie de « Dernières sorties » : rien à voir avec les recommandations (plain : pas de « ne plus proposer »). */
+    const fromLatest = (a) => ({ ...fromAlbum({ ...a, isNew: Date.now() - Date.parse(a.date || '') < 8 * 864e5, kind: 'own' }), note: '', noReco: true });
     function follow(box, items, seq) { attach(box, items); refresh(); if (!poll) poll = setInterval(refresh, 4000); watchArrivals(box, seq); }
     const itemOf = (card) => { const box = card.closest('[data-on-list]'); return box && (box._onItems || []).find((i) => i.key === card.dataset.on); };
     /** Télécharger depuis le menu d'une carte : le même chemin que les boutons de qualité, affichés sous elle le temps du clic. */
@@ -4492,7 +4562,7 @@
       if (next) el.insertAdjacentHTML('afterend', next.type === 'album' ? cardHtml.discoAlbum(next) : cardHtml.disco(next));
       el.remove(); FitRows.apply();
     }
-    return { sectionHtml, bind, drop, append: Got.append, artistDiscography, fromDiscovery, fromAlbum, fromRelease, follow, followReco, itemOf, ask, QUALITIES, mountRows: (box, items, seq) => { mountRows(box, items); follow(box, items, seq); } };
+    return { sectionHtml, bind, drop, append: Got.append, artistDiscography, fromDiscovery, fromAlbum, fromRelease, fromLatest, follow, followReco, itemOf, ask, QUALITIES, mountRows: (box, items, seq) => { mountRows(box, items); follow(box, items, seq); } };
   })();
 
   function viewSearch(seq) {
@@ -5319,7 +5389,7 @@
     const d = await api(fromBeatport ? `/api/player/beatport-release/${enc(id)}` : `/api/album/${enc(id)}`);
     if (seq !== renderSeq) return;
     // Single d'un seul morceau : c'est un titre, comme dans les recommandations
-    const type = new URLSearchParams(location.search).get('type') || I18N.t('common.album'); const alone = type === I18N.t('common.single') && (d.tracks || []).length === 1;
+    const type = new URLSearchParams(location.search).get('type') || I18N.t({ ep: 'common.ep', single: 'common.single' }[d.recordType] || 'common.album'); const alone = type === I18N.t('common.single') && (d.tracks || []).length === 1;
     const kind = [alone ? I18N.t('common.track_kind') : type, d.label].filter(Boolean).join(' · ');
     const a = { id: `catalogue-${d.id}`, title: d.title, artist: d.artist, year: d.year && d.year !== 'N/A' ? d.year : '' };
     pageTracks = []; pageSource = null;
@@ -6541,8 +6611,8 @@
 
   /**
    * Grilles aux rangées toujours pleines ([data-fit]) : les cartes qui commenceraient une rangée incomplète sont masquées, selon la largeur de
-   * la page. data-fit="12" : juste assez de rangées (deux au moins) pour 12 cartes, plus deux (8 cartes au moins) par « Voir plus » (data-more) ; sans nombre :
-   * toutes les rangées pleines ; data-all : tout, même la dernière. Listes ([data-limit]) : les N premières lignes.
+   * la page. data-fit="12" : juste assez de rangées (deux au moins) pour 12 cartes, plus deux (8 cartes au moins) par « Voir plus » (data-fit-steps ; pas data-more, qui est le bouton « … » d'un titre) ; sans nombre :
+   * toutes les rangées pleines ; data-fit-all : tout, même la dernière. Listes ([data-limit]) : les N premières lignes.
    */
   const FitRows = (() => {
     let ro = null;
@@ -6550,9 +6620,9 @@
       const cards = [...grid.children]; const tracks = getComputedStyle(grid).gridTemplateColumns.split(' ');
       if (!grid.clientWidth || !/px$/.test(tracks[0])) return;
       const cols = tracks.length; const want = Number(grid.dataset.fit) || 0; const full = Math.floor(cards.length / cols);
-      const step = Math.max(2, Math.ceil(8 / cols)); const asked = Math.max(2, Math.ceil(want / cols)) + step * (Number(grid.dataset.more) || 0); const rows = want ? Math.min(full, asked) : full;
+      const step = Math.max(2, Math.ceil(8 / cols)); const asked = Math.max(2, Math.ceil(want / cols)) + step * (Number(grid.dataset.fitSteps) || 0); const rows = want ? Math.min(full, asked) : full;
       grid._short = want ? full < asked : false; grid._shortNext = want ? full < asked + step : false; // « Voir plus » : pas assez de cartes pour les rangées demandées
-      if (grid.dataset.all && grid._short) { cards.forEach((c) => c.classList.remove('is-over')); return; }
+      if (grid.dataset.fitAll && grid._short) { cards.forEach((c) => c.classList.remove('is-over')); return; }
       cards.forEach((c, i) => c.classList.toggle('is-over', rows > 0 && i >= rows * cols)); // moins d'une rangée en tout : tout reste
     }
     const apply = () => {
@@ -6576,7 +6646,6 @@
     view.innerHTML = loading();
     let d; try { d = await api(withProfile('/api/player/discovery')); } catch (e) { view.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
     if (seq !== renderSeq) return;
-    const settingsLink = `<a href="/settings?tab=peers#discovery">${I18N.t('player.disco_settings')}</a>`;
     /**
      * « Voir plus » sous les albums et sous les titres : d'abord ce qui est déjà dans la liste (deux rangées, 20 lignes), puis d'autres
      * propositions, cherchées par le serveur (quelques secondes) et ajoutées à la suite dans les deux listes. La suite est préparée d'avance :
@@ -6610,25 +6679,30 @@
     }
     const search = () => running || (running = searchMore().finally(() => { running = null; }));
     async function loadMore(kind) {
-      const b = boxOf(kind); if (kind === 'albums') b.dataset.more = (Number(b.dataset.more) || 0) + 1; else b.dataset.limit = Number(b.dataset.limit) + 20;
+      const b = boxOf(kind); if (kind === 'albums') b.dataset.fitSteps = (Number(b.dataset.fitSteps) || 0) + 1; else b.dataset.limit = Number(b.dataset.limit) + 20;
       FitRows.apply();
       if (lacks(kind) && !ended()) {
         waitingFor = kind; paintMore();
-        for (let k = 0; k < 4 && lacks(kind) && !ended() && seq === renderSeq; k++) { const r = await search(); if (r && r.error) { toast(I18N.t('player.disco_error_x', r.error)); break; } }
+        let got = 0; const need = () => lacks(kind) && !ended() && seq === renderSeq;
+        for (let k = 0; k < 4 && need(); k++) { const r = await search(); got += (r && r.added) || 0; if (r && r.error) { toast(I18N.t('player.disco_error_x', r.error)); break; } }
         waitingFor = '';
+        if (!got && need()) toast(I18N.t('player.disco_more_none'));
       }
       if (seq !== renderSeq) return;
-      if (ended()) $$('#disco-albums').forEach((g) => { g.dataset.all = '1'; }); // plus rien à venir : la dernière rangée, même incomplète
+      if (ended()) $$('#disco-albums').forEach((g) => { g.dataset.fitAll = '1'; }); // plus rien à venir : la dernière rangée, même incomplète
       FitRows.apply(); paintMore();
       if (!ended() && !running && lacks(kind, true)) search(); // pour le clic suivant
     }
     const paint = () => {
       const items = d.tracks.map(Online.fromDiscovery); const albumsD = (d.albums || []).map(Online.fromAlbum); const any = items.length || albumsD.length || d.artists.length || (d.releases || []).length;
+      const both = [...d.tracks, ...(d.albums || [])]; const found = Math.round((100 * both.filter((x) => x.isNew).length) / (both.length || 1)); // part de nouveautés réellement trouvée
       const from = [d.sources.lastfm ? 'Last.fm' : '', d.sources.deezer ? 'Deezer' : ''].filter(Boolean).join(' + ');
       view.innerHTML = `<h1 class="greeting">${I18N.t('player.recommended_for_you')}</h1>
         <p class="muted cm-intro">${I18N.t('player.disco_intro')}</p>
         <div class="actions disco-actions"><button type="button" class="${HOME_BTN.filterOff}" data-disco-refresh${d.building ? ' disabled' : ''}><i class="fa-solid ${d.building ? 'fa-circle-notch fa-spin' : 'fa-rotate'}"></i> ${d.building ? I18N.t('player.disco_building') : I18N.t('player.disco_refresh')}</button>
-          <span class="muted disco-from">${any && d.at ? I18N.t('player.disco_from_x_x', esc(from), esc(I18N.dateTime(d.at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))) : ''} ${any && d.days && d.recentShare ? `${esc(I18N.t('player.disco_share_x_x', d.recentShare, d.days))} ` : ''}${settingsLink}</span></div>
+          <button type="button" class="${HOME_BTN.filterOff}" data-disco-set aria-haspopup="dialog"><i class="fa-solid fa-sliders"></i> ${I18N.t('common.settings')}</button>
+          <a class="${HOME_BTN.filterOff}" data-go href="/player/releases"><i class="fa-solid fa-compact-disc"></i> ${I18N.t('player.latest_releases')}</a>
+          <span class="muted disco-from">${any && d.at ? I18N.t('player.disco_from_x_x', esc(from), esc(I18N.dateTime(d.at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))) : ''} ${any && d.days && d.recentShare ? `${esc(I18N.t('player.disco_share_x_x', d.recentShare, d.days))} ` : ''}${any && d.prefs && d.prefs.fresh !== 'auto' && !d.building ? esc(found < d.prefs.fresh - 10 ? I18N.t('player.disco_fresh_found_x_x', d.prefs.fresh, found) : I18N.t('player.disco_fresh_now_x', d.prefs.fresh)) : ''}</span></div>
         ${d.error && !d.building ? `<p class="disco-error"><i class="fa-solid fa-triangle-exclamation"></i> ${I18N.t('player.disco_error_x', esc(d.error))}</p>` : ''}
         ${!any ? `<p class="empty">${d.building ? I18N.t('player.disco_first_time') : d.empty ? I18N.t('player.not_enough_plays_yet_to_recommend') : I18N.t('player.disco_nothing')}</p>` : ''}
         ${albumsD.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_albums')}</h2></div><div class="grid" id="disco-albums" data-on-list data-fit="12">${albumsD.map(cardHtml.discoAlbum).join('')}</div>${moreHtml('albums')}</section>` : ''}
@@ -6655,11 +6729,44 @@
       const back = e.target.closest('[data-disco-unhide]');
       if (back) { try { await post('/api/player/discovery/hide', { profile: Lib.effective() || undefined, artist: back.dataset.discoUnhide, on: false }); d = await api(withProfile('/api/player/discovery')); if (seq === renderSeq) paint(); } catch (err) { toast(err.message); } return; }
       const load = e.target.closest('[data-disco-load]'); if (load) { loadMore(load.dataset.discoLoad); return; }
-      if (!e.target.closest('[data-disco-refresh]')) return;
+      if (e.target.closest('[data-disco-set]')) { if (!await discoSettings(d.prefs) || seq !== renderSeq) return; } else if (!e.target.closest('[data-disco-refresh]')) return;
       try { d = await post('/api/player/discovery/refresh', { profile: Lib.effective() || undefined }); if (seq === renderSeq) { paint(); if (d.building) wait(); } } catch (err) { toast(err.message); }
     };
     view.addEventListener('click', onClick);
     renderPlayState();
+  }
+  /**
+   * Réglages des recommandations, dans une fenêtre du lecteur : part de nouveautés, âge d'une nouveauté, source. Les mêmes que Réglages ›
+   * Recommandations du lecteur (une seule valeur enregistrée). → true si quelque chose a changé : la liste est à refaire.
+   */
+  function discoSettings(prefs) {
+    const v = { fresh: 'auto', months: 12, source: 'both', key: false, ...prefs }; const was = JSON.stringify([v.fresh, v.months, v.source]);
+    const seg = (name, list) => `<div class="disco-seg" role="radiogroup" aria-labelledby="ds-${name}">${list.map(([id, label]) => `<button type="button" class="chip${String(v[name]) === String(id) ? ' is-on' : ''}" role="radio" aria-checked="${String(v[name]) === String(id)}" data-ds="${name}" data-v="${id}">${esc(label)}</button>`).join('')}</div>`;
+    const hint = () => (v.fresh === 'auto' ? I18N.t('player.disco_hint_auto') : v.fresh === 0 ? I18N.t('player.disco_hint_none') : v.fresh === 100 ? I18N.t(v.months < 3 ? 'player.disco_hint_all_short' : 'player.disco_hint_all') : I18N.t(v.months < 3 ? 'player.disco_hint_x_short' : 'player.disco_hint_x', v.fresh));
+    const el = $('#confirm'); el.classList.add('is-disco-set');
+    const paint = () => {
+      const typed = $('#ds-key', el) ? $('#ds-key', el).value : '';
+      el.innerHTML = `<h3 id="confirm-text">${I18N.t('player.disco_set_title')}</h3>
+        <p class="ds-label" id="ds-fresh">${I18N.t('settings.disco_fresh')}</p>${seg('fresh', [['auto', I18N.t('common.auto')], [0, '0 %'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, '100 %']])}<p class="muted ds-hint" aria-live="polite">${esc(hint())}</p>
+        ${v.fresh === 0 ? '' : `<p class="ds-label" id="ds-months">${I18N.t('settings.disco_months')}</p>${seg('months', [[0.25, I18N.t('settings.disco_week_1')], [1, I18N.t('settings.disco_months_1')], [3, I18N.t('settings.disco_months_3')], [6, I18N.t('settings.disco_months_6')], [12, I18N.t('settings.disco_months_12')]])}`}
+        <p class="ds-label" id="ds-source">${I18N.t('settings.disco_source')}</p>${seg('source', [['both', I18N.t('settings.disco_both')], ['deezer', 'Deezer'], ['lastfm', 'Last.fm']])}
+        ${v.source === 'deezer' ? '' : v.key ? `<p class="muted ds-hint"><i class="fa-solid fa-circle-check"></i> ${I18N.t('settings.lastfm_key')} : ${I18N.t('settings.saved_2')}</p>`
+    : `<p class="muted ds-hint">${I18N.t('player.disco_set_key')}</p><input type="password" id="ds-key" autocomplete="off" placeholder="${I18N.ta('settings.paste_your_key_here')}" aria-label="${I18N.ta('settings.lastfm_key')}">`}
+        <p class="ds-error" role="alert" hidden></p>
+        <div class="confirm-actions"><button type="button" class="chip" data-confirm="0">${I18N.t('common.cancel')}</button><button type="button" class="btn-accent" data-ds-save>${I18N.t('player.disco_set_save')}</button></div>`;
+      if ($('#ds-key', el)) $('#ds-key', el).value = typed;
+    };
+    paint(); el.hidden = false; $('#sheet-bg').hidden = false; ($('.disco-seg .is-on', el) || $('button', el)).focus();
+    const onClick = async (e) => {
+      const b = e.target.closest('[data-ds]');
+      if (b) { const { ds, v: x } = b.dataset; v[ds] = ds === 'source' || x === 'auto' ? x : Number(x); paint(); const f = $(`[data-ds="${ds}"][data-v="${x}"]`, el); if (f) f.focus(); return; }
+      const save = e.target.closest('[data-ds-save]'); if (!save) return;
+      const key = $('#ds-key', el) ? $('#ds-key', el).value.trim() : ''; if (!key && JSON.stringify([v.fresh, v.months, v.source]) === was) { closeConfirm(false); return; }
+      save.disabled = true;
+      try { await post('/api/settings/discovery', { fresh: v.fresh, months: v.months, source: v.source, ...(key ? { key } : {}) }); closeConfirm(true); } catch (err) { save.disabled = false; const m = $('.ds-error', el); m.textContent = err.message; m.hidden = false; }
+    };
+    el.addEventListener('click', onClick);
+    return new Promise((resolve) => { confirmResolve = resolve; }).then((ok) => { el.classList.remove('is-disco-set'); el.removeEventListener('click', onClick); return ok === true; });
   }
   /**
    * « … » d'une proposition : la télécharger, la voir, l'enlever, ou ne plus proposer cet artiste. Dans la bibliothèque : le menu habituel
@@ -6668,22 +6775,22 @@
   function discoMenu(btn) {
     const { discoMore: kind, id, name } = btn.dataset; const card = btn.closest('[data-on]');
     const x = card && Online.itemOf(card); const lib = x && card.dataset.arrived && x.got;
-    const drop = x ? [{ icon: 'fa-xmark', label: I18N.t('player.disco_drop'), run: async () => {
+    const drop = x && !x.noReco ? [{ icon: 'fa-xmark', label: I18N.t('player.disco_drop'), run: async () => {
       try { await post('/api/player/discovery/drop', { profile: Lib.effective() || undefined, kind: x.type, id: x.id }); } catch (err) { toast(err.message); return; }
       Online.drop(card);
     } }] : [];
     if (lib) { setTimeout(() => (lib.track ? trackMenu(btn, { ...lib.track, art: lib.track.art || lib.track.albumId }, drop) : collectionMenu(btn, card, drop)), 0); return; }
     setTimeout(() => openMenu(btn, [
       ...(x ? [...(card.matches('.is-getting, .is-got') ? [] : Online.QUALITIES).map(([q, icon, , title]) => ({ icon, label: I18N.t('player.download_x', title), run: () => Online.ask(card, q) })),
-        ...((x.type === 'album' ? x.id : x.albumId) ? [{ icon: 'fa-compact-disc', label: I18N.t('player.view_the_album'), href: x.type === 'album' ? `/player/catalog/${enc(x.id)}?type=${enc(x.release)}` : `/player/catalog/${enc(x.albumId)}?type=${enc(x.release)}&track=${enc(x.id)}` }] : [])] : []),
+        ...((x.type === 'album' ? x.id : x.albumId) ? [{ icon: 'fa-compact-disc', label: I18N.t('player.view_the_album'), href: x.type === 'album' ? `/player/catalog/${enc(x.id)}${x.release ? `?type=${enc(x.release)}` : ''}` : `/player/catalog/${enc(x.albumId)}?type=${enc(x.release)}&track=${enc(x.id)}` }] : [])] : []),
       { icon: 'fa-user', label: I18N.t('player.view_the_artist'), href: `/player/catalog/artist?${id ? `id=${enc(id)}` : `q=${enc(name)}`}` },
       ...drop,
-      { icon: 'fa-ban', label: I18N.t('player.disco_hide'), run: async () => {
+      ...(x && x.noReco ? [] : [{ icon: 'fa-ban', label: I18N.t('player.disco_hide'), run: async () => {
         try { await post('/api/player/discovery/hide', { profile: Lib.effective() || undefined, artist: name }); } catch (err) { toast(err.message); return; }
         $$('[data-disco-more]').filter((b) => b.dataset.name === name).forEach((b) => { const c = b.closest('.card, .on-row'); if (c && c.dataset.on) Online.drop(c, name); else if (c) c.remove(); }); FitRows.apply();
         toast(I18N.t('player.disco_hidden_done_x', name));
         if (kind === 'artist' && location.pathname === '/player/recommended') render(false, true);
-      } }
+      } }])
     ]), 0);
   }
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-disco-more]'); if (b) { e.preventDefault(); e.stopPropagation(); discoMenu(b); } }, true);
@@ -7780,9 +7887,9 @@
     const legacy = legacyPlayerUrl(location.pathname, location.search);
     if (legacy) history.replaceState(history.state, '', legacy + location.hash);
     const path = location.pathname.replace(/\/+$/, '') || '/player';
-    const m = path.match(/^\/player(?:\/(search|library|offline|album|artist|playlist|catalog|stats|new-releases|recap|custom|recommended|rediscover|mixes|diagnostics|podcasts|downloads)(?:\/([^/]+))?)?$/);
+    const m = path.match(/^\/player(?:\/(search|library|offline|album|artist|playlist|catalog|stats|new-releases|releases|recap|custom|recommended|rediscover|mixes|diagnostics|podcasts|downloads)(?:\/([^/]+))?)?$/);
     const page = m ? (m[1] || 'home') : 'home';
-    const nav = { mixes: 'home', recommended: 'home', rediscover: 'home', home: 'home', search: 'search', library: 'library', offline: 'offline', stats: 'stats', recap: 'stats', custom: 'library', podcasts: 'podcasts', downloads: 'downloads' }[page] || null;
+    const nav = { mixes: 'home', releases: 'home', recommended: 'home', rediscover: 'home', home: 'home', search: 'search', library: 'library', offline: 'offline', stats: 'stats', recap: 'stats', custom: 'library', podcasts: 'podcasts', downloads: 'downloads' }[page] || null;
     $$('[data-nav]').forEach((a) => a.classList.toggle('is-active', a.dataset.nav === nav));
     $('#nav-back').style.visibility = page === 'home' || page === 'search' || page === 'library' || page === 'offline' ? 'hidden' : 'visible';
     pageTracks = []; pageSource = null;
@@ -7809,6 +7916,7 @@
       else if (page === 'rediscover') await viewRediscover(seq);
       else if (page === 'mixes') await viewMixes(seq);
       else if (page === 'new-releases') await viewNews(seq);
+      else if (page === 'releases') await viewReleases(seq);
       else if (page === 'playlist') await viewPlaylist(seq, id);
       else if (page === 'diagnostics') viewDiagnostic(seq);
       else if (page === 'podcasts') await (id ? viewPodcast(seq, id) : viewPodcasts(seq));

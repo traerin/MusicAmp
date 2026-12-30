@@ -21,6 +21,9 @@ French text is still available in the Git history.
 - **Recommendations show where each download is**, wherever it was started: queued, searching, downloading, downloaded, then in your library.
   Once downloaded, a card gets its colors back, plays and pauses like the rest of your library, and opens its album.
 - **Remove a recommendation** from its menu: another one takes its place.
+- **Recommendation settings** in a window of the player, also in the MusicAmp settings: share of new releases (0 to 100%), how old a new release can be
+  (one week to one year), and the source. New releases come from your own artists, similar artists and current releases in your genres.
+- **Latest releases**: a page with everything that just came out, by genre, and a row on the home page (in your genres) that can be moved or hidden. The list covers the last 90 days and is kept for 12 hours; the first visit to a genre takes about half a minute.
 - **Show more** under recommended albums and tracks: each click adds two rows or 20 tracks, with new suggestions found on demand.
 - **Music style and type labels on recommendations**, and a single is now called a track there, like the others.
 - **The volume slider controls the preview while one is playing**, then goes back to the volume of your music.

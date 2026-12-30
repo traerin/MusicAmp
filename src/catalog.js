@@ -665,6 +665,7 @@ async function fetchAlbumDetails(id) {
       title: data.title,
       artist: data.artist?.name || 'Artiste inconnu',
       artistId: data.artist?.id ? String(data.artist.id) : null,
+      recordType: data.record_type || '', // album, ep, single
       year: data.release_date ? data.release_date.split('-')[0] : 'N/A',
       cover: getCachedCoverUrl(pickCover(data)),
       tracks: data.tracks?.data?.map((t, idx) => ({

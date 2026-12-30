@@ -228,7 +228,7 @@ async function states(items, profile) {
   const list = (Array.isArray(items) ? items : []).slice(0, 1000).filter(Boolean);
   const all = collect({ days: 30 }); const by = (rows) => { const m = new Map(); for (const r of rows) if (!m.has(r.key) || (r.at || 0) > (m.get(r.key).at || 0)) m.set(r.key, r); return m; };
   const active = by(all.active); const failed = by(all.failed); const done = by(all.done);
-  const keys = list.map((x) => (x.kind === 'album' ? [keyOf('album', x.artist, x.title), ...(x.type === 'single' ? [keyOf('track', x.artist, x.title)] : [])]
+  const keys = list.map((x) => (x.kind === 'album' ? [keyOf('album', x.artist, x.title), ...(x.type === 'single' || !x.type ? [keyOf('track', x.artist, x.title)] : [])]
     : [keyOf('track', x.artist, x.title), ...(x.album ? [keyOf('album', x.artist, x.album)] : [])]));
   const first = (m, ks) => ks.map((k) => m.get(k)).find(Boolean);
   const ended = keys.map((ks) => first(done, ks));
@@ -237,7 +237,10 @@ async function states(items, profile) {
   const own = (x, i, lib) => { const k = `${profile || ''}|${keys[i][0]}`; if (lib) { lastOwn.delete(k); lastOwn.set(k, lib); if (lastOwn.size > 1000) lastOwn.delete(lastOwn.keys().next().value); return lib; } if (d) lastOwn.delete(k); return lastOwn.get(k); };
   const lib = (x, i) => {
     const single = x.kind !== 'album' || x.type === 'single'; const h = ended[i];
-    const track = single && ((d && ownTrack(d, x)) || (h && h.track)); if (track) return { track };
+    let track = single && ((d && ownTrack(d, x)) || (h && h.track));
+    // Type inconnu (« Dernières sorties ») : un titre du même nom, rangé dans un album du même nom, c'est le single
+    if (!single && !x.type && d) { const t = ownTrack(d, x); if (t && fold(t.album) === fold(x.title)) track = t; }
+    if (track) return { track };
     // Album : un seul de ses morceaux dans la bibliothèque, ce n'est pas l'album
     const album = x.kind === 'album' && ((d && (mapsOf(d).albums.get(fold(x.title)) || []).find((a) => sameArtist(a, x.artist) && (single || (d.byAlbum.get(a.id) || []).length > 1))) || (h && h.libAlbum));
     return album ? { album } : null;

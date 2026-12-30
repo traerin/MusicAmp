@@ -1388,6 +1388,7 @@ function registerRoutes(app) {
   app.get('/api/player/discovery', playlistRoute((req) => playerLibrary.discovery(req.query.profile)));
   app.post('/api/player/discovery/refresh', playlistRoute((req) => playerLibrary.discovery((req.body || {}).profile, { refresh: true })));
   app.post('/api/player/discovery/states', playlistRoute(async (req) => ({ states: await pd().states((req.body || {}).items, (req.body || {}).profile) })));
+  app.get('/api/player/releases', playlistRoute((req) => playerLibrary.latestReleases(req.query.profile, { genre: req.query.genre, index: req.query.index, limit: req.query.limit })));
   app.post('/api/player/discovery/more', playlistRoute((req) => playerLibrary.discoveryMore(req.body || {})));
   app.post('/api/player/discovery/drop', playlistRoute((req) => playerLibrary.discoveryDrop(req.body || {})));
   app.post('/api/player/discovery/hide', playlistRoute((req) => playerLibrary.discoveryHide(req.body || {})));

@@ -582,6 +582,10 @@ const lastfmKeySource = () => (typeof data.lastfmKey === 'string' && data.lastfm
 /** D'où viennent les artistes proches : 'both' (par défaut), 'lastfm' ou 'deezer'. */
 const DISCOVERY_SOURCES = ['both', 'lastfm', 'deezer'];
 const getDiscoverySource = () => (DISCOVERY_SOURCES.includes(data.discoverySource) ? data.discoverySource : 'both');
+/** Part de nouveautés dans les recommandations : 'auto' (elles passent devant, sans proportion fixe) ou un pourcentage ; âge d'une nouveauté, en mois. */
+const DISCOVERY_FRESH = ['auto', 0, 25, 50, 75, 100]; const DISCOVERY_MONTHS = [0.25, 1, 3, 6, 12]; // 0.25 : une semaine
+const getDiscoveryFresh = () => (DISCOVERY_FRESH.includes(data.discoveryFresh) ? data.discoveryFresh : 'auto');
+const getDiscoveryMonths = () => (DISCOVERY_MONTHS.includes(data.discoveryMonths) ? data.discoveryMonths : 12);
 
 /** Couleur d'accentuation (Réglages > Apparence, « #rrggbb ») : celle choisie, sinon le violet par défaut (va avec le thème Nuit violette). */
 const DEFAULT_ACCENT = '#e6b6ff';
@@ -663,7 +667,7 @@ function getLook() {
  *  musique hors ligne restent propres à chaque appareil. */
 const PLAYER_PREFS_DEFAULT = Object.freeze({ lefty: false, autoplay: true, showMissing: true, homeHidden: [], homeOrder: [] }); // showMissing : albums et morceaux qu'on n'a pas, grisés
 /** Rangées de l'accueil du lecteur qu'on peut masquer (homeHidden : celles masquées). */
-const HOME_ROWS = ['played', 'playlists', 'recent', 'random', 'news', 'reco', 'yearago', 'mixstyle', 'mixenergy'];
+const HOME_ROWS = ['played', 'playlists', 'recent', 'random', 'news', 'latest', 'reco', 'yearago', 'mixstyle', 'mixenergy'];
 const homeHiddenOf = (v) => (Array.isArray(v) ? [...new Set(v.map(String).filter((x) => HOME_ROWS.includes(x)))] : null);
 /** Ordre des rangées (homeOrder) : celles qu'on a placées ; le lecteur met les autres (nouvelles rangées) à leur place par défaut. */
 const homeOrderOf = homeHiddenOf;
@@ -1001,6 +1005,14 @@ const SETTING_UPDATERS = [
     apply: set('discoverySource', (value) => { if (!DISCOVERY_SOURCES.includes(value)) throw new SettingsError(i18n.t('server.invalid_request')); return value; })
   },
   {
+    key: 'discoveryFresh', label: 'part de nouveautés des recommandations',
+    apply: set('discoveryFresh', (value) => { const v = value === 'auto' ? value : Number(value); if (!DISCOVERY_FRESH.includes(v)) throw new SettingsError(i18n.t('server.invalid_request')); return v === 'auto' ? null : v; })
+  },
+  {
+    key: 'discoveryMonths', label: 'âge des nouveautés des recommandations',
+    apply: set('discoveryMonths', (value) => { const v = Number(value); if (!DISCOVERY_MONTHS.includes(v)) throw new SettingsError(i18n.t('server.invalid_request')); return v === 12 ? null : v; })
+  },
+  {
     key: 'searchSources', label: 'sources de recherche',
     apply: set('searchSources', (value) => {
       if (!value || typeof value !== 'object' || typeof value.bandcamp !== 'boolean' || typeof value.beatport !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request'));
@@ -1173,7 +1185,7 @@ function describe() {
       source: data.soulseek !== undefined ? 'interface' : 'défaut'
     },
     braveSearch: { configured: Boolean(getBraveSearchKey()), source: braveKeySource() },
-    discovery: { source: getDiscoverySource(), key: { configured: Boolean(getLastfmKey()), source: lastfmKeySource() } },
+    discovery: { source: getDiscoverySource(), fresh: getDiscoveryFresh(), months: getDiscoveryMonths(), key: { configured: Boolean(getLastfmKey()), source: lastfmKeySource() } },
     searchSources: {
       ...getSearchSources(),
       defaults: { ...SEARCH_SOURCES_DEFAULTS },
@@ -1299,6 +1311,8 @@ module.exports = {
   getBraveSearchKey,
   getLastfmKey,
   getDiscoverySource,
+  getDiscoveryFresh,
+  getDiscoveryMonths,
   getSmtpStored,
   digestIntervalMs,
   digestActive,

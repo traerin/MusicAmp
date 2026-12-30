@@ -113,6 +113,8 @@ document.addEventListener('DOMContentLoaded', () => {
         + `<p class="muted">${I18N.t('lite.brave_search_key_bandcamp_tracks_x', s.braveSearch.configured ? I18N.t('settings.saved_2') : 'aucune')}</p>`
         + input('brave-key', I18N.t('lite.new_key'), '', 'password', 'autocomplete="off"') + `<p class="row"><button type="button" id="brave-save">${I18N.t('settings.save_the_key')}</button><button type="button" id="brave-clear">${I18N.t('lite.clear_the_key')}</button></p><p class="muted" id="msg-brave"></p>`],
       ['recommandations', I18N.t('settings.disco_title'), `<p class="muted">${I18N.t('settings.disco_intro')}</p>` + select('disco-source', I18N.t('settings.disco_source'), [['both', I18N.t('settings.disco_both')], ['lastfm', I18N.t('settings.disco_lastfm')], ['deezer', I18N.t('settings.disco_deezer')]], s.discovery.source)
+        + select('disco-fresh', I18N.t('settings.disco_fresh'), [['auto', I18N.t('settings.disco_fresh_auto')], [0, I18N.t('settings.disco_fresh_none')], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, I18N.t('settings.disco_fresh_all')]], s.discovery.fresh)
+        + select('disco-months', I18N.t('settings.disco_months'), [[0.25, I18N.t('settings.disco_week_1')], [1, I18N.t('settings.disco_months_1')], [3, I18N.t('settings.disco_months_3')], [6, I18N.t('settings.disco_months_6')], [12, I18N.t('settings.disco_months_12')]], s.discovery.months)
         + buttons('recommandations', '') + `<p class="muted">${I18N.t('settings.lastfm_key')} : ${s.discovery.key.configured ? I18N.t('settings.saved_2') : I18N.t('settings.no_key')}. ${I18N.t('settings.lastfm_key_note')} <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer">last.fm/api/account/create</a></p>`
         + input('lastfm-key', I18N.t('lite.new_key'), '', 'password', 'autocomplete="off"') + `<p class="row"><button type="button" id="lastfm-save">${I18N.t('settings.save_the_key')}</button><button type="button" id="lastfm-clear">${I18N.t('lite.clear_the_key')}</button></p><p class="muted" id="msg-lastfm"></p>`],
       ['profils', I18N.t('settings.library_profiles'), libraryHtml()]
@@ -282,7 +284,7 @@ document.addEventListener('DOMContentLoaded', () => {
     resume: async () => { await saveDigest(); const d = state.digest; return !d.enabled && !d.telegram ? I18N.t('settings.saved_no_summary_will_be_sent') : I18N.t('settings.saved'); },
     youtube: async () => { await post('/api/settings/youtube', { youtube: { videos: $('youtube-videos').checked } }); return I18N.t('settings.saved'); },
     bandcamp: async () => { await post('/api/settings/search-sources', { searchSources: { bandcamp: $('src-bandcamp').checked, beatport: $('src-beatport').checked } }); return I18N.t('settings.saved_applies_from_the_next_search'); },
-    recommandations: async () => { await post('/api/settings/discovery', { source: val('disco-source') }); return I18N.t('settings.disco_saved'); }
+    recommandations: async () => { await post('/api/settings/discovery', { source: val('disco-source'), fresh: val('disco-fresh'), months: val('disco-months') }); return I18N.t('settings.disco_saved'); }
   };
   const RESET = {
     apparence: async () => { await post('/api/settings/appearance', { accent: null }); await post('/api/settings/appearance', { appName: null }); return I18N.t('lite.default_color_and_name_restored'); },

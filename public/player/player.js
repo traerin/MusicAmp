@@ -2239,6 +2239,13 @@
     $$('[data-act="next"]').forEach((b) => { b.disabled = !current() || (P.index >= P.queue.length - 1 && P.repeat !== 'all'); });
   }
 
+  /**
+   * Le morceau en cours vient-il de cette page (album, playlist, artiste) ? Pas s'il a été enchaîné par la lecture automatique ou ajouté à
+   * la main dans la file : P.source, elle, ne change qu'au lancement suivant.
+   */
+  const playingFrom = (href) => { const t = current(); return Boolean(t && !t.auto && !t.man && P.source && P.source.href === href); };
+  /** Carte dont ▶ devient ⏸ : celle d'un titre (data-play-from), si c'est lui le morceau en cours ; les autres, s'il vient d'elles. */
+  const cardIsCurrent = (c) => (c.dataset.playFrom ? Boolean(current()) && String(current().id) === c.dataset.playFrom : playingFrom(c.dataset.playHref));
   function renderPlayState() {
     // Un élément en erreur se dit « pas en pause » : il ne joue pourtant rien
     const playing = ((!audio.paused && !audio.error) || resumePending()) && !!current();
@@ -2249,11 +2256,11 @@
     });
     // Bouton ▶ de la page affichée (album, playlist…) : pause si c'est elle qui joue
     $$('[data-play-page]').forEach((b) => {
-      const mine = playing && P.source && P.source.href === b.dataset.playPage;
+      const mine = playing && playingFrom(b.dataset.playPage);
       b.innerHTML = `<i class="fa-solid ${mine ? 'fa-pause' : 'fa-play'}"></i>`;
     });
     $$('.card[data-play-href]').forEach((c) => {
-      const mine = playing && P.source && P.source.href === c.dataset.playHref;
+      const mine = playing && cardIsCurrent(c);
       c.classList.toggle('is-playing', mine);
       const i = c.querySelector('.card-play i'); if (i) i.className = `fa-solid ${mine ? 'fa-pause' : 'fa-play'}`;
     });
@@ -4429,13 +4436,29 @@
         } else if (state === 'active' || state === 'done') act.innerHTML = `<span class="on-status${have ? ' is-ok' : ''}"><i class="fa-solid ${icon}"></i> ${esc(text)}${have ? `<small class="on-wait">${esc(tip)}</small>` : ''}</span>`;
         else if (before && !before.startsWith('failed')) act.innerHTML = `${g ? `<span class="on-status is-warn"><i class="fa-solid ${icon}"></i> ${esc(text)}</span>` : ''}<span class="on-retry">${buttonsHtml()}</span>`; // annulé, ou pas trouvé : de nouveau les qualités
       }
-      const apply = () => { for (const { box, items } of boxes) for (const x of items) { const el = box.querySelector(`[data-on="${CSS.escape(x.key)}"]`); if (el) paint(el, x.got); } renderPlayState(); };
+      const html = (x, row) => (row ? rowHtml(x) : x.type === 'album' ? cardHtml.discoAlbum(x) : cardHtml.disco(x));
+      function apply() {
+        for (const { box, items } of boxes) for (const x of items) {
+          let el = box.querySelector(`[data-on="${CSS.escape(x.key)}"]`); if (!el) continue;
+          if (el.dataset.arrived && (!x.got || x.got.state !== 'lib')) { // retiré de la bibliothèque : de nouveau une proposition
+            const over = el.classList.contains('is-over'); el.insertAdjacentHTML('afterend', html(x, el.classList.contains('on-row'))); const old = el; el = el.nextElementSibling; old.remove(); el.classList.toggle('is-over', over);
+          }
+          paint(el, x.got);
+        }
+        renderPlayState();
+      }
+      /** D'autres propositions à la suite (« Voir plus »). */
+      function append(box, list) {
+        const items = box._onItems; items.push(...list); box.insertAdjacentHTML('beforeend', list.map((x) => html(x, box.id === 'disco-tracks')).join(''));
+        markFailures(box, list); apply(); FitRows.apply();
+      }
       function plan(ms) {
         clearTimeout(timer);
         timer = setTimeout(async () => {
           if (seqOf !== renderSeq) return;
-          const items = boxes.flatMap((b) => b.items);
-          if (!document.hidden) {
+          // Seulement ce qui est affiché : après beaucoup de « Voir plus », la liste est longue
+          const items = boxes.flatMap(({ box, items: l }) => { const off = new Set([...box.querySelectorAll('.is-over[data-on]')].map((el) => el.dataset.on)); return l.filter((x) => !off.has(x.key)); });
+          if (!document.hidden && items.length) {
             try {
               const { states } = await post('/api/player/discovery/states', { profile: Lib.effective() || undefined, items: items.map((x) => ({ kind: x.type === 'album' ? 'album' : 'track', type: x.rtype, artist: x.artist, title: x.title, album: x.type === 'album' ? '' : x.album })) });
               if (seqOf !== renderSeq) return;
@@ -4451,7 +4474,7 @@
         boxes = [...boxes.filter((b) => b.box.isConnected && b.box !== box), { box, items }];
         apply(); next();
       }
-      return { SEL, watch, soon: () => { if (boxes.length && seqOf === renderSeq) plan(1500); } };
+      return { SEL, watch, append, soon: () => { if (boxes.length && seqOf === renderSeq) plan(1500); } };
     })();
     /** Rangées et grilles de recommandations : suivi des demandes faites ici (follow) et de l'état de chacune (Got). */
     const followReco = (box, items, seq) => { follow(box, items, seq); Got.watch(box, items, seq); };
@@ -4469,7 +4492,7 @@
       if (next) el.insertAdjacentHTML('afterend', next.type === 'album' ? cardHtml.discoAlbum(next) : cardHtml.disco(next));
       el.remove(); FitRows.apply();
     }
-    return { sectionHtml, bind, drop, artistDiscography, fromDiscovery, fromAlbum, fromRelease, follow, followReco, itemOf, ask, QUALITIES, mountRows: (box, items, seq) => { mountRows(box, items); follow(box, items, seq); } };
+    return { sectionHtml, bind, drop, append: Got.append, artistDiscography, fromDiscovery, fromAlbum, fromRelease, follow, followReco, itemOf, ask, QUALITIES, mountRows: (box, items, seq) => { mountRows(box, items); follow(box, items, seq); } };
   })();
 
   function viewSearch(seq) {
@@ -6518,7 +6541,8 @@
 
   /**
    * Grilles aux rangées toujours pleines ([data-fit]) : les cartes qui commenceraient une rangée incomplète sont masquées, selon la largeur de
-   * la page. data-fit="12" : juste assez de rangées (deux au moins) pour 12 cartes ; sans nombre : toutes les rangées pleines.
+   * la page. data-fit="12" : juste assez de rangées (deux au moins) pour 12 cartes, plus deux (8 cartes au moins) par « Voir plus » (data-more) ; sans nombre :
+   * toutes les rangées pleines ; data-all : tout, même la dernière. Listes ([data-limit]) : les N premières lignes.
    */
   const FitRows = (() => {
     let ro = null;
@@ -6526,10 +6550,15 @@
       const cards = [...grid.children]; const tracks = getComputedStyle(grid).gridTemplateColumns.split(' ');
       if (!grid.clientWidth || !/px$/.test(tracks[0])) return;
       const cols = tracks.length; const want = Number(grid.dataset.fit) || 0; const full = Math.floor(cards.length / cols);
-      const rows = want ? Math.min(full, Math.max(2, Math.ceil(want / cols))) : full;
+      const step = Math.max(2, Math.ceil(8 / cols)); const asked = Math.max(2, Math.ceil(want / cols)) + step * (Number(grid.dataset.more) || 0); const rows = want ? Math.min(full, asked) : full;
+      grid._short = want ? full < asked : false; grid._shortNext = want ? full < asked + step : false; // « Voir plus » : pas assez de cartes pour les rangées demandées
+      if (grid.dataset.all && grid._short) { cards.forEach((c) => c.classList.remove('is-over')); return; }
       cards.forEach((c, i) => c.classList.toggle('is-over', rows > 0 && i >= rows * cols)); // moins d'une rangée en tout : tout reste
     }
-    const apply = () => $$('[data-fit]').forEach(fit);
+    const apply = () => {
+      $$('[data-fit]').forEach(fit);
+      $$('[data-limit]').forEach((b) => [...b.children].forEach((c, i) => c.classList.toggle('is-over', i >= Number(b.dataset.limit))));
+    };
     function watch() {
       apply();
       if (!window.ResizeObserver) return;
@@ -6548,6 +6577,51 @@
     let d; try { d = await api(withProfile('/api/player/discovery')); } catch (e) { view.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
     if (seq !== renderSeq) return;
     const settingsLink = `<a href="/settings?tab=peers#discovery">${I18N.t('player.disco_settings')}</a>`;
+    /**
+     * « Voir plus » sous les albums et sous les titres : d'abord ce qui est déjà dans la liste (deux rangées, 20 lignes), puis d'autres
+     * propositions, cherchées par le serveur (quelques secondes) et ajoutées à la suite dans les deux listes. La suite est préparée d'avance :
+     * le clic suivant est immédiat. On peut continuer tant qu'il reste des artistes proches à proposer.
+     */
+    let waitingFor = ''; let running = null; // section qui attend ; recherche en cours (une à la fois, partagée)
+    const moreHtml = (kind) => `<div class="disco-more" data-disco-more-of="${kind}"></div>`;
+    const boxOf = (kind) => $(kind === 'albums' ? '#disco-albums' : '#disco-tracks');
+    /** Pas assez de cartes ou de lignes pour ce qui est demandé (ahead : pour le clic d'après). */
+    const lacks = (kind, ahead = false) => { const b = boxOf(kind); return Boolean(b) && (kind === 'albums' ? (ahead ? b._shortNext : b._short) : b.children.length < Number(b.dataset.limit) + (ahead ? 20 : 0)); };
+    const ended = () => Boolean(d.more && d.more.end);
+    const paintMore = () => $$('[data-disco-more-of]').forEach((el) => {
+      const kind = el.dataset.discoMoreOf; const b = boxOf(kind); if (!b) return; const end = d.more && d.more.end && !b.querySelector('.is-over');
+      el.innerHTML = end ? `<span class="muted">${I18N.t('player.disco_more_end')}</span>` : `<button type="button" class="chip" data-disco-load="${kind}"${waitingFor === kind ? ' disabled' : ''}>${waitingFor === kind ? `<i class="fa-solid fa-circle-notch fa-spin"></i> ${I18N.t('player.disco_more_busy')}` : `<i class="fa-solid fa-chevron-down"></i> ${I18N.t(kind === 'albums' ? 'player.disco_more_albums' : 'player.disco_more_tracks')}`}</button>`;
+    });
+    async function searchMore() {
+      try {
+        await post('/api/player/discovery/more', { profile: Lib.effective() || undefined });
+        for (let k = 0, lost = 0; k < 120 && seq === renderSeq; k++) {
+          await new Promise((r) => setTimeout(r, 2000)); if (seq !== renderSeq) return;
+          let n; try { n = await api(withProfile('/api/player/discovery')); } catch (e) { if (++lost > 5) throw e; continue; }
+          if (n.more && n.more.busy) continue;
+          if (seq !== renderSeq) return;
+          d.more = n.more; let added = 0;
+          for (const [of, list] of [['albums', (n.albums || []).map(Online.fromAlbum)], ['tracks', n.tracks.map(Online.fromDiscovery)]]) { const b = boxOf(of); if (b) { const had = new Set(b._onItems.map((x) => x.key)); const fresh = list.filter((x) => !had.has(x.key)); added += fresh.length; Online.append(b, fresh); } }
+          paintMore();
+          return { added, error: (n.more && n.more.error) || '' };
+        }
+      } catch (err) { return { added: 0, error: err.message }; }
+      return { added: 0, error: '' };
+    }
+    const search = () => running || (running = searchMore().finally(() => { running = null; }));
+    async function loadMore(kind) {
+      const b = boxOf(kind); if (kind === 'albums') b.dataset.more = (Number(b.dataset.more) || 0) + 1; else b.dataset.limit = Number(b.dataset.limit) + 20;
+      FitRows.apply();
+      if (lacks(kind) && !ended()) {
+        waitingFor = kind; paintMore();
+        for (let k = 0; k < 4 && lacks(kind) && !ended() && seq === renderSeq; k++) { const r = await search(); if (r && r.error) { toast(I18N.t('player.disco_error_x', r.error)); break; } }
+        waitingFor = '';
+      }
+      if (seq !== renderSeq) return;
+      if (ended()) $$('#disco-albums').forEach((g) => { g.dataset.all = '1'; }); // plus rien à venir : la dernière rangée, même incomplète
+      FitRows.apply(); paintMore();
+      if (!ended() && !running && lacks(kind, true)) search(); // pour le clic suivant
+    }
     const paint = () => {
       const items = d.tracks.map(Online.fromDiscovery); const albumsD = (d.albums || []).map(Online.fromAlbum); const any = items.length || albumsD.length || d.artists.length || (d.releases || []).length;
       const from = [d.sources.lastfm ? 'Last.fm' : '', d.sources.deezer ? 'Deezer' : ''].filter(Boolean).join(' + ');
@@ -6557,15 +6631,16 @@
           <span class="muted disco-from">${any && d.at ? I18N.t('player.disco_from_x_x', esc(from), esc(I18N.dateTime(d.at, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))) : ''} ${any && d.days && d.recentShare ? `${esc(I18N.t('player.disco_share_x_x', d.recentShare, d.days))} ` : ''}${settingsLink}</span></div>
         ${d.error && !d.building ? `<p class="disco-error"><i class="fa-solid fa-triangle-exclamation"></i> ${I18N.t('player.disco_error_x', esc(d.error))}</p>` : ''}
         ${!any ? `<p class="empty">${d.building ? I18N.t('player.disco_first_time') : d.empty ? I18N.t('player.not_enough_plays_yet_to_recommend') : I18N.t('player.disco_nothing')}</p>` : ''}
-        ${albumsD.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_albums')}</h2></div><div class="grid" id="disco-albums" data-on-list data-fit="12">${albumsD.map(cardHtml.discoAlbum).join('')}</div></section>` : ''}
-        ${items.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_tracks')}</h2></div><div id="disco-tracks" data-on-list></div></section>` : ''}
-        ${d.artists.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_artists')}</h2></div><div class="grid" id="disco-artists" data-fit>${d.artists.map(cardHtml.discoArtist).join('')}</div></section>` : ''}
+        ${albumsD.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_albums')}</h2></div><div class="grid" id="disco-albums" data-on-list data-fit="12">${albumsD.map(cardHtml.discoAlbum).join('')}</div>${moreHtml('albums')}</section>` : ''}
+        ${items.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_tracks')}</h2></div><div id="disco-tracks" data-on-list data-limit="20"></div>${moreHtml('tracks')}</section>` : ''}
+        ${d.artists.length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.disco_artists')}</h2></div><div class="grid" id="disco-artists" data-fit>${d.artists.slice(0, 26).map(cardHtml.discoArtist).join('')}</div></section>` : ''}
         ${(d.releases || []).length ? `<section class="section"><div class="section-head"><h2>${I18N.t('player.new_from_your_artists')}</h2><span class="section-tools"><a data-go href="/player/new-releases">${I18N.t('player.show_all')}</a></span></div><div class="grid" id="disco-news" data-on-list data-fit>${d.releases.map((a) => cardHtml.discoAlbum(Online.fromRelease(a))).join('')}</div></section>` : ''}
         ${(d.hidden || []).length ? `<details class="cm-learned"><summary>${I18N.t('player.disco_hidden_x', d.hidden.length)}</summary><div class="disco-hidden">${d.hidden.map((n) => `<button type="button" class="chip" data-disco-unhide="${esc(n)}" title="${I18N.ta('player.disco_unhide')}">${esc(n)} <i class="fa-solid fa-xmark"></i></button>`).join('')}</div></details>` : ''}`;
       FitRows.watch();
       const box = $('#disco-tracks'); if (box) { Online.mountRows(box, items, seq); Online.followReco(box, items, seq); }
       const abox = $('#disco-albums'); if (abox) Online.followReco(abox, albumsD, seq);
       const nbox = $('#disco-news'); if (nbox) Online.followReco(nbox, d.releases.map(Online.fromRelease), seq);
+      FitRows.apply(); paintMore();
     };
     paint();
     const wait = async () => { // la liste se fait : relue toutes les 5 s, et affichée d'un coup quand elle est prête
@@ -6579,6 +6654,7 @@
       if (seq !== renderSeq) { view.removeEventListener('click', onClick); return; }
       const back = e.target.closest('[data-disco-unhide]');
       if (back) { try { await post('/api/player/discovery/hide', { profile: Lib.effective() || undefined, artist: back.dataset.discoUnhide, on: false }); d = await api(withProfile('/api/player/discovery')); if (seq === renderSeq) paint(); } catch (err) { toast(err.message); } return; }
+      const load = e.target.closest('[data-disco-load]'); if (load) { loadMore(load.dataset.discoLoad); return; }
       if (!e.target.closest('[data-disco-refresh]')) return;
       try { d = await post('/api/player/discovery/refresh', { profile: Lib.effective() || undefined }); if (seq === renderSeq) { paint(); if (d.building) wait(); } } catch (err) { toast(err.message); }
     };
@@ -7442,7 +7518,7 @@
   /** from : morceau par lequel commencer (carte d'un titre). */
   async function playCollection(kind, id, shuffle = null, from = '') {
     const href = `/player/${kind}/${enc(id)}`;
-    if (P.source && P.source.href === href && current() && shuffle === null) { toggle('page_button'); return; }
+    if (shuffle === null && (from ? current() && String(current().id) === String(from) : playingFrom(href))) { toggle('page_button'); return; }
     try {
       const { tracks, source } = await tracksOf(kind, id);
       if (!tracks.length) { toast(I18N.t('player.nothing_to_play_here')); return; }
@@ -7561,7 +7637,7 @@
     }
     const pageBtn = e.target.closest('[data-play-page]');
     if (pageBtn) {
-      if (P.source && P.source.href === pageBtn.dataset.playPage && current()) { toggle('page_button'); return; }
+      if (playingFrom(pageBtn.dataset.playPage)) { toggle('page_button'); return; }
       const m = pageBtn.dataset.playPage.match(/^\/player\/(album|artist|playlist)\/(.+)$/);
       if (m && m[1] === 'artist') playCollection('artist', decodeURIComponent(m[2]));
       else playList(pageTracks, 0, { source: pageSource });

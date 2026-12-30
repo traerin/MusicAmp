@@ -1955,6 +1955,8 @@ async function discovery(profileId, { refresh = false } = {}) {
   const { dropped, ...rest } = r;
   return { ...rest, tracks: r.tracks.map(styled), albums: r.albums.map(styled), recentShare: require('./discovery').share([...r.tracks, ...r.albums]), releases: releases.map(styled) };
 }
+/** « Voir plus » : lance la recherche ; la page relit la liste jusqu'à ce qu'elle soit finie (more.busy). */
+const discoveryMore = ({ profile }) => { const pid = pidOf(profile); require('./discovery').more(pid, discoveryInput(profile)); return {}; };
 const discoveryDrop = ({ profile, kind, id }) => require('./discovery').drop(pidOf(profile), kind, id);
 const discoveryHide = ({ profile, artist, on }) => require('./discovery').hide(pidOf(profile), artist, on !== false);
 
@@ -2266,4 +2268,4 @@ async function fileOfTrack(id, profileId) {
   return (items[0] ? items[0].files : []).map((f) => localFile(f, prof.musicDir)).find(Boolean) || null;
 }
 
-module.exports = { discovery, discoveryHide, discoveryDrop, plexHistory, startNightlyListening, compilationPreview, outOfCompilation, artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+module.exports = { discovery, discoveryHide, discoveryDrop, discoveryMore, plexHistory, startNightlyListening, compilationPreview, outOfCompilation, artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

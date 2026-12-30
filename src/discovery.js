@@ -29,7 +29,8 @@ const { getCachedCoverUrl, pickCover } = require('./helpers');
 
 const FILE = process.env.DISCOVERY_FILE || path.join(path.dirname(process.env.SETTINGS_FILE || path.join(__dirname, '..', 'data', 'settings.json')), 'discovery.json');
 const DAY = 24 * 3600 * 1000;
-const DROPPED_FOR = 90 * DAY; const FRESH = DAY; const RETRY = 30 * 60 * 1000; const SHOWN_FOR = 7 * DAY;
+const DROPPED_FOR = 90 * DAY; const MORE = 14; const MOST = 600; // « Voir plus » : artistes par clic, et en tout
+ const FRESH = DAY; const RETRY = 30 * 60 * 1000; const SHOWN_FOR = 7 * DAY;
 const SEEDS = 24; const RECENT_SEEDS = 17; const RECENT_SHARE = 0.7; const PER_SEED = 3; const STYLES = 2; const NEW = 365 * DAY; const ARTISTS = 26; const TRACKS = 50; const PER_ARTIST = 2; const PAUSE = 150; const QUOTA_WAIT = 5000;
 const BROAD = /^(pop|rock|electronic|electronica|electro|dance|alternative|indie|international|world|other|soundtrack|vocal|chanson|french|francais|variete)$/i;
 const REISSUE = /\b(remaster(ed)?|anniversary|deluxe|expanded|live|best of|greatest hits|karaoke|instrumentals?|reissue|édition|edition)\b/i;
@@ -128,8 +129,9 @@ function balance(list) {
  * @param {Array} o.seeds    [{ name, weight }]
  * @param {Array} o.songs    titres préférés [{ title, artist }] (Last.fm : titres proches)
  * @param {(name) => boolean} o.owned  artiste déjà dans la bibliothèque (ou déjà connu)
+ * @param {object} o.have    liste déjà proposée ({ artists, tracks }) : « Voir plus » n'y revient pas ; o.limit : artistes à trouver
  */
-async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
+async function compute({ seeds, songs, styles = [], owned, hidden, shown, have, limit = ARTISTS }) {
   const src = sources(); const cands = new Map(); let asked = 0; let failed = 0; let lastError = ''; let warning = '';
   const skip = (name) => { const k = fold(name); return !k || VARIOUS.test(String(name).trim()) || hidden.has(k) || owned(name); };
   const vote = (name, points, seed, extra) => {
@@ -190,20 +192,30 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
     const seen = now - (shown[fold(c.name)] || 0) < SHOWN_FOR; const lost = c.dz && c.dz.fans > 0 && c.dz.fans < 200;
     return { ...c, recent: c.from[0].kind === 'recent', kind: c.from[0].kind, rank: c.score * (0.75 + Math.random() * 0.5) * (seen ? 0.35 : 1) * (lost ? 0.3 : 1) };
   }).sort((a, b) => b.rank - a.rank);
-  const artists = []; const albumsOut = []; const spares = []; const tracks = []; const taken = new Set(); const perArtist = new Map();
+  // 70 % au moins proches d'un artiste écouté récemment ; les autres pistes à tour de rôle ; 3 artistes au plus par point de départ
+  const lines = ['loved', 'style', 'liked'].map((k) => ranked.filter((c) => c.kind === k)); const others = [];
+  while (lines.some((l) => l.length)) for (const l of lines) if (l.length) others.push(l.shift());
+  const r = await harvest(balance([...ranked.filter((x) => x.recent), ...others]), { limit, songHits, have, attempt });
+  return { ...r, warning, lastError };
+}
+
+/**
+ * Des artistes trouvés aux propositions : pour chacun, sa dernière sortie, ses titres connus, un album. S'arrête à `limit` artistes ; les
+ * suivants sont rendus (rest), pour « Voir plus » : quelques secondes au lieu de tout recommencer.
+ */
+async function harvest(order, { limit, songHits = [], have = {}, attempt }) {
+  const now = Date.now(); const rest = []; const already = have.artists || [];
+  const artists = []; const albumsOut = []; const spares = []; const tracks = []; const taken = new Set((have.tracks || []).map((t) => `${fold(t.artist)}|${fold(t.title)}`)); const perArtist = new Map();
   const put = (t) => {
     const k = `${fold(t.artist)}|${fold(t.title)}`; const a = fold(t.artist);
     if (!t.id || taken.has(k) || (perArtist.get(a) || 0) >= PER_ARTIST) return false;
     taken.add(k); perArtist.set(a, (perArtist.get(a) || 0) + 1); tracks.push(t); return true;
   };
-  // 70 % au moins proches d'un artiste écouté récemment ; les autres pistes à tour de rôle ; 3 artistes au plus par point de départ
-  const lines = ['loved', 'style', 'liked'].map((k) => ranked.filter((c) => c.kind === k)); const others = [];
-  while (lines.some((l) => l.length)) for (const l of lines) if (l.length) others.push(l.shift());
   const perSeed = new Map(); const room = (f) => (perSeed.get(f.name) || 0) < PER_SEED;
-  for (const c of balance([...ranked.filter((x) => x.recent), ...others])) {
-    if (artists.length >= ARTISTS) break;
-    const from = c.from.find((f) => f.kind === c.kind && room(f)); if (!from) continue;
-    const dz = c.dz || await attempt(() => deezerArtist(c.name)); if (!dz || artists.some((a) => a.id === dz.id)) continue;
+  for (const c of order) {
+    if (artists.length >= limit) { rest.push(c); continue; }
+    const from = c.from.find((f) => f.kind === c.kind && room(f)); if (!from) { rest.push(c); continue; }
+    const dz = c.dz || await attempt(() => deezerArtist(c.name)); if (!dz || [...artists, ...already].some((a) => a.id === dz.id)) continue;
     const because = from.name; const tag = { because, why: 'artist', kind: c.kind, recent: c.recent };
     const mineOnly = (d) => listOf(d && d.data).filter((t) => fold((t.artist || {}).name) === fold(dz.name)); // un « feat. » d'un autre artiste : pas ici
     const top = mineOnly(await attempt(() => deezer(`/artist/${dz.id}/top`, { limit: 6 })));
@@ -239,7 +251,8 @@ async function compute({ seeds, songs, styles = [], owned, hidden, shown }) {
   for (const t of tracks) { const k = fold(t.artist); rounds[seen.has(k) ? 1 : 0].push(t); seen.add(k); }
   const mix = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.max(0, i - Math.floor(Math.random() * 6)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
   const newFirst = (l) => [...mix(l.filter((t) => t.isNew)), ...mix(l.filter((t) => !t.isNew))];
-  return { artists: balance(artists), albums: balance([...newFirst(albumsOut), ...spares]), tracks: balance([...newFirst(rounds[0]), ...newFirst(rounds[1])]).slice(0, TRACKS), warning, lastError };
+  return { artists: balance(artists), albums: balance([...newFirst(albumsOut), ...spares]), tracks: balance([...newFirst(rounds[0]), ...newFirst(rounds[1])]).slice(0, TRACKS),
+    rest: rest.slice(0, 150).map(({ name, kind, recent, from, dz }) => ({ name, kind, recent, from: from.slice(0, 4), dz })) };
 }
 
 const building = new Map(); // profil -> promesse
@@ -256,12 +269,36 @@ function build(pid, input) {
       const now = Date.now();
       for (const [k, at] of Object.entries(me.shown)) if (now - at > SHOWN_FOR) delete me.shown[k];
       for (const a of r.artists) me.shown[fold(a.name)] = now;
-      Object.assign(me, { at: now, tracks: r.tracks, albums: r.albums, artists: r.artists, empty: false, error: r.warning, source: signature(), days });
+      Object.assign(me, { at: now, tracks: r.tracks, albums: r.albums, artists: r.artists, rest: r.rest, moreEnd: false, moreError: '', empty: false, error: r.warning, source: signature(), days });
       log(i18n.t('log.discovery_x_x', r.artists.length, r.tracks.length, share([...r.tracks, ...r.albums]), r.albums.filter((a) => !a.spare).length));
     } catch (e) { me.error = String(e.message).slice(0, 200); me.triedAt = Date.now(); log(i18n.t('log.discovery_failed_x', me.error)); }
   })().finally(() => { building.delete(pid); save(); });
   building.set(pid, run);
   return run;
+}
+/**
+ * « Voir plus » : d'autres propositions, ajoutées à la suite de la liste du jour. Les artistes déjà trouvés d'abord (rest) ; quand il n'en
+ * reste plus assez proches des écoutes récentes, une nouvelle recherche, sans ceux qui sont déjà dans la liste.
+ */
+const extending = new Map();
+function more(pid, input) {
+  if (extending.has(pid) || building.has(pid)) return;
+  const me = mine(pid); const { at } = me;
+  const run = (async () => {
+    try {
+      const names = new Set([...me.hidden, ...me.artists.map((a) => a.name)].map(fold)); const left = (me.rest || []).filter((c) => !names.has(fold(c.name)));
+      let r; let lastError = ''; const attempt = async (fn) => { try { return await fn(); } catch (e) { lastError = e.message; return null; } finally { await sleep(PAUSE); } };
+      if (left.length >= 6 && (left.filter((c) => c.recent).length >= 4 || !me.tracks.some((t) => t.recent))) r = { ...await harvest(balance(left), { limit: MORE, have: me, attempt }), lastError };
+      else { const d = await input(); const seeds = seedsOf(d); r = await compute({ seeds, songs: d.songs || [], styles: stylesFor(d.styles), owned: d.owned, hidden: names, shown: me.shown, have: me, limit: MORE }); }
+      if (me.at !== at) return; // la liste a été refaite entre-temps
+      if (!r.tracks.length && !r.albums.length && r.lastError) throw new Error(r.lastError);
+      const ids = new Set(me.albums.map((a) => a.id)); const now = Date.now();
+      me.tracks.push(...r.tracks); me.albums.push(...r.albums.filter((a) => !ids.has(a.id))); me.artists.push(...r.artists); me.rest = r.rest;
+      for (const a of r.artists) me.shown[fold(a.name)] = now;
+      Object.assign(me, { moreError: '', moreEnd: (!r.tracks.length && !r.albums.length) || me.artists.length >= MOST });
+    } catch (e) { me.moreError = String(e.message).slice(0, 200); log(i18n.t('log.discovery_failed_x', me.moreError)); }
+  })().finally(() => { extending.delete(pid); save(); });
+  extending.set(pid, run);
 }
 /** Part (en %) des titres qui viennent des écoutes récentes. */
 const share = (list) => (list.length ? Math.round((list.filter((t) => t.recent).length / list.length) * 100) : 0);
@@ -274,7 +311,7 @@ function get(pid, input, { refresh = false } = {}) {
   const old = Date.now() - me.at > (me.empty || !me.tracks.length ? RETRY : FRESH) || (!me.empty && me.source !== signature());
   if (refresh || (old && Date.now() - (me.triedAt || 0) > RETRY)) build(pid, input);
   const hidden = new Set(me.hidden.map(fold)); const kept = (kind) => (x) => !hidden.has(fold(x.artist)) && !isDropped(me, kind, x.id);
-  return { at: me.at, building: building.has(pid), empty: Boolean(me.empty), error: me.error || '', sources: sources(), days: me.days || 0, artists: me.artists.filter((a) => !hidden.has(fold(a.name))), tracks: me.tracks.filter(kept('track')), albums: (me.albums || []).filter(kept('album')), dropped: (kind, id) => isDropped(me, kind, id), hidden: me.hidden };
+  return { at: me.at, building: building.has(pid), empty: Boolean(me.empty), error: me.error || '', more: { busy: extending.has(pid), end: Boolean(me.moreEnd), error: me.moreError || '' }, sources: sources(), days: me.days || 0, artists: me.artists.filter((a) => !hidden.has(fold(a.name))), tracks: me.tracks.filter(kept('track')), albums: (me.albums || []).filter(kept('album')), dropped: (kind, id) => isDropped(me, kind, id), hidden: me.hidden };
 }
 /** « Pas intéressé » : cet artiste ne sera plus proposé (off : il peut l'être à nouveau). */
 function hide(pid, name, on = true) {
@@ -302,4 +339,4 @@ async function checkKey(key) {
 /** Écoutes importées de Plex : la liste est à refaire avec elles. */
 function stale(pid) { const me = mine(pid); me.at = 0; me.triedAt = 0; save(); }
 
-module.exports = { get, build, stale, balance, share, hide, drop, previewOf, checkKey, used: () => Object.keys(load()).filter((k) => load()[k].at), _internals: { stylesFor, seedsOf, compute, fold, sources } };
+module.exports = { get, build, more, stale, balance, share, hide, drop, previewOf, checkKey, used: () => Object.keys(load()).filter((k) => load()[k].at), _internals: { stylesFor, seedsOf, compute, fold, sources } };

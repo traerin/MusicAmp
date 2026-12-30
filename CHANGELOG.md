@@ -21,6 +21,7 @@ French text is still available in the Git history.
 - **Recommendations show where each download is**, wherever it was started: queued, searching, downloading, downloaded, then in your library.
   Once downloaded, a card gets its colors back, plays and pauses like the rest of your library, and opens its album.
 - **Remove a recommendation** from its menu: another one takes its place.
+- **Show more** under recommended albums and tracks: each click adds two rows or 20 tracks, with new suggestions found on demand.
 - **Music style and type labels on recommendations**, and a single is now called a track there, like the others.
 - **The volume slider controls the preview while one is playing**, then goes back to the volume of your music.
 - **Large files and archives upload through any reverse proxy.** Nginx, Cloudflare and others often refuse big uploads, so a 1 GB zip failed

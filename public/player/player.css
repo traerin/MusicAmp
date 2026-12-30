@@ -1690,7 +1690,8 @@ html.lefty .disco-got { left: auto; right: 8px; }
    couleur au survol. Seulement la pochette et le nom : l'étiquette, les boutons et « … » restent nets. */
 :is(.card.is-disco, .card.is-disco-album, .card.is-soft) .card-cover img { filter: grayscale(.8); opacity: .5; transition: filter .2s, opacity .2s; }
 :is(.card.is-disco, .card.is-disco-album, .card.is-soft):hover .card-cover img, .card.is-disco.is-previewing .card-cover img { filter: none; opacity: 1; }
-.grid[data-fit] > .is-over { display: none; }
+.grid[data-fit] > .is-over, [data-limit] > .is-over { display: none; }
+.disco-more { display: flex; justify-content: center; margin: 18px 0 4px; } .disco-more .chip { padding: 9px 18px; } .disco-more .chip i { margin-right: 6px; font-size: 12px; } .disco-more .muted { font-size: 13px; }
 /* Titres de la page « Recommandés pour toi » : des lignes, le même effet ; ▶ reste net */
 #disco-tracks .on-row:not(.is-arrived, .is-got) .on-art img { filter: grayscale(.8); opacity: .5; transition: filter .2s, opacity .2s; }
 #disco-tracks .on-row:is(:hover, .is-previewing) .on-art img { filter: none; opacity: 1; }

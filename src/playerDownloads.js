@@ -225,7 +225,7 @@ async function list({ days, mine, profile } = {}) {
  */
 const lastOwn = new Map(); // proposition → sa dernière place connue dans la bibliothèque : index en cours de relecture (juste après un ajout)
 async function states(items, profile) {
-  const list = (Array.isArray(items) ? items : []).slice(0, 200).filter(Boolean);
+  const list = (Array.isArray(items) ? items : []).slice(0, 1000).filter(Boolean);
   const all = collect({ days: 30 }); const by = (rows) => { const m = new Map(); for (const r of rows) if (!m.has(r.key) || (r.at || 0) > (m.get(r.key).at || 0)) m.set(r.key, r); return m; };
   const active = by(all.active); const failed = by(all.failed); const done = by(all.done);
   const keys = list.map((x) => (x.kind === 'album' ? [keyOf('album', x.artist, x.title), ...(x.type === 'single' ? [keyOf('track', x.artist, x.title)] : [])]

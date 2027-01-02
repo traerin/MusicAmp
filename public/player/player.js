@@ -2164,8 +2164,8 @@
       if (current() !== t) return;
       paintLike(info ? info.liked : null);
       paintQuality(t, info);
-      if (info && info.artistId) {
-        const a = `<a data-go href="/player/artist/${enc(info.artistId)}">${esc(t.artist)}</a>`;
+      if (info && info.artistId && t.artist) { // artistName : sur une compilation, l'artiste du serveur est « Various Artists », pas celui du titre
+        const a = `<a data-go href="${artistHref(t.artist, info.artistId, info.artistName)}">${esc(t.artist)}</a>`;
         $('#np-artist').innerHTML = a; $('#bar-artist').innerHTML = a;
       }
     }
@@ -3389,13 +3389,15 @@
 
   /**
    * Nom d'artiste cliquable (cartes, lignes de titres) : sa page dans la bibliothèque. Sur un titre, l'identifiant est
-   * celui de l'artiste de l'album : s'il ne s'agit pas du même nom (« A feat. B », compilation « Various Artists »), la
-   * recherche sur le nom affiché plutôt qu'une mauvaise page. Le clic sur le lien n'ouvre ni ne lit la carte.
+   * celui de l'artiste de l'album : s'il ne s'agit pas du même (compilation « Various Artists »), la page du nom affiché
+   * (viewCatalogArtist), plutôt qu'une mauvaise page. « A feat. B » sur un album de A : la page de A. Le clic sur le lien n'ouvre ni ne lit la carte.
    */
   const sameName = (a, b) => String(a || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() === String(b || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const mainArtist = (name) => String(name || '').split(/\s*[([]?\s*\b(?:feat|ft|featuring)\b\.?/i)[0].trim() || String(name || '').trim();
+  const artistHref = (name, id, idName) => (id && (idName === undefined || sameName(name, idName) || sameName(mainArtist(name), idName)) ? `/player/artist/${enc(id)}` : `/player/catalog/artist?q=${enc(name)}`);
   function artistLink(name, id, albumArtist) {
     if (!name) return '';
-    const href = id && (albumArtist === undefined || sameName(name, albumArtist)) ? `/player/artist/${enc(id)}` : `/player/search?q=${enc(name)}`;
+    const href = artistHref(name, id, albumArtist);
     return `<a class="artist-link" data-go href="${href}" title="${I18N.ta('player.view_the_artist')}">${esc(name)}</a>`;
   }
   /** Style de musique d'une proposition, en pastille : sur la pochette d'une carte, dans le texte d'une ligne. */
@@ -3512,6 +3514,7 @@
   // Bibliothèque › Titres. Toutes les données sont déjà là (lecture, aléatoire, menus : la liste entière).
   const ROWS_FIRST = 150; const ROWS_MORE = 300;
   let fillTo = null; // retour sur la page : dessine assez de lignes pour retrouver la position
+  const fillRows = (box, tracks) => { box.innerHTML = tracks.slice(0, ROWS_FIRST).map((t, i) => trackRowHtml(t, i)).join(''); progressiveRows(box, tracks); }; // box : .tracks
   function progressiveRows(box, tracks, opts = {}) {
     let shown = Math.min(tracks.length, ROWS_FIRST);
     if (!box || shown >= tracks.length) return;
@@ -5118,7 +5121,7 @@
     const missing = tracks.filter((t) => t.missing);
     const owned = tracks.filter((t) => !t.missing).map((t) => t.lib);
     if (!showMissing() && !owned.length) return;
-    pageTracks = owned; // un clic sur un titre qu'on a : lecture des titres populaires qu'on a, à partir de lui
+    if (box.hasAttribute('data-own-tracks')) ownTracks.set(box, owned); else pageTracks = owned; // un clic sur un titre qu'on a : lecture des titres populaires qu'on a, à partir de lui
     let statuses = {};
     const keyOf = (t) => `${name} – ${t.title}`;
     missingPreview = async (k) => (missing[k] ? Preview.pick(missing[k]) : '');
@@ -5360,30 +5363,49 @@
     view.classList.remove('no-hero'); view.innerHTML = loading('hero');
     const qs = new URLSearchParams(location.search);
     const id = qs.get('id'); const q = qs.get('q') || '';
-    let prof;
-    try { prof = await api(id ? `/api/artist/${enc(id)}` : `/api/artist/search?q=${enc(q)}`); } catch (e) {
-      if (seq === renderSeq) view.innerHTML = `<p class="empty">${I18N.t('player.artist_not_found_in_the_catalog', q ? ` : « ${esc(q)} »` : '')}</p>`;
-      return;
+    // Dans la bibliothèque d'abord : sa fiche s'il en a une, sinon ses titres (il n'est que sur des compilations)
+    const named = async (n) => {
+      try { for (let i = 0; n && i < 10 && seq === renderSeq; i++) { const r = await api(`/api/player/artist/named?name=${enc(n)}`); if (!r.pending) return r; } } catch (e) { /* bibliothèque injoignable */ } // pending : le serveur finit de lire la bibliothèque
+      return null;
+    };
+    const toOwn = (r) => { if (!r || !r.artist.id || seq !== renderSeq) return false; go(`/player/artist/${enc(r.artist.id)}`, { replace: true }); return true; };
+    let own = id ? null : await named(q); if (seq !== renderSeq || toOwn(own)) return;
+    let prof = null;
+    try { prof = await api(id ? `/api/artist/${enc(id)}` : `/api/artist/search?q=${enc(own && own.tracks.length ? own.artist.name : q)}`); } catch (e) { /* inconnu du catalogue */ }
+    if (seq !== renderSeq) return;
+    const has = () => Boolean(own && own.tracks.length);
+    if (has() && prof && !Match.artist((prof.artist || {}).name || '', own.artist.name)) prof = null; // un autre artiste au nom proche : ni sa photo, ni ses albums
+    if (!prof && !has()) { view.innerHTML = `<p class="empty">${I18N.t('player.artist_not_found_in_the_catalog', q ? ` : « ${esc(q)} »` : '')}</p>`; return; }
+    const ar = (prof && prof.artist) || {};
+    if (id) { own = await named(ar.name); if (seq !== renderSeq || toOwn(own)) return; }
+    const name = has() ? own.artist.name : ar.name || q;
+    if (!has()) {
+      try {
+        const r = await api(`/api/player/artists?sort=name&start=0&size=50&q=${enc(name)}`);
+        const hit = (r.items || []).find((x) => Match.artist(x.name, name));
+        if (hit && seq === renderSeq) { go(`/player/artist/${enc(hit.id)}`, { replace: true }); return; }
+      } catch (e) { /* bibliothèque injoignable : page du catalogue */ }
+      if (seq !== renderSeq) return;
     }
-    if (seq !== renderSeq) return;
-    const ar = prof.artist || {}; const name = ar.name || q;
-    try {
-      const r = await api(`/api/player/artists?sort=name&start=0&size=50&q=${enc(name)}`);
-      const hit = (r.items || []).find((x) => Match.artist(x.name, name));
-      if (hit && seq === renderSeq) { go(`/player/artist/${enc(hit.id)}`, { replace: true }); return; }
-    } catch (e) { /* bibliothèque injoignable : page du catalogue */ }
-    if (seq !== renderSeq) return;
-    pageTracks = []; pageSource = null; setTitle(name);
+    const href = `/player/catalog/artist?q=${enc(name)}`;
+    pageTracks = has() ? own.tracks : []; pageSource = has() ? { label: name, href } : null; setTitle(name);
     const pic = ar.picture && !/placeholder/.test(ar.picture) ? ar.picture : '';
+    const meta = [has() ? I18N.t('player.x_in_your_library', I18N.n('common.count_titles', own.tracks.length)) : '', ar.nb_album ? I18N.n('common.count_albums', ar.nb_album) : '', ar.nb_fan ? `${I18N.t('player.x_fans_on_deezer', Number(ar.nb_fan).toLocaleString(LOCALE))}` : ''];
     view.innerHTML = `<div class="hero is-artist is-catalog" style="--hero:hsl(${hue(name)} 25% 35%)">
         <div class="hero-art">${pic ? `<img src="${esc(pic)}" alt="">` : phHtml(name, 'fa-user')}</div>
-        <div class="hero-text"><div class="hero-kind">${I18N.t('player.artist_not_in_your_library')}</div><h1 class="hero-title" translate="no">${esc(name)}</h1>
-          <div class="hero-meta">${[ar.nb_album ? I18N.n('common.count_albums', ar.nb_album) : '', ar.nb_fan ? `${I18N.t('player.x_fans_on_deezer', Number(ar.nb_fan).toLocaleString(LOCALE))}` : ''].filter(Boolean).join(' · ')}</div></div></div>
-      <section class="section" id="artist-top-sec" hidden><div class="section-head"><h2>${I18N.t('common.popular_tracks')}</h2></div><div id="artist-top"></div></section>
-      <section class="section"><div class="section-head"><h2>${I18N.t('common.discography')}</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
+        <div class="hero-text"><div class="hero-kind">${has() ? I18N.t('common.artist') : I18N.t('player.artist_not_in_your_library')}</div><h1 class="hero-title" translate="no">${esc(name)}</h1>
+          <div class="hero-meta">${meta.slice(0, has() ? 1 : 3).concat(has() ? meta.slice(2) : []).filter(Boolean).join(' · ')}</div></div></div>
+      ${has() ? `<div class="actions">
+        <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_3')}"><i class="fa-solid fa-play"></i></button>
+        <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"><i class="fa-solid fa-shuffle"></i></button></div>
+      <section class="section"><div class="section-head"><h2>${I18N.t('player.in_your_library_2')}</h2></div><p class="muted">${I18N.t('player.only_on_compilations')}</p><div class="tracks" id="artist-own"></div></section>` : ''}
+      <section class="section" id="artist-top-sec" hidden><div class="section-head"><h2>${I18N.t('common.popular_tracks')}</h2></div><div id="artist-top" data-own-tracks></div></section>
+      <section class="section" id="artist-disco-sec"><div class="section-head"><h2>${I18N.t('common.discography')}</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
         <div class="grid" id="artist-disco"></div></section>`;
-    topSection(seq, name, (prof.topTracks || []).slice(0, 10).map((t) => ({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, preview: t.preview || '', album: t.albumTitle || '', lib: null })), null);
-    Online.artistDiscography(seq, { name }, []);
+    if (has()) { fillRows($('#artist-own'), own.tracks); primeHearts(); markCurrent(); renderPlayState(); }
+    if (!prof) { $('#artist-disco-sec').hidden = true; return; }
+    if (has()) { const top = (fresh) => api(`/api/player/artist/top?name=${enc(name)}${fresh ? '&fresh=1' : ''}`).then((d) => topSection(seq, d.artist || name, d.tracks || [], () => top(true))).catch(() => {}); top(false); } else topSection(seq, name, (prof.topTracks || []).slice(0, 10).map((t) => ({ title: t.title, featuring: t.featuring || '', duration: t.duration || 0, preview: t.preview || '', album: t.albumTitle || '', lib: null })), null);
+    if (!has() || showMissing()) Online.artistDiscography(seq, { name }, []); else $('#artist-disco-sec').hidden = true;
   }
 
   async function viewCatalogAlbum(seq, id) {
@@ -7198,25 +7220,33 @@
     view.classList.remove('no-hero'); view.innerHTML = loading('hero');
     const d = await apiSwr(`/api/player/artist?id=${enc(id)}`, seq);
     if (seq !== renderSeq) return;
-    const a = d.artist; const href = `/player/artist/${enc(a.id)}`;
+    const a = d.artist; const href = `/player/artist/${enc(a.id)}`; const comp = IS_COMP.test(a.name.trim()); // « Various Artists » : pas un artiste, la liste des compilations
     pageTracks = []; pageSource = { label: a.name, href };
     setTitle(a.name);
     view.innerHTML = `<div class="hero is-artist" style="--hero:hsl(${hue(a.name)} 45% 35%)">
         <div class="hero-art">${imgHtml(a.art || (d.albums[0] && d.albums[0].art), a.name, null, 'big')}</div>
-        <div class="hero-text"><div class="hero-kind">${I18N.t('common.artist')}</div><h1 class="hero-title" translate="no">${esc(a.name)}</h1>
+        <div class="hero-text"><div class="hero-kind">${I18N.t(comp ? 'player.compilations' : 'common.artist')}</div><h1 class="hero-title" translate="no">${esc(a.name)}</h1>
           <div class="hero-meta">${I18N.n('common.count_albums', d.albums.length)}</div></div></div>
       <div class="actions">
         <button type="button" class="btn-play" data-play-page="${esc(href)}" aria-label="${I18N.ta('player.play_3')}"><i class="fa-solid fa-play"></i></button>
         <button type="button" class="btn-icon" data-page-shuffle aria-label="${I18N.ta('player.shuffle')}" title="${I18N.ta('player.shuffle')}"><i class="fa-solid fa-shuffle"></i></button>
-        <button type="button" class="btn-icon" data-artist-radio="${esc(a.id)}" data-artist-name="${esc(a.name)}" aria-label="${I18N.ta('player.start_a_radio')}" title="${I18N.ta('player.start_a_radio_the_artist_and')}"><i class="fa-solid fa-tower-broadcast"></i></button>
-        <button type="button" class="btn-icon" id="artist-rename" aria-label="${I18N.ta('player.rename_artist')}" title="${I18N.ta('player.rename_artist')}"><i class="fa-solid fa-pen"></i></button>
+        ${comp ? '' : `<button type="button" class="btn-icon" data-artist-radio="${esc(a.id)}" data-artist-name="${esc(a.name)}" aria-label="${I18N.ta('player.start_a_radio')}" title="${I18N.ta('player.start_a_radio_the_artist_and')}"><i class="fa-solid fa-tower-broadcast"></i></button>
+        <button type="button" class="btn-icon" id="artist-rename" aria-label="${I18N.ta('player.rename_artist')}" title="${I18N.ta('player.rename_artist')}"><i class="fa-solid fa-pen"></i></button>`}
       </div>
       <section class="section" id="artist-top-sec" hidden><div class="section-head"><h2>${I18N.t('common.popular_tracks')}</h2></div><div id="artist-top"></div></section>
-      <section class="section"><div class="section-head"><h2>${I18N.t('common.discography')}</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
-        <div class="grid" id="artist-disco">${d.albums.map(cardHtml.album).join('')}</div></section>`;
+      <section class="section"><div class="section-head"><h2>${I18N.t(comp ? 'common.albums' : 'common.discography')}</h2><span class="muted disco-meta" id="artist-disco-meta"></span></div>
+        <div class="grid" id="artist-disco">${d.albums.map(cardHtml.album).join('')}</div></section>
+      <section class="section" id="artist-else-sec" hidden><div class="section-head"><h2>${I18N.t('player.on_other_albums')}</h2></div><div class="tracks" id="artist-else" data-own-tracks></div></section>`;
     renderPlayState();
+    if (comp) return; // ni titres populaires, ni discographie en ligne, ni radio : ils ne voudraient rien dire
     $('#artist-rename').addEventListener('click', () => TagEdit.renameArtist(a.id, a.name));
     artistTop(seq, a);
+    // Ses titres rangés ailleurs (compilations, albums d'un autre) : invisibles dans sa discographie
+    api(`/api/player/artist/elsewhere?id=${enc(a.id)}`).then((r) => {
+      const box = $('#artist-else'); if (seq !== renderSeq || !box || !r.tracks.length) return;
+      ownTracks.set(box, r.tracks); fillRows(box, r.tracks); $('#artist-else-sec').hidden = false; markCurrent(); renderPlayState();
+      if (window.LikeHearts && LikeHearts.prime) LikeHearts.prime(r.tracks.filter(hasHeart).map((t) => ({ id: String(t.id), profile: t.profile || Lib.effective() || '' })));
+    }).catch(() => {});
     if (showMissing()) Online.artistDiscography(seq, a, d.albums);
     // Un album ou un titre de l'artiste arrive dans la bibliothèque (téléchargé d'ici ou d'ailleurs) : discographie et
     // titres populaires se mettent à jour sans recharger la page
@@ -7777,7 +7807,9 @@
     if (e.target.closest('[data-rs-clear]')) { e.preventDefault(); store.set('recent-searches', []); lastQuery = null; runSearch('', renderSeq); }
   });
   /** Titres d'une ligne : ceux de la liste « Tous les titres » ou des 4 premiers (recherche), sinon ceux de la page. */
-  function pageTracksFor() { return pageTracks; }
+  /** Une section peut avoir sa propre liste (data-own-tracks) : ses lignes se lisent entre elles, à part des titres de la page. */
+  const ownTracks = new WeakMap();
+  function pageTracksFor(el) { const own = el && el.closest && el.closest('[data-own-tracks]'); return (own && ownTracks.get(own)) || pageTracks; }
 
   // ===========================================================================
   // NAVIGATION

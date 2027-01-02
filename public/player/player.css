@@ -771,6 +771,7 @@ html[data-style="apple"] #settings { background: var(--material); -webkit-backdr
 @media (max-width: 640px) { .on-q { padding: 8px 9px; } .on-q span { display: none; } .on-act { gap: 4px; } }
 .on-status { font-size: 13px; color: var(--muted); }
 .on-more { flex: none; width: 36px; height: 36px; font-size: 17px; margin-left: -4px; } @media (max-width: 640px) { .on-more { width: 28px; margin: 0 -6px 0 -8px; } }
+a.on-more { width: auto; height: auto; margin: 0; } /* le lien du même nom n'est pas un bouton rond */
 .on-row.is-arrived { cursor: pointer; }
 @media (max-width: 640px) { #disco-tracks .is-arrived .on-status span { display: none; } #disco-tracks .is-arrived .on-status { font-size: 18px; } } /* téléphone : ✓ seul, la place va au titre */
 .on-row.is-arrived:hover { background: var(--hover); }
@@ -812,7 +813,9 @@ html.is-app .side-exit, html.is-app #topbar .exit-btn { display: none !important
 /* Recherche : « Trouver en ligne » dans la colonne de droite, sous les titres */
 .top-side { min-width: 0; }
 .top-side .online { margin-top: 8px; }
-.top-side { container-type: inline-size; }
+.top-side, .search-main { container-type: inline-size; }
+/* Colonne étroite : comme sur téléphone (pochette, titre, cœur, menu), sinon le titre n'a plus de place du tout */
+@container (max-width: 480px) { .search-main .tracks:not(.no-album) .trow { grid-template-columns: minmax(0, 1fr) 36px; padding: 0 2px; gap: 10px; } .search-main .tracks-head, .search-main .trow-no, .search-main .trow-album, .search-main .trow-dur { display: none; } }
 /* Recherche, ordinateur : deux colonnes sur toute la hauteur du contenu (hauteur posée par fitSearchCols), chacune défile seule */
 .search-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 24px; }
 .search-cols > .search-main, .search-cols > .top-side { min-height: 0; height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 6px; }

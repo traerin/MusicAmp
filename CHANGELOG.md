@@ -35,6 +35,9 @@ French text is still available in the Git history.
 
 ### Everything else
 
+- **Artist names on compilations open the right artist.** Clicking the name of a track filed under "Various Artists" opened the "Various Artists" page. It now opens that artist's own page; if he is only on compilations, the page lists his tracks from your library, his popular tracks and his discography. An artist who also has his own albums gets a new "On compilations and other albums" section.
+- "Various Artists" is no longer treated as an artist: its page only lists your compilations, and it no longer counts in your top artists or in "same artist" autoplay.
+- Player search, medium-sized windows: track titles were missing from "All tracks" and the "Advanced search" link was cut off.
 - **Hide the download count in the player's menu**: player settings › Playback. On by default, same choice on all your devices.
 - **Settings say when a rebuild is needed**: a notice with the command, shown only while MusicAmp still runs on an outdated Node, and a line in the
   logs at startup.

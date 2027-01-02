@@ -1305,7 +1305,9 @@ function registerRoutes(app) {
   app.get('/api/player/artists', playlistRoute((req) => playerLibrary.artists(req.query)));
   app.get('/api/player/tracks', playlistRoute((req) => playerLibrary.tracks(req.query)));
   app.get('/api/player/tracks/index', playlistRoute((req) => playerLibrary.tracksIndex(req.query)));
-  app.get('/api/player/artist/top', playlistRoute((req) => playerLibrary.artistTop(req.query.id, req.query.profile, req.query.fresh === '1')));
+  app.get('/api/player/artist/top', playlistRoute((req) => playerLibrary.artistTop(req.query.id, req.query.profile, req.query.fresh === '1', String(req.query.name || ''))));
+  app.get('/api/player/artist/named', playlistRoute((req) => playerLibrary.artistByName(req.query.name, req.query.profile)));
+  app.get('/api/player/artist/elsewhere', playlistRoute((req) => playerLibrary.artistElsewhere(req.query.id, req.query.profile)));
   app.get('/api/player/artist', playlistRoute((req) => playerLibrary.artist(req.query.id, req.query.profile)));
   app.get('/api/player/album', playlistRoute((req) => playerLibrary.album(req.query.id, req.query.profile)));
   app.get('/api/player/album/missing', playlistRoute((req) => playerLibrary.albumMissing(req.query.id, req.query.profile, { fresh: req.query.fresh === '1' })));

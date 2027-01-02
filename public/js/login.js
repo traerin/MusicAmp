@@ -56,41 +56,69 @@
   // ---------- Formulaire ----------
   // Mêmes couleurs que les messages du site (classes Tailwind, adaptées par le thème actif)
   const MSG = { err: 'border border-red-500/40 bg-red-500/10 text-red-300', info: 'border border-slate-700/60 bg-slate-800/60 text-slate-300' };
-  function show(text, kind = 'err') { const m = $('msg'); m.textContent = text; m.className = `text-sm rounded-xl px-4 py-2.5 mb-4 ${MSG[kind] || MSG.err}`; m.style.display = ''; }
-  let powNeeded = false;
+  function show(text, kind = 'err', id = 'msg') { const m = $(id); m.textContent = text; m.className = `text-sm rounded-xl px-4 py-2.5 mb-4 ${MSG[kind] || MSG.err}`; m.style.display = ''; }
+  const hideMsg = () => { $('msg').style.display = 'none'; $('passkey-msg').style.display = 'none'; };
+  let powNeeded = false; let passkey = false; let codeOpen = false;
+  const paintPasskey = () => { $('passkey-wrap').style.display = passkey && !codeOpen ? '' : 'none'; };
   async function checkChallenge() {
-    try { const r = await fetch('/api/auth/challenge', { cache: 'no-store' }); const d = await r.json(); powNeeded = !!d.required; if (d.blocked) show(I18N.t('site.too_many_attempts_from_this_address')); return d; } catch (e) { return null; }
+    try { const r = await fetch('/api/auth/challenge', { cache: 'no-store' }); const d = await r.json(); powNeeded = !!d.required; if (d.days && d.days !== 90) $('remember-label').textContent = I18N.t('login.remember_me_x_days', d.days); passkey = Boolean(d.passkey && window.Passkey && Passkey.supported()); paintPasskey(); if (d.blocked) show(I18N.t('site.too_many_attempts_from_this_address')); return d; } catch (e) { return null; }
   }
   checkChallenge();
 
-  $('login').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const btn = $('submit');
-    btn.disabled = true;
+  /** Envoie la connexion, avec la preuve de travail si le serveur la demande. Renvoie la réponse du serveur, ou null : déjà connecté, ou serveur injoignable. */
+  async function send(btn, otp) {
+    const body = { user: $('user').value.trim(), password: $('password').value, remember: $('remember').checked, next, ...(otp ? { otp } : {}) }; btn.disabled = true; let leaving = false;
     try {
-      const body = { user: $('user').value.trim(), password: $('password').value, remember: $('remember').checked, next };
-      if (!body.user || !body.password) { show(I18N.t('site.enter_your_username_and_password')); return; }
       if (powNeeded) {
         const ch = await checkChallenge();
         if (ch && ch.required) {
-          show(I18N.t('site.anti_bot_check_in_progress_a'), 'info');
-          btn.textContent = I18N.t('common.checking');
+          show(I18N.t('site.anti_bot_check_in_progress_a'), 'info'); btn.textContent = I18N.t('common.checking');
           body.pow = { salt: ch.salt, signature: ch.signature, nonce: String(await solve(ch.salt, ch.bits)) };
         }
       }
       btn.textContent = I18N.t('site.connecting');
       const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      let d = {};
-      try { d = await r.json(); } catch (e) { /* rien */ }
-      if (r.ok && d.ok) { location.replace(d.next || '/'); return; }
-      if (d.pow) powNeeded = true;
-      show(d.error || `${I18N.t('site.can_t_connect_error_x', r.status)}`);
-      $('password').select();
-    } catch (e) {
-      show(I18N.t('site.server_unreachable_check_your_connection_and'));
-    } finally {
-      btn.disabled = false; btn.textContent = I18N.t('common.sign_in_2');
-    }
+      let d = {}; try { d = await r.json(); } catch (e) { /* rien */ }
+      if (r.ok && d.ok) { leaving = true; location.replace(d.next || '/'); return null; }
+      powNeeded = Boolean(d.pow) || powNeeded; return { ...d, error: d.error || (d.codeNeeded ? '' : I18N.t('site.can_t_connect_error_x', r.status)) };
+    } catch (e) { show(I18N.t('site.server_unreachable_check_your_connection_and')); return null; } finally { if (!leaving) { btn.disabled = false; btn.textContent = I18N.t('common.sign_in_2'); } }
+  }
+
+  // ---------- Premier écran : identifiant et mot de passe ----------
+  $('login').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); if ($('submit').disabled) return;
+    if (!$('user').value.trim() || !$('password').value) { show(I18N.t('site.enter_your_username_and_password')); return; }
+    const d = await send($('submit')); if (!d) return;
+    if (d.codeNeeded) { openCode(); return; }
+    show(d.error); await checkChallenge(); $('password').select();
+  });
+
+  // ---------- Second écran : le code ----------
+  // Le mot de passe reste dans le champ caché du premier écran, le temps d'entrer le code : cinq minutes au plus, puis il est effacé
+  let recovery = false; let tried = ''; let timer = null;
+  function setRecovery(on) {
+    recovery = on; const i = $('otp'); i.value = ''; tried = ''; i.inputMode = on ? 'text' : 'numeric'; i.autocomplete = on ? 'off' : 'one-time-code';
+    $('otp-label').textContent = I18N.t(on ? 'login.recovery_code' : 'login.code'); $('code-intro').textContent = I18N.t(on ? 'login.recovery_intro' : 'login.code_intro'); $('code-other').textContent = I18N.t(on ? 'login.use_app' : 'login.use_recovery');
+  }
+  const swap = (code) => { codeOpen = code; paintPasskey(); $('login').style.display = code ? 'none' : ''; $('code-step').style.display = code ? '' : 'none'; $(code ? 'code-step' : 'login').querySelector('h2').after($('msg')); hideMsg(); };
+  function openCode() { setRecovery(false); swap(true); $('otp').focus(); clearTimeout(timer); timer = setTimeout(() => closeCode(I18N.t('login.start_again')), 5 * 60 * 1000); }
+  function closeCode(text) { clearTimeout(timer); $('otp').value = ''; $('password').value = ''; swap(false); if (text) show(text, 'info'); $('password').focus(); }
+  $('code-step').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); if ($('code-submit').disabled) return; const otp = $('otp').value.trim();
+    if (!otp) { show(I18N.t(recovery ? 'login.enter_recovery' : 'login.enter_the_code')); $('otp').focus(); return; }
+    tried = otp; const d = await send($('code-submit'), otp); if (!d) return;
+    if (d.codeNeeded) { show(d.error); $('otp').value = ''; $('otp').focus(); return; }
+    closeCode(''); show(d.error); // mot de passe changé entre-temps, adresse bloquée : retour au premier écran, avec la raison
+  });
+  // Six chiffres entrés (ou remplis par le téléphone) : envoyés sans avoir à toucher le bouton
+  $('otp').addEventListener('input', () => { const v = $('otp').value.replace(/\s/g, ''); if (!recovery && /^\d{6}$/.test(v) && v !== tried) $('code-step').requestSubmit(); });
+  $('code-other').addEventListener('click', () => { setRecovery(!recovery); hideMsg(); $('otp').focus(); });
+  $('code-back').addEventListener('click', () => closeCode(''));
+
+  // Passkey : l'appareil vérifie l'empreinte, le visage ou son code ; ni mot de passe ni code à six chiffres
+  $('passkey').addEventListener('click', async () => {
+    const btn = $('passkey'); btn.disabled = true; hideMsg();
+    try { const d = await Passkey.signIn({ remember: $('remember').checked, next }); location.replace(d.next || '/'); } catch (e) { show(e.message, e.cancelled ? 'info' : 'err', 'passkey-msg'); btn.disabled = false; }
   });
   $('user').focus();
 }());

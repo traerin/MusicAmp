@@ -151,7 +151,7 @@ async function failuresRetryAllRoute(req, res) {
 function serveFallback(res, { temporary = false } = {}) {
   res.setHeader('Content-Type', 'image/svg+xml');
   // temporary : la vraie pochette est encore en cours de téléchargement, le navigateur ne doit pas garder ce remplacement
-  res.setHeader('Cache-Control', temporary ? 'no-store' : 'public, max-age=86400');
+  res.setHeader('Cache-Control', temporary ? 'no-store' : 'private, max-age=86400');
   if (fs.existsSync(PLACEHOLDER_PATH)) return res.sendFile(PLACEHOLDER_PATH);
 
   return res.send(
@@ -163,7 +163,7 @@ function serveFallback(res, { temporary = false } = {}) {
 function sendCachedCover(res, cacheFile, contentType) {
   sandboxProxied(res); // contenu d'un autre site servi depuis notre adresse : jamais exécuté s'il est ouvert directement
   res.setHeader('Content-Type', contentType);
-  res.setHeader('Cache-Control', `public, max-age=${COVER_CACHE_SECONDS}`);
+  res.setHeader('Cache-Control', `private, max-age=${COVER_CACHE_SECONDS}`);
   return res.sendFile(cacheFile);
 }
 

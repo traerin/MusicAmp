@@ -1,7 +1,8 @@
 /**
  * Sécurité : tout ce qui protège l'application quand elle est joignable depuis Internet.
  *
- *   1. Authentification      page /login, identifiant + mot de passe, sessions enregistrées sur le serveur (sessions.js).
+ *   1. Authentification      page /login, identifiant + mot de passe, second facteur facultatif (twoFactor.js), sessions enregistrées sur le
+ *                            serveur (sessions.js).
  *   2. Anti-CSRF             refuse les requêtes qui modifient quelque chose si elles viennent d'un autre site.
  *   3. Limitation de débit   plafonne le nombre de requêtes par adresse IP.
  *   4. En-têtes HTTP         protections standard des navigateurs (+ politique CSP).
@@ -31,6 +32,8 @@ const { log } = require('./logger');
 // =============================================================================
 
 const sessions = require('./sessions');
+const passkeys = require('./passkeys');
+const twoFactor = require('./twoFactor');
 const SESSION_COOKIE = 'ma_sid';
 const LEGACY_COOKIE = 'ma_session'; // ancien cookie signé (avant les sessions enregistrées) : effacé, il faut se reconnecter une fois
 
@@ -46,6 +49,32 @@ function readCookie(req, name) {
 }
 const sessionToken = (req) => readCookie(req, SESSION_COOKIE);
 const hasValidSession = (req) => Boolean(sessions.check(sessionToken(req), req));
+
+// Connexions qui restent ouvertes (Socket.IO, flux des logs, morceau en cours d'envoi) : vérifiées à leur ouverture seulement, elles survivaient à une déconnexion ou à une
+// session révoquée. Elles sont maintenant revues à chaque changement de session, et toutes les 5 s (session expirée, second facteur remis à zéro).
+const live = new Map(); // requête d'ouverture → fermeture
+function watchLive(req, close) { live.set(req, close); const gone = () => live.delete(req); req.on('close', gone); if (req.socket) req.socket.once('close', gone); }
+function sweepLive() {
+  if (!live.size || !settings.getAuth().enabled) return;
+  for (const [req, close] of live) if (!sessions.isOpen(sessionToken(req))) { live.delete(req); try { close(); } catch (e) { /* déjà fermée */ } }
+}
+sessions.onChange(sweepLive);
+setInterval(sweepLive, 5 * 1000).unref();
+/** Écoute : le morceau en cours d'envoi s'arrête avec la session (l'appareil qui vient de changer de session le reprend seul). */
+function watchStream(req, res, next) { if (/^\/api\/(?:playlists\/(?:stream|hls)|history\/stream|library\/stream)/.test(req.path)) { watchLive(req, () => res.destroy()); res.once('close', () => live.delete(req)); } next(); }
+
+/**
+ * Réponses privées, succès et erreurs comprises (placé avant la connexion, l'anti-CSRF et la limite de débit, pour que leurs refus l'aient aussi) :
+ *   - connexion, sessions, réglages, installation, logs : jamais gardés, nulle part (no-store) ;
+ *   - reste de l'API : jamais par un proxy ou un CDN (private), et revérifié par le navigateur (no-cache : ETag et 304 comme avant).
+ * Les routes qui ont leur propre règle (pochettes, écoute…) la gardent. Une erreur (4xx, 5xx) n'est jamais gardée, sauf règle propre à la route.
+ */
+const PRIVATE_PATH = /^\/(?:login|setup|api\/(?:auth|settings|setup|logs|diagnostics))(?:\/|\.html$|$)/i;
+const API_CACHE = 'private, no-cache';
+function noStore(req, res, next) { if (PRIVATE_PATH.test(req.path)) res.setHeader('Cache-Control', 'no-store'); else if (/^\/api\//i.test(req.path)) {
+  res.setHeader('Cache-Control', API_CACHE); const writeHead = res.writeHead;
+  res.writeHead = function (status, ...rest) { if (status >= 400 && res.getHeader('Cache-Control') === API_CACHE) res.setHeader('Cache-Control', 'no-store'); return writeHead.call(this, status, ...rest); };
+} next(); }
 
 // Échecs de connexion par IP : au-delà de 10 en 15 minutes, on bloque cette IP pendant le reste de la fenêtre.
 // En plus : chaque échec allonge le délai de réponse (0,5 s, 1 s, 2 s… jusqu'à 8 s), et à partir du 3e échec une
@@ -75,13 +104,28 @@ setInterval(() => {
   for (const [ip, entry] of failures) if (now - entry.since > FAIL_WINDOW_MS) failures.delete(ip);
 }, FAIL_WINDOW_MS).unref();
 
+// Derrière un proxy non déclaré (TRUST_PROXY vide), tous les visiteurs ont l'adresse du proxy : dix mots de passe faux d'un inconnu bloquent la connexion de
+// tout le monde un quart d'heure. Dit une fois dans les logs, et dans les Réglages.
+let proxySeen = false;
+function noticeProxy(req, res, next) { if (!proxySeen && req.headers['x-forwarded-for'] && !trustProxy()) { proxySeen = true; log(i18n.t('log.trust_proxy_missing')); } next(); }
+/**
+ * TRUST_PROXY : nombre de proxys devant MusicAmp, ou leurs adresses (« loopback, 10.0.0.0/8 »). « true » est lu comme 1 : croire toute la chaîne laisserait
+ * n'importe qui choisir l'adresse vue par la limite d'essais. Valeur invalide : ignorée et signalée (elle empêchait le serveur de démarrer).
+ */
+let proxyInvalid = false;
+function trustProxy() {
+  const v = String(config.TRUST_PROXY || '').trim(); if (!v || /^(false|non|no)$/i.test(v)) return false; if (/^\d{1,2}$/.test(v)) return Number(v); if (/^(true|oui|yes|\*)$/i.test(v)) return 1;
+  const list = v.split(',').map((x) => x.trim()).filter(Boolean); try { require('proxy-addr').compile(list); return list; } catch (e) { proxyInvalid = true; return false; }
+}
+const proxyNotice = () => (proxyInvalid ? 'invalid' : proxySeen ? 'missing' : '');
+
 const isHttps = (req) => req.secure || req.headers['x-forwarded-proto'] === 'https';
 
 /** Ouvre une session enregistrée pour la requête en cours (cookie HttpOnly, SameSite=Lax : il suit un lien venu d'ailleurs). */
-function issueSession(req, res, { remember = true } = {}) {
+function issueSession(req, res, { remember = true, passkey = '' } = {}) {
   const old = sessionToken(req);
   if (old) sessions.revokeToken(old); // nouvelle connexion : nouvel identifiant de session
-  const { token, maxAge } = sessions.create(req, { remember });
+  const { token, maxAge } = sessions.create(req, { remember, passkey });
   res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: isHttps(req), path: '/', ...(maxAge ? { maxAge } : {}) });
   res.clearCookie(LEGACY_COOKIE);
 }
@@ -135,7 +179,7 @@ const PUBLIC_ICON = /^\/(?:player\/(?:manifest\.webmanifest|icons\/(?:icon-192|i
 const isPublicIcon = (req) => (req.method === 'GET' || req.method === 'HEAD') && PUBLIC_ICON.test(req.path);
 /** Page de connexion et ce qu'elle charge : accessibles sans session. */
 // Même thème que le site : mêmes scripts d'apparence (theme-mode, ui-style, accent, appname), mêmes feuilles, thèmes installés
-const LOGIN_PUBLIC = /^\/(?:login|i18n\.js|api\/auth\/(?:login|challenge|appearance)|js\/(?:login|theme-mode|ui-style|accent|appname)\.js|css\/(?:tailwind|theme|fonts|style)\.css|fonts\/.+|vendor\/fontawesome\/.+|themes\/[\w-]+\/.+)$/;
+const LOGIN_PUBLIC = /^\/(?:login|i18n\.js|api\/auth\/(?:login|challenge|appearance|passkey\/(?:options|login))|js\/(?:login|passkey|theme-mode|ui-style|accent|appname)\.js|css\/(?:tailwind|theme|fonts|style)\.css|fonts\/.+|vendor\/fontawesome\/.+|themes\/[\w-]+\/.+)$/;
 const isLoginPublic = (req) => LOGIN_PUBLIC.test(req.path);
 
 /**
@@ -145,27 +189,40 @@ const isLoginPublic = (req) => LOGIN_PUBLIC.test(req.path);
  * applications passent par les clés d'API (/api/ext/v1).
  */
 function authMiddleware(req, res, next) {
+  if (!settings.isSetupDone()) return next(); // installation en cours : setupWizard.gate, placé juste avant, n'a laissé passer que l'assistant
   const auth = settings.getAuth();
   if (!auth.enabled) return next();
+  if (auth.locked) return refuseLocked(req, res, auth.locked);
   if (hasValidSession(req)) return next();
   if (isLoginPublic(req)) return next();
   // Icône demandée sans connexion : servie quand même (icônes déjà créées seulement, voir accentIcons.js)
   if (isPublicIcon(req)) { req.anonymousIcon = true; return next(); }
 
   const wantsPage = (req.method === 'GET' || req.method === 'HEAD') && !req.path.startsWith('/api/') && /text\/html/.test(String(req.headers.accept || ''));
+  res.setHeader('Cache-Control', 'no-store'); // un refus ne doit pas être resservi après la connexion
   if (wantsPage) return res.redirect(302, `/login?next=${encodeURIComponent(safeNext(req.originalUrl))}`);
   return res.status(401).type('text').send('Connexion requise.');
+}
+
+/** Connexion attendue mais aucun identifiant utilisable (réglages perdus, AUTH_REQUIRED…) : personne n'entre, et la page dit quoi faire sur le serveur. */
+function refuseLocked(req, res, why) {
+  const text = { lost: () => i18n.t('server.locked_settings_lost'), required: () => i18n.t('server.locked_auth_required'), missing: () => i18n.t('server.locked_credentials_missing') }[why]();
+  res.status(503).set('Cache-Control', 'no-store');
+  return req.path.startsWith('/api/') ? res.json({ error: text, locked: true }) : res.type('text').send(text);
 }
 
 /** Socket.IO (allowRequest) : la connexion temps réel n'est acceptée qu'avec une session valide. */
 function socketAllowRequest(req, callback) {
   const auth = settings.getAuth();
+  if (auth.locked || !settings.isSetupDone()) return callback(null, false);
   if (!auth.enabled) return callback(null, true);
   return callback(null, hasValidSession(req));
 }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const GENERIC_ERROR = 'Identifiant ou mot de passe incorrect.';
+/** Même message quel que soit ce qui est faux (identifiant, mot de passe, code, pause après trop de codes) : il ne dit pas à un inconnu qu'il a trouvé le mot de passe. */
+const genericError = () => i18n.t('server.wrong_username_or_password');
+const codeError = (why) => i18n.t({ used: 'server.two_factor_code_used', clock: 'server.two_factor_clock', pause: 'server.two_factor_pause', broken: 'server.two_factor_unavailable' }[why] || 'server.two_factor_wrong_code');
 
 /** Routes de connexion : page /login, défi, connexion, déconnexion, liste et révocation des sessions. */
 function registerAuthRoutes(app) {
@@ -180,11 +237,11 @@ function registerAuthRoutes(app) {
   app.get('/api/auth/challenge', (req, res) => {
     res.set('Cache-Control', 'no-store');
     const count = failCount(req.ip);
-    res.json({ required: count >= POW_AFTER, blocked: count >= FAIL_MAX, ...(count >= POW_AFTER ? newChallenge() : {}) });
+    res.json({ days: config.SESSION_DAYS, required: count >= POW_AFTER, blocked: count >= FAIL_MAX, passkey: passkeysOn() && passkeys.has(String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim()), ...(count >= POW_AFTER ? newChallenge() : {}) });
   });
 
   app.post('/api/auth/login', async (req, res) => {
-    const auth = settings.getAuth();
+    const auth = settings.getAuth(); const asked = Date.now();
     if (!auth.enabled) return res.json({ ok: true, next: '/' });
     const ip = req.ip;
     const count = failCount(ip);
@@ -192,18 +249,28 @@ function registerAuthRoutes(app) {
       res.setHeader('Retry-After', String(Math.ceil(FAIL_WINDOW_MS / 1000)));
       return res.status(429).json({ error: 'Trop de tentatives depuis cette adresse. Réessaie dans un quart d\'heure.' });
     }
-    const { user, password, remember, pow } = req.body || {};
+    const { user, password, remember, pow, otp } = req.body || {};
+    const second = twoFactor.status();
+    if (second === 'broken') return res.status(503).json({ error: i18n.t('server.two_factor_unavailable') }); // avant le mot de passe : ne dit rien sur lui
     if (count >= POW_AFTER && !verifyChallenge(pow)) return res.status(400).json({ error: 'Vérification anti-robot à refaire.', pow: true });
     const ok = typeof user === 'string' && typeof password === 'string' && user.length < 200 && password.length < 500 && auth.check(user, password);
-    if (!ok) {
+    // Second facteur : seulement si le mot de passe est juste (sinon un inconnu pourrait épuiser les essais du vrai utilisateur)
+    // En deux temps : mot de passe juste et pas encore de code → « codeNeeded », sans session ni échec compté. Un inconnu ne sait donc pas si le second
+    // facteur est actif ; il saurait, avec le bon mot de passe, qu'il est bon (choix assumé, comme la plupart des sites : il reste bloqué par le code).
+    if (ok && second === 'on' && !(typeof otp === 'string' && otp.trim())) { log(i18n.t('log.password_ok_code_asked_x', ip)); return res.status(401).json({ codeNeeded: true, pow: count >= POW_AFTER }); }
+    const code = ok && second === 'on' ? twoFactor.consume(otp.slice(0, 40)) : { ok: true };
+    if (code.why === 'broken') return res.status(503).json({ error: i18n.t('server.two_factor_unavailable') });
+    if (!ok || !code.ok) {
       recordFailure(ip);
-      log(`${i18n.t('log.sign_in_refused_from_x_wrong', ip)}`);
-      await wait(Math.min(8000, 500 * 2 ** Math.max(0, failCount(ip) - 1))); // délai qui s'allonge à chaque échec
-      return res.status(401).json({ error: GENERIC_ERROR, pow: failCount(ip) >= POW_AFTER });
+      log(ok ? i18n.t('log.sign_in_refused_from_x_code', ip) : `${i18n.t('log.sign_in_refused_from_x_wrong', ip)}`);
+      // Délai qui s'allonge à chaque échec, compté depuis l'arrivée de la demande : le temps de réponse ne dit pas ce qui était faux
+      await wait(Math.max(0, Math.min(8000, 500 * 2 ** Math.max(0, failCount(ip) - 1)) - (Date.now() - asked)));
+      return res.status(401).json({ error: ok ? codeError(code.why) : genericError(), ...(ok ? { codeNeeded: true } : {}), pow: failCount(ip) >= POW_AFTER });
     }
     failures.delete(ip);
+    if (code.kind === 'recovery') log(i18n.t('log.recovery_code_used_x_left_x', ip, code.left));
     issueSession(req, res, { remember: remember !== false });
-    log(`${i18n.t('log.sign_in_succeeded_from_x_x', ip, remember !== false ? 'se souvenir 90 jours' : i18n.t('settings.browser_session'))}`);
+    log(`${i18n.t('log.sign_in_succeeded_from_x_x', ip, remember !== false ? i18n.t('log.remembered_x_days', config.SESSION_DAYS) : i18n.t('settings.browser_session'))}`);
     res.json({ ok: true, next: safeNext(req.body && req.body.next) });
   });
 
@@ -223,6 +290,80 @@ function registerAuthRoutes(app) {
     res.json({ ok: sessions.revoke(id) });
   });
   app.post('/api/auth/sessions/revoke-others', (req, res) => res.json({ ok: true, closed: sessions.revokeOthers(sessionToken(req)) }));
+  registerTwoFactorRoutes(app);
+  registerPasskeyRoutes(app);
+}
+
+/** AUTH_RESET (mot de passe oublié, ou compte repris par quelqu'un d'autre) : seuls les identifiants du docker-compose comptent, pas les passkeys. */
+const passkeysOn = () => settings.getAuth().enabled && !config.AUTH_RESET;
+/**
+ * Passkeys (src/passkeys.js).
+ *   POST /api/auth/passkey/options  {}                          sans session : défi à faire signer par l'appareil
+ *   POST /api/auth/passkey/login    { response, remember }      sans session : ouvre une session, sans mot de passe ni code
+ *   POST /api/auth/passkey/begin    { password, code?, name }   mot de passe (et code) vérifiés : options de création
+ *   POST /api/auth/passkey/finish   { response }                passkey enregistrée
+ *   POST /api/auth/passkey/remove   { password, code?, ref }    retirée, et les sessions qu'elle a ouvertes sont fermées
+ * Un mot de passe faux bloque l'adresse pour le mot de passe, pas pour les passkeys : une signature ne se devine pas, et le propriétaire garde une entrée.
+ */
+function registerPasskeyRoutes(app) {
+  const open = rateLimit({ windowMs: 60 * 1000, max: 30 }); const change = rateLimit({ windowMs: 60 * 1000, max: 20 });
+  const route = (name, limiter, work) => app.post(`/api/auth/passkey/${name}`, limiter, async (req, res) => {
+    if (!passkeysOn()) return res.status(400).json({ error: i18n.t(config.AUTH_RESET ? 'server.passkey_auth_reset' : 'server.two_factor_needs_login') });
+    try { await work(req, res, req.body || {}); } catch (e) { log(i18n.t('log.passkey_failed_x', e.message)); if (!res.headersSent) res.status(500).json({ error: i18n.t('server.passkey_not_saved') }); }
+  });
+  const proven = (req, res, body) => { const a = checkPasswordAttempt(req, body.password, body.code); if (a.ok) return true; res.status(a.blocked ? 429 : 403).json({ error: a.error }); return false; };
+  const owner = (req) => crypto.createHash('sha256').update(String(sessionToken(req))).digest('hex');
+  const WHY = { address: 'server.passkey_address', unavailable: 'server.passkey_unavailable', full: 'server.passkey_full', already: 'server.passkey_already', expired: 'server.passkey_expired', storage: 'server.passkey_not_saved' };
+  const no = (res, r, status = 400) => res.status(status).json({ error: i18n.t(WHY[r.why] || 'server.passkey_refused') });
+
+  route('options', open, async (req, res) => { const options = await passkeys.challenge(req.headers.origin); if (!options) return no(res, { why: 'address' }); return res.json({ ok: true, options }); });
+  route('login', open, async (req, res, body) => {
+    if (twoFactor.status() === 'broken') return res.status(503).json({ error: i18n.t('server.two_factor_unavailable') }); // comme le mot de passe : données de connexion abîmées, personne n'entre
+    const r = await passkeys.login(body.response);
+    if (!r.ok) { log(i18n.t('log.passkey_refused_from_x_x', req.ip, r.detail || r.why)); return no(res, r, r.why === 'storage' ? 503 : 401); }
+    issueSession(req, res, { remember: body.remember !== false, passkey: passkeys.ref(r.id) }); log(i18n.t('log.passkey_sign_in_from_x_x', req.ip, r.name)); return res.json({ ok: true, next: safeNext(body.next) });
+  });
+  route('begin', change, async (req, res, body) => {
+    if (!passkeys.siteOf(req.headers.origin)) return no(res, { why: 'address' }); const d = passkeys.describe(); if (!d.available || d.full) return no(res, { why: d.full ? 'full' : 'unavailable' });
+    if (!proven(req, res, body)) return undefined; // en dernier : sinon un code serait usé pour rien
+    const r = await passkeys.begin({ owner: owner(req), user: settings.getAuth().user, origin: req.headers.origin, name: body.name || sessions._deviceOf(String(req.headers['user-agent'] || '')), appName: settings.getAppName() });
+    return r.ok ? res.json({ ok: true, options: r.options }) : no(res, r);
+  });
+  route('finish', change, async (req, res, body) => {
+    const r = await passkeys.finish({ owner: owner(req), response: body.response }); if (!r.ok) { if (r.detail) log(i18n.t('log.passkey_failed_x', r.detail)); return no(res, r); }
+    log(i18n.t('log.passkey_added_x_from_x', r.name, req.ip)); return res.json({ ok: true, passkeys: passkeys.describe() });
+  });
+  route('remove', change, async (req, res, body) => {
+    if (!proven(req, res, body)) return undefined; const k = passkeys.remove(String(body.ref || '')); if (!k) return no(res, { why: 'expired' }, 404);
+    const mine = sessions.list(sessionToken(req)).find((s) => s.current); const closed = sessions.revokePasskey(passkeys.ref(k.id), mine && mine.id); log(i18n.t('log.passkey_removed_x_from_x', k.name, req.ip)); return res.json({ ok: true, closed, passkeys: passkeys.describe() });
+  });
+}
+
+/**
+ * Second facteur (Réglages › Sécurité). Tout changement demande le mot de passe, et le code en cours s'il est déjà actif : une session trouvée ouverte
+ * ne suffit pas. Chaque changement ferme toutes les sessions (empreinte, voir sessions.js) ; celle de l'appareil utilisé est rouverte aussitôt.
+ *   POST /api/auth/two-factor/start    { password, code? }  nouveau secret et son QR code (rien n'est encore changé)
+ *   POST /api/auth/two-factor/confirm  { code }             premier code juste : activé, renvoie les codes de secours (une seule fois)
+ *   POST /api/auth/two-factor/codes    { password, code }   nouveaux codes de secours
+ *   POST /api/auth/two-factor/disable  { password, code }   arrêt
+ */
+function registerTwoFactorRoutes(app) {
+  const limiter = rateLimit({ windowMs: 60 * 1000, max: 20 });
+  const route = (name, work) => app.post(`/api/auth/two-factor/${name}`, limiter, (req, res) => {
+    const auth = settings.getAuth(); if (!auth.enabled) return res.status(400).json({ error: i18n.t('server.two_factor_needs_login') });
+    try { return work(req, res, req.body || {}, auth); } catch (e) { log(i18n.t('log.two_factor_change_failed_x', e.message)); return res.status(500).json({ error: i18n.t('server.two_factor_not_saved') }); }
+  });
+  const proven = (req, res, body) => { const a = checkPasswordAttempt(req, body.password, body.code); if (a.ok) return true; res.status(a.blocked ? 429 : 403).json({ error: a.error }); return false; };
+  const owner = (req) => crypto.createHash('sha256').update(String(sessionToken(req))).digest('hex');
+  const renewSession = (req, res) => { const s = sessions.list(sessionToken(req)).find((x) => x.current); return () => issueSession(req, res, { remember: s ? s.remember : true }); };
+  route('start', (req, res, body, auth) => { if (proven(req, res, body)) res.json({ ok: true, ...twoFactor.begin(owner(req), auth.user) }); });
+  route('confirm', (req, res, body) => {
+    const reopen = renewSession(req, res); const r = twoFactor.confirm(owner(req), body.code);
+    if (!r.ok) return res.status(400).json({ error: i18n.t(r.why === 'expired' ? 'server.two_factor_start_again' : 'server.two_factor_wrong_code') });
+    reopen(); log(i18n.t('log.two_factor_on_from_x', req.ip)); return res.json({ ok: true, codes: r.codes, twoFactor: twoFactor.describe() });
+  });
+  route('codes', (req, res, body) => { if (!proven(req, res, body)) return; const codes = twoFactor.renewCodes(); log(i18n.t('log.recovery_codes_renewed_from_x', req.ip)); res.json({ ok: true, codes, twoFactor: twoFactor.describe() }); });
+  route('disable', (req, res, body) => { if (!proven(req, res, body)) return; const reopen = renewSession(req, res); twoFactor.disable(); reopen(); log(i18n.t('log.two_factor_off_from_x', req.ip)); res.json({ ok: true, twoFactor: twoFactor.describe() }); });
 }
 
 // =============================================================================
@@ -477,29 +618,48 @@ function logSecurityStatus() {
   if (config.AUTH_RESET) log(config.AUTH_USER && config.AUTH_PASSWORD
     ? i18n.t('server.auth_reset_active_credentials_from_the')
     : i18n.t('server.auth_reset_active_but_auth_user'));
-  if (auth.enabled) log(`${i18n.t('log.authentication_on_user_x_set_from', auth.user, auth.source === 'interface' ? i18n.t('server.the_settings_page') : 'le docker-compose')}`);
+  if (auth.locked === 'required' && !settings.isSetupDone()) log(i18n.t('log.login_not_chosen_yet')); // première installation : le compte se crée dans l'assistant
+  else if (auth.locked) log(i18n.t({ lost: 'server.locked_settings_lost', required: 'server.locked_auth_required', missing: 'server.locked_credentials_missing' }[auth.locked] || 'log.login_not_chosen_yet'));
+  else if (auth.enabled) log(`${i18n.t('log.authentication_on_user_x_set_from', auth.user, auth.source === 'interface' ? i18n.t('server.the_settings_page') : 'docker-compose')}`);
   else if (auth.source === 'interface') log(i18n.t('log.security_authentication_turned_off_from_the'));
   else log(i18n.t('log.security_no_authentication_auth_user_auth'));
+  if (proxyInvalid) log(i18n.t('log.trust_proxy_invalid_x', config.TRUST_PROXY));
+  twoFactor.status(); // illisible : expliqué dans les logs dès le démarrage
   if (!settings.getCspEnforce()) log(i18n.t('log.csp_policy_in_report_mode_only'));
 }
 
-/** Pour la page Réglages : vérifier un mot de passe avec la même protection contre les essais répétés que la connexion. */
-function checkPasswordAttempt(req, password) {
+/**
+ * Pour la page Réglages : vérifier le mot de passe, et le code si le second facteur est actif, avec la même protection contre les essais répétés que
+ * la connexion. Ici la personne est déjà connectée : le message peut dire ce qui ne va pas.
+ * @returns {{ ok: boolean, blocked?: boolean, error?: string }}
+ */
+function checkPasswordAttempt(req, password, code) {
   const auth = settings.getAuth();
   if (!auth.enabled) return { ok: true };
-  if (isBlocked(req.ip)) return { ok: false, blocked: true };
-  if (typeof password === 'string' && password && auth.check(auth.user, password)) {
-    failures.delete(req.ip);
-    return { ok: true };
+  if (isBlocked(req.ip)) return { ok: false, blocked: true, error: 'Trop de tentatives. Réessaie plus tard.' };
+  if (!(typeof password === 'string' && password && password.length < 500 && auth.check(auth.user, password))) {
+    recordFailure(req.ip);
+    log(`${i18n.t('log.wrong_current_password_on_the_settings', req.ip)}`);
+    return { ok: false, error: 'Mot de passe actuel incorrect.' };
   }
-  recordFailure(req.ip);
-  log(`${i18n.t('log.wrong_current_password_on_the_settings', req.ip)}`);
-  return { ok: false, blocked: false };
+  const second = twoFactor.consume(typeof code === 'string' ? code.slice(0, 40) : '');
+  if (!second.ok) {
+    if (second.why === 'wrong') { recordFailure(req.ip); log(i18n.t('log.wrong_code_on_the_settings_x', req.ip)); }
+    return { ok: false, error: codeError(second.why) };
+  }
+  failures.delete(req.ip);
+  return { ok: true };
 }
 
 module.exports = {
   authMiddleware,
   socketAllowRequest,
+  watchLive,
+  watchStream,
+  noStore,
+  noticeProxy,
+  trustProxy,
+  proxyNotice,
   csrfGuard,
   rateLimit,
   securityHeaders,

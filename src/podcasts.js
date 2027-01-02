@@ -44,7 +44,7 @@ function readJson(file, fallback) { try { return JSON.parse(fs.readFileSync(file
 function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value));
+  fs.writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 }); // l'adresse d'un podcast privé contient souvent une clé
   fs.renameSync(tmp, file); // jamais un fichier à moitié écrit
 }
 let db = null;
@@ -327,7 +327,7 @@ async function assertPublic(u) {
 async function searchImage(req, res) {
   const u = String(req.query.u || '');
   const file = path.join(IMG_DIR, crypto.createHash('md5').update(u).digest('hex'));
-  const send = () => { sandboxProxied(res); res.set('Cache-Control', 'public, max-age=604800'); res.type(fs.readFileSync(`${file}.type`, 'utf8')); return res.sendFile(file); };
+  const send = () => { sandboxProxied(res); res.set('Cache-Control', 'private, max-age=604800'); res.type(fs.readFileSync(`${file}.type`, 'utf8')); return res.sendFile(file); };
   try { const st = fs.statSync(file); if (Date.now() - st.mtimeMs < IMG_TTL && fs.existsSync(`${file}.type`)) return send(); } catch (e) { /* pas encore gardée */ }
   try {
     let url = u;

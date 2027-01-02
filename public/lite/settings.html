@@ -9,6 +9,10 @@
 <link rel="stylesheet" href="/lite/assets/lite.css?v=10">
 <link rel="stylesheet" href="/lite/theme.css">
 <script src="/js/auth-redirect.js"></script>
+<script src="/js/open-warning.js"></script>
+<script src="/js/passkey.js"></script>
+<script src="/js/sign-out.js"></script>
+<script src="/js/two-factor.js"></script>
 <script src="/lite/assets/lite.js?v=12" defer></script>
 </head>
 <body>
@@ -67,10 +71,14 @@ document.addEventListener('DOMContentLoaded', () => {
         + input('auth-pass', I18N.t('lite.new_password_empty_unchanged'), '', 'password', 'autocomplete="new-password" maxlength="200"')
         + input('auth-pass2', I18N.t('lite.new_password_again'), '', 'password', 'autocomplete="new-password" maxlength="200"')
         + input('auth-current', I18N.t('lite.current_password_to_confirm'), '', 'password', 'autocomplete="current-password" maxlength="200"')
+        + (sec.twoFactor.status === 'on' ? input('auth-code', I18N.t('twofactor.code'), '', 'text', 'autocomplete="one-time-code" maxlength="24"') : '')
         + source(sec.auth.source) + buttons('connexion', resetBtn('connexion'))],
+      ['double-auth', I18N.t('twofactor.title'), `<p class="muted">${I18N.t('twofactor.intro')} ${I18N.t('twofactor.keys_note')}</p>${sec.proxyNotice ? `<p class="notice warn">${sec.proxyNotice === 'invalid' ? I18N.t('settings.trust_proxy_invalid') : I18N.t('settings.trust_proxy_missing')}</p>` : ''}<p><strong id="tf-badge"></strong></p><div id="tf-box"></div>`],
+      ['passkeys', I18N.t('passkey.title'), `<p class="muted">${I18N.t('passkey.intro')}</p><div id="pk-box"></div>`],
       ['telegram', I18N.t('common.telegram'), `<p class="muted">${I18N.t('lite.ids_of_the_chats_allowed_to', tg.botActive ? I18N.t('settings.profile_active_word') : I18N.t('lite.inactive_token_missing_or_invalid'))}</p>`
         + `<label class="field"><span>${I18N.t('lite.authorized_ids')}</span><textarea id="tg-ids" rows="3">${esc(tg.chatIds.join('\n'))}</textarea></label>`
         + (tg.recentChats && tg.recentChats.length ? `<p class="muted">${I18N.t('lite.recent_chats_x', tg.recentChats.map((c) => `<button type="button" data-tg-add="${esc(c.id)}">${esc(c.name || c.username || c.id)}${c.allowed ? ' ✓' : ''}</button>`).join(' '))}</p>` : '')
+        + check('tg-open', I18N.t('settings.telegram_open_to_everyone'), tg.open, '')
         + source(tg.source) + buttons('telegram', resetBtn('telegram'))],
       ['protections', I18N.t('settings.browser_protections_and_allowed_sites'), check('csp', I18N.t('lite.blocking_security_policy_csp'), sec.csp.enforce, I18N.t('lite.disabled_the_browser_only_reports_what'))
         + `<label class="field"><span>${I18N.t('lite.additional_sites_the_server_can_contact')}</span><textarea id="hosts" rows="3">${esc(sec.proxyHosts.custom.join('\n'))}</textarea></label>`
@@ -117,13 +125,17 @@ document.addEventListener('DOMContentLoaded', () => {
         + select('disco-months', I18N.t('settings.disco_months'), [[0.25, I18N.t('settings.disco_week_1')], [1, I18N.t('settings.disco_months_1')], [3, I18N.t('settings.disco_months_3')], [6, I18N.t('settings.disco_months_6')], [12, I18N.t('settings.disco_months_12')]], s.discovery.months)
         + buttons('recommandations', '') + `<p class="muted">${I18N.t('settings.lastfm_key')} : ${s.discovery.key.configured ? I18N.t('settings.saved_2') : I18N.t('settings.no_key')}. ${I18N.t('settings.lastfm_key_note')} <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer">last.fm/api/account/create</a></p>`
         + input('lastfm-key', I18N.t('lite.new_key'), '', 'password', 'autocomplete="off"') + `<p class="row"><button type="button" id="lastfm-save">${I18N.t('settings.save_the_key')}</button><button type="button" id="lastfm-clear">${I18N.t('lite.clear_the_key')}</button></p><p class="muted" id="msg-lastfm"></p>`],
-      ['profils', I18N.t('settings.library_profiles'), libraryHtml()]
+      ['profils', I18N.t('settings.library_profiles'), libraryHtml()],
+      ...(sec.auth.enabled ? [['compte', I18N.t('settings.account'), `<p class="muted">${I18N.t('settings.sign_out_note')}</p><p class="row"><button type="button" id="sign-out">${I18N.t('settings.sign_out')}</button></p><p id="sign-out-msg" class="muted" role="alert"></p>`]] : [])
     ];
     $('jump').innerHTML = blocks.map(([key, title]) => `<a href="#sec-${key}">${esc(title)}</a>`).join(' · ');
     const node = s.nodeNotice; let nb = $('node-notice'); // Node trop ancien : image à reconstruire
     if (node && !nb) { nb = document.createElement('div'); nb.id = 'node-notice'; nb.className = 'notice warn'; $('jump').before(nb); }
     if (nb) { nb.hidden = !node; if (node) nb.innerHTML = `<b>${I18N.t('settings.node_title')}</b><br>${esc(I18N.t(node.docker ? 'settings.node_docker_x' : 'settings.node_plain_x', node.version))}${node.docker ? `<br><code style="user-select:all;overflow-wrap:anywhere">docker compose up -d --build musicamp</code><br><span class="muted">${I18N.t('settings.node_note')}</span>` : ''}`; }
     $('sections').innerHTML = blocks.map(([key, title, body]) => card(key, title, body)).join('');
+    window.TwoFactor.mount($('tf-box'), { info: sec.twoFactor, authEnabled: sec.auth.enabled, badge: (text) => { $('tf-badge').textContent = text; }, onChange: (info) => { sec.twoFactor = info; pk.update(sec.passkeys, sec.auth.enabled); },
+      css: { field: 'field', text: 'muted', warn: 'notice', row: 'row', mono: 'notice' } });
+    const pk = window.Passkey.mount($('pk-box'), { info: sec.passkeys, authEnabled: sec.auth.enabled, codeNeeded: () => sec.twoFactor.status === 'on', date: (t) => I18N.dateTime(t, { day: 'numeric', month: 'long', year: 'numeric' }), onChange: (info) => { sec.passkeys = info; }, css: { field: 'field', text: 'muted', warn: 'notice', row: 'row', item: 'row' } });
   }
 
   function apiKeysHtml() {
@@ -238,21 +250,21 @@ document.addEventListener('DOMContentLoaded', () => {
       return I18N.t('lite.saved_reload_the_normal_site_to');
     },
     connexion: async () => {
-      const current = val('auth-current');
+      const current = val('auth-current'); const currentCode = ($('auth-code') && val('auth-code').trim()) || undefined;
       if (!$('auth-enabled').checked) {
         if (!state.security.auth.enabled) return I18N.t('settings.sign_in_is_already_turned_off');
-        await post('/api/settings/security', { auth: { enabled: false }, currentPassword: current });
+        await post('/api/settings/security', { auth: { enabled: false }, currentPassword: current, currentCode });
         return I18N.t('settings.sign_in_turned_off_the_site');
       }
       if (val('auth-pass') !== val('auth-pass2')) throw new Error(I18N.t('common.the_two_passwords_don_t_match'));
-      await post('/api/settings/security', { auth: { enabled: true, user: val('auth-user'), password: val('auth-pass') || undefined }, currentPassword: current });
+      await post('/api/settings/security', { auth: { enabled: true, user: val('auth-user'), password: val('auth-pass') || undefined }, currentPassword: current, currentCode });
       return val('auth-pass') ? I18N.t('lite.saved_the_other_devices_will_have') : I18N.t('settings.id_saved');
     },
     telegram: async () => {
       const ids = lines('tg-ids');
       const info = {};
       for (const id of ids) { const i = state.security.telegram.chatInfo?.[id]; if (i && (i.name || i.username || i.groupTitle)) info[id] = { name: i.name, username: i.username, groupTitle: i.groupTitle }; }
-      await post('/api/settings/security', { telegramChatIds: ids, telegramChatInfo: info });
+      await post('/api/settings/security', { telegramChatIds: ids, telegramChatInfo: info, telegramOpen: $('tg-open').checked });
       return I18N.t('settings.saved_applied_immediately');
     },
     protections: async () => {
@@ -288,7 +300,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   const RESET = {
     apparence: async () => { await post('/api/settings/appearance', { accent: null }); await post('/api/settings/appearance', { appName: null }); return I18N.t('lite.default_color_and_name_restored'); },
-    connexion: async () => { await post('/api/settings/security', { auth: null, currentPassword: val('auth-current') }); return state.security.auth.enabled ? I18N.t('settings.docker_compose_credentials_restored') : I18N.t('settings.sign_in_removed'); },
+    connexion: async () => { await post('/api/settings/security', { auth: null, currentPassword: val('auth-current'), currentCode: ($('auth-code') && val('auth-code').trim()) || undefined }); return state.security.auth.enabled ? I18N.t('settings.docker_compose_credentials_restored') : I18N.t('settings.sign_in_removed'); },
     telegram: () => post('/api/settings/security', { telegramChatIds: null }).then(() => I18N.t('settings.docker_compose_value_restored')),
     protections: () => post('/api/settings/security', { cspEnforce: null, proxyHosts: null }).then(() => I18N.t('settings.docker_compose_values_restored')),
     pochettes: () => post('/api/settings/cache', { cache: null }).then(() => I18N.t('settings.docker_compose_values_restored')),
@@ -321,6 +333,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   $('sections').addEventListener('click', async (e) => {
+    if (e.target.id === 'sign-out') { const b = e.target; b.disabled = true; $('sign-out-msg').textContent = ''; try { await window.SignOut.run('/lite/'); } catch (err) { $('sign-out-msg').textContent = err.message; b.disabled = false; } return; }
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.save) return run(b.dataset.save, SAVE[b.dataset.save]);

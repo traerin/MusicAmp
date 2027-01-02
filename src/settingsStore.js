@@ -35,21 +35,27 @@ class SettingsError extends Error {}
 function load() {
   try {
     const parsed = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : { authLost: true };
   } catch (err) {
     if (err instanceof SyntaxError) {
       // Fichier corrompu : on en garde une copie avant qu'il soit réécrit (secret de session automatique, un réglage…)
       const backup = `${SETTINGS_FILE}.illisible-${Date.now()}`;
-      try { fs.copyFileSync(SETTINGS_FILE, backup); } catch (e) { /* copie impossible : sans importance */ }
+      try { fs.copyFileSync(SETTINGS_FILE, backup); fs.chmodSync(backup, 0o600); } catch (e) { /* copie impossible : sans importance */ }
       log(`${i18n.t('log.settings_ignored_x_is_corrupted_x', SETTINGS_FILE, err.message, backup)}`);
     } else if (err.code !== 'ENOENT') {
       log(`${i18n.t('log.settings_ignored_x_can_t_be', SETTINGS_FILE, err.message)}`);
     }
-    return {};
+    // Réglages perdus, donc mot de passe perdu aussi : le site ne doit pas s'ouvrir à tous pour autant (voir getAuth). Gardé dans le fichier
+    // s'il est réécrit, effacé dès que la connexion est réglée à nouveau.
+    return err.code === 'ENOENT' ? {} : { authLost: true };
   }
 }
 
 let data = load();
+
+// Première installation, ou réglages perdus ? Décidé à la fin de ce fichier (decideInstall), voir src/installState.js
+const install = require('./installState');
+const blank = Object.keys(data).length === 0; // settings.json absent, ou {}
 
 // =============================================================================
 // RÉGLAGES DE BASE (assistant d'installation) : slskd, dossiers, Plex, Telegram, Beatport
@@ -90,8 +96,9 @@ const ORIGINAL = Object.fromEntries(Object.entries(CORE_FIELDS).map(([field, [na
 // Installation déjà en service avant l'assistant : clé slskd dans le docker-compose, ou un historique de téléchargements existe
 // (sauf installation « gérée » par installer.sh : la clé slskd y est fournie dès le départ, l'assistant reste nécessaire)
 const MANAGED_INSTALL = process.env.MUSICAMP_MANAGED === '1' || process.env.MUSIC_APP_MANAGED === '1'; // ancien nom : installations d'avant la 2.0
+const LEGACY_HISTORY = fs.existsSync(process.env.DOWNLOAD_HISTORY_FILE || path.join(path.dirname(SETTINGS_FILE), 'download-history.json'));
 const LEGACY_INSTALL = !MANAGED_INSTALL && (Boolean(String(process.env.SLSKD_API_KEY || '').trim())
-  || fs.existsSync(process.env.DOWNLOAD_HISTORY_FILE || path.join(path.dirname(SETTINGS_FILE), 'download-history.json')));
+  || LEGACY_HISTORY);
 
 const coreStored = () => (data.core && typeof data.core === 'object' ? data.core : {});
 
@@ -142,7 +149,9 @@ function setCore(patch) {
  * Installation terminée ? Oui si l'assistant a été mené à son terme, ou pour une installation existante configurée par le
  * docker-compose (clé d'API slskd présente) : l'assistant ne s'impose qu'aux nouvelles installations.
  */
-const isSetupDone = () => (data.setup && typeof data.setup === 'object' ? data.setup.done === true : LEGACY_INSTALL);
+const isSetupDone = () => (data.setup && typeof data.setup === 'object' ? data.setup.done === true : LEGACY_INSTALL && install.get() !== 'new');
+/** Installation neuve déjà réglée par le docker-compose (slskd, dossiers…) : l'assistant ne demande que le compte. */
+const setupAccountOnly = () => LEGACY_INSTALL && !isSetupDone();
 
 function markSetupDone() {
   const previous = data;
@@ -268,7 +277,8 @@ function sessionSecretSource() {
 /**
  * Authentification en vigueur.
  * @returns {{ enabled: boolean, source: 'interface'|'environnement'|'aucun', user?: string, fingerprint?: string,
- *             check?: (user: string, password: string) => boolean }}
+ *             check?: (user: string, password: string) => boolean, locked?: 'lost'|'required'|'missing'|'setup' }}
+ *   `locked` : une connexion est attendue mais aucun identifiant n'est utilisable ; personne n'entre (security.js explique quoi faire).
  *   `fingerprint` : empreinte propre aux identifiants enregistrés dans l'interface (vide pour ceux du docker-compose) ;
  *   elle entre dans la signature des cookies de session, donc changer de mot de passe déconnecte les anciennes sessions.
  */
@@ -279,7 +289,7 @@ function getAuth() {
   // AUTH_RESET : récupération d'accès, les identifiants de la page Réglages sont ignorés (voir config.js)
   if (stored && typeof stored === 'object' && !(config.AUTH_RESET && config.AUTH_USER && config.AUTH_PASSWORD)) {
     if (stored.enabled === false) {
-      authCache = { enabled: false, source: 'interface' };
+      authCache = config.AUTH_REQUIRED ? lockedAuth('required') : { enabled: false, source: 'interface' };
       return authCache;
     }
     if (stored.user && stored.passwordHash) {
@@ -314,11 +324,28 @@ function getAuth() {
     return authCache;
   }
 
-  authCache = { enabled: false, source: 'aucun' };
+  // Identifiants retirés du docker-compose alors qu'une connexion servait : verrouillé, sauf si AUTH_REQUIRED=false dit que c'est voulu
+  const missing = data.twoFactor === true || (install.get() === 'on' && !config.AUTH_OPTIONAL);
+  const why = data.authLost ? 'lost' : config.AUTH_REQUIRED ? 'required' : missing ? 'missing' : install.get() === 'new' ? 'setup' : '';
+  authCache = why ? lockedAuth(why) : { enabled: false, source: 'aucun' };
   return authCache;
 }
+const lockedAuth = (why) => ({ enabled: true, locked: why, source: 'aucun', user: '', fingerprint: `locked:${why}`, check: () => false });
 
+/** Second facteur attendu ? (repère à côté de two-factor.json, voir src/twoFactor.js) */
+const twoFactorExpected = () => data.twoFactor === true;
+function setTwoFactorExpected(on) {
+  if (twoFactorExpected() === Boolean(on)) return;
+  const previous = data; data = { ...data }; if (on) data.twoFactor = true; else delete data.twoFactor;
+  try { save(); } catch (err) { data = previous; authCache = null; throw new SettingsError(`${i18n.t('server.unable_to_save_the_settings_x', err.message)}`); }
+}
+
+const withCredentials = () => Boolean((data.auth && data.auth.user && data.auth.passwordHash) || (config.AUTH_USER && config.AUTH_PASSWORD));
+/** Le témoin suit ce qui est réglé : identifiants → on, « sans mot de passe » choisi → open. */
+function syncInstall() { if (withCredentials()) install.set('on'); else if (data.auth && data.auth.enabled === false) install.set('open'); }
 const hasList = (value) => Array.isArray(value);
+/** Liste d'autorisés vide : le bot répond-il quand même à tout le monde ? Non par défaut. */
+const isTelegramOpen = () => data.telegramOpen === true;
 
 /** Identifiants Telegram autorisés (liste vide = bot ouvert à tous). */
 function getTelegramChatIds() {
@@ -665,7 +692,7 @@ function getLook() {
 }
 /** Préférences du lecteur partagées entre appareils (mode gaucher, lecture automatique). Le volume, la file en cours et la
  *  musique hors ligne restent propres à chaque appareil. */
-const PLAYER_PREFS_DEFAULT = Object.freeze({ lefty: false, autoplay: true, showMissing: true, homeHidden: [], homeOrder: [] }); // showMissing : albums et morceaux qu'on n'a pas, grisés
+const PLAYER_PREFS_DEFAULT = Object.freeze({ lefty: false, autoplay: true, showMissing: true, downloadBadge: true, homeHidden: [], homeOrder: [] }); // showMissing : albums et morceaux qu'on n'a pas, grisés ; downloadBadge : nombre de téléchargements en cours, dans le menu
 /** Rangées de l'accueil du lecteur qu'on peut masquer (homeHidden : celles masquées). */
 const HOME_ROWS = ['played', 'playlists', 'recent', 'random', 'news', 'latest', 'reco', 'yearago', 'mixstyle', 'mixenergy'];
 const homeHiddenOf = (v) => (Array.isArray(v) ? [...new Set(v.map(String).filter((x) => HOME_ROWS.includes(x)))] : null);
@@ -675,12 +702,12 @@ function parsePlayerPrefs(value) {
   if (!value || typeof value !== 'object') throw new SettingsError(i18n.t('server.invalid_player_preferences'));
   const cur = getPlayerPrefs();
   const pick = (k) => (typeof value[k] === 'boolean' ? value[k] : cur[k]);
-  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing'), homeHidden: homeHiddenOf(value.homeHidden) || cur.homeHidden, homeOrder: homeOrderOf(value.homeOrder) || cur.homeOrder };
+  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing'), downloadBadge: pick('downloadBadge'), homeHidden: homeHiddenOf(value.homeHidden) || cur.homeHidden, homeOrder: homeOrderOf(value.homeOrder) || cur.homeOrder };
 }
 function getPlayerPrefs() {
   const p = data.playerPrefs && typeof data.playerPrefs === 'object' ? data.playerPrefs : {};
   const pick = (k) => (typeof p[k] === 'boolean' ? p[k] : PLAYER_PREFS_DEFAULT[k]);
-  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing'), homeHidden: homeHiddenOf(p.homeHidden) || [], homeOrder: homeOrderOf(p.homeOrder) || [] };
+  return { lefty: pick('lefty'), autoplay: pick('autoplay'), showMissing: pick('showMissing'), downloadBadge: pick('downloadBadge'), homeHidden: homeHiddenOf(p.homeHidden) || [], homeOrder: homeOrderOf(p.homeOrder) || [] };
 }
 
 function parseLook(value) {
@@ -907,6 +934,7 @@ const SETTING_UPDATERS = [
       next.telegramChatInfo = parseChatInfo(patch.telegramChatInfo ?? data.telegramChatInfo, next.telegramChatIds);
     }
   },
+  { key: 'telegramOpen', label: 'Telegram', apply: set('telegramOpen', (value) => { if (typeof value !== 'boolean') throw new SettingsError(i18n.t('server.invalid_request')); return value || null; }) },
   {
     key: 'cspEnforce', label: 'politique CSP',
     apply: set('cspEnforce', (value) => { if (typeof value !== 'boolean') throw new SettingsError(i18n.t('server.invalid_csp_value')); return value; })
@@ -1052,6 +1080,7 @@ function update(patch) {
     changed.push(label);
   }
 
+  if (patch.auth) delete next.authLost; // connexion réglée à nouveau (ou retirée exprès)
   const previous = data;
   data = next;
   authCache = null;
@@ -1062,6 +1091,8 @@ function update(patch) {
     authCache = null;
     throw new SettingsError(`${i18n.t('server.unable_to_save_the_settings_x', err.message)}`);
   }
+  if (patch.auth === null && !withCredentials()) install.set('open'); // « Par défaut » sans identifiants dans le docker-compose : sans mot de passe, choisi depuis une session ouverte
+  syncInstall();
   return changed;
 }
 
@@ -1098,11 +1129,14 @@ function describe() {
       enabled: auth.enabled,
       user: auth.user || (data.auth && data.auth.user) || config.AUTH_USER || '',
       source: auth.source,
+      required: config.AUTH_REQUIRED,
+      sessionDays: config.SESSION_DAYS,
       hasEnvCredentials: envHasAuth,
       hasStoredPassword: Boolean(data.auth && data.auth.passwordHash)
     },
     telegram: {
       chatIds: getTelegramChatIds(),
+      open: isTelegramOpen(),
       chatInfo: getTelegramChatInfo(),
       source: sourceOf('telegramChatIds')
     },
@@ -1272,6 +1306,25 @@ function findApiKey(raw) {
   return apiKeyPublic(match);
 }
 
+/**
+ * Au démarrage : première installation, installation d'avant le témoin, ou réglages perdus ?
+ *   - identifiants, ou « sans mot de passe » choisi : rien à décider ;
+ *   - une connexion servait (témoin, sessions encore valables, second facteur) et settings.json est absent ou vide : réglages perdus, verrouillé ;
+ *   - réglages présents, sans connexion, aucun témoin : ancienne installation sans mot de passe, inchangée ;
+ *   - ni réglages ni témoin : installation neuve, l'assistant demande un compte (AUTH_REQUIRED=false : sans mot de passe, sans le demander).
+ */
+(function decideInstall() {
+  const first = install.get() === null;
+  if (withCredentials() || (data.auth && data.auth.enabled === false)) syncInstall();
+  else if (data.authLost) install.set('on');
+  else {
+    if (first) install.set(!blank ? 'open' : install.hadLogin() ? 'on' : config.AUTH_OPTIONAL ? 'open' : 'new');
+    if (blank && install.get() === 'on') data.authLost = true;
+  }
+  // Bot Telegram sans liste d'autorisés : réservé au propriétaire sur une installation neuve ; une ancienne garde son bot ouvert (averti dans Réglages et les logs)
+  if (first && (!blank || LEGACY_HISTORY) && (process.env.TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN) && !getTelegramChatIds().length && !data.authLost) { data.telegramOpen = true; try { save(); } catch (e) { /* lecture seule : redécidé au prochain démarrage */ } }
+}());
+
 module.exports = {
   SettingsError,
   getUploadMaxMb,
@@ -1285,9 +1338,12 @@ module.exports = {
   findApiKey,
   SETTINGS_FILE,
   getAuth,
+  twoFactorExpected,
+  setTwoFactorExpected,
   getSessionSecret,
   sessionSecretSource,
   getTelegramChatIds,
+  isTelegramOpen,
   getTelegramChatInfo,
   rememberTelegramInfo,
   getCspEnforce,
@@ -1305,6 +1361,7 @@ module.exports = {
   getCoreView,
   setCore,
   isSetupDone,
+  setupAccountOnly,
   markSetupDone,
   getTutorialState,
   markTutorialDone,

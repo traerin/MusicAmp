@@ -169,6 +169,13 @@ services:
     build: .
     container_name: $APP_CONTAINER
     restart: unless-stopped
+    cap_drop:                              # only the rights MusicAmp uses (SECURITY.md, section 14)
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "$PORT:3000"                       # ◀ site port
     environment:
@@ -178,6 +185,8 @@ services:
       - DOWNLOADS_DIR=/downloads
       - MUSIC_DIR=/music
       - BEETS_CONFIG=/app/data/beets-config.yaml
+      - AUTH_REQUIRED=true                 # ◀ false: no login, only for a home network nobody else can reach
+      - TRUST_PROXY=                       # ◀ 1 behind a reverse proxy (HTTPS), empty otherwise
     volumes:
       - ./data:/app/data
       - ./themes:/app/themes               # interface themes (Settings > Appearance)
@@ -223,6 +232,13 @@ services:
     build: .
     container_name: $APP_CONTAINER
     restart: unless-stopped
+    cap_drop:                              # only the rights MusicAmp uses (SECURITY.md, section 14)
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "$PORT:3000"                       # ◀ site port
     environment:
@@ -237,6 +253,8 @@ services:
       - DOWNLOADS_DIR=/downloads
       - MUSIC_DIR=/music
       - BEETS_CONFIG=/app/data/beets-config.yaml
+      - AUTH_REQUIRED=true                 # ◀ false: no login, only for a home network nobody else can reach
+      - TRUST_PROXY=                       # ◀ 1 behind a reverse proxy (HTTPS), empty otherwise
     volumes:
       - ./data:/app/data
       - ./slskd:/slskd

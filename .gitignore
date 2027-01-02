@@ -40,3 +40,6 @@ plugins/
 
 # Assistant local (optionnel) : moteur et modèles téléchargés à la demande
 ai-runtime/
+
+# Suivi d'audit de sécurité : privé, jamais publié
+SECURITY-AUDIT*.md

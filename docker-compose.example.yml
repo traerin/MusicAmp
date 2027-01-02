@@ -35,7 +35,11 @@ services:
       - AUTH_SECRET=${AUTH_SECRET:-}
       # Forgot your password? Set AUTH_RESET=true (with temporary AUTH_USER / AUTH_PASSWORD), restart, then remove it. See SECURITY.md
       # - AUTH_RESET=true
-      - TRUST_PROXY=${TRUST_PROXY:-}
+      # true: MusicAmp never runs without a login, even if its settings are lost. false: no login, only for a home network nobody else can reach.
+      - AUTH_REQUIRED=${AUTH_REQUIRED:-true}
+      - SESSION_DAYS=${SESSION_DAYS:-}      # how long "Remember me" lasts, 1 to 365 days (90 if empty)
+      - TWO_FACTOR_KEY=${TWO_FACTOR_KEY:-}  # optional: keeps the two-factor encryption key out of data/. See SECURITY.md, section 10
+      - TRUST_PROXY=${TRUST_PROXY:-}        # number of reverse proxies in front of MusicAmp, usually 1. Empty: none
       - CSP_ENFORCE=${CSP_ENFORCE:-}
       - PROXY_ALLOWED_HOSTS=${PROXY_ALLOWED_HOSTS:-}
       - BEATPORT_USERNAME=${BEATPORT_USERNAME:-}
@@ -52,6 +56,14 @@ services:
     volumes:
       - ${NAS_PATH}:/NAS
       - ${DOCKER_CONFIG_PATH}/musicamp:/app
+    # Only the two rights MusicAmp uses: write in folders owned by another user, and set the rights and dates of those files. See SECURITY.md, section 14
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   # Already have slskd (here or elsewhere)? Delete this whole block and point SLSKD_URL to yours. See docs/INSTALLATION.md

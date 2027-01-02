@@ -8,6 +8,34 @@ French text is still available in the Git history.
 > **Rebuild once.** The image moves to Node 24, because Node 20 no longer gets security fixes. After updating the files:
 > `docker compose up -d --build musicamp` (use your own service name, `music-automation` on older installs). Nothing breaks if you do it later.
 
+### Security
+
+- **Two-factor sign-in** (optional): Settings › Security, on the site and the light version. Scan a QR code, then sign in with your password and, on a second screen, a six-digit code. 10 recovery codes, a server command if the phone is lost, and every other device is signed out when you turn it on, change phone or turn it off. Nothing changes until you turn it on.
+- Signing out a device now also cuts its live connections (downloads, logs).
+- **Passkeys** (optional): Settings › Security. Sign in with your fingerprint, your face or your device's screen lock, without typing the password or the six-digit code. Needs an https address with a domain name. On the sign-in page it has its own block, separate from the password.
+- Settings › Security now explain how passkeys and two-factor sign-in work together, and how to keep and use the recovery codes. You confirm you've kept them before leaving that step.
+- **Sign out** button at the top of Settings, in the player settings (Account) and in the light version. It used to be only at the bottom of Settings › Security.
+- Infinite Loop theme: the selected field now has a visible outline.
+- **Fixed: a new install could not be finished.** The last step of the setup wizard answered "Internal error". Existing installs were not affected.
+- **Lost settings no longer open the site.** If `data/settings.json` is missing, empty or damaged on an install that had a login, the site locks and says what to do. Nothing is erased.
+- **New installs ask for an account**, even when everything else is set in docker-compose, unless you choose to run without a password. Existing installs without a password don't change, but the site and the light version now show a banner. It can't be hidden when the site is opened through an internet address.
+- **`AUTH_REQUIRED` in docker-compose**: `true` (in the example files) never runs without a login, `false` is for home use without one.
+- **If you remove `AUTH_USER` and `AUTH_PASSWORD` from docker-compose** and no account is saved in Settings, the site now locks instead of opening. Put them back, or set `AUTH_REQUIRED=false`.
+- **Telegram: on a new install, an empty list means nobody**, not everybody. "Open to everyone" is a separate checkbox. Existing bots don't change.
+- Two-factor sign-in holds up when the server is killed, the disk fills up or the clock goes back.
+- Signing out a device also stops the track it is playing.
+- `SESSION_DAYS`: how long "Remember me" lasts (90 days by default).
+- `TRUST_PROXY=true` stopped the server from starting. It now counts as 1, and Settings say when the variable is missing or invalid.
+- A second MusicAmp on the same data folder refuses to start, instead of damaging it.
+- The Docker examples drop the rights MusicAmp doesn't use, and it can run as an ordinary user (SECURITY.md, section 14).
+- Fixed: if nothing was reading the server's output any more, MusicAmp wrote the same error to its logs without end, using a full processor core.
+- Login, sessions, settings and logs are never cached, errors included, and the rest of the API is never kept by a shared proxy.
+- Files that can hold a secret are readable only by MusicAmp, and keys, tokens and passwords are masked in the logs.
+- `npm run test:security`: automated security tests, now run on every push along with a build of the image.
+
+### Everything else
+
+- **Hide the download count in the player's menu**: player settings › Playback. On by default, same choice on all your devices.
 - **Settings say when a rebuild is needed**: a notice with the command, shown only while MusicAmp still runs on an outdated Node, and a line in the
   logs at startup.
 - **Security: a Soulseek folder named `..` could get files outside the downloads folder deleted.** When an album download failed, and

@@ -112,6 +112,7 @@
     };
   })();
   document.documentElement.classList.toggle('lefty', store.get('lefty', false) === true); // mode gaucher (⚙)
+  document.documentElement.classList.toggle('no-dl-badge', store.get('downloadBadge', true) === false); // menu sans le nombre de téléchargements (⚙)
   // Application installée (écran d'accueil) : pas de bouton « Retour au site » (voir player.css). iOS : navigator.standalone
   document.documentElement.classList.toggle('is-app', navigator.standalone === true || matchMedia('(display-mode: standalone)').matches);
   /** Préférences partagées entre appareils (enregistrées sur le serveur) : mode gaucher, lecture automatique.
@@ -126,6 +127,8 @@
         if (!prefs) return;
         store.set('lefty', prefs.lefty === true); store.set('autoplay', prefs.autoplay !== false); store.set('show-missing', prefs.showMissing !== false);
         document.documentElement.classList.toggle('lefty', prefs.lefty === true);
+        store.set('downloadBadge', prefs.downloadBadge !== false); document.documentElement.classList.toggle('no-dl-badge', prefs.downloadBadge === false);
+        const db = document.getElementById('set-dl-badge'); if (db) db.checked = prefs.downloadBadge !== false;
         const l = document.getElementById('set-lefty'); if (l) l.checked = prefs.lefty === true;
         const a = document.getElementById('set-autoplay'); if (a) a.checked = prefs.autoplay !== false;
         const sm = document.getElementById('set-missing'); if (sm) sm.checked = prefs.showMissing !== false;
@@ -8151,6 +8154,8 @@
           <select class="set-select" id="set-reco">${[['varied', I18N.t('player.reco_varied')], ['classic', I18N.t('player.reco_classic')]].map(([v, l]) => `<option value="${v}"${recoMode() === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="set-row"><div><b>${I18N.t('player.show_what_s_missing')}</b><div class="set-note">${I18N.t('player.on_an_artist_s_page_their')}</div></div>
           <label class="switch"><input type="checkbox" role="switch" id="set-missing" ${showMissing() ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
+        <div class="set-row"><div><b>${I18N.t('player.download_badge')}</b><div class="set-note">${I18N.t('player.download_badge_note')}</div></div>
+          <label class="switch"><input type="checkbox" role="switch" id="set-dl-badge" ${store.get('downloadBadge', true) ? 'checked' : ''}><span class="switch-track"><span class="switch-knob"></span></span></label></div>
         <div class="set-row set-desktop"><div><b>${I18N.t('player.keyboard_shortcuts')}</b><div class="set-note">${I18N.t('player.on_a_computer_space_arrows_l')} <kbd>?</kbd>.</div></div>
           <button type="button" class="${HOME_BTN.filterOff}" data-kbd-open>${I18N.t('common.view')}</button></div>
         <p class="set-note">${I18N.t('player.these_settings_are_the_same_on')}</p>
@@ -8183,11 +8188,17 @@
           <label class="switch"><input type="checkbox" role="switch" id="set-ai-embed" data-ai-feat="embed" disabled><span class="switch-track"><span class="switch-knob"></span></span></label></div>
         <p class="set-note" id="set-ai"></p>
       </section>
+      <section class="set-sec" id="set-sec-account" hidden><h3><i class="fa-solid fa-user"></i>${I18N.t('settings.account')}</h3>
+        <div class="set-row"><div><b>${I18N.t('settings.sign_out')}</b><div class="set-note">${I18N.t('player.sign_out_note')}</div></div>
+          <button type="button" class="chip" id="set-sign-out">${I18N.t('settings.sign_out')}</button></div>
+      </section>
       <p class="set-note set-version">${I18N.t('player.player_version_x_x', esc(PLAYER_VERSION), IOS ? ` · ${I18N.t('player.iphone_ipad')}` : '')}</p>`;
     paintLook();
     paintHomeRows();
     paintEq();
     paintSetNav();
+    // Section « Compte » : seulement si une session est ouverte (rien à fermer quand MusicAmp tourne sans mot de passe)
+    if (window.SignOut) SignOut.active().then((on) => { const sec = $('#set-sec-account'); if (!on || !sec) return; sec.dataset.nav = I18N.t('settings.account'); sec.hidden = false; paintSetNav(); });
     loadCoverState();
     loadAiState();
     if (typeof section === 'string' && section) { const sec = $(`#set-sec-${section}`); if (sec) jumpTo(sec, false); }
@@ -8271,6 +8282,7 @@
   $('#settings').addEventListener('change', (e) => {
     if (e.target.id === 'set-lefty') { Prefs.set('lefty', e.target.checked); document.documentElement.classList.toggle('lefty', e.target.checked); return; }
     if (e.target.id === 'set-library') { switchLibrary(e.target.value); return; }
+    if (e.target.id === 'set-dl-badge') { Prefs.set('downloadBadge', e.target.checked); document.documentElement.classList.toggle('no-dl-badge', !e.target.checked); return; }
     if (e.target.id === 'set-missing') { Prefs.set('showMissing', e.target.checked); store.set('show-missing', e.target.checked); render(false); return; }
     if (e.target.id === 'set-datefmt') { // réglage commun (serveur) : la page est redessinée sur place, la musique continue
       const sel = e.target; const was = I18N.dateFormat; sel.disabled = true;
@@ -8383,6 +8395,11 @@
       await Offline.clear().catch(() => {});
       $$('[data-offline]').forEach((x) => { x.checked = false; });
       toast(I18N.t('player.offline_music_removed_from_this_device')); loadCoverState();
+      return;
+    }
+    if (e.target.closest('#set-sign-out')) {
+      const b = $('#set-sign-out'); b.disabled = true; // la musique ne s'arrête que si la déconnexion a marché
+      try { await SignOut.run('/player'); pauseNow(); } catch (err) { toast(err.message); b.disabled = false; }
       return;
     }
     if (e.target.closest('#set-dev-clear')) {

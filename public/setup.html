@@ -100,7 +100,7 @@
   <!-- 0. CODE -->
   <section class="card" data-step="code">
     <h1>{{setup.welcome}}</h1>
-    <p class="lead">{{setup.a_few_steps_to_link_musicamp}}</p>
+    <p class="lead" id="lead-start">{{setup.a_few_steps_to_link_musicamp}}</p>
     <label for="f-code">{{setup.installation_code}}</label>
     <input type="text" id="f-code" class="code-input" maxlength="9" autocomplete="off" placeholder="XXXX-XXXX">
     <p class="hint">{{setup.it_s_written_in_the_container}} <code>docker logs musicamp</code> {{setup.line_installation_code_a_new_code}}</p>
@@ -120,6 +120,7 @@
     <label for="f-pass2">{{setup.password_again}}</label>
     <input type="password" id="f-pass2" autocomplete="new-password" maxlength="200">
     <label class="check"><input type="checkbox" id="f-noauth"><span>{{setup.no_password_the_site_is_only}}</span></label>
+    <p class="hint" id="h-required" hidden>{{setup.login_required_hint}}</p>
     <div class="msg" id="m-admin"></div>
     <div class="nav"><button class="btn link" data-back>{{setup.back}}</button><button class="btn primary" data-next="admin">{{setup.continue}}</button></div>
   </section>
@@ -306,7 +307,7 @@
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const ORDER = ['code', 'admin', I18N.t('stored.slskd'), 'dirs', 'plex', 'options', 'recap', 'done'];
+  let ORDER = ['code', 'admin', 'slskd', 'dirs', 'plex', 'options', 'recap', 'done'];
   const state = { token: '', slskdOk: false, dirsOk: null, plexSections: null, plexSkipped: false, jfSections: null, ndSections: null };
   const chosenServer = () => { const v = (document.querySelector('input[name="f-server"]:checked') || {}).value; return v === 'jellyfin' || v === 'emby' || v === 'navidrome' ? v : 'plex'; };
   let current = 'code';
@@ -348,8 +349,12 @@
   }
 
   // --- Démarrage ---------------------------------------------------------------
-  fetch('/api/setup/status').then((r) => r.json()).then((s) => {
+  // Valeurs proposées : données par le serveur seulement après le code (adresses internes, dossiers)
+  const loadStatus = () => fetch('/api/setup/status', { headers: { 'X-Setup-Token': state.token } }).then((r) => r.json()).then((s) => {
     if (s.done) { location.href = '/'; return; }
+    $('f-noauth').closest('label').hidden = s.loginRequired; $('h-required').hidden = !s.loginRequired;
+    state.accountOnly = s.accountOnly; if (s.accountOnly) { ORDER = ['code', 'admin', 'done']; $('lead-start').textContent = I18N.t('setup.choose_how_to_sign_in'); document.querySelector('[data-next="admin"]').textContent = I18N.t('setup.finish_the_installation'); show(current); }
+    if (!s.defaults) return;
     const d = s.defaults || {};
     $('f-slskd-url').value = d.slskdUrl || '';
     $('f-dl').value = d.downloadsDir || '';
@@ -384,7 +389,7 @@
       $('dirs-lead').innerHTML = `${I18N.t('setup.these_folders_were_chosen_by_the', s.musicHostPath ? ` ${I18N.t('setup.your_library_is')} <code>${s.musicHostPath.replace(/[<>&]/g, '')}</code> ${I18N.t('setup.on_the_server_seen_here_as')} <code>${(d.musicDir || '').replace(/[<>&]/g, '')}</code>)` : '')}`;
     }
   }).catch(() => {});
-  show('code');
+  show('code'); loadStatus();
 
   // --- 0. Code --------------------------------------------------------------------
   $('f-code').addEventListener('input', (e) => {
@@ -401,7 +406,7 @@
       if (!res.ok) throw new Error(data.error || I18N.t('setup.code_refused'));
       state.token = data.token;
       try { sessionStorage.setItem('setupToken', data.token); } catch (err) { /* ignoré */ }
-      show('admin');
+      await loadStatus(); show('admin');
     } catch (err) { msg('m-code', err.message); }
   }));
 
@@ -411,6 +416,7 @@
     const step = b.dataset.next;
     try {
       await VALIDATE[step]();
+      if (step === 'admin' && state.accountOnly) { await finish({ language: I18N.lang, admin: payload().admin }); return; }
       show(ORDER[ORDER.indexOf(step) + 1]);
       if (ORDER[ORDER.indexOf(step) + 1] === 'recap') renderRecap();
     } catch (err) { msg(`m-${step}`, err.message); }
@@ -655,21 +661,24 @@
         : p.emby
         ? [I18N.t('common.emby'), `${I18N.t('setup.x_library_x', p.emby.url, ((state.emSections || []).find((s) => s.id === p.emby.sectionId) || {}).title || '')}`]
         : [I18N.t('common.plex'), p.plex ? `${I18N.t('setup.x_library_no_x', p.plex.url, p.plex.sectionId)}` : I18N.t('common.not_set_up')],
-      [I18N.t('common.telegram'), p.options.telegramToken ? `${I18N.t('setup.bot_on_x', p.options.telegramChatIds ? ` · ${p.options.telegramChatIds}` : ` · ${I18N.t('setup.open_to_everyone')}`)}` : I18N.t('common.not_set_up')],
+      [I18N.t('common.telegram'), p.options.telegramToken ? `${I18N.t('setup.bot_on_x', p.options.telegramChatIds ? ` · ${p.options.telegramChatIds}` : ` · ${I18N.t('setup.telegram_add_your_id')}`)}` : I18N.t('common.not_set_up')],
       [I18N.t('common.beatport'), p.options.beatportUsername || I18N.t('common.not_set_up')],
       [I18N.t('setup.bandcamp_brave'), p.options.braveKey ? I18N.t('setup.key_entered') : I18N.t('common.not_set_up')]
     ];
     $('recap').innerHTML = rows.map(([k, v]) => `<li><span class="k">${esc(k)}</span><span>${esc(v)}</span></li>`).join('');
     msg('m-recap', '');
   }
+  async function finish(body) {
+    const r = await api('/api/setup/finish', body);
+    try { sessionStorage.removeItem('setupToken'); } catch (err) { /* ignoré */ }
+    $('done-list').innerHTML = r.summary.map((t) => `<li>✓ ${esc(t)}</li>`).join('');
+    $('done-auth').textContent = r.auth ? I18N.t('setup.the_browser_will_ask_for_the') : '';
+    show('done');
+  }
   $('b-finish').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     msg('m-recap', I18N.t('setup.checking_and_saving'), 'warn');
     try {
-      const r = await api('/api/setup/finish', payload());
-      try { sessionStorage.removeItem('setupToken'); } catch (err) { /* ignoré */ }
-      $('done-list').innerHTML = r.summary.map((t) => `<li>✓ ${esc(t)}</li>`).join('');
-      $('done-auth').textContent = r.auth ? I18N.t('setup.the_browser_will_ask_for_the') : '';
-      show('done');
+      await finish(payload());
     } catch (err) { msg('m-recap', err.message); }
   }));
 })();

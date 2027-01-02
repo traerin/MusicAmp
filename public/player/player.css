@@ -1607,6 +1607,7 @@ body:has(#confirm.is-share:not([hidden])) #toast { top: calc(env(safe-area-inset
 .dl-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--acc); color: rgb(var(--onacc)); font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .dl-count[hidden] { display: none; }
 .side-nav .dl-count { margin-left: auto; }
+.no-dl-badge .side-nav .dl-count, .no-dl-badge #tabs .dl-count { display: none; } /* ⚙ › Nombre de téléchargements */
 .lib-dl-chip .dl-count { display: inline-block; margin-left: 4px; height: 18px; min-width: 18px; line-height: 18px; }
 .lib-dl-chip .dl-count[hidden] { display: none; }
 @media (min-width: 900px) { .lib-dl-chip { display: none; } }

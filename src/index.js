@@ -42,6 +42,7 @@ const { catalogVariants, norm } = require('./trackNames');
 const catalog = require('./catalog');
 
 const { log } = logger;
+require('./privateFiles').harden(); // fichiers à secrets d'une ancienne version : refermés (0600)
 
 const app = express();
 const server = http.createServer(app);
@@ -67,6 +68,7 @@ downloader.configureAutoSleep({
 
 io.on('connection', (socket) => {
   log(`${i18n.t('log.web_client_connected_id_x', socket.id)}`);
+  security.watchLive(socket.request, () => socket.conn.close()); // session fermée : le temps réel s'arrête (et se rouvre seul si une nouvelle session existe)
   downloader.autoSleepClientConnected(); // veille automatique (Réglages > Téléchargements) : réveille slskd si besoin
   socket.on('disconnect', () => setImmediate(downloader.autoSleepClientDisconnected));
   socket.emit('downloads_state', downloader.getFormattedDownloadsState());
@@ -77,8 +79,10 @@ io.on('connection', (socket) => {
 
 // --- Sécurité : en-têtes, authentification, anti-CSRF, limitation de débit (dans cet ordre, avant tout le reste) ---
 app.disable('x-powered-by');
-if (config.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(config.TRUST_PROXY) ? Number(config.TRUST_PROXY) : config.TRUST_PROXY);
+app.set('trust proxy', security.trustProxy());
 app.use(security.securityHeaders);
+app.use(security.noticeProxy);
+app.use(security.noStore); // connexion, sessions, réglages, logs : jamais gardés en cache, même les refus
 const perf = require('./perf'); // temps de réponse et serveur bloqué (logs 🐢 / 🧱, récapitulatif : /api/diagnostics/perf)
 app.use(perf.middleware);
 app.use(require('./i18n').middleware); // installation : textes du serveur dans la langue choisie à l'écran
@@ -91,6 +95,7 @@ const setupWizard = require('./setupWizard');
 app.use(setupWizard.gate); // tant que l'installation n'est pas faite : tout renvoie vers l'assistant /setup (protégé par un code affiché dans les logs)
 app.use(security.authMiddleware);
 app.use(security.csrfGuard);
+app.use(security.watchStream); // écoute en cours : coupée avec la session
 
 // NB : dans app.use('/api', ...), req.path est relatif au point de montage (« /cover », pas « /api/cover »)
 // Pochettes et écoute des morceaux de la bibliothèque (lecteur, outil Playlists, Historique) : une longue liste de titres
@@ -301,7 +306,12 @@ async function startDownloadFromTelegram({ artist, title, album, type, qualityMo
 // DÉMARRAGE
 // =============================================================================
 
-server.listen(config.PORT, () => {
+// Un seul serveur par dossier data/ (src/instanceLock.js) : vérifié avant d'écouter et de lancer les tâches de fond
+require('./instanceLock').acquire().then((state) => {
+  if (state === 'taken') { log(i18n.t('log.another_musicamp_uses_this_folder_x', require('path').dirname(require('./instanceLock').FILE))); process.exit(1); }
+  server.listen(config.PORT, started);
+});
+function started() {
   log(`${i18n.t('log.musicamp_server_listening_on_port_x', config.PORT)}`);
   security.logSecurityStatus();
   { const old = require('./settingsRoutes').nodeNotice(); if (old) log(i18n.t(old.docker ? 'log.node_outdated_docker_x' : 'log.node_outdated_x', old.version)); } // image à reconstruire (dit aussi dans les Réglages)
@@ -328,7 +338,7 @@ server.listen(config.PORT, () => {
     plugins.emit('app:ready', {});
     require('./telegramBot').publishPluginCommands(); // commandes Telegram des plugins : dans le menu « / » du bot
   });
-});
+}
 
 module.exports = {
   executeAutoDownloadSearch: downloader.executeAutoDownloadSearch,

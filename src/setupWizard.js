@@ -8,7 +8,8 @@
  *   - le code échange contre un jeton de session d'installation (2 h), exigé par toutes les autres routes /api/setup/….
  * Une fois terminé, /setup renvoie vers l'accueil et les routes de l'assistant ne répondent plus (sauf /api/setup/status).
  *
- * Les installations existantes configurées par le docker-compose (SLSKD_API_KEY défini) ne voient jamais l'assistant.
+ * Les installations existantes configurées par le docker-compose (SLSKD_API_KEY défini) ne voient jamais l'assistant. Une installation NEUVE réglée ainsi, sans
+ * AUTH_USER / AUTH_PASSWORD, n'y voit que l'étape du compte (settings.setupAccountOnly) : elle s'ouvrait avant à tous, sans rien demander.
  * Installation « gérée » (installer.sh, MUSICAMP_MANAGED=1 ; MUSIC_APP_MANAGED=1 avant la 2.0) : slskd et les dossiers sont déjà reliés par le docker-compose
  * généré ; l'assistant demande seulement le compte Soulseek, qu'il écrit dans slskd.yml (rechargé à chaud par slskd).
  */
@@ -79,6 +80,7 @@ function gate(req, res, next) {
   if (p.startsWith('/api/setup/') || PUBLIC_ASSET.test(p) || p === '/favicon.ico' || p === '/i18n.js') return next(); // /i18n.js : langue de la page d'installation
   // Icônes dans la couleur par défaut (logo de la page d'installation) : cette couleur seulement, pas n'importe laquelle
   if (p.startsWith(`/api/icons/${settings.getAccent().slice(1)}/`)) return next();
+  res.setHeader('Cache-Control', 'no-store'); // un refus d'installation ne doit pas être resservi une fois l'installation faite
   if (p.startsWith('/api/')) return res.status(503).json({ error: 'Installation à terminer : ouvre le site pour la faire.', setupRequired: true });
   return res.redirect('/setup');
 }
@@ -389,6 +391,7 @@ async function finish(body) {
   // 1. Compte administrateur (ou choix explicite de ne pas en mettre)
   const admin = b.admin || {};
   let authPatch = null;
+  if (admin.skip === true && config.AUTH_REQUIRED) throw new SetupError(i18n.t('server.auth_required_cannot_turn_off'));
   if (admin.skip === true) authPatch = { enabled: false };
   else {
     const user = text(admin.user, 64);
@@ -396,6 +399,13 @@ async function finish(body) {
     if (!user) throw new SetupError(i18n.t('setup.administrator_account_username_missing'));
     if (password.length < 8) throw new SetupError(i18n.t('setup.administrator_account_password_of_8_characters'));
     authPatch = { user, password };
+  }
+  if (settings.setupAccountOnly()) { // tout le reste vient du docker-compose
+    const patch = { auth: authPatch }; if (b.language && require('./i18n').has(String(b.language))) patch.language = String(b.language);
+    settings.update(patch); settings.markSetupDone(); tokens.clear(); setupCode = null;
+    const summary = [authPatch.enabled === false ? i18n.t('setup.summary_no_password') : i18n.t('setup.summary_account_x', authPatch.user)];
+    log(`${i18n.t('log.installation_finished_from_the_wizard_x', summary[0])}`);
+    return { ok: true, summary, auth: authPatch.enabled !== false };
   }
   // 2. slskd (testé de nouveau) ; mode géré : le compte Soulseek doit être connecté
   let slskd;
@@ -408,7 +418,7 @@ async function finish(body) {
     slskd = await testSlskd(b.slskd || {});
   }
   // 3. Dossiers (mode géré : fixés par le docker-compose généré)
-  const dirs = testDirs(MANAGED ? { downloadsDir: config.DOWNLOADS_DIR, musicDir: config.MUSIC_DIR, create: true } : { ...(b.dirs || {}), create: true });
+  const dirs = await testDirs(MANAGED ? { downloadsDir: config.DOWNLOADS_DIR, musicDir: config.MUSIC_DIR, create: true } : { ...(b.dirs || {}), create: true });
   if (!dirs.downloads.writable) throw new SetupError(`${i18n.t('setup.downloads_folder_not_writable_x', dirs.downloads.path)}`);
   if (!dirs.music.writable) throw new SetupError(`${i18n.t('setup.music_library_not_writable_x', dirs.music.path)}`);
   // 4. Serveur multimédia (facultatif) : Plex, Jellyfin, Emby ou Navidrome
@@ -513,10 +523,9 @@ async function finish(body) {
 
 function ipOf(req) { return req.ip || req.socket?.remoteAddress || '?'; }
 
+const validToken = (req) => (tokens.get(String(req.headers['x-setup-token'] || '')) || 0) > Date.now();
 function requireToken(req, res) {
-  const token = String(req.headers['x-setup-token'] || '');
-  const exp = tokens.get(token);
-  if (!exp || exp < Date.now()) {
+  if (!validToken(req)) {
     res.status(401).json({ error: 'Session d\'installation expirée : saisis de nouveau le code.', needCode: true });
     return false;
   }
@@ -528,10 +537,11 @@ function registerSetupRoutes(app) {
   app.get('/api/setup/status', (req, res) => {
     const done = settings.isSetupDone();
     if (done) return res.json({ done: true });
+    const open = { done: false, managed: MANAGED, accountOnly: settings.setupAccountOnly(), loginRequired: config.AUTH_REQUIRED };
+    if (!validToken(req)) return res.json(open); // adresses internes, dossiers et comptes : après le code seulement
     const core = settings.getCoreView();
-    res.json({
-      done: false,
-      managed: MANAGED,
+    return res.json({
+      ...open,
       musicHostPath: MANAGED ? (process.env.MUSIC_HOST_PATH || '') : '',
       soulseekUser: MANAGED ? currentSoulseekUser() : '',
       uploads: { ...settings.getUploadMaxMb(), choices: settings.UPLOAD_MAX_CHOICES }, // taille maximale des envois (étape « Dossiers »)

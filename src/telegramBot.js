@@ -97,7 +97,7 @@ function readSessions() {
 
 function writeSessions(sessions) {
   try {
-    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(Array.from(sessions.entries()), null, 2));
+    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(Array.from(sessions.entries()), null, 2), { mode: 0o600 });
   } catch (err) {
     log(`${i18n.t('log.error_writing_telegram_sessions_x', err.message)}`);
   }
@@ -217,16 +217,19 @@ const QUALITY_LABELS = { greater: 'Lossless', exact: '320 kbps', lower: '< 320 k
 
 /**
  * Liste blanche : seuls les identifiants de discussion autorisés peuvent utiliser le bot (page Réglages, ou
- * TELEGRAM_ALLOWED_CHAT_IDS). Relue à chaque message : un changement s'applique tout de suite. Liste vide = ouvert à tous.
+ * TELEGRAM_ALLOWED_CHAT_IDS). Relue à chaque message : un changement s'applique tout de suite. Liste vide : personne,
+ * sauf si « ouvert à tous » est choisi dans Réglages (ou hérité d'une ancienne installation). Un inconnu reçoit son identifiant, à ajouter dans Réglages.
  */
 const isAllowedChat = (chatId, from, chat) => {
   const allowedChats = settings.getTelegramChatIds();
   const userId = from?.id;
-  const allowed = allowedChats.length === 0 || allowedChats.includes(String(chatId)) || allowedChats.includes(String(userId));
+  const allowed = (allowedChats.length === 0 && settings.isTelegramOpen()) || allowedChats.includes(String(chatId)) || allowedChats.includes(String(userId));
   rememberChat(chatId, from, chat, allowed);
   if (!allowed) log(`${i18n.t('log.telegram_message_ignored_chat_x_user', chatId, userId)}`);
+  if (!allowed && allowedChats.length === 0 && !told.has(String(chatId)) && told.size < 200) { told.add(String(chatId)); Promise.resolve(send(chatId, i18n.t('telegram.private_bot_x', chatId))).catch(() => {}); } // une fois par discussion : le propriétaire sait quoi ajouter
   return allowed;
 };
+const told = new Set();
 /** Envoie un message dans une discussion. */
 const send = (chatId, text, options) => botInstance.sendMessage(chatId, text, options);
 const markdown = { parse_mode: 'Markdown' };
@@ -412,10 +415,8 @@ function initTelegramBot({ performInternalSearch, triggerDownload }) {
 
   // Liste blanche : seuls ces identifiants de discussion peuvent utiliser le bot (page Réglages, ou TELEGRAM_ALLOWED_CHAT_IDS
   // dans le docker-compose, séparés par des virgules). La liste est relue à chaque message : un changement s'applique tout de suite.
-  // Si la liste est vide, le bot reste ouvert à tous : on le signale (les identifiants refusés s'affichent dans les logs).
-  if (settings.getTelegramChatIds().length === 0) {
-    log(i18n.t('log.security_no_allowed_telegram_id_settings'));
-  }
+  // Liste vide : on le signale, que le bot soit ouvert à tous ou qu'il ne réponde encore à personne (les identifiants refusés s'affichent dans les logs).
+  if (settings.getTelegramChatIds().length === 0) log(i18n.t(settings.isTelegramOpen() ? 'log.security_no_allowed_telegram_id_settings' : 'log.telegram_waiting_for_an_id'));
 
   botInstance.on('message', (msg) => handleMessage(msg, { performInternalSearch }));
   publishPluginCommands();

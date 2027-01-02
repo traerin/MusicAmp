@@ -14,6 +14,8 @@ const logHistory = []; // { text, kind, level } : type et niveau servent aux fil
 let logClients = []; // connexions SSE ouvertes (une par onglet « Logs »)
 
 const originalConsoleLog = console.log;
+// Sortie fermée (terminal quitté, collecteur de logs arrêté) : sans ceci, l'erreur d'écriture était elle-même écrite dans les logs, en boucle, sans fin
+for (const out of [process.stdout, process.stderr]) out.on('error', () => { /* plus personne ne lit : la page Logs garde tout */ });
 
 /** Envoie une ligne à un client SSE. */
 function sendToClient(client, line) {
@@ -34,6 +36,7 @@ function log(message) {
   let text = message; let key = '';
   try { key = require('./i18n').logKeyOf(String(message)); } catch (e) { /* réglages pas encore chargés */ }
   try { if (typeof text === 'string') text = require('./i18n').tr(text); } catch (e) { /* réglages pas encore chargés */ }
+  try { text = require('./redact')(text); } catch (e) { /* configuration pas encore chargée */ }
   const formatted = `[${stamp()}] ${text}`;
 
   const line = { text: formatted, kind: key ? ofKey(key) : ofText(String(text)), level: levelOf(text, key) };
@@ -70,11 +73,12 @@ console.error = (...args) => log(`❌ ${formatArgs(args)}`);
 function registerLogRoutes(app) {
   app.get('/api/logs/stream', (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
     logClients.push(res);
+    require('./security').watchLive(req, () => res.end()); // session fermée : le flux s'arrête aussi
 
     // Rejoue l'historique pour que la page affiche aussi ce qui s'est passé avant
     logHistory.forEach((line) => sendToClient(res, line));

@@ -126,6 +126,15 @@ git clone https://github.com/traerin/MusicAmp.git musicamp
       - DOWNLOADS_DIR=/downloads
       - MUSIC_DIR=/music
       - BEETS_CONFIG=/app/data/beets-config.yaml
+      - AUTH_REQUIRED=true                         # ◀ false: no login, only for a home network nobody else can reach
+      - TRUST_PROXY=                               # ◀ 1 behind a reverse proxy, empty otherwise
+    cap_drop:                                      # only the rights MusicAmp uses (SECURITY.md, section 14)
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - /opt/docker/musicamp/data:/app/data        # settings and history: keep this one
       - /opt/docker/musicamp/themes:/app/themes
@@ -371,14 +380,14 @@ In the logs, look for:
 Open `http://SERVER-IP:3000`. Until setup is done, every page leads to the **wizard**:
 
 1. **Installation code** (the one in the logs): only someone with access to the server can configure the site. A new code is created on each restart.
-2. **Admin account** (or "no password" for home-only use).
+2. **Admin account**. "No password" is offered for home-only use, unless `AUTH_REQUIRED=true` (the default in the example files).
 3. **slskd**: address and API key, a "Generate" button, a block ready to paste into `slskd.yml`, and a "Test" button.
 4. **Folders**: downloads and library, checked (and created if needed); `beets-config.yaml` is created, or its `directory` line updated.
 5. **Media server** (optional): Plex, Jellyfin, Emby or Navidrome, connect then pick the music library from a list (for Jellyfin and Emby, also the playlist owner). Or "Continue without a media server".
 6. **Options** (optional): Telegram bot, Beatport account, Brave Search key.
 7. **Summary** › "Finish": everything applies without a restart, then you land on the home page.
 
-What you enter is saved in `data/settings.json` and takes precedence over `.env` (an empty field falls back to `.env`). An install already configured through `.env` (with `SLSKD_API_KEY`) never sees the wizard.
+What you enter is saved in `data/settings.json` and takes precedence over `.env` (an empty field falls back to `.env`). A new install already configured through `.env` (with `SLSKD_API_KEY`) skips the wizard if it has `AUTH_USER` and `AUTH_PASSWORD`, or `AUTH_REQUIRED=false`. Otherwise the wizard only asks for the code and an account.
 
 ## 9. First settings in the interface
 
@@ -480,11 +489,14 @@ MusicAmp turns on Navidrome's "Report Real Path" setting for itself (real file p
 
 | Variable | | Default | Purpose |
 |---|---|---|---|
-| `AUTH_USER` | ⚪ | — | Site login username (empty = open site) |
+| `AUTH_USER` | ⚪ | — | Site login username. Without it, the account is created in the wizard |
 | `AUTH_PASSWORD` | ⚪ | — | Password (16+ characters recommended) |
 | `AUTH_SECRET` | ⚪ | auto | Secret for the login page's anti-bot checks; otherwise created and kept in `data/settings.json` (sessions live in `data/sessions.json`) |
+| `AUTH_REQUIRED` | ⚪ | — | `true`: MusicAmp refuses to run without a login, even if its settings are lost (set in the example files). `false`: no login, on purpose. Empty: a new install asks, an existing one doesn't change. See SECURITY.md, section 11 |
+| `SESSION_DAYS` | ⚪ | `90` | How long "Remember me" lasts, 1 to 365 days |
+| `TWO_FACTOR_KEY` | ⚪ | auto | Encryption key for two-factor sign-in, 32 characters or more. Otherwise created in `data/two-factor.key`. See SECURITY.md, section 10 |
 | `AUTH_RESET` | ⚪ | — | `true`: forgotten password; login details from Settings are ignored (not deleted) and `AUTH_USER` / `AUTH_PASSWORD` are used. Remove it afterwards. See SECURITY.md |
-| `TRUST_PROXY` | ⚪ | — | `1` if the site is behind a reverse proxy |
+| `TRUST_PROXY` | ⚪ | — | Number of reverse proxies in front of MusicAmp, usually `1`, or their addresses (`10.0.0.0/8`). Empty: none. See SECURITY.md, section 3 |
 | `CSP_ENFORCE` | ⚪ | `true` | `false`: the CSP only reports instead of blocking |
 | `PROXY_ALLOWED_HOSTS` | 🔧 | — | Extra domains allowed for covers / previews |
 
@@ -532,7 +544,7 @@ docker restart musicamp          # enough in most cases
 
 New or updated dependencies install themselves at startup (the first start after an update can take a minute).
 
-Then press **Ctrl + F5** in the browser. The `data/` folder (settings, history, failures) is never touched by an update; when a data format changes, MusicAmp migrates it on startup and keeps a copy of the old file.
+Then press **Ctrl + F5** in the browser. Before an update, copy `data/` with the container stopped (SECURITY.md, section 12). The `data/` folder (settings, history, failures) is never touched by an update; when a data format changes, MusicAmp migrates it on startup and keeps a copy of the old file.
 
 ---
 
@@ -551,4 +563,6 @@ Then press **Ctrl + F5** in the browser. The `data/` folder (settings, history, 
 | No Beatport results | `docker exec musicamp node scripts/diag-beatport-api.js "daft punk"` |
 | No Bandcamp results | `docker exec musicamp node scripts/diag-bandcamp.js "daft punk"` (needs a Brave Search key) |
 | Offline music or episode downloads unavailable | The site must be opened over `https://` (see SECURITY.md, section 3) and not in a private window |
+| "MusicAmp is locked" | See section 11 of [SECURITY.md](../SECURITY.md): nothing is erased |
+| The container stops with "already running on this folder" | Two containers use the same `data/` folder: stop the other one. See SECURITY.md, section 15 |
 | Forgot the site password | See "Recovering access" in [SECURITY.md](../SECURITY.md): nothing is erased |

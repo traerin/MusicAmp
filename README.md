@@ -115,7 +115,7 @@ Send a link or "artist title" to the bot, pick the result and the quality, and t
 
 ### Settings
 
-- Login page, per-device sessions (list and remote sign-out), anti-bot check after repeated failures, Telegram allow-list, security policy.
+- Login page, optional passkeys and two-factor sign-in, per-device sessions (list and remote sign-out), anti-bot check after repeated failures, Telegram allow-list, security policy.
 - Cover cache, source selection, failure retries, e-mail digest (built-in SMTP client, no extra dependency).
 - slskd sleep mode: disconnects from Soulseek when nobody is using the site, reconnects when someone comes back.
 - Look: bundled themes (Spotify, Deezer and Infinite Loop among them), each with its own accent color for light and dark mode, your own themes dropped into `themes/` without rebuilding anything, a logo color per library profile, and the app name.
@@ -227,14 +227,14 @@ Step-by-step install, manual setup and **every environment variable**: [docs/INS
 |---|---|
 | [docs/INSTALLATION.md](docs/INSTALLATION.md) | Install step by step, environment variables, updates, troubleshooting |
 | [INSTALLATION.txt](INSTALLATION.txt) | Short reference: what the installer creates, everyday commands |
-| [SECURITY.md](SECURITY.md) | Login, HTTPS, Telegram, content security policy, password recovery |
+| [SECURITY.md](SECURITY.md) | Login, two-factor sign-in, HTTPS, Telegram, recovery, backups, container rights, security tests |
 | [docs/PLUGINS.md](docs/PLUGINS.md) | Extend or restyle MusicAmp without touching its code |
 | [docs/ADDING-A-LANGUAGE.md](docs/ADDING-A-LANGUAGE.md) | Translate the interface into a new language |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 
 ## Security
 
-If the site can be reached from the internet: turn on the login (`AUTH_USER` / `AUTH_PASSWORD`) and put it behind an **HTTPS** reverse proxy (Caddy, Nginx Proxy Manager, Traefik), or better, a VPN (WireGuard, Tailscale). HTTPS is also what lets browsers keep music and episodes offline. Details in [SECURITY.md](SECURITY.md).
+If the site can be reached from the internet: keep the login on (`AUTH_REQUIRED=true`), turn on two-factor sign-in (Settings › Security), and put it behind an **HTTPS** reverse proxy (Caddy, Nginx Proxy Manager, Traefik), or better, a VPN (WireGuard, Tailscale). HTTPS is also what lets browsers keep music and episodes offline. Details in [SECURITY.md](SECURITY.md).
 
 Never publish your `.env` file or the `data/` folder: they hold your passwords and keys.
 

@@ -24,12 +24,13 @@
  *   POST /api/tutorial/done { tour }  tour vu (home, downloads, import, tools ou player ; terminé ou fermé) : il ne s'ouvre plus tout seul
  *
  * Ces routes passent comme toutes les autres par la connexion (authMiddleware) et la protection anti-CSRF (csrfGuard).
- * Changer ou retirer les identifiants de connexion exige en plus le mot de passe actuel.
+ * Changer ou retirer les identifiants de connexion exige en plus le mot de passe actuel (et le code, si le second facteur est actif).
  */
 const i18n = require('./i18n');
 const path = require('path');
 const config = require('./config');
 const security = require('./security');
+const twoFactor = require('./twoFactor');
 const settings = require('./settingsStore');
 const telegram = require('./telegramBot');
 const coverCleanup = require('./coverCleanup');
@@ -78,6 +79,9 @@ async function describeAll() {
     nodeNotice: nodeNotice(),
     security: {
       ...state,
+      twoFactor: twoFactor.describe(),
+      passkeys: require('./passkeys').describe(),
+      proxyNotice: security.proxyNotice(),
       telegram: {
         ...state.telegram,
         botActive: telegram.isBotActive(),
@@ -139,7 +143,7 @@ function registerSettingsRoutes(app) {
   app.post('/api/settings/security', limiter, guarded(async (req, res) => {
     const body = req.body || {};
     const patch = {};
-    for (const key of ['auth', 'telegramChatIds', 'telegramChatInfo', 'cspEnforce', 'proxyHosts']) {
+    for (const key of ['auth', 'telegramChatIds', 'telegramChatInfo', 'telegramOpen', 'cspEnforce', 'proxyHosts']) {
       if (body[key] !== undefined) patch[key] = body[key];
     }
     if (Object.keys(patch).length === 0) return res.status(400).json({ error: 'Rien à enregistrer.' });
@@ -147,12 +151,16 @@ function registerSettingsRoutes(app) {
     // Changer ou retirer les identifiants exige le mot de passe actuel (quelqu'un qui trouve une session ouverte ne peut pas s'approprier le compte)
     const authBefore = settings.getAuth();
     if (patch.auth !== undefined && authBefore.enabled) {
-      const attempt = security.checkPasswordAttempt(req, body.currentPassword);
-      if (attempt.blocked) return res.status(429).json({ error: 'Trop de tentatives. Réessaie plus tard.' });
-      if (!attempt.ok) return res.status(403).json({ error: 'Mot de passe actuel incorrect.' });
+      if (config.AUTH_REQUIRED && ((patch.auth && patch.auth.enabled === false) || (patch.auth === null && !(config.AUTH_USER && config.AUTH_PASSWORD)))) return res.status(400).json({ error: i18n.t('server.auth_required_cannot_turn_off') });
+      const attempt = security.checkPasswordAttempt(req, body.currentPassword, body.currentCode);
+      if (!attempt.ok) return res.status(attempt.blocked ? 429 : 403).json({ error: attempt.error });
     }
 
     const changed = settings.update(patch);
+    // Connexion retirée (mot de passe et code vérifiés juste au-dessus) : le second facteur n'a plus d'objet
+    const turnedOff = patch.auth !== undefined && (patch.auth === null ? !(config.AUTH_USER && config.AUTH_PASSWORD) : patch.auth.enabled === false);
+    if (turnedOff && twoFactor.status() === 'on') twoFactor.disable();
+    if (turnedOff) require('./passkeys').clear();
     log(`${i18n.t('log.settings_changed_from_the_interface_x', changed.join(', '))}`);
 
     // Les sessions ouvertes avec l'ancien mot de passe ne sont plus valides : on rouvre la session de celui qui vient de le changer
@@ -197,6 +205,7 @@ function registerSettingsRoutes(app) {
     const shared = settings.getLook();
     const playerLook = shared.player.style ? themes.resolve(shared.player.style) : null;
     res.json({ ok: true, accent: profile.accent || settings.getAccent(), appName: profile.appName || settings.getAppName(), style: look.style, theme: look.theme, profile: profile.builtin ? null : profile.name,
+      openAccess: require('./exposure').openAccess(req), // site sans mot de passe : bandeau (public/js/open-warning.js)
       look: shared, playerLook: playerLook ? { style: playerLook.style, theme: playerLook.theme } : null,
       mediaServer: require('./mediaServer').serverOf(libraryProfiles.current()) }); // Plex ou Jellyfin (message de fin des notifications)
   }));

@@ -262,6 +262,11 @@ html:root[data-ui-theme]:not([data-theme="light"]) :is(input:not([type]), input[
   box-shadow: inset 0 1px 3px rgb(8 7 6 / 0.45), inset 0 0 0 0.5px rgb(242 237 229 / 0.06) !important;
 }
 
+/* Champ sélectionné : le relief ci-dessus effaçait l'anneau prévu par le site (focus:ring-2), et rien ne disait où on écrit */
+html:root[data-ui-theme][data-ui-theme] :is(input, select, textarea)[class*="focus:ring"]:focus {
+  box-shadow: 0 0 0 2px rgb(var(--acc-500)) !important;
+}
+
 html[data-ui-theme] ::selection { background: rgb(var(--acc-500) / 0.35); }
 
 

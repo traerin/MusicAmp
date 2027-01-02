@@ -58,13 +58,38 @@
 
       <label class="flex items-center gap-2 mb-5 cursor-pointer select-none">
         <input type="checkbox" id="remember" checked class="w-4 h-4 shrink-0" style="accent-color: rgb(var(--acc-600))">
-        <span class="text-sm text-slate-200">{{login.remember_me_90_days}}</span>
+        <span class="text-sm text-slate-200" id="remember-label">{{login.remember_me_90_days}}</span>
       </label>
 
       <button type="submit" id="submit" class="w-full bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-60">{{common.sign_in_2}}</button>
     </form>
+
+    <!-- L'autre façon d'entrer, dans son propre bloc : l'une OU l'autre. Affiché par login.js si une passkey existe pour ce domaine et que ce navigateur sait s'en servir -->
+    <div id="passkey-wrap" style="display:none">
+      <div class="flex items-center gap-3 my-4" role="separator"><span class="flex-1 border-t border-slate-700/60"></span><span class="text-sm font-semibold text-slate-400">{{login.or}}</span><span class="flex-1 border-t border-slate-700/60"></span></div>
+      <div class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 sm:p-6">
+        <p id="passkey-msg" role="alert" class="text-sm rounded-xl px-4 py-2.5 mb-4" style="display:none"></p>
+        <button type="button" id="passkey" aria-describedby="passkey-note" class="w-full bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-60"><i class="fa-solid fa-fingerprint mr-2"></i>{{login.passkey}}</button>
+        <p id="passkey-note" class="text-xs text-slate-400 text-center mt-3">{{login.passkey_note}}</p>
+      </div>
+    </div>
+
+    <!-- Second écran : affiché par login.js quand le mot de passe est juste et que la double authentification est active -->
+    <form id="code-step" autocomplete="on" novalidate style="display:none" class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5 sm:p-6">
+      <h2 class="text-base font-semibold text-white flex items-center gap-2 mb-4"><i class="fa-solid fa-mobile-screen-button text-teal-400 text-sm"></i>{{twofactor.title}}</h2>
+      <p id="code-intro" class="text-sm text-slate-400 mb-4">{{login.code_intro}}</p>
+      <label for="otp" id="otp-label" class="block text-xs font-semibold text-slate-400 mb-1">{{login.code}}</label>
+      <input type="text" id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="24" aria-describedby="code-intro"
+        class="w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition mb-5" style="font-size:16px">
+      <button type="submit" id="code-submit" class="w-full bg-teal-600 hover:bg-teal-500 text-onacc px-5 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-60">{{common.sign_in_2}}</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 mt-3">
+        <button type="button" id="code-back" class="text-sm font-semibold text-slate-300 hover:text-white rounded-lg px-2 py-2 transition"><i class="fa-solid fa-arrow-left mr-2"></i>{{login.back}}</button>
+        <button type="button" id="code-other" class="text-sm font-semibold text-slate-300 hover:text-white rounded-lg px-2 py-2 transition">{{login.use_recovery}}</button>
+      </div>
+    </form>
     <p class="text-xs text-slate-500 text-center mt-4 leading-relaxed">{{login.forgot_the_password_see_recuperer_l}}</p>
   </main>
+  <script src="/js/passkey.js"></script>
   <script src="/js/login.js"></script>
 </body>
 </html>

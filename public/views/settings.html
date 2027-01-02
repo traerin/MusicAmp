@@ -3,7 +3,9 @@
   <header class="page-head ">
     <span class="page-head-icon"><i class="fa-solid fa-gear"></i></span>
     <h1>{{common.settings}}</h1>
+    <button type="button" id="sign-out" style="display:none;margin-left:auto" class="bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-60"><i class="fa-solid fa-right-from-bracket mr-2"></i>{{settings.sign_out}}</button>
   </header>
+  <p id="sign-out-msg" role="alert" class="text-sm text-red-300 mb-4" style="display:none"></p>
   <p id="settings-profile-note" class="hidden text-xs text-slate-400 -mt-3 mb-4"></p>
 
   <!-- ONGLETS -->
@@ -91,6 +93,11 @@
         <input type="password" id="s-auth-current" autocomplete="current-password" maxlength="200" class="w-full sm:w-1/2 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
       </div>
 
+      <div id="auth-code-wrap" class="mt-3" style="display:none">
+        <label for="s-auth-code" class="block text-xs font-semibold text-slate-400 mb-1">{{twofactor.code}} <span class="font-normal">{{settings.required_to_change_or_turn_off}}</span></label>
+        <input type="text" id="s-auth-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="24" class="w-full sm:w-1/2 bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm">
+      </div>
+
       <p id="auth-source-note" class="text-xs text-slate-500 mt-3"></p>
 
       <div class="flex flex-wrap items-center gap-2 mt-4">
@@ -99,6 +106,29 @@
         <span id="auth-msg" class="text-sm"></span>
       </div>
     </section>
+
+    <!-- Double authentification (js/two-factor.js) -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-shield-halved text-emerald-400 text-sm"></i>{{twofactor.title}}</h2>
+        <span id="tf-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">{{twofactor.intro}} {{twofactor.keys_note}}</p>
+      <div id="tf-box"></div>
+    </section>
+
+    <!-- Passkeys (js/passkey.js) -->
+    <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
+      <div class="flex items-start justify-between gap-3 mb-1">
+        <h2 class="text-base font-semibold text-white flex items-center gap-2"><i class="fa-solid fa-fingerprint text-emerald-400 text-sm"></i>{{passkey.title}}</h2>
+        <span id="pk-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md"></span>
+      </div>
+      <p class="text-sm text-slate-400 mb-4">{{passkey.intro}}</p>
+      <div id="pk-box"></div>
+    </section>
+
+    <!-- Proxy mal déclaré : la limite d'essais vise la mauvaise adresse -->
+    <div id="proxy-notice" style="display:none" class="rounded-2xl border border-amber-500/40 bg-amber-500/10 text-sm text-slate-200 px-5 py-4"><span class="font-semibold text-amber-400"><i class="fa-solid fa-triangle-exclamation mr-1"></i>TRUST_PROXY</span><p id="proxy-notice-text" class="mt-1"></p></div>
 
     <!-- Telegram -->
     <section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-5">
@@ -120,7 +150,8 @@
 
       <p class="text-xs font-semibold text-slate-400 mt-4 mb-2">{{settings.allowed_accounts}}</p>
       <ul id="tg-list" class="flex flex-col gap-2"></ul>
-      <p id="tg-list-empty" class="text-xs text-slate-500" style="display:none">{{settings.no_id_the_bot_is_open}}</p>
+      <p id="tg-list-empty" class="text-xs text-slate-500" style="display:none">{{settings.no_id_the_bot_answers_nobody}}</p>
+      <label id="tg-open-wrap" class="flex items-start gap-3 mt-3 cursor-pointer text-sm text-slate-200"><input type="checkbox" id="s-tg-open" class="mt-1 accent-teal-500"><span>{{settings.telegram_open_to_everyone}}</span></label>
 
       <div id="tg-recent-wrap" class="mt-4" style="display:none">
         <p class="text-xs font-semibold text-slate-400 mb-2">{{settings.recent_chats_with_the_bot}} <span class="font-normal">{{settings.write_it_a_message_so_it}}</span></p>
@@ -1255,6 +1286,32 @@
     });
 
     // ---------- Affichage ----------
+    let twoFactor = null;
+    function renderTwoFactor() {
+      const on = state.security.auth.enabled; if (twoFactor) { twoFactor.update(state.security.twoFactor, on); return; }
+      const btn = 'px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-60';
+      twoFactor = window.TwoFactor.mount($('tf-box'), {
+        info: state.security.twoFactor, authEnabled: on, badge: (text, kind) => setBadge('tf-badge', text, kind),
+        onChange: (info) => { state.security.twoFactor = info; show($('auth-code-wrap'), info.status === 'on'); loadSessions(); if (passkeys) passkeys.update(state.security.passkeys, state.security.auth.enabled); },
+        css: { name: 'text-sm font-semibold text-white mb-1', check: 'text-sm font-semibold text-slate-200', note: 'text-sm text-slate-300 mt-1 mb-2', fields: 'grid gap-3 sm:grid-cols-2', label: 'block text-xs font-semibold text-slate-400 mb-1', text: 'text-xs text-slate-400 mt-1 mb-2', warn: 'text-sm text-amber-400 mb-3', row: 'flex flex-wrap gap-2 mt-4',
+          input: 'w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm',
+          main: `bg-teal-600 hover:bg-teal-500 text-onacc ${btn}`, plain: `bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 ${btn}`, danger: `bg-slate-800 text-red-300 border border-slate-700/60 hover:bg-slate-700 ${btn}`,
+          mono: 'font-mono text-sm text-white bg-slate-800 border border-slate-700/60 rounded-xl px-4 py-3 mb-3 break-words', qr: 'rounded-xl mb-3' }
+      });
+    }
+    let passkeys = null;
+    function renderPasskeys() {
+      const on = state.security.auth.enabled; if (passkeys) { passkeys.update(state.security.passkeys, on); return; }
+      const btn = 'px-4 py-2.5 rounded-xl text-sm font-semibold transition active:scale-95 disabled:opacity-60';
+      passkeys = window.Passkey.mount($('pk-box'), {
+        info: state.security.passkeys, authEnabled: on, codeNeeded: () => state.security.twoFactor.status === 'on', date: (t) => I18N.dateTime(t, { day: 'numeric', month: 'long', year: 'numeric' }), badge: (text, kind) => setBadge('pk-badge', text, kind),
+        onChange: (info) => { state.security.passkeys = info; loadSessions(); },
+        css: { fields: 'grid gap-3 sm:grid-cols-2', label: 'block text-xs font-semibold text-slate-400 mb-1', text: 'text-xs text-slate-400 mt-1 mb-2', warn: 'text-sm text-amber-400 mb-3', row: 'flex flex-wrap gap-2 mt-4',
+          input: 'w-full bg-slate-900/80 border border-slate-700/60 rounded-xl px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-sm',
+          main: `bg-teal-600 hover:bg-teal-500 text-onacc ${btn}`, plain: `bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 ${btn}`, danger: `bg-slate-800 text-red-300 border border-slate-700/60 hover:bg-slate-700 ${btn}`,
+          item: 'flex flex-wrap items-center justify-between gap-3 bg-slate-800/60 border border-slate-700/60 rounded-xl px-4 py-3 mb-2', name: 'text-sm font-semibold text-slate-200' }
+      });
+    }
     function renderAuth() {
       const auth = state.security.auth;
       $('auth-enabled').checked = auth.enabled;
@@ -1269,6 +1326,9 @@
 
       show($('auth-open-warning'), !auth.enabled);
       show($('auth-current-wrap'), auth.enabled);
+      show($('auth-code-wrap'), auth.enabled && state.security.twoFactor.status === 'on'); $('s-auth-code').value = '';
+      renderTwoFactor(); renderPasskeys(); show($('sign-out'), auth.enabled); if (auth.enabled && window.OpenWarning) window.OpenWarning('');
+      const px = state.security.proxyNotice; show($('proxy-notice'), Boolean(px), 'block'); if (px) $('proxy-notice-text').textContent = px === 'invalid' ? I18N.t('settings.trust_proxy_invalid') : I18N.t('settings.trust_proxy_missing');
       show($('auth-fields'), $('auth-enabled').checked, 'grid');
       show($('auth-revert'), auth.source === 'interface', 'inline-block');
 
@@ -1386,7 +1446,7 @@
         li.appendChild(remove);
         list.appendChild(li);
       }
-      show($('tg-list-empty'), tgList.length === 0);
+      show($('tg-list-empty'), tgList.length === 0 && !$('s-tg-open').checked); show($('tg-open-wrap'), tgList.length === 0 || $('s-tg-open').checked, 'flex');
     }
 
     /** Valide le champ de saisie (Entrée ou bouton Ajouter) ; plusieurs identifiants collés d'un coup sont acceptés. */
@@ -1400,14 +1460,14 @@
 
     function renderTelegram() {
       const tg = state.security.telegram;
-      $('s-tg-ids').value = '';
+      $('s-tg-ids').value = ''; $('s-tg-open').checked = tg.open;
       tgList = tg.chatIds.map((id) => ({ id, ...infoFor(id) }));
       renderTgList();
 
       if (!tg.tokenDefined && !tg.botActive) setBadge('tg-badge', I18N.t('settings.bot_inactive'), 'off');
-      else setBadge('tg-badge', tg.chatIds.length ? `${I18N.t('settings.x_allowed_x', tg.chatIds.length, sourceLabel(tg.source))}` : I18N.t('settings.open_to_everyone'), tg.chatIds.length ? 'ok' : 'warn');
+      else setBadge('tg-badge', tg.chatIds.length ? `${I18N.t('settings.x_allowed_x', tg.chatIds.length, sourceLabel(tg.source))}` : tg.open ? I18N.t('settings.open_to_everyone') : I18N.t('settings.bot_answers_nobody'), tg.chatIds.length ? 'ok' : 'warn');
 
-      show($('tg-open-warning'), tg.chatIds.length === 0 && (tg.tokenDefined || tg.botActive));
+      show($('tg-open-warning'), tg.open && tg.chatIds.length === 0 && (tg.tokenDefined || tg.botActive));
       show($('tg-revert'), tg.source === 'interface', 'inline-block');
       renderRecentChats();
     }
@@ -2202,8 +2262,12 @@
       loadSessions();
     });
     $('sessions-logout').addEventListener('click', async () => {
-      try { await api('POST', '/api/auth/logout', {}); } catch (e) { /* on part quand même */ }
-      location.replace('/login');
+      try { await window.SignOut.run(); } catch (e) { sessionsMsg(e.message, false); }
+    });
+    // Même bouton en haut de la page, visible dans tous les onglets
+    $('sign-out').addEventListener('click', async () => {
+      const b = $('sign-out'); const m = $('sign-out-msg'); b.disabled = true; m.style.display = 'none';
+      try { await window.SignOut.run(); } catch (e) { m.textContent = e.message; m.style.display = ''; b.disabled = false; }
     });
 
 
@@ -2323,23 +2387,24 @@
 
     $('auth-save').addEventListener('click', () => save($('auth-save'), 'auth-msg', async () => {
       const wasEnabled = state.security.auth.enabled;
-      const current = $('s-auth-current').value;
+      const current = $('s-auth-current').value; const currentCode = $('s-auth-code').value.trim() || undefined;
       if (!$('auth-enabled').checked) {
         if (!wasEnabled) return I18N.t('settings.sign_in_is_already_turned_off');
-        await postSecurity({ auth: { enabled: false }, currentPassword: current });
+        await postSecurity({ auth: { enabled: false }, currentPassword: current, currentCode });
         return I18N.t('settings.sign_in_turned_off_the_site');
       }
       const password = $('s-auth-password').value;
       if (password !== $('s-auth-password2').value) throw new Error(I18N.t('common.the_two_passwords_don_t_match'));
-      await postSecurity({ auth: { enabled: true, user: $('s-auth-user').value, password: password || undefined }, currentPassword: current });
+      await postSecurity({ auth: { enabled: true, user: $('s-auth-user').value, password: password || undefined }, currentPassword: current, currentCode });
       return password ? I18N.t('settings.saved_you_stay_signed_in_other') : I18N.t('settings.id_saved');
     }));
 
     $('auth-revert').addEventListener('click', () => save($('auth-revert'), 'auth-msg', async () => {
-      await postSecurity({ auth: null, currentPassword: $('s-auth-current').value });
+      await postSecurity({ auth: null, currentPassword: $('s-auth-current').value, currentCode: $('s-auth-code').value.trim() || undefined });
       return state.security.auth.enabled ? I18N.t('settings.docker_compose_credentials_restored') : I18N.t('settings.sign_in_removed');
     }));
 
+    $('s-tg-open').addEventListener('change', renderTgList);
     $('tg-save').addEventListener('click', () => save($('tg-save'), 'tg-msg', async () => {
       if ($('s-tg-ids').value.trim()) { // identifiant tapé mais pas encore validé par Entrée
         submitTgInput();
@@ -2349,7 +2414,7 @@
       for (const e of tgList) {
         if (e.name || e.username || e.groupTitle) info[e.id] = { name: e.name, username: e.username, groupTitle: e.groupTitle };
       }
-      await postSecurity({ telegramChatIds: tgList.map((e) => e.id), telegramChatInfo: info });
+      await postSecurity({ telegramChatIds: tgList.map((e) => e.id), telegramChatInfo: info, telegramOpen: $('s-tg-open').checked });
       return I18N.t('settings.saved_applied_immediately');
     }));
     $('tg-revert').addEventListener('click', () => save($('tg-revert'), 'tg-msg', async () => {

@@ -104,7 +104,7 @@ function saveState() {
 /** Écriture sûre : fichier temporaire puis renommage (jamais de fichier à moitié écrit). */
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2));
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2), { mode: 0o600 }); // un réglage de plugin peut être une clé
   fs.renameSync(`${file}.tmp`, file);
 }
 

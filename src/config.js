@@ -18,6 +18,12 @@ module.exports = {
   // Réglages sont IGNORÉS (pas effacés) et seuls AUTH_USER / AUTH_PASSWORD du docker-compose servent. Voir SECURITY.md.
   AUTH_RESET: /^(1|true|oui|yes)$/i.test(String(env.AUTH_RESET || '').trim()),
   AUTH_SECRET: env.AUTH_SECRET || '',              // secret qui signe les défis anti-robot de la page de connexion (optionnel : sinon créé automatiquement et gardé dans data/settings.json). Les sessions, elles, sont enregistrées dans data/sessions.json
+  // true : jamais de site sans connexion, quoi qu'il arrive aux réglages (site sur Internet). false : sans mot de passe accepté d'emblée (chez soi).
+  // Vide : une installation neuve le demande dans l'assistant, une ancienne ne change pas. Voir SECURITY.md, section 3.
+  AUTH_REQUIRED: /^(1|true|oui|yes)$/i.test(String(env.AUTH_REQUIRED || '').trim()),
+  AUTH_OPTIONAL: /^(0|false|non|no)$/i.test(String(env.AUTH_REQUIRED || '').trim()),
+  // « Se souvenir de moi » : durée d'une session, en jours (1 à 365)
+  SESSION_DAYS: Math.min(365, Math.max(1, Math.round(Number(env.SESSION_DAYS)) || 90)),
   TRUST_PROXY: env.TRUST_PROXY || '',              // ex. « 1 » derrière un reverse proxy (pour voir la vraie IP des visiteurs)
   CSP_ENFORCE: env.CSP_ENFORCE !== 'false',        // politique CSP bloquante par défaut ; CSP_ENFORCE=false : seulement signaler (console du navigateur)
   PROXY_ALLOWED_HOSTS: (env.PROXY_ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),

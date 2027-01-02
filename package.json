@@ -17,9 +17,10 @@
     "test:choice": "node dev/tests/track-choice.test.js",
     "test:index": "node dev/tests/library-index.test.js",
     "test:artists": "node dev/tests/artist-names.test.js",
+    "test:letters": "node dev/tests/letter-index.test.js",
     "test:security": "node --test --test-force-exit --test-timeout=120000 --test-concurrency=1 dev/tests/security.test.js dev/tests/two-factor-storage.test.js dev/tests/security-h112.test.js dev/tests/passkeys.test.js",
     "test:mutations": "node dev/tests/mutations.js",
-    "test": "npm run test:titles && npm run test:autoplay && npm run test:choice && npm run test:index && npm run test:artists && npm run check:states && npm run langues && npm run test:security"
+    "test": "npm run test:titles && npm run test:autoplay && npm run test:choice && npm run test:index && npm run test:artists && npm run test:letters && npm run check:states && npm run langues && npm run test:security"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.2.1",

@@ -420,50 +420,54 @@ async function tracks(q) {
   return withMore(f ? await filteredPage(t, 'tracks', sort, f, p) : await OPS[t.server].tracks(sectionOf(t), sort, p.start, p.size, ''), p, t.server);
 }
 
-// --- Index alphabétique des titres (barre # A … Z) -----------------------------------------------------------
-// Pour chaque lettre : combien de titres commencent par elle, et à quelle position de la liste triée par titre
-// elle commence (A → Z ou Z → A). Plex le donne d'un coup (firstCharacter) ; Jellyfin : un comptage par lettre.
-// Navidrome ne sait pas trier les titres : pas d'index. Gardé 10 minutes.
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+// --- Index alphabétique de la Bibliothèque (barre # A … Z) ---------------------------------------------------
+// Titres, albums, artistes. Pour chaque lettre : combien d'éléments commencent par elle, et à quelle position de la liste triée par nom elle
+// commence (voir src/letterIndex.js). Plex le donne d'un coup (firstCharacter), d'après son nom de tri ; Jellyfin, Emby : un comptage par
+// lettre ; Navidrome : d'après la liste des noms (pas pour les titres, qu'il ne sait pas trier). Gardé 10 minutes.
+const letterIndex = require('./letterIndex');
 const indexCache = new Map();
-async function letterCounts(t) {
-  const sec = sectionOf(t); const key = `${t.server}|${sec}`;
+const LETTER_KINDS = { tracks: { plex: 10, mb: 'Audio', sort: 'title' }, albums: { plex: 9, mb: 'MusicAlbum', sort: 'name' }, artists: { plex: 8, mb: '', sort: 'name' } };
+async function letterCounts(t, kind) {
+  const sec = sectionOf(t); const key = `${t.server}|${sec}|${kind}`; const what = LETTER_KINDS[kind];
   const hit = indexCache.get(key);
   if (hit && hit.until > Date.now()) return hit.counts;
-  const counts = Object.fromEntries(['#', ...LETTERS].map((l) => [l, 0]));
+  let counts = letterIndex.empty(); const { LETTERS } = letterIndex;
   if (t.server === 'plex') {
-    const c = await P.plex('get', `/library/sections/${sec}/firstCharacter`, { type: 10 });
-    for (const d of c.Directory || []) {
-      const k = String(d.key || d.title || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      counts[LETTERS.includes(k) ? k : '#'] += Number(d.size) || 0;
-    }
+    const c = await P.plex('get', `/library/sections/${sec}/firstCharacter`, { type: what.plex });
+    for (const d of c.Directory || []) counts[letterIndex.bucket(d.title || d.key)] += Number(d.size) || 0;
   } else if (isMB(t.server)) {
     const J = mbOps(t.server);
     const userId = await J.playlistUserId();
-    const count = async (extra) => Number((await J.jf('get', '/Items', { params: { userId, IncludeItemTypes: 'Audio', Recursive: true, ParentId: sec || undefined, Limit: 0, ...extra } })).TotalRecordCount) || 0;
+    const ask = what.mb ? ['/Items', { IncludeItemTypes: what.mb, Recursive: true, Limit: 0 }] : ['/Artists/AlbumArtists', { Limit: 1 }];
+    const count = async (extra) => Number((await J.jf('get', ask[0], { params: { userId, ParentId: sec || undefined, ...ask[1], ...extra } })).TotalRecordCount) || 0;
     const total = await count({});
     for (let i = 0; i < LETTERS.length; i += 6) {
       const part = LETTERS.slice(i, i + 6);
       (await Promise.all(part.map((l) => count({ NameStartsWith: l })))).forEach((n, k) => { counts[part[k]] = n; });
     }
     counts['#'] = Math.max(0, total - LETTERS.reduce((sum, l) => sum + counts[l], 0));
+  } else if (kind === 'artists') counts = letterIndex.countNames((await navi.artists(sec, 'name', 0, 1e6, '')).items.map((x) => x.name));
+  else if (kind === 'albums') {
+    const names = []; const SIZE = 500;
+    for (let at = 0; at < 50000; at += SIZE) { const { items } = await navi.albums(sec, 'name', at, SIZE, ''); names.push(...items.map((x) => x.title)); if (items.length < SIZE) break; }
+    counts = letterIndex.countNames(names, { articles: true });
   } else return null;
   if (indexCache.size > 20) indexCache.clear();
   indexCache.set(key, { counts, until: Date.now() + 10 * 60 * 1000 });
   return counts;
 }
 
-/** Index de la liste des titres, pour le tri demandé (titre A → Z ou Z → A seulement, sans filtre). */
-async function tracksIndex(q) {
-  const t = target(q.profile); const sort = q.sort === 'title-desc' ? 'title-desc' : q.sort === 'title' || !q.sort ? 'title' : null;
-  if (!sort || filterOf(q.q)) return { letters: null };
-  const counts = await letterCounts(t);
-  if (!counts) return { letters: null };
-  const order = sort === 'title' ? ['#', ...LETTERS] : [...LETTERS].reverse().concat('#');
-  let offset = 0;
-  const letters = order.map((l) => { const item = { letter: l, offset, count: counts[l] }; offset += counts[l]; return item; });
-  return { letters }; // dans l'ordre de la liste : # A … Z, ou Z … A #
+/** Index d'une liste de la Bibliothèque, pour le tri demandé (par nom, dans un sens ou l'autre, sans filtre) ; letters : null sinon. */
+async function lettersOf(kind, q) {
+  const t = target(q.profile); const by = LETTER_KINDS[kind].sort;
+  const sort = q.sort || by;
+  if ((sort !== by && sort !== `${by}-desc`) || filterOf(q.q)) return { letters: null };
+  const counts = await letterCounts(t, kind);
+  return { letters: counts ? letterIndex.layout(counts, sort !== by) : null }; // dans l'ordre de la liste : # A … Z, ou Z … A #
 }
+const tracksIndex = (q) => lettersOf('tracks', q);
+const albumsIndex = (q) => lettersOf('albums', q);
+const artistsIndex = (q) => lettersOf('artists', q);
 
 /**
  * Fiche d'un artiste. Le même artiste peut exister plusieurs fois sur le serveur sous des graphies qui ne diffèrent que par
@@ -2328,4 +2332,4 @@ async function fileOfTrack(id, profileId) {
   return (items[0] ? items[0].files : []).map((f) => localFile(f, prof.musicDir)).find(Boolean) || null;
 }
 
-module.exports = { artistByName, artistElsewhere, discovery, discoveryHide, discoveryDrop, discoveryMore, latestReleases, plexHistory, startNightlyListening, compilationPreview, outOfCompilation, artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };
+module.exports = { albumsIndex, artistsIndex, artistByName, artistElsewhere, discovery, discoveryHide, discoveryDrop, discoveryMore, latestReleases, plexHistory, startNightlyListening, compilationPreview, outOfCompilation, artistTracks, renameArtist, renameStatus, trackOfFile, fileOfTrack, downloadsIndex, startPlaylistWarmup, autoplayVaried, libraryChanged, editTags, wrongTrack, relocate, artistSuggest, _arrangeReco: arrangeReco, recommendedMeasure, trackDetails, pruneFeatures, startFeaturesCleanup, _keepPerGroup: keepPerGroup, albumDirs, autoMixCriteria, promptScore, _guessUnknown: guessUnknown, promptSuggest, promptParse, promptGenerate, stylesOf, recap, mixes, mix, featuresStatus, statsArtists, smartShuffle, artistTop, startNewReleasesSchedule, recommended, yearAgo, newReleases, deleteFiles, trackInfo, like, likedLookup, autoplay, home, albums, artists, tracks, tracksIndex, artist, album, albumMissing, playlist, played, coverStats, preloadCovers };

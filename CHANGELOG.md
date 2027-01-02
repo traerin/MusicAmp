@@ -35,6 +35,10 @@ French text is still available in the Git history.
 
 ### Everything else
 
+- **A–Z bar in Library › Albums, Artists and Playlists**, like the one in Tracks: click a letter, or slide your finger along it, to jump there, then scroll up or down from that point. It shows when the list is sorted by name, and from 30 playlists up.
+- Coming back to Library › Albums or Artists from an album or artist page returns to the same place in the list, even far down.
+- **Library › Albums and Artists could stop after the first 60.** At some window and card sizes, or when scrolling straight to the bottom, the next page was never requested and the loading placeholder stayed. The same protection was added to tracks, long playlists, new releases and podcast episodes.
+- Library: the loading placeholder now has the shape of what is loading (round artists, square albums, same columns).
 - **Artist names on compilations open the right artist.** Clicking the name of a track filed under "Various Artists" opened the "Various Artists" page. It now opens that artist's own page; if he is only on compilations, the page lists his tracks from your library, his popular tracks and his discography. An artist who also has his own albums gets a new "On compilations and other albums" section.
 - "Various Artists" is no longer treated as an artist: its page only lists your compilations, and it no longer counts in your top artists or in "same artist" autoplay.
 - Player search, medium-sized windows: track titles were missing from "All tracks" and the "Advanced search" link was cut off.

@@ -3510,6 +3510,11 @@
     LikeHearts.prime(pageTracks.filter(hasHeart).map((t) => ({ id: String(t.id), profile: t.profile || Lib.effective() || '' })));
   }
 
+  /**
+   * Un observateur ne prévient qu'à l'ENTRÉE dans sa zone : si le repère y est encore une fois la page chargée (grand écran, défilement rapide
+   * jusqu'en bas), il ne dit plus rien et la liste reste bloquée. Le reposer redonne sa position actuelle, à l'image suivante.
+   */
+  const lookAgain = (io, mark) => { io.unobserve(mark); if (mark.isConnected) io.observe(mark); };
   // Longues listes (playlists) : les premières lignes tout de suite, les suivantes au fil du défilement, comme
   // Bibliothèque › Titres. Toutes les données sont déjà là (lecture, aléatoire, menus : la liste entière).
   const ROWS_FIRST = 150; const ROWS_MORE = 300;
@@ -3527,7 +3532,7 @@
       const next = Math.min(tracks.length, shown + ROWS_MORE);
       box.insertAdjacentHTML('beforeend', tracks.slice(shown, next).map((t, k) => trackRowHtml(t, shown + k, opts)).join(''));
       shown = next;
-      if (shown >= tracks.length) { io.disconnect(); sentinel.remove(); }
+      if (shown >= tracks.length) { io.disconnect(); sentinel.remove(); } else lookAgain(io, sentinel);
       markCurrent(); renderPlayState();
     };
     io.observe(sentinel);
@@ -3576,6 +3581,7 @@
     if (kind === 'spin') return `<div class="spinner" ${a}></div>`;
     if (kind === 'small') return `<div class="sk-wrap" ${a}>${skRows(4)}</div>`;
     if (kind === 'grid') return `<div class="sk-wrap" ${a}><span class="sk sk-title"></span><div class="sk-grid">${skCards(10)}</div></div>`;
+    if (kind === 'cards' || kind === 'artists') return `<div class="grid sk-more${kind === 'artists' ? ' is-round' : ''}" ${a}>${skCards(12)}</div>`; // suite d'une grille : mêmes colonnes que ses cartes
     if (kind === 'home') return `<div class="sk-wrap" ${a}><span class="sk sk-title sk-big"></span>${[0, 1, 2].map(() => `<span class="sk sk-title"></span><div class="sk-shelf">${skCards(6)}</div>`).join('')}</div>`;
     if (kind === 'hero') return `<div class="sk-wrap" ${a}><div class="sk-hero"><span class="sk sk-art"></span><span class="sk-lines"><span class="sk sk-line sk-sub" style="width:18%"></span><span class="sk sk-title sk-big" style="width:60%"></span><span class="sk sk-line" style="width:34%"></span></span></div>${skRows(8)}</div>`;
     return `<div class="sk-wrap" ${a}><span class="sk sk-title"></span>${skRows(10)}</div>`;
@@ -4103,7 +4109,7 @@
       $('#news-grid').insertAdjacentHTML('beforeend', list.slice(shown, shown + PAGE).map(cardHtml.release).join(''));
       shown = Math.min(shown + PAGE, list.length);
       // Grand écran : tant que le bas est encore proche, on continue (l'observateur ne se redéclenche pas tout seul)
-      requestAnimationFrame(() => { const m = $('#news-more'); if (seq === renderSeq && m && m.getBoundingClientRect().top < innerHeight + 800) more(); });
+      requestAnimationFrame(() => { const m = $('#news-more'); if (seq === renderSeq && m && m.getBoundingClientRect().top < innerHeight + 800) more(); else if (seq === renderSeq && m) lookAgain(io, m); });
     };
     const io = new IntersectionObserver((es) => { if (seq === renderSeq && es.some((e) => e.isIntersecting)) more(); }, { rootMargin: '800px 0px' });
     io.observe($('#news-more'));
@@ -4712,6 +4718,8 @@
     const urlOf = (o) => { const u = new URLSearchParams({ tab, ...(sort ? { sort } : {}), ...(q ? { q } : {}), ...o }); [...u.keys()].forEach((k) => { if (!u.get(k)) u.delete(k); }); return `/player/library?${u}`; };
     const chip = (k, label) => `<a class="chip${tab === k ? ' is-on' : ''}" data-go data-replace href="/player/library?tab=${k}">${label}</a>`;
     const what = { albums: 'albums', artists: 'artists', tracks: 'tracks', playlists: 'playlists' }[tab]; // clés player.filter_* / player.sort_*
+    const byName = (tab === 'albums' || tab === 'artists') && (sort === 'name' || sort === 'name-desc') && !q;
+    const skKind = { albums: 'cards', playlists: 'cards', artists: 'artists' }[tab]; // squelette de la forme de la liste
     view.innerHTML = `<h1 class="page">${I18N.t('common.library')}</h1>
       <div class="chips">${chip('albums', I18N.t('common.albums'))}${chip('artists', I18N.t('player.artists'))}${chip('tracks', I18N.t('common.tracks_2'))}${chip('playlists', I18N.t('common.playlists'))}<a class="chip lib-pod-chip" data-go href="/player/podcasts"><i class="fa-solid fa-podcast"></i> ${I18N.t('player.podcasts')}</a>
         <span class="lib-actions">${tab === 'playlists' ? `<button type="button" class="chip" data-new-playlist><i class="fa-solid fa-plus"></i> ${I18N.t('common.new_playlist')}</button>` : ''}<a class="chip" data-go href="/player/custom"><i class="fa-solid fa-wand-magic-sparkles"></i> ${I18N.t('player.custom_playlist')}</a><a class="chip" data-go href="/player/offline"><i class="fa-solid fa-circle-down"></i> ${I18N.t('player.on_this_device_2')}</a><a class="chip lib-dl-chip" data-go href="/player/downloads"><i class="fa-solid fa-cloud-arrow-down"></i> ${I18N.t('common.downloads')} <b class="dl-count" data-dl-count hidden></b></a></span></div>
@@ -4722,7 +4730,8 @@
         ${sorts.length > 1 ? `<select class="select" id="lib-sort" aria-label="${I18N.ta(`player.sort_${what}`)}">${sorts.map(([k, l]) => `<option value="${k}"${k === sort ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
         ${tab === 'tracks' ? offlineToggleHtml() : CardSize.html('library')}
       </div>
-      <div class="grid" id="lib-grid"></div><div class="sentinel" id="lib-more"></div><div id="lib-status">${loading()}</div>`;
+      ${tab === 'tracks' ? '' : '<div id="lib-prev"></div>'}<div class="grid" id="lib-grid"></div><div class="sentinel" id="lib-more"></div><div id="lib-status">${loading(skKind)}</div>${tab === 'tracks' ? '' : `<nav class="az" id="lib-az" hidden aria-label="${I18N.ta('player.go_to_letter')}"></nav>`}`;
+    view.classList.toggle('has-az', byName); // place de la barre # A … Z, à droite
     const sel = $('#lib-sort');
     if (sel) sel.addEventListener('change', () => go(urlOf({ sort: sel.value }), { replace: true }));
     CardSize.bind();
@@ -4745,6 +4754,14 @@
             <div class="card-title" translate="no">${esc(d)}</div><div class="card-sub">${I18N.t('player.empty_created_when_the_first_track')}</div></div>`).join('')
           + lists.map((p) => cardHtml.playlist(p).replace('<div class="card"', `<div class="card" data-name="${esc(fold(p.title))}"`)).join('');
         status.innerHTML = lists.length || DRAFTS.length ? '' : `<p class="empty">${I18N.t('player.no_playlists_create_one_with_new')}</p>`;
+        // Beaucoup de playlists, triées par nom : la même barre # A … Z (toute la liste est déjà là, on y défile)
+        if (lists.length >= AZ_PLAYLISTS && (sort === 'name' || sort === 'name-desc')) {
+          view.classList.add('has-az');
+          const first = {}; const n = {}; lists.forEach((p, i) => { const c = fold(p.title)[0] || ''; const l = /[a-z]/.test(c) ? c.toUpperCase() : '#'; if (!n[l]) { n[l] = 0; first[l] = i; } n[l]++; });
+          const order = '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''); if (sort === 'name-desc') order.reverse();
+          const off = letterBar(order.map((l) => ({ letter: l, offset: first[l] || 0, count: n[l] || 0 })), (i) => { const c = grid.children[DRAFTS.length + i]; const m = $('#main'); if (c) m.scrollTop += c.getBoundingClientRect().top - m.getBoundingClientRect().top - 76; }, 'common.count_playlists');
+          cleanup = off;
+        }
         filterPlaylists();
       } catch (err) { status.innerHTML = errorHtml(err); }
       renderPlayState(); return;
@@ -4755,27 +4772,96 @@
       return libraryTracks(seq, sort, q, urlOf({}));
     }
 
-    let start = 0; let busy = false; let done = false;
-    const url = (s) => (tab === 'albums' ? `/api/player/albums?sort=${sort}` : `/api/player/artists?sort=${sort}`) + `&start=${s}&size=60${q ? `&q=${enc(q)}` : ''}`;
+    return libraryGrid(seq, { tab, sort, q, skKind, byName });
+  }
+
+  /** Où on en était dans une grille de la Bibliothèque : position du premier élément visible, retrouvée au retour sur la page. */
+  const gridSpots = new Map();
+  /**
+   * Bibliothèque › Albums et Artistes : par paquets de 60. Triés par nom, la barre # A … Z saute à une lettre : la liste repart de là, et ce qui
+   * précède se charge en remontant, comme pour les titres. La liste commence toujours au début d'une ligne (multiple du nombre de colonnes) :
+   * ajouter des lignes au-dessus ne déplace pas les cartes d'une colonne à l'autre.
+   */
+  async function libraryGrid(seq, { tab, sort, q, skKind, byName }) {
+    const PAGE = 60; const grid = $('#lib-grid'); const status = $('#lib-status'); const prev = $('#lib-prev'); const main = $('#main');
+    const isAlbums = tab === 'albums'; const countKey = isAlbums ? 'common.count_albums' : 'player.count_artists';
+    const win = { start: 0, count: 0, busy: false, done: false, gen: 0 }; // gen : change à chaque saut (réponses d'avant ignorées)
+    const url = (from, size) => `/api/player/${tab}?sort=${sort}&start=${from}&size=${size}${q ? `&q=${enc(q)}` : ''}`;
+    const html = (items) => items.map(isAlbums ? cardHtml.album : cardHtml.artist).join('');
+    const cols = () => Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter((x) => x !== 'none').length);
+    const paintPrev = () => { prev.innerHTML = win.start > 0 ? `<div class="lib-prev"><span class="spinner"></span> ${I18N.t('player.x_before', I18N.n(countKey, win.start))}</div>` : ''; };
+    const empty = () => `<p class="empty">${q ? `${I18N.t('player.nothing_matches_x', esc(q))}` : isAlbums ? (sort === 'played' ? I18N.t('player.no_album_played_yet') : I18N.t('player.no_albums')) : I18N.t('player.no_artists')}</p>`;
+
     const more = async () => {
-      if (busy || done || seq !== renderSeq) return;
-      busy = true;
+      if (win.busy || win.done || seq !== renderSeq) return;
+      win.busy = true; const { gen } = win; const at = win.start + win.count;
       try {
         // Début de liste : copie de l'appareil tout de suite (sauf « Au hasard ») ; redessiné si le serveur dit autre chose
-        const r = start || sort === 'random' ? await api(url(start)) : await apiSwr(url(0), seq, { keep: () => start > 60 });
-        if (seq !== renderSeq) return;
+        const r = at || sort === 'random' ? await api(url(at, PAGE)) : await apiSwr(url(0, PAGE), seq, { keep: () => win.start > 0 || win.count > PAGE });
+        if (seq !== renderSeq || gen !== win.gen) return;
         if (serverChanged(r)) return;
-        grid.insertAdjacentHTML('beforeend', r.items.map(tab === 'albums' ? cardHtml.album : cardHtml.artist).join(''));
-        start += r.items.length; done = !r.more || !r.items.length;
-        status.innerHTML = done && !start ? `<p class="empty">${q ? `${I18N.t('player.nothing_matches_x', esc(q))}` : tab === 'albums' ? (sort === 'played' ? I18N.t('player.no_album_played_yet') : I18N.t('player.no_albums')) : I18N.t('player.no_artists')}</p>`
-          : done ? (q && r.sorted === false ? `<p class="muted lib-note">${I18N.t('player.filtered_by_the_server_in_its')}</p>` : '') : loading();
+        grid.insertAdjacentHTML('beforeend', html(r.items));
+        win.count += r.items.length; win.done = !r.more || !r.items.length;
+        status.innerHTML = win.done && !win.count && !win.start ? empty()
+          : win.done ? (q && r.sorted === false ? `<p class="muted lib-note">${I18N.t('player.filtered_by_the_server_in_its')}</p>` : '') : loading(skKind);
         renderPlayState();
-      } catch (err) { busy = false; return loadFailed(status, err, more); }
-      busy = false;
-      if (!done && $('#lib-more') && $('#lib-more').getBoundingClientRect().top < window.innerHeight + 400) more();
+      } catch (err) { if (gen !== win.gen || seq !== renderSeq) return; win.busy = false; return loadFailed(status, err, more, skKind); }
+      win.busy = false;
+      if (!win.done) again();
     };
-    watchSentinel(more);
-    more();
+
+    /** Les lignes d'avant, ajoutées en haut sans faire sauter la liste. */
+    async function previous() {
+      if (win.busy || !win.start || seq !== renderSeq) return;
+      win.busy = true; const { gen } = win; const n = cols();
+      const from = Math.max(0, win.start - Math.max(n, Math.floor(PAGE / n) * n));
+      try {
+        const r = await api(url(from, win.start - from));
+        if (seq !== renderSeq || gen !== win.gen) return; // réponse d'avant un saut : ignorée
+        const first = grid.firstElementChild; const before = first ? first.getBoundingClientRect().top : 0;
+        grid.insertAdjacentHTML('afterbegin', html(r.items));
+        win.start = from; win.count += r.items.length; paintPrev();
+        if (first) main.scrollTop += first.getBoundingClientRect().top - before;
+        renderPlayState();
+      } catch (err) { if (gen === win.gen) win.busy = false; toast(err.message); return; }
+      win.busy = false;
+      if (win.start) lookAgain(topIO, prev);
+      if (!win.done) again();
+    }
+
+    const scrollToCard = (i, gap) => { const c = grid.children[i]; if (c) main.scrollTop += c.getBoundingClientRect().top - main.getBoundingClientRect().top - gap; };
+    /** Position de la liste : déjà chargée → on y défile ; sinon la liste repart de la ligne qui la contient. `gap` : place laissée au-dessus. */
+    let jumpedAt = 0;
+    async function jump(offset, gap = 76) {
+      if (offset >= win.start && offset < win.start + win.count) { scrollToCard(offset - win.start, gap); return; }
+      const gen = ++win.gen; win.start = offset - (offset % cols()); win.count = 0; win.done = false; win.busy = false;
+      grid.textContent = ''; paintPrev(); status.innerHTML = loading(skKind);
+      const sliding = Date.now() - jumpedAt < 400; jumpedAt = Date.now(); // doigt qui glisse sur les lettres : on attend qu'il se pose pour charger
+      if (sliding) { win.busy = true; await new Promise((ok) => setTimeout(ok, 200)); if (gen !== win.gen || seq !== renderSeq) return; win.busy = false; }
+      await more();
+      if (gen !== win.gen || seq !== renderSeq) return; // autre lettre touchée entre-temps
+      scrollToCard(offset - win.start, gap); // la lettre en haut de l'écran ; ce qui précède se charge au-dessus
+      previous();
+    }
+
+    const again = watchSentinel(more);
+    const topIO = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) previous(); }, { root: main, rootMargin: '800px 0px 0px 0px' });
+    topIO.observe(prev);
+    const here = location.pathname + location.search; const bottomCleanup = cleanup; let cleanupAz = null;
+    cleanup = () => {
+      const top = main.getBoundingClientRect().top; const i = [...grid.children].findIndex((c) => c.getBoundingClientRect().bottom > top + 76);
+      if (i > 0 && main.scrollTop > 0) gridSpots.set(here, { at: win.start + i, gap: grid.children[i].getBoundingClientRect().top - top }); else gridSpots.delete(here);
+      if (bottomCleanup) bottomCleanup(); topIO.disconnect(); if (cleanupAz) cleanupAz();
+    };
+    if (byName) api(`/api/player/${tab}/index?sort=${sort}`).then((r) => {
+      if (seq !== renderSeq) return;
+      if (r.letters) cleanupAz = letterBar(r.letters, (o) => jump(o), countKey); else view.classList.remove('has-az');
+    }).catch(() => { if (seq === renderSeq) view.classList.remove('has-az'); });
+    // Retour sur la page (depuis un album, un artiste) : là où on en était, même loin dans la liste
+    const spot = restoring && sort !== 'random' ? gridSpots.get(here) : null;
+    if (!spot) { more(); return; }
+    scrolls.delete(here); // la position en pixels ne veut plus rien dire : la liste ne repart pas du même endroit
+    if (spot.at < PAGE) { await more(); scrollToCard(spot.at, spot.gap); } else await jump(spot.at, spot.gap);
   }
 
   /** Premier passage (serveur pas encore connu, ou changé) : les tris proposés en dépendent, on réaffiche l'onglet. */
@@ -4806,8 +4892,10 @@
   window.addEventListener('resize', placeAz);
 
   /** Playlists : filtre sur place (la liste est déjà toute chargée). */
+  const AZ_PLAYLISTS = 30; // en dessous, la barre des lettres ne sert à rien
   function filterPlaylists() {
     const f = fold($('#lib-q') ? $('#lib-q').value : ''); let any = false;
+    const az = $('#lib-az'); if (az && az.firstChild) { az.hidden = Boolean(f); placeAz(); }
     $$('#lib-grid .card').forEach((c) => { const ok = !f || (c.dataset.name || '').includes(f); c.style.display = ok ? '' : 'none'; any = any || ok; });
     const st = $('#lib-status');
     if (st && f && !any) st.innerHTML = `<p class="empty">${I18N.t('common.no_playlist_matches')}</p>`;
@@ -4815,15 +4903,17 @@
   }
 
   /** Une page n'a pas pu être chargée (serveur occupé, trop de requêtes…) : on s'arrête et on propose de réessayer. */
-  function loadFailed(status, err, retry) {
+  function loadFailed(status, err, retry, kind) {
     status.innerHTML = `${errorHtml(err)}<button type="button" class="chip" data-retry>${I18N.t('common.try_again')}</button>`;
-    $('[data-retry]', status).addEventListener('click', () => { status.innerHTML = loading(); retry(); });
+    $('[data-retry]', status).addEventListener('click', () => { status.innerHTML = loading(kind); retry(); });
   }
-  /** Chargement au fil du défilement : la suite quand on approche du bas. */
+  /** Chargement au fil du défilement : la suite quand on approche du bas. Rend `again`, à appeler après chaque page chargée. */
   function watchSentinel(more) {
-    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) more(); }, { root: $('#main'), rootMargin: '800px' });
-    io.observe($('#lib-more'));
+    const mark = $('#lib-more');
+    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) more(); }, { root: $('#main'), rootMargin: '1000000px 0px 800px 0px' }); // vers le haut : sans limite, un saut tout en bas peut dépasser le repère
+    io.observe(mark);
     cleanup = () => io.disconnect();
+    return () => lookAgain(io, mark);
   }
 
   /** Bibliothèque › Titres : tous les morceaux, chargés au fil du défilement ; ▶ et aléatoire sur ceux déjà chargés. */
@@ -4863,7 +4953,7 @@
     const url = (start, size) => `/api/player/tracks?sort=${sort}&start=${start}&size=${size}${q ? `&q=${enc(q)}` : ''}`;
     // Après un saut à une lettre : en remontant, les titres d'avant se chargent tout seuls (zone en haut de la liste)
     const prevBtn = () => {
-      $('#lib-prev').innerHTML = win.start > 0 ? `<div class="lib-prev"><span class="spinner"></span> ${I18N.n('common.count_titles', win.start)} avant</div>` : '';
+      $('#lib-prev').innerHTML = win.start > 0 ? `<div class="lib-prev"><span class="spinner"></span> ${I18N.t('player.x_before', I18N.n('common.count_titles', win.start))}</div>` : '';
     };
 
     const more = async () => {
@@ -4892,7 +4982,7 @@
         markCurrent(); renderPlayState();
       } catch (err) { win.busy = false; return loadFailed(status, err, more); }
       win.busy = false;
-      if (!win.done && $('#lib-more') && $('#lib-more').getBoundingClientRect().top < window.innerHeight + 600) more();
+      if (!win.done) again();
     };
 
     /** « Titres précédents » : le paquet d'avant, ajouté en haut sans faire sauter la liste. */
@@ -4914,7 +5004,7 @@
       win.busy = false;
       // Toujours en haut (défilement rapide vers le haut) : le paquet d'avant
       const z = $('#lib-prev'); const m = $('#main').getBoundingClientRect();
-      if (win.start && z && z.getBoundingClientRect().bottom > m.top - 800) previous();
+      if (win.start && z && z.getBoundingClientRect().bottom > m.top - 800) previous(); else if (!win.done) again(); // bas de liste atteint pendant ce temps : la suite
     }
 
     /** Lettre : déjà chargée → on y défile ; sinon la liste repart de sa position. */
@@ -4936,7 +5026,7 @@
       previous();
     }
 
-    watchSentinel(more);
+    const again = watchSentinel(more);
     const topIO = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting) && win.start) previous(); }, { root: $('#main'), rootMargin: '800px 0px 0px 0px' });
     topIO.observe($('#lib-prev'));
     const bottomCleanup = cleanup;
@@ -4946,40 +5036,44 @@
 
     // Index alphabétique (titre A → Z ou Z → A, sans filtre)
     api(`/api/player/tracks/index?sort=${sort}${q ? `&q=${enc(q)}` : ''}`).then((r) => {
-      if (seq !== renderSeq || !r.letters) return;
-      const az = $('#lib-az');
-      az.innerHTML = r.letters.map((l) => `<button type="button" data-az="${l.offset}"${l.count ? '' : ' disabled'} title="${l.count ? `${l.letter} : ${I18N.n('common.count_titles', l.count)}` : `${I18N.t('player.no_tracks_in_x', l.letter)}`}">${l.letter}</button>`).join('');
-      az.hidden = false; placeAz();
-      // Toucher et glisser le long de la barre (téléphone) : la liste suit le doigt, lettre par lettre (comme les
-      // contacts de l'iPhone), avec la lettre en grand à côté. Seule la hauteur compte : le doigt peut déborder de la barre.
-      let target = null; let lastJump = 0; let jumpTimer = null;
-      const bubble = document.createElement('div'); bubble.className = 'az-bubble'; bubble.hidden = true; document.body.appendChild(bubble);
-      cleanupAz = () => bubble.remove();
-      const go = () => { if (target) { lastJump = Date.now(); jump(Number(target.dataset.az)); } };
-      const pick = (y) => {
-        const btns = $$('[data-az]', az); const box = az.getBoundingClientRect();
-        const i = Math.max(0, Math.min(btns.length - 1, Math.floor(((y - box.top) / box.height) * btns.length)));
-        let btn = btns[i];
-        for (let d = 1; btn && btn.disabled && d < btns.length; d++) btn = btns[i + d] && !btns[i + d].disabled ? btns[i + d] : btns[i - d] && !btns[i - d].disabled ? btns[i - d] : btn; // lettre vide : la plus proche
-        if (!btn || btn.disabled || btn === target) return;
-        $$('[data-az].is-on', az).forEach((o) => o.classList.remove('is-on')); btn.classList.add('is-on'); target = btn;
-        bubble.textContent = btn.textContent; bubble.hidden = false;
-        bubble.style.top = `${Math.min(Math.max(y, box.top + 30), box.bottom - 30)}px`;
-        if (navigator.vibrate) try { navigator.vibrate(4); } catch (err) { /* rien */ }
-        clearTimeout(jumpTimer); // au plus un saut toutes les 150 ms ; le dernier est toujours fait
-        const wait = 150 - (Date.now() - lastJump);
-        if (wait <= 0) go(); else jumpTimer = setTimeout(go, wait);
-      };
-      az.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; e.preventDefault(); az.setPointerCapture(e.pointerId); target = null; pick(e.clientY); });
-      az.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' && az.hasPointerCapture(e.pointerId)) pick(e.clientY); });
-      const end = (e) => {
-        if (e.pointerType === 'mouse') return;
-        bubble.hidden = true;
-        const t = target; setTimeout(() => t && t.classList.remove('is-on'), 400);
-      };
-      az.addEventListener('pointerup', end); az.addEventListener('pointercancel', end);
-      az.addEventListener('click', (e) => { const b = e.target.closest('[data-az]'); if (b && !b.disabled && e.pointerType !== 'touch') jump(Number(b.dataset.az)); });
+      if (seq === renderSeq && r.letters) cleanupAz = letterBar(r.letters, jump, 'common.count_titles');
     }).catch(() => {});
+  }
+
+  /** Barre # A … Z (Bibliothèque) : `letters` [{ letter, offset, count }], `jump(position)`. Rend de quoi retirer la bulle. */
+  function letterBar(letters, jump, countKey) {
+    const az = $('#lib-az');
+    az.innerHTML = letters.map((l) => `<button type="button" data-az="${l.offset}"${l.count ? '' : ' disabled'} title="${l.count ? `${l.letter} : ${I18N.n(countKey, l.count)}` : I18N.ta('player.nothing_in_x', l.letter)}">${l.letter}</button>`).join('');
+    az.hidden = false; placeAz();
+    // Toucher et glisser le long de la barre (téléphone) : la liste suit le doigt, lettre par lettre (comme les
+    // contacts de l'iPhone), avec la lettre en grand à côté. Seule la hauteur compte : le doigt peut déborder de la barre.
+    let target = null; let lastJump = 0; let jumpTimer = null;
+    const bubble = document.createElement('div'); bubble.className = 'az-bubble'; bubble.hidden = true; document.body.appendChild(bubble);
+    const go = () => { if (target) { lastJump = Date.now(); jump(Number(target.dataset.az)); } };
+    const pick = (y) => {
+      const btns = $$('[data-az]', az); const box = az.getBoundingClientRect();
+      const i = Math.max(0, Math.min(btns.length - 1, Math.floor(((y - box.top) / box.height) * btns.length)));
+      let btn = btns[i];
+      for (let d = 1; btn && btn.disabled && d < btns.length; d++) btn = btns[i + d] && !btns[i + d].disabled ? btns[i + d] : btns[i - d] && !btns[i - d].disabled ? btns[i - d] : btn; // lettre vide : la plus proche
+      if (!btn || btn.disabled || btn === target) return;
+      $$('[data-az].is-on', az).forEach((o) => o.classList.remove('is-on')); btn.classList.add('is-on'); target = btn;
+      bubble.textContent = btn.textContent; bubble.hidden = false;
+      bubble.style.top = `${Math.min(Math.max(y, box.top + 30), box.bottom - 30)}px`;
+      if (navigator.vibrate) try { navigator.vibrate(4); } catch (err) { /* rien */ }
+      clearTimeout(jumpTimer); // au plus un saut toutes les 150 ms ; le dernier est toujours fait
+      const wait = 150 - (Date.now() - lastJump);
+      if (wait <= 0) go(); else jumpTimer = setTimeout(go, wait);
+    };
+    az.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; e.preventDefault(); az.setPointerCapture(e.pointerId); target = null; pick(e.clientY); });
+    az.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' && az.hasPointerCapture(e.pointerId)) pick(e.clientY); });
+    const end = (e) => {
+      if (e.pointerType === 'mouse') return;
+      bubble.hidden = true;
+      const t = target; setTimeout(() => t && t.classList.remove('is-on'), 400);
+    };
+    az.addEventListener('pointerup', end); az.addEventListener('pointercancel', end);
+    az.addEventListener('click', (e) => { const b = e.target.closest('[data-az]'); if (b && !b.disabled && e.pointerType !== 'touch') jump(Number(b.dataset.az)); });
+    return () => bubble.remove();
   }
 
   // --- Album ---
@@ -6538,7 +6632,7 @@
         d.total = next.total;
         if (eps.length >= d.total || !add.length) { more.hidden = true; io.disconnect(); }
       } catch (err) { toast(err.message); } finally { loadingMore = false; }
-      if (!more.hidden && more.getBoundingClientRect().top < innerHeight + 600) loadMore(); // écran encore pas rempli
+      if (!more.hidden && more.getBoundingClientRect().top < innerHeight + 600) loadMore(); else if (!more.hidden) lookAgain(io, more); // écran encore pas rempli
     };
     const io = new IntersectionObserver((en) => { if (en.some((x) => x.isIntersecting)) loadMore(); }, { rootMargin: '600px 0px' });
     if (more && !more.hidden) io.observe(more);
@@ -7911,7 +8005,9 @@
     if (seq === renderSeq) dropGhost();
   }
 
+  let restoring = false; // ce rendu retrouve la position d'avant (retour, page redessinée)
   async function render(restoreScroll, quiet = false) {
+    restoring = Boolean(restoreScroll);
     if (quiet) { scrolls.set(location.pathname + location.search, $('#main').scrollTop); freezeView(); } else dropGhost();
     if (cleanup) { cleanup(); cleanup = null; }
     if (Preview.active()) Preview.stop(); // extrait de la page quittée : arrêté (la lecture en cours reprend)
@@ -7929,6 +8025,7 @@
     $('#nav-back').style.visibility = page === 'home' || page === 'search' || page === 'library' || page === 'offline' ? 'hidden' : 'visible';
     pageTracks = []; pageSource = null;
     if (!quiet) $('#main').scrollTop = 0;
+    view.classList.remove('has-az');
     view.classList.toggle('is-home', page === 'home'); // l'accueil a sa propre taille de cartes (CardSize)
     try {
       const id = m && m[2] ? decodeURIComponent(m[2]) : '';

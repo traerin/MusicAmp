@@ -523,6 +523,9 @@ input[type="range"]:disabled { cursor: not-allowed; }
 .az button:disabled { color: var(--muted); opacity: .35; cursor: default; }
 .az[hidden] { display: none; }
 .lib-prev { margin: 0 0 10px; }
+/* Albums, artistes, playlists triés par nom : place pour la barre */
+#view.has-az > #lib-grid, #view.has-az > #lib-status { margin-right: 26px; }
+@media (max-width: 899px) { #view.has-az > #lib-grid, #view.has-az > #lib-status { margin-right: 30px; } }
 @media (max-width: 899px) { #lib-tracks { margin-right: 30px; } }
 /* Téléphone : barre sur toute la hauteur libre (placée par placeAz), lettres plus grandes, zone de toucher large */
 .az.is-tall { transform: none; justify-content: space-between; width: 34px; padding: 6px 0; border-radius: 12px 0 0 12px; max-height: none; }
@@ -1280,6 +1283,12 @@ html[data-style="apple"] .kbd-card { background: linear-gradient(var(--card), va
 .sk-shelf { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 180px); gap: 16px; overflow: hidden; }
 .sk-card { display: flex; flex-direction: column; gap: 8px; }
 .sk-cover { aspect-ratio: 1; width: 100%; border-radius: 12px; }
+.sk-more { padding: 18px 0 24px; } /* suite d'une grille : mêmes colonnes, même marge que .card */
+.sk-more .sk-card { padding: 10px; }
+.sk-more .sk-cover { border-radius: 8px; }
+@media (max-width: 899px) { .sk-more .sk-card { padding: 0; } .sk-more .sk-card:nth-child(n+5) { display: none; } }
+.sk-more.is-round .sk-card { align-items: center; }
+.sk-more.is-round .sk-cover { border-radius: 50%; }
 .sk-hero { display: flex; align-items: flex-end; gap: 22px; margin-bottom: 10px; }
 .sk-art { width: 200px; height: 200px; flex: 0 0 auto; border-radius: 14px; }
 @media (max-width: 600px) { .sk-hero { flex-direction: column; align-items: stretch; } .sk-hero .sk-art { align-self: flex-start; } .sk-art { width: 60vw; height: 60vw; } .sk-shelf { grid-auto-columns: 42vw; } }
